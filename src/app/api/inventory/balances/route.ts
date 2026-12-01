@@ -9,6 +9,7 @@ export async function GET(req: NextRequest) {
   const { error } = await requireSession();
   if (error) return error;
 
+  const t0 = performance.now();
   const url = new URL(req.url);
   const warehouseIdParam = url.searchParams.get("warehouseId");
   const productId = url.searchParams.get("productId");
@@ -48,7 +49,10 @@ export async function GET(req: NextRequest) {
       const opening = decimalToNumber(row.product.openingStock);
       map[row.productId] = available > 0 ? available : opening;
     }
-    return NextResponse.json({ synced: syncResult, map });
+    const totalMs = performance.now() - t0;
+    console.info(`[inventory-map] total=${totalMs.toFixed(0)}ms rows=${Object.keys(map).length}`);
+    const { withServerTiming } = await import("@/lib/server-timing");
+    return withServerTiming({ synced: syncResult, map }, { total: totalMs });
   }
 
   const balances = await prisma.stockBalance.findMany({

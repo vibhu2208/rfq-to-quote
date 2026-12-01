@@ -606,25 +606,34 @@ export function LeadDetailDrawer({
     }
     const created = (await res.json().catch(() => null)) as {
       id?: string;
+      followUp?: {
+        id?: string;
+        type?: string;
+        status?: string;
+        dueAt?: string;
+        title?: string;
+        notes?: string;
+      };
       type?: string;
       status?: string;
       dueAt?: string;
       title?: string;
       notes?: string;
     } | null;
-    const savedTitle = created?.title || scheduledTitle;
+    const savedRow = created?.followUp ?? created;
+    const savedTitle = savedRow?.title || scheduledTitle;
     setFollowTitle("");
     setFollowDue("");
     setLead((prev) => {
       if (!prev) return prev;
       const withoutPlaceholder = prev.followUps.filter((f) => f.id !== optimisticId);
       const saved = {
-        id: created?.id || optimisticId,
-        type: created?.type || followType,
-        status: created?.status || "PENDING",
-        dueAt: created?.dueAt || dueIso,
+        id: savedRow?.id || optimisticId,
+        type: savedRow?.type || followType,
+        status: savedRow?.status || "PENDING",
+        dueAt: savedRow?.dueAt || dueIso,
         title: savedTitle,
-        notes: created?.notes || "",
+        notes: savedRow?.notes || "",
       };
       const rest = withoutPlaceholder.filter((f) => f.id !== saved.id);
       return {
@@ -664,7 +673,6 @@ export function LeadDetailDrawer({
           }
         : prev
     );
-    toast("Follow-up marked complete");
     try {
       const res = await fetch(`/api/leads/${leadId}/follow-ups`, {
         method: "PATCH",
@@ -673,12 +681,27 @@ export function LeadDetailDrawer({
       });
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
-        window.alert(
-          typeof data.error === "string" ? data.error : "Could not complete follow-up"
+        const message =
+          typeof data.error === "string" ? data.error : "Could not complete follow-up";
+        toast(message, "error");
+        setLead((prev) =>
+          prev
+            ? {
+                ...prev,
+                followUps: prev.followUps.map((f) =>
+                  f.id === followUpId ? { ...f, status: target.status } : f
+                ),
+                activities: prev.activities.filter(
+                  (a) => a.id !== `optimistic-complete-${followUpId}`
+                ),
+              }
+            : prev
         );
         void refetch();
         return;
       }
+      toast("Follow-up marked complete");
+      onChanged?.();
     } finally {
       setFollowBusy(null);
     }

@@ -83,10 +83,6 @@ export async function POST(req: NextRequest, { params }: Params) {
     // empty body ok
   }
 
-  const rfqLines = lines.filter(
-    (line): line is typeof line & { productId: string } => Boolean(line.productId)
-  );
-
   try {
     const createInput = {
       rfqId: id,
@@ -116,10 +112,7 @@ export async function POST(req: NextRequest, { params }: Params) {
 
     const quote = syncDraft
       ? await syncDraftQuoteFromRfq(createInput)
-      : await createQuoteFromRfq({
-          ...createInput,
-          lines: rfqLines.length > 0 ? rfqLines : createInput.lines,
-        });
+      : await createQuoteFromRfq(createInput);
     return NextResponse.json(
       { id: quote.id, quoteNumber: quote.quoteNumber, updated: syncDraft },
       { status: syncDraft ? 200 : 201 }

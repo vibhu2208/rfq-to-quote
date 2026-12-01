@@ -258,7 +258,7 @@ export async function completeFollowUp(input: {
 
   await syncNextFollowUp(existing.rfqId);
 
-  await logLeadActivity({
+  void logLeadActivity({
     rfqId: existing.rfqId,
     type: "FOLLOW_UP_COMPLETED",
     title: followUpCompletedTitle(
@@ -269,7 +269,7 @@ export async function completeFollowUp(input: {
     body: input.notes || existing.notes || "",
     actorId: input.actorId,
     meta: { followUpId: followUp.id },
-  });
+  }).catch(() => {});
 
   return followUp;
 }

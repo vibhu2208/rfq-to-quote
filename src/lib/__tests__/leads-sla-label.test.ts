@@ -40,20 +40,49 @@ describe("slaLabel", () => {
     expect(slaLabel(row({ slaDueAt: null }))).toBe("—");
   });
 
-  it("shows On track when deadline is in the future", () => {
+  it("shows On track when deadline is in the future (pre-quote only)", () => {
     const future = new Date(Date.now() + 60 * 60 * 1000).toISOString();
     expect(
       slaLabel(
         row({
+          leadStage: "NEW_LEAD",
           slaDueAt: future,
-          slaBreachedAt: new Date().toISOString(),
         })
       )
     ).toBe("On track");
   });
 
-  it("shows Overdue only after the deadline passes", () => {
+  it("shows Overdue only for pre-quote stages without any quote", () => {
     const past = new Date(Date.now() - 60 * 1000).toISOString();
-    expect(slaLabel(row({ slaDueAt: past }))).toBe("Overdue");
+    expect(slaLabel(row({ slaDueAt: past, leadStage: "NEW_LEAD" }))).toBe(
+      "Overdue"
+    );
+  });
+
+  it("shows dash for Quote sent even when slaDueAt is past", () => {
+    const past = new Date(Date.now() - 60 * 1000).toISOString();
+    expect(
+      slaLabel(row({ slaDueAt: past, leadStage: "QUOTE_SENT" }))
+    ).toBe("—");
+  });
+
+  it("shows dash when a draft quote exists", () => {
+    const past = new Date(Date.now() - 60 * 1000).toISOString();
+    expect(
+      slaLabel(
+        row({
+          slaDueAt: past,
+          leadStage: "NEW_LEAD",
+          quotes: [{ id: "q1", quoteNumber: "Q-1", status: "DRAFT" }],
+        })
+      )
+    ).toBe("—");
+  });
+
+  it("shows dash for Disqualified", () => {
+    const past = new Date(Date.now() - 60 * 1000).toISOString();
+    expect(
+      slaLabel(row({ slaDueAt: past, leadStage: "DISQUALIFIED" }))
+    ).toBe("—");
   });
 });

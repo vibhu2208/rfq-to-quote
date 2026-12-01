@@ -228,22 +228,21 @@ export function buildLeadWhere(filters: LeadFilters): Prisma.RfqWhereInput {
   if (filters.slaStatus === "overdue") {
     and.push({
       slaDueAt: { lt: now },
-      leadStage: {
-        notIn: ["CLOSED_WON", "DISQUALIFIED", "DEAL_LOST"],
-      },
+      leadStage: { in: ["NEW_LEAD", "CONTACTED"] },
+      quotes: { none: {} },
     });
   } else if (filters.slaStatus === "pending") {
     and.push({
       slaDueAt: { gte: now },
-      leadStage: {
-        notIn: ["CLOSED_WON", "DISQUALIFIED", "DEAL_LOST"],
-      },
+      leadStage: { in: ["NEW_LEAD", "CONTACTED"] },
+      quotes: { none: {} },
     });
   } else if (filters.slaStatus === "ok") {
     and.push({
       OR: [
         { slaDueAt: null },
-        { leadStage: { in: ["CLOSED_WON", "DISQUALIFIED", "DEAL_LOST"] } },
+        { leadStage: { notIn: ["NEW_LEAD", "CONTACTED"] } },
+        { quotes: { some: {} } },
       ],
     });
   }

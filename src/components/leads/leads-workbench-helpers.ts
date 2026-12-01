@@ -2,6 +2,8 @@ import { formatDistanceToNowStrict } from "date-fns";
 import type { LeadRow } from "@/components/leads/types";
 import { DEFAULT_LEAD_COLUMNS, type LeadColumnId } from "@/lib/leads/constants";
 import { formatTelemarketingInstant } from "@/lib/telemarketing/datetime";
+import type { LeadStage } from "@prisma/client";
+import { leadHasAnyQuote, leadSlaDisplayLabel } from "@/lib/leads/sla-status";
 
 export const COLUMN_LABELS: Record<LeadColumnId, string> = {
   leadId: "Lead / Source",
@@ -114,12 +116,11 @@ export function money(value: string | number | null | undefined) {
 }
 
 export function slaLabel(row: LeadRow) {
-  if (!row.slaDueAt) return "—";
-  const due = new Date(row.slaDueAt).getTime();
-  if (!Number.isFinite(due)) return "—";
-  const now = Date.now();
-  if (due < now) return "Overdue";
-  return "On track";
+  return leadSlaDisplayLabel({
+    leadStage: row.leadStage as LeadStage,
+    slaDueAt: row.slaDueAt,
+    hasQuote: leadHasAnyQuote(row),
+  });
 }
 
 /**

@@ -73,6 +73,7 @@ export async function GET(_req: NextRequest, { params }: Params) {
   const { error } = await requireSession();
   if (error) return error;
 
+  const t0 = performance.now();
   const { id } = await params;
   const rfq = await prisma.rfq.findUnique({
     where: { id },
@@ -103,8 +104,11 @@ export async function GET(_req: NextRequest, { params }: Params) {
   if (!rfq) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
   const withIdentity = await withNormalizedCustomerIdentity(rfq);
+  const totalMs = performance.now() - t0;
+  console.info(`[rfq-get] rfq=${id} total=${totalMs.toFixed(0)}ms`);
+  const { withServerTiming } = await import("@/lib/server-timing");
   // Category repair stays response-only; identity persist fixes pre-signature leads.
-  return NextResponse.json(withNormalizedCategories(withIdentity));
+  return withServerTiming(withNormalizedCategories(withIdentity), { total: totalMs });
 }
 
 const productSnapshotSchema = z.object({
