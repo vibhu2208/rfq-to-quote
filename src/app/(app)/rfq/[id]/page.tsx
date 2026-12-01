@@ -3519,7 +3519,18 @@ export default function RfqDetailPage() {
           return next;
         });
       }
+      skipNextSave.current = true;
+      selectionDirtyRef.current = false;
       setLineSelection(reconciled.lineSelection);
+      setSelectionSource((prev) => {
+        const next = { ...prev };
+        for (const lineStr of Object.keys(reconciled.lineSelection)) {
+          const line = Number(lineStr);
+          if (!Number.isFinite(line) || next[line]) continue;
+          next[line] = "auto";
+        }
+        return next;
+      });
       setSelected(new Set(Object.values(reconciled.lineSelection)));
     }
 
@@ -5283,7 +5294,9 @@ export default function RfqDetailPage() {
                               <p className="mt-1 text-[11px] font-medium text-amber-800">
                                 Selected product may not match size/ports — review before quoting.
                               </p>
-                            ) : picked.score < 45 ? (
+                            ) : picked.score < 45 &&
+                              selectionSource[item.lineNumber] !== "manual" &&
+                              !picked.matchedTokens.includes("saved") ? (
                               <p className="mt-1 text-[11px] text-mid-green">
                                 Low-confidence match (score {picked.score}).
                               </p>

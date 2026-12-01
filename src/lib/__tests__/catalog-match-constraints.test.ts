@@ -518,8 +518,15 @@ describe("live RFQ regression fixtures (L-2026-00031/32/34/36)", () => {
     }),
     fakeProduct({
       id: "cat6-roll",
+      code: "151276",
+      name: "CAT6 CABLE",
+      category: "CABLE",
+      description: "Cat6 ethernet UTP cable",
+    }),
+    fakeProduct({
+      id: "cat6-bulk",
       code: "147712",
-      name: "CAT6 LAN CABLE 305M",
+      name: "CABLE CAT6 305MTR BOX",
       category: "CABLE",
       description: "Cat6 ethernet wire roll 305 meter",
     }),
@@ -582,8 +589,8 @@ describe("live RFQ regression fixtures (L-2026-00031/32/34/36)", () => {
   const cases = [
     {
       description: "CAT6 Wire",
-      expectCode: "147712",
-      reject: ["151093", "147529"],
+      expectOneOf: ["151276", "147712"],
+      reject: ["151093", "147529", "151492", "151900"],
     },
     {
       description: "Rack",
