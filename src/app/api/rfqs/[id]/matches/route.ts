@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireSession } from "@/lib/api";
-import { consumeLastCatalogLoadMs } from "@/lib/active-catalog";
+import { consumeLastCatalogLoadMs, ensureActiveCatalogWarm } from "@/lib/active-catalog";
 import { getWorkspaceCatalogMatch } from "@/lib/rfq-workspace-match-cache";
 import { withServerTiming } from "@/lib/server-timing";
 
@@ -18,6 +18,8 @@ export async function GET(req: NextRequest, { params }: Params) {
   const t0 = performance.now();
   const { id } = await params;
   const skipAi = req.nextUrl.searchParams.get("skipAi") === "1";
+
+  await ensureActiveCatalogWarm();
 
   const rfqStart = performance.now();
   const rfq = await prisma.rfq.findUnique({ where: { id } });

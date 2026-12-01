@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 import { Building2, Plus, Star, Trash2, X } from "lucide-react";
 import { CLIENT_GROUPS } from "@/lib/master-data";
 import {
@@ -31,6 +31,14 @@ export function ClientOnboardDialog({
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
   const [gstLookupOpen, setGstLookupOpen] = useState(false);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [onClose]);
 
   function setField(key: string, value: string) {
     setValues((prev) => ({ ...prev, fields: { ...prev.fields, [key]: value } }));

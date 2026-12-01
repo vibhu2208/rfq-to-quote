@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { RefreshCw, Search, X } from "lucide-react";
 
 export type ClientGstLookupSeed = {
@@ -85,6 +85,14 @@ export function ClientGstLookupDialog({
     postalCode?: string;
   }) => void;
 }) {
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
   const seedGstin = (seed.gstin || "").trim().toUpperCase();
   const seedPan = (seed.pan || "").trim().toUpperCase() || panFromGstin(seedGstin);
   const seedName = (seed.legalName || seed.tradeName || "").trim();

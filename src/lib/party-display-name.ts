@@ -34,3 +34,37 @@ export function partyClientDisplay(input: {
     trade && trade !== primary && !legalNameLooksLikeGstin(trade) ? trade : null;
   return { primary, secondary };
 }
+
+/** Patch master-data identity fields when ClientName is stored as a GSTIN. */
+export function normalizeClientMasterForDisplay(
+  data: Record<string, unknown>,
+  party: {
+    legalName: string;
+    tradeName?: string | null;
+    gstinLegalName?: string | null;
+    code?: string;
+    sourceClientId?: string | null;
+  }
+): Record<string, unknown> {
+  const display = partyClientDisplay({
+    legalName: party.legalName,
+    tradeName: party.tradeName,
+    gstinLegalName: party.gstinLegalName,
+    code: party.code,
+    sourceClientId: party.sourceClientId,
+  });
+  const out = { ...data };
+  const clientName = String(out.ClientName ?? "").trim();
+  if (!clientName || legalNameLooksLikeGstin(clientName)) {
+    out.ClientName = display.primary;
+  }
+  const accName = String(out.ClientAccName ?? "").trim();
+  if (
+    party.tradeName &&
+    (!accName || legalNameLooksLikeGstin(accName)) &&
+    !legalNameLooksLikeGstin(party.tradeName)
+  ) {
+    out.ClientAccName = party.tradeName;
+  }
+  return out;
+}

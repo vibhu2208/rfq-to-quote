@@ -36,6 +36,7 @@ type CachedCatalog = {
 
 let cached: CachedCatalog | null = null;
 let loadInFlight: Promise<CachedCatalog> | null = null;
+let warmPromise: Promise<void> | null = null;
 let lastCatalogLoadMs = 0;
 
 /** Milliseconds spent loading the catalog from Postgres on the last refresh (0 when served from cache). */
@@ -107,9 +108,22 @@ export async function loadActiveCatalogForMatch(): Promise<Product[]> {
   }
 }
 
+/** Shared boot warm — first caller awaits the same in-flight load. */
+export function ensureActiveCatalogWarm(): Promise<void> {
+  if (cached) return Promise.resolve();
+  if (warmPromise) return warmPromise;
+  warmPromise = loadActiveCatalogForMatch()
+    .then(() => undefined)
+    .catch((err) => {
+      console.warn("[catalog-warm] failed", err);
+    })
+    .finally(() => {
+      warmPromise = null;
+    });
+  return warmPromise;
+}
+
 /** Non-blocking warm for cold Render instances / after deploy. */
 export function warmActiveCatalog(): void {
-  void loadActiveCatalogForMatch().catch((err) => {
-    console.warn("[catalog-warm] failed", err);
-  });
+  void ensureActiveCatalogWarm();
 }

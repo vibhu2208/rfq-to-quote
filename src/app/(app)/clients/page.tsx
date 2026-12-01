@@ -16,7 +16,10 @@ import {
   parseClientsPageParam,
   shouldResetClientsPageOnSearch,
 } from "@/lib/clients-list-url";
-import { partyClientDisplay } from "@/lib/party-display-name";
+import {
+  normalizeClientMasterForDisplay,
+  partyClientDisplay,
+} from "@/lib/party-display-name";
 
 type BillingAddress = {
   id?: string;
@@ -55,9 +58,16 @@ type Client = {
 };
 
 function clientMasterFallback(c: Client): Record<string, unknown> {
+  const display = partyClientDisplay({
+    legalName: c.legalName,
+    tradeName: c.tradeName,
+    gstinLegalName: c.gstinLegalName,
+    code: c.code,
+    sourceClientId: c.sourceClientId,
+  });
   return {
     ClientID: c.sourceClientId || c.code,
-    ClientName: c.legalName,
+    ClientName: display.primary,
     ClientAccName: c.tradeName,
     ClientTypeName: c.clientTypeName,
     GSTIN: c.gstin,
@@ -102,6 +112,9 @@ export default function ClientsPage() {
   );
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [rangeLabel, setRangeLabel] = useState<{ from: number; to: number; total: number } | null>(
+    null
+  );
   const [modalOpen, setModalOpen] = useState(false);
   const [message, setMessage] = useState("");
   const [detail, setDetail] = useState<Client | null>(null);
@@ -163,6 +176,10 @@ export default function ClientsPage() {
       setTotal(typeof data.total === "number" ? data.total : 0);
       if (Array.isArray(data.types)) setTypes(data.types);
     }
+    const loadedTotal = typeof data.total === "number" ? data.total : Array.isArray(data) ? data.length : 0;
+    const loadedFrom = loadedTotal === 0 ? 0 : (pageFromUrl - 1) * PAGE_SIZE + 1;
+    const loadedTo = Math.min(pageFromUrl * PAGE_SIZE, loadedTotal);
+    setRangeLabel({ from: loadedFrom, to: loadedTo, total: loadedTotal });
     setLoading(false);
   }, [debouncedQ, pageFromUrl, type, gst, vendor]);
 
@@ -307,7 +324,7 @@ export default function ClientsPage() {
         ) : null}
       </form>
 
-      <div className="min-h-0 flex-1 overflow-auto">
+      <div className="relative min-h-0 flex-1 overflow-auto">
         <table className="w-full table-fixed text-left text-sm">
           <colgroup>
             <col className="w-[7.5rem]" />
@@ -360,7 +377,9 @@ export default function ClientsPage() {
                 return (
                   <tr
                     key={c.id}
-                    className="cursor-pointer border-t border-light-green/15 hover:bg-light-green/10"
+                    className={`cursor-pointer border-t border-light-green/15 hover:bg-light-green/10 ${
+                      loading ? "pointer-events-none opacity-45" : ""
+                    }`}
                     onClick={() => openDetail(c)}
                   >
                     <td className="px-3 py-2 align-middle font-medium">
@@ -411,12 +430,21 @@ export default function ClientsPage() {
             )}
           </tbody>
         </table>
+        {loading && clients.length > 0 ? (
+          <p className="pointer-events-none absolute inset-x-0 bottom-20 top-32 flex items-center justify-center bg-white/40 text-sm font-medium text-mid-green backdrop-blur-[1px]">
+            Loading…
+          </p>
+        ) : null}
       </div>
 
-      {total > 0 ? (
+      {total > 0 || rangeLabel ? (
         <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-light-green/20 px-3 py-2 pb-24 text-xs text-mid-green">
           <p>
-            {loading ? "Loading…" : `${from}–${to} of ${total}`}
+            {loading
+              ? "Loading…"
+              : rangeLabel
+                ? `${rangeLabel.from}–${rangeLabel.to} of ${rangeLabel.total}`
+                : `${from}–${to} of ${total}`}
           </p>
           {totalPages > 1 ? (
             <div className="flex gap-1.5">
@@ -471,7 +499,11 @@ export default function ClientsPage() {
           })()}
           badge={detail.clientTypeName}
           loading={detailLoading}
-          data={hasMasterFields(detail.masterData) ? detail.masterData : clientMasterFallback(detail)}
+          data={
+            hasMasterFields(detail.masterData)
+              ? normalizeClientMasterForDisplay(detail.masterData, detail)
+              : clientMasterFallback(detail)
+          }
           onClose={() => setDetail(null)}
           actions={
             <button

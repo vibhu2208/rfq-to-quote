@@ -2242,12 +2242,14 @@ function AdminVendorsPageInner() {
               ) : (
                 <>
                   <p className="px-2 pb-1 text-[11px] text-mid-green">
-                    {vendorTotal === 0
-                      ? "No vendors"
-                      : `${(vendorPage - 1) * 25 + 1}–${Math.min(
-                          vendorPage * 25,
-                          vendorTotal
-                        )} of ${vendorTotal}`}
+                    {vendorSearching
+                      ? "Loading…"
+                      : vendorTotal === 0
+                        ? "No vendors"
+                        : `${(vendorPage - 1) * 25 + 1}–${Math.min(
+                            vendorPage * 25,
+                            vendorTotal
+                          )} of ${vendorTotal}`}
                   </p>
                   {filteredVendors.map((vendor) => {
                     const active = selectedVendorId === vendor.id;
