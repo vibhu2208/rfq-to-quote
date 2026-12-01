@@ -125,6 +125,43 @@ describe("restoreVisibleLineSelection", () => {
     expect(selection[1]).toBe("dell-ok");
   });
 
+  it("does not auto-select while stock is unknown", () => {
+    const only = match("x", 80, "HDMI CABLE 3M", "HDMI cable 3 meter");
+    const selection = restoreVisibleLineSelection({
+      saved: {},
+      items: [
+        {
+          lineNumber: 1,
+          requirementText: "HDMI cable 3m",
+          matches: [only],
+        },
+      ],
+      extraIdsByLine: {},
+      autoWhenEmpty: true,
+      stockLookup: () => undefined,
+    });
+    expect(selection[1]).toBeUndefined();
+  });
+
+  it("leaves the line unselected when every candidate is out of stock", () => {
+    const a = match("a", 90, "HDMI 0 OUT", "HDMI 3m");
+    const b = match("b", 85, "HDMI spare 0", "HDMI");
+    const selection = restoreVisibleLineSelection({
+      saved: {},
+      items: [
+        {
+          lineNumber: 1,
+          requirementText: "HDMI cable 3m",
+          matches: [a, b],
+        },
+      ],
+      extraIdsByLine: {},
+      autoWhenEmpty: true,
+      stockLookup: () => 0,
+    });
+    expect(selection[1]).toBeUndefined();
+  });
+
   it("does not auto-select a spec-mismatched top match", () => {
     const mismatch = match("151454", 90, "151454 HDMI CABLE 5METER", "HDMI cable 5 meter");
     const selection = restoreVisibleLineSelection({
