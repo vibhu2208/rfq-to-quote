@@ -3,11 +3,15 @@ import type { Product } from "@prisma/client";
 import { Decimal } from "@prisma/client/runtime/library";
 import {
   applyRerankOrder,
+  buildCatalogMatchContext,
   catalogBindingLooksMismatched,
   extractMatchConstraints,
   matchProductsToRfqItems,
+  retrieveCatalogCandidates,
+  retrieveCatalogCandidatesFullScan,
   shouldAutoBindCatalogMatch,
 } from "@/lib/product-match";
+import { sortMatchesForWorkspace } from "@/lib/rfq-workspace";
 
 function fakeProduct(
   partial: Partial<Product> & Pick<Product, "id" | "code" | "name">
@@ -499,6 +503,174 @@ describe("catalog auto-match constraints", () => {
     expect(
       catalogBindingLooksMismatched("24-inch FHD monitor", "24 inch UHD 4K monitor")
     ).toBe(true);
+  });
+});
+
+describe("live RFQ regression fixtures (L-2026-00031/32/34/36)", () => {
+  const liveCatalog = [
+    ...catalog,
+    fakeProduct({
+      id: "io-box",
+      code: "151093",
+      name: "Cat 6 I/O BOX",
+      category: "CABLE",
+      description: "Cat6 wall mount I/O box",
+    }),
+    fakeProduct({
+      id: "cat6-roll",
+      code: "147712",
+      name: "CAT6 LAN CABLE 305M",
+      category: "CABLE",
+      description: "Cat6 ethernet wire roll 305 meter",
+    }),
+    fakeProduct({
+      id: "rack-9u",
+      code: "149801",
+      name: "9U WALL MOUNT NETWORK RACK",
+      category: "NETWORKING",
+      description: "9U wall mount server rack cabinet",
+    }),
+    fakeProduct({
+      id: "rack-12u",
+      code: "149802",
+      name: "12U WALL MOUNT RACK",
+      category: "NETWORKING",
+      description: "12U wall mount rack",
+    }),
+    fakeProduct({
+      id: "dell22",
+      code: "155139",
+      name: 'DELL 22" FHD IPS MONITOR',
+      category: "TFT",
+      brand: "Dell",
+      description: "Dell 22 inch FHD IPS monitor",
+    }),
+    fakeProduct({
+      id: "dell24",
+      code: "155140",
+      name: 'DELL 24" FHD IPS MONITOR',
+      category: "TFT",
+      brand: "Dell",
+      description: "Dell 24 inch FHD IPS monitor HDMI DP",
+    }),
+    fakeProduct({
+      id: "commscope-cat6",
+      code: "151901",
+      name: "COMMSCOPE CAT6 PATCH CORD 1M",
+      category: "CABLE",
+      brand: "Commscope",
+      description: "Cat6 patch cord 1 meter",
+    }),
+    fakeProduct({
+      id: "hp-mouse",
+      code: "151806",
+      name: "HP WIRELESS MOUSE",
+      category: "Misc",
+      brand: "HP",
+      description: "HP wireless optical mouse",
+    }),
+    fakeProduct({
+      id: "logitech-mouse",
+      code: "147500",
+      name: "LOGITECH WIRELESS MOUSE",
+      category: "Misc",
+      brand: "Logitech",
+      description: "Logitech wireless mouse",
+    }),
+  ];
+
+  const cases = [
+    {
+      description: "CAT6 Wire",
+      expectCode: "147712",
+      reject: ["151093", "147529"],
+    },
+    {
+      description: "Rack",
+      expectOneOf: ["149801", "149802"],
+      reject: ["147529"],
+    },
+    {
+      description: "Rack 9U",
+      expectCode: "149801",
+      reject: ["147529", "149802"],
+    },
+    {
+      description: "24 inch FHD IPS monitor",
+      expectOneOf: ["155140", "MON-24-DP", "DELL-24"],
+      reject: ["155139", "MON-22-FHD"],
+    },
+    {
+      description: "Commscope CAT6 patch cord 1m",
+      brand: "Commscope",
+      expectOneOf: ["151901", "151900"],
+      reject: ["147712", "151093"],
+    },
+    {
+      description: "HP wireless mouse",
+      expectCode: "151806",
+      reject: [],
+    },
+  ] as const;
+
+  for (const row of cases) {
+    it(`matches ${row.description}`, () => {
+      const matches = matchProductsToRfqItems(liveCatalog, {
+        parsedSpecs: {
+          items: [
+            {
+              description: row.description,
+              quantity: 1,
+              unit: "pcs",
+              ...("brand" in row && row.brand ? { brand: row.brand } : {}),
+            },
+          ],
+        },
+      });
+      const top = matches[0]?.matches[0]?.product.code;
+      if ("expectCode" in row && row.expectCode) {
+        expect(top).toBe(row.expectCode);
+      } else if ("expectOneOf" in row) {
+        expect(row.expectOneOf.includes(top || "")).toBe(true);
+      }
+      for (const code of row.reject) {
+        expect(matches[0]?.matches.every((m) => m.product.code !== code)).toBe(true);
+      }
+    });
+  }
+
+  it("inverted-index top-5 stays aligned with full-scan top-5", () => {
+    const samples = [
+      "CAT6 Wire",
+      "Rack 9U",
+      "24 inch FHD IPS monitor",
+      "16-port switch",
+      "HP wireless mouse",
+    ];
+    const ctx = buildCatalogMatchContext(liveCatalog);
+    for (const text of samples) {
+      const matches = matchProductsToRfqItems(liveCatalog, {
+        parsedSpecs: { items: [{ description: text, quantity: 1, unit: "pcs" }] },
+      });
+      const keywords = matches[0]?.keywords || [];
+      const input = { keywords, constraintText: text };
+      const pre = retrieveCatalogCandidates(ctx, input, 5).map((m) => m.product.id);
+      const full = retrieveCatalogCandidatesFullScan(ctx, input, 5).map((m) => m.product.id);
+      expect(pre).toEqual(full);
+    }
+  });
+
+  it("puts the auto-selected catalog row first in the workspace list", () => {
+    const matches = matchProductsToRfqItems(liveCatalog, {
+      parsedSpecs: {
+        items: [{ description: "HP wireless mouse", quantity: 1, unit: "pcs" }],
+      },
+    });
+    const line = matches[0]?.matches || [];
+    const ordered = sortMatchesForWorkspace(line, "HP wireless mouse", {
+      stockLookup: (id) => (id === "147500" ? 12 : 2),
+    });
+    expect(ordered[0]?.product.code).toBe("151806");
   });
 });
 

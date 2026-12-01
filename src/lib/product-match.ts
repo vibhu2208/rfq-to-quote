@@ -85,6 +85,18 @@ const TYPE_SYNONYMS = [
   "scanner",
   "projectors",
   "projector",
+  "wire",
+  "wires",
+  "rack",
+  "racks",
+  "cabinet",
+  "cabinets",
+  "box",
+  "boxes",
+  "mouse",
+  "mice",
+  "connector",
+  "connectors",
 ];
 
 const STOP_WORDS = new Set([
@@ -182,6 +194,9 @@ export type CatalogTypeFamily =
   | "cable"
   | "patch_cord"
   | "patch_panel"
+  | "rack"
+  | "wall_box"
+  | "mouse"
   | "ups"
   | "switch"
   | "ram"
@@ -203,6 +218,8 @@ export type MatchConstraints = {
   resolution: ResolutionClass;
   /** Video ports the text actually names (hdmi, displayport, vga, …). */
   videoPorts: string[];
+  /** Rack height when the line names 9U / 12U / 42U. */
+  rackUnits: number | null;
 };
 
 const WORD_PORT_COUNTS: Record<string, number> = {
@@ -233,6 +250,8 @@ export function normalizeConstraintText(text: string): string {
     .replace(/(\d+(?:\.\d+)?)(?:\s*)?(?:m|mtr|meter|metre|meters|metres)\b/gi, "$1 m")
     .replace(/(\d+(?:\.\d+)?)m\b/gi, "$1 m")
     .replace(/\bcat[\s\-]*([56])e?\b/gi, "cat$1")
+    .replace(/\b(\d{1,2})\s*u\b/gi, "$1u")
+    .replace(/\b(\d{2}(?:\.\d+)?)\s*-?\s*in\b(?![a-z])/gi, "$1 inch")
     .replace(/\b(twenty[\s\-]+four|twentyfour)\s*-?\s*ports?\b/gi, "24-port")
     .replace(/\b(thirty[\s\-]+two|thirtytwo)\s*-?\s*ports?\b/gi, "32-port")
     .replace(/\b(forty[\s\-]+eight|fortyeight)\s*-?\s*ports?\b/gi, "48-port")
@@ -331,13 +350,32 @@ export function extractMatchConstraints(text: string): MatchConstraints {
 
   const videoPorts = [...extractVideoPorts(tokenize(text))];
 
+  const rackUnits = (() => {
+    const m = t.match(/\b(\d{1,2})u\b/);
+    return m ? Number(m[1]) : null;
+  })();
+
   const typeFamily: CatalogTypeFamily = (() => {
+    if (/\bmouses?\b|\bmice\b/.test(t)) return "mouse";
+    if (/\b(?:i\/?o\s*)?box(?:es)?\b/.test(t) && !/\bpatch\s*panel/.test(t)) {
+      return "wall_box";
+    }
+    if (
+      (/\bracks?\b|\bcabinets?\b/.test(t) || rackUnits != null) &&
+      !/\bpatch\s*panels?\b/.test(t) &&
+      !/\bpatch\s*penals?\b/.test(t)
+    ) {
+      return "rack";
+    }
     if (/\bpatch\s*panels?\b|\bpatch\s*penals?\b/.test(t)) return "patch_panel";
     if (
       /\b(?:patch|jumper)\s*(?:cords?|cables?|leads?)\b/.test(t) ||
       (/\bcat[56]\b/.test(t) && /\b(?:leads?|cords?|cables?|jumpers?)\b/.test(t))
     ) {
       return "patch_cord";
+    }
+    if (/\b(?:wire|wires)\b/.test(t) && !/\bpatch\s*(?:cord|cable|lead)/.test(t)) {
+      return "cable";
     }
     if (/\bmonitors?\b|\btft\b|\bscreens?\b/.test(t)) return "monitor";
     // Office "24\" FHD IPS display" / DisplayPort panels are monitors, not LED walls.
@@ -378,21 +416,52 @@ export function extractMatchConstraints(text: string): MatchConstraints {
     typeFamily,
     resolution,
     videoPorts,
+    rackUnits,
   };
 }
 
-const TYPE_CONFLICTS: Record<string, CatalogTypeFamily[]> = {
-  monitor: ["cable", "patch_cord", "patch_panel", "switch", "ups", "ram", "ssd", "hdd", "display"],
-  display: ["cable", "patch_cord", "patch_panel", "switch", "ups", "monitor", "ram", "ssd", "hdd"],
-  cable: ["monitor", "display", "ups", "switch", "patch_panel", "ram", "ssd", "hdd"],
-  patch_cord: ["monitor", "display", "ups", "switch", "patch_panel", "ram", "ssd", "hdd"],
-  patch_panel: ["monitor", "display", "ups", "patch_cord", "cable", "switch", "ram", "ssd", "hdd"],
-  ups: ["monitor", "display", "cable", "patch_cord", "patch_panel", "switch", "ram", "ssd", "hdd"],
-  switch: ["monitor", "display", "cable", "patch_cord", "patch_panel", "ups", "ram", "ssd", "hdd"],
-  ram: ["monitor", "display", "cable", "patch_cord", "patch_panel", "ups", "switch", "ssd", "hdd"],
-  ssd: ["monitor", "display", "cable", "patch_cord", "patch_panel", "ups", "switch", "ram", "hdd"],
-  hdd: ["monitor", "display", "cable", "patch_cord", "patch_panel", "ups", "switch", "ram", "ssd"],
+const TYPE_CONFLICTS: Partial<Record<NonNullable<CatalogTypeFamily>, CatalogTypeFamily[]>> = {
+  monitor: ["cable", "patch_cord", "patch_panel", "rack", "wall_box", "mouse", "switch", "ups", "ram", "ssd", "hdd", "display"],
+  display: ["cable", "patch_cord", "patch_panel", "rack", "wall_box", "mouse", "switch", "ups", "monitor", "ram", "ssd", "hdd"],
+  cable: ["monitor", "display", "wall_box", "rack", "mouse", "ups", "switch", "patch_panel", "ram", "ssd", "hdd"],
+  patch_cord: ["monitor", "display", "wall_box", "rack", "mouse", "ups", "switch", "patch_panel", "ram", "ssd", "hdd"],
+  patch_panel: ["monitor", "display", "rack", "wall_box", "mouse", "ups", "patch_cord", "cable", "switch", "ram", "ssd", "hdd"],
+  rack: ["monitor", "display", "patch_panel", "patch_cord", "wall_box", "mouse", "cable", "ups", "switch", "ram", "ssd", "hdd"],
+  wall_box: ["monitor", "display", "cable", "patch_cord", "rack", "mouse", "ups", "switch", "patch_panel", "ram", "ssd", "hdd"],
+  mouse: ["monitor", "display", "cable", "patch_cord", "patch_panel", "rack", "wall_box", "ups", "switch", "ram", "ssd", "hdd"],
+  ups: ["monitor", "display", "cable", "patch_cord", "patch_panel", "rack", "wall_box", "mouse", "switch", "ram", "ssd", "hdd"],
+  switch: ["monitor", "display", "cable", "patch_cord", "patch_panel", "rack", "wall_box", "mouse", "ups", "ram", "ssd", "hdd"],
+  ram: ["monitor", "display", "cable", "patch_cord", "patch_panel", "rack", "wall_box", "mouse", "ups", "switch", "ssd", "hdd"],
+  ssd: ["monitor", "display", "cable", "patch_cord", "patch_panel", "rack", "wall_box", "mouse", "ups", "switch", "ram", "hdd"],
+  hdd: ["monitor", "display", "cable", "patch_cord", "patch_panel", "rack", "wall_box", "mouse", "ups", "switch", "ram", "ssd"],
 };
+
+const HEAD_NOUN_FAMILY: Record<string, CatalogTypeFamily> = {
+  wire: "cable",
+  wires: "cable",
+  cable: "cable",
+  cables: "cable",
+  rack: "rack",
+  racks: "rack",
+  cabinet: "rack",
+  cabinets: "rack",
+  box: "wall_box",
+  boxes: "wall_box",
+  mouse: "mouse",
+  mice: "mouse",
+  monitor: "monitor",
+  monitors: "monitor",
+};
+
+/** Dominant product-type noun from the requirement text (rightmost wins). */
+export function requirementHeadTypeFamily(text: string): CatalogTypeFamily {
+  const tokens = tokenize(text);
+  for (let i = tokens.length - 1; i >= 0; i--) {
+    const family = HEAD_NOUN_FAMILY[tokens[i]];
+    if (family) return family;
+  }
+  return null;
+}
 
 export function constraintsConflict(
   req: MatchConstraints,
@@ -474,6 +543,14 @@ export function constraintsConflict(
     return true;
   }
 
+  if (
+    req.rackUnits != null &&
+    product.rackUnits != null &&
+    req.rackUnits !== product.rackUnits
+  ) {
+    return true;
+  }
+
   // HDMI+VGA must not satisfy HDMI+DisplayPort. A product that names no
   // video ports is not treated as a contradiction — only a stated mismatch is.
   if (req.videoPorts.length > 0 && product.videoPorts.length > 0) {
@@ -498,6 +575,7 @@ function constraintScoreBonus(req: MatchConstraints, product: MatchConstraints):
   if (req.capacityKva != null && product.capacityKva != null) bonus += 10;
   if (req.capacityGb != null && req.capacityGb === product.capacityGb) bonus += 12;
   if (req.portCount != null && req.portCount === product.portCount) bonus += 8;
+  if (req.rackUnits != null && req.rackUnits === product.rackUnits) bonus += 12;
   if (req.wantsPoe === true && product.wantsPoe === true) bonus += 6;
   if (req.resolution && req.resolution === product.resolution) bonus += 8;
   if (
@@ -528,6 +606,13 @@ function constraintScorePenalty(req: MatchConstraints, product: MatchConstraints
     req.portCount !== product.portCount
   ) {
     score *= 0.35;
+  }
+  if (
+    req.rackUnits != null &&
+    product.rackUnits != null &&
+    req.rackUnits !== product.rackUnits
+  ) {
+    score *= 0.2;
   }
   if (
     req.cableMeters != null &&
@@ -749,6 +834,42 @@ function buildTypeLexicon(): Set<string> {
   return out;
 }
 
+/** Extra inverted-index keys so retrieval does not miss synonym tokens. */
+const INDEX_LOOKUP_ALIASES: Record<string, string[]> = {
+  wire: ["cable", "cables", "cat5", "cat6"],
+  wires: ["wire", "cable", "cables"],
+  cable: ["cables", "wire", "wires"],
+  cables: ["cable", "wire", "wires"],
+  rack: ["racks", "cabinet", "cabinets"],
+  racks: ["rack", "cabinet"],
+  cabinet: ["rack", "cabinets"],
+  cabinets: ["cabinet", "rack"],
+  mouse: ["mice", "wireless"],
+  mice: ["mouse"],
+  wireless: ["mouse", "wifi"],
+  cat6: ["cat5", "cable", "wire"],
+  cat5: ["cat6", "cable", "wire"],
+  patchcord: ["patchcable", "cat6", "cable"],
+  patchcable: ["patchcord", "cat6", "cable"],
+  monitor: ["monitors", "tft", "display"],
+  monitors: ["monitor", "tft"],
+};
+
+function expandIndexLookupTokens(tokens: Iterable<string>): string[] {
+  const out = new Set<string>();
+  for (const raw of tokens) {
+    const t = raw.toLowerCase().trim();
+    if (!t) continue;
+    out.add(t);
+    for (const alias of INDEX_LOOKUP_ALIASES[t] || []) out.add(alias);
+    const port = canonicalizePortToken(t);
+    if (port) out.add(port);
+  }
+  return [...out];
+}
+
+const MIN_PREFILTER_CANDIDATES = 96;
+
 /**
  * Build brand / type lexicons + IDF stats from the active catalog.
  * Brand = Product.brand values (plus any parsed brands passed later).
@@ -784,9 +905,6 @@ export function buildCatalogMatchContext(products: Product[]): CatalogMatchConte
 
     for (const t of tokenSet) {
       df.set(t, (df.get(t) || 0) + 1);
-      const bucket = invertedIndex.get(t);
-      if (bucket) bucket.push(productIndex);
-      else invertedIndex.set(t, [productIndex]);
     }
 
     const productText = [p.name, p.description || ""].join(" ");
@@ -800,6 +918,17 @@ export function buildCatalogMatchContext(products: Product[]): CatalogMatchConte
       categoryTokens: new Set(categoryTokens),
       constraints: extractMatchConstraints(productText),
     });
+  }
+
+  for (let productIndex = 0; productIndex < indexed.length; productIndex++) {
+    const row = indexed[productIndex];
+    const indexKeys = expandIndexLookupTokens(row.tokens);
+    for (const t of indexKeys) {
+      const bucket = invertedIndex.get(t);
+      if (bucket) {
+        if (bucket[bucket.length - 1] !== productIndex) bucket.push(productIndex);
+      } else invertedIndex.set(t, [productIndex]);
+    }
   }
 
   return {
@@ -906,9 +1035,15 @@ function scoreIndexedProduct(
     [parsedBrand, parsedCategory, ...keywords].filter(Boolean).join(" ");
   const reqConstraints = extractMatchConstraints(reqText);
   const productConstraints = indexed.constraints;
-  if (constraintsConflict(reqConstraints, productConstraints)) return null;
-  score += constraintScoreBonus(reqConstraints, productConstraints);
-  score = Math.round(score * constraintScorePenalty(reqConstraints, productConstraints));
+  const headFamily = requirementHeadTypeFamily(reqText);
+  const effectiveReq =
+    headFamily && !reqConstraints.typeFamily
+      ? { ...reqConstraints, typeFamily: headFamily }
+      : reqConstraints;
+  if (constraintsConflict(effectiveReq, productConstraints)) return null;
+  if (headFamily && productConstraints.typeFamily === headFamily) score += 22;
+  score += constraintScoreBonus(effectiveReq, productConstraints);
+  score = Math.round(score * constraintScorePenalty(effectiveReq, productConstraints));
 
   if (isFeatureNoiseCandidate(indexed, keywords.length, matchedTokens, ctx, extraBrands)) {
     score = Math.round(score * 0.2);
@@ -933,20 +1068,30 @@ function retrievalCandidateIndices(
   keywords: string[],
   weights: Map<string, number>
 ): Set<number> | null {
-  const ranked: number[] = [];
   const hitWeight = new Map<number, number>();
-  for (const kw of keywords) {
+  const lookupTokens = expandIndexLookupTokens(keywords);
+  for (const kw of lookupTokens) {
     const w = weights.get(kw) || 0;
-    if (w <= 0) continue;
     const list = ctx.invertedIndex.get(kw);
     if (!list) continue;
     for (const idx of list) {
-      hitWeight.set(idx, (hitWeight.get(idx) || 0) + w);
+      hitWeight.set(idx, (hitWeight.get(idx) || 0) + (w > 0 ? w : WEIGHT_TYPE));
     }
   }
   if (hitWeight.size === 0) return null;
-  for (const [idx, score] of hitWeight) ranked.push(idx);
-  ranked.sort((a, b) => (hitWeight.get(b) || 0) - (hitWeight.get(a) || 0));
+
+  if (hitWeight.size < MIN_PREFILTER_CANDIDATES) {
+    for (const kw of keywords) {
+      if ((weights.get(kw) || 0) < WEIGHT_TYPE) continue;
+      const list = ctx.invertedIndex.get(kw);
+      if (!list) continue;
+      for (const idx of list) hitWeight.set(idx, (hitWeight.get(idx) || 0) + WEIGHT_TYPE);
+    }
+  }
+
+  const ranked = [...hitWeight.keys()].sort(
+    (a, b) => (hitWeight.get(b) || 0) - (hitWeight.get(a) || 0)
+  );
   return new Set(ranked);
 }
 
@@ -996,6 +1141,64 @@ function ensureBrandCandidates(
  * Weighted retrieval over the full catalog (brand / type / IDF).
  * Returns top `limit` candidates for AI re-rank.
  */
+function scoreCatalogPool(
+  ctx: CatalogMatchContext,
+  pool: IndexedProduct[],
+  input: {
+    keywords: string[];
+    parsedBrand?: string | null;
+    parsedCategory?: string | null;
+    constraintText?: string | null;
+  },
+  weights: Map<string, number>,
+  extraBrands: Set<string>,
+  limit: number
+): ProductMatch[] {
+  const scored: ProductMatch[] = [];
+  for (const indexed of pool) {
+    const match = scoreIndexedProduct(
+      indexed,
+      input.keywords,
+      weights,
+      ctx,
+      extraBrands,
+      input.parsedBrand,
+      input.parsedCategory,
+      input.constraintText || undefined
+    );
+    if (match) scored.push(match);
+  }
+  scored.sort((a, b) => b.score - a.score || a.product.name.localeCompare(b.product.name));
+  return ensureBrandCandidates(
+    scored,
+    ctx,
+    [...extraBrands],
+    limit,
+    input.constraintText
+  );
+}
+
+/** Full-catalog retrieval for parity tests against the inverted-index prefilter. */
+export function retrieveCatalogCandidatesFullScan(
+  ctx: CatalogMatchContext,
+  input: {
+    keywords: string[];
+    parsedBrand?: string | null;
+    parsedCategory?: string | null;
+    constraintText?: string | null;
+  },
+  limit = CATALOG_RETRIEVAL_LIMIT
+): ProductMatch[] {
+  const keywords = [...new Set(input.keywords.filter(Boolean))];
+  if (keywords.length === 0) return [];
+  const extraBrands = new Set(tokenize(input.parsedBrand || ""));
+  const weights = new Map<string, number>();
+  for (const kw of keywords) {
+    weights.set(kw, wordWeight(kw, ctx, extraBrands));
+  }
+  return scoreCatalogPool(ctx, ctx.products, input, weights, extraBrands, limit);
+}
+
 export function retrieveCatalogCandidates(
   ctx: CatalogMatchContext,
   input: {
@@ -1021,29 +1224,7 @@ export function retrieveCatalogCandidates(
       ? [...candidateIndices].map((idx) => ctx.products[idx])
       : ctx.products;
 
-  const scored: ProductMatch[] = [];
-  for (const indexed of pool) {
-    const match = scoreIndexedProduct(
-      indexed,
-      keywords,
-      weights,
-      ctx,
-      extraBrands,
-      input.parsedBrand,
-      input.parsedCategory,
-      input.constraintText || undefined
-    );
-    if (match) scored.push(match);
-  }
-
-  scored.sort((a, b) => b.score - a.score || a.product.name.localeCompare(b.product.name));
-  return ensureBrandCandidates(
-    scored,
-    ctx,
-    [...extraBrands],
-    limit,
-    input.constraintText
-  );
+  return scoreCatalogPool(ctx, pool, input, weights, extraBrands, limit);
 }
 
 function scorePoolWithContext(

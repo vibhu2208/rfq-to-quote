@@ -108,8 +108,13 @@ export async function loadActiveCatalogForMatch(): Promise<Product[]> {
   }
 }
 
-/** Shared boot warm — first caller awaits the same in-flight load. */
-export function ensureActiveCatalogWarm(): Promise<void> {
+/** Module-load warm shared by instrumentation and /matches — one in-flight promise. */
+export const catalogWarmReady: Promise<void> = (() => {
+  if (process.env.NEXT_RUNTIME === "edge") return Promise.resolve();
+  return ensureActiveCatalogWarmBody();
+})();
+
+function ensureActiveCatalogWarmBody(): Promise<void> {
   if (cached) return Promise.resolve();
   if (warmPromise) return warmPromise;
   warmPromise = loadActiveCatalogForMatch()
@@ -121,6 +126,11 @@ export function ensureActiveCatalogWarm(): Promise<void> {
       warmPromise = null;
     });
   return warmPromise;
+}
+
+/** Shared boot warm — first caller awaits the same in-flight load. */
+export function ensureActiveCatalogWarm(): Promise<void> {
+  return ensureActiveCatalogWarmBody();
 }
 
 /** Non-blocking warm for cold Render instances / after deploy. */

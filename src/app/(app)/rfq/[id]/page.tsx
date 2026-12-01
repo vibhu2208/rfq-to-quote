@@ -64,7 +64,7 @@ import {
   reconcileSettledLineSelection,
   requirementMatchText,
   restoreVisibleLineSelection,
-  sortMatchesByScore,
+  sortMatchesForWorkspace,
   visibleSuggestions,
   rfqRequirementsMissingFromProductPanel,
 } from "@/lib/rfq-workspace";
@@ -2498,7 +2498,7 @@ export default function RfqDetailPage() {
   // Defer stock map until core RFQ is on screen so balances don't contend
   // with the RFQ / matches / vendors boot path.
   const { inventoryMap, inventoryLoading } = useInventoryMap(
-    !loading && !!rfq && !matchesLoading,
+    !loading && !!rfq && selectionsSettled && workspaceProductIds.length > 0,
     workspaceProductIds
   );
   const inventoryMapRef = useRef(inventoryMap);
@@ -4119,7 +4119,11 @@ export default function RfqDetailPage() {
       seen.add(m.product.id);
       return true;
     });
-    return sortMatchesByScore(all);
+    const requirementText = requirementMatchText(item.requirement);
+    return sortMatchesForWorkspace(all, requirementText, {
+      selectedId: lineSelection[item.lineNumber],
+      stockLookup: catalogStockLookup,
+    });
   }
 
   function pickCatalogProduct(product: PickableProduct) {

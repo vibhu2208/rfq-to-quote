@@ -39,7 +39,7 @@ export function firstWorkspaceAutoBindMatch<T extends WorkspaceMatch>(
   requirementText: string,
   stockLookup?: CatalogStockLookup
 ): T | undefined {
-  return sortMatchesByScore(matches).find(
+  return sortMatchesByScore(matches, stockLookup).find(
     (match) =>
       match.score >= MIN_AUTO_BIND_SCORE &&
       workspaceAutoBindable(match, requirementText, stockLookup)
@@ -86,10 +86,50 @@ export function isHighConfidenceCatalogMatch(
   return workspaceAutoBindable(match, requirementText, stockLookup);
 }
 
-export function sortMatchesByScore<T extends WorkspaceMatch>(matches: T[]): T[] {
-  return [...matches].sort(
-    (a, b) => b.score - a.score || a.product.name.localeCompare(b.product.name)
+export function compareMatchesByScore<T extends WorkspaceMatch>(
+  a: T,
+  b: T,
+  stockLookup?: CatalogStockLookup
+): number {
+  const scoreDiff = b.score - a.score;
+  if (scoreDiff !== 0) return scoreDiff;
+  if (stockLookup) {
+    const aQty = stockLookup(a.product.id);
+    const bQty = stockLookup(b.product.id);
+    const aIn = aQty != null && aQty > 0 ? 1 : 0;
+    const bIn = bQty != null && bQty > 0 ? 1 : 0;
+    if (bIn !== aIn) return bIn - aIn;
+  }
+  return a.product.name.localeCompare(b.product.name);
+}
+
+export function sortMatchesByScore<T extends WorkspaceMatch>(
+  matches: T[],
+  stockLookup?: CatalogStockLookup
+): T[] {
+  return [...matches].sort((a, b) => compareMatchesByScore(a, b, stockLookup));
+}
+
+/** Score order with the bound/auto pick first; ties prefer in-stock rows. */
+export function sortMatchesForWorkspace<T extends WorkspaceMatch>(
+  matches: T[],
+  requirementText: string,
+  options?: {
+    selectedId?: string;
+    stockLookup?: CatalogStockLookup;
+  }
+): T[] {
+  const sorted = sortMatchesByScore(matches, options?.stockLookup);
+  const auto = firstWorkspaceAutoBindMatch(
+    sorted,
+    requirementText,
+    options?.stockLookup
   );
+  const leadId = options?.selectedId ?? auto?.product.id;
+  if (!leadId) return sorted;
+  const idx = sorted.findIndex((match) => match.product.id === leadId);
+  if (idx <= 0) return sorted;
+  return [sorted[idx], ...sorted.filter((_, i) => i !== idx)];
 }
 
 /** Top suggestions in score order, plus the selected product if it would otherwise be hidden. */

@@ -112,7 +112,15 @@ export async function POST(req: NextRequest, { params }: Params) {
       }
     }
 
-    const timings = { rfqMs: 0, matchMs: 0, productsMs: 0, txMs: 0 };
+    const timings = {
+      rfqMs: 0,
+      matchMs: 0,
+      productsMs: 0,
+      quoteNumberMs: 0,
+      totalsMs: 0,
+      txMs: 0,
+      txLinesMs: 0,
+    };
     const t0 = performance.now();
     const quote = syncDraft
       ? await syncDraftQuoteFromRfq(createInput)
@@ -153,7 +161,10 @@ export async function POST(req: NextRequest, { params }: Params) {
         rfq: timings.rfqMs,
         match: timings.matchMs,
         products: timings.productsMs,
+        quoteNum: timings.quoteNumberMs,
+        totals: timings.totalsMs,
         persist: persistMs,
+        lines: timings.txLinesMs,
         total: totalMs,
       },
       { status: syncDraft ? 200 : 201 }
