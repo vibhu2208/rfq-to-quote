@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { fetchRfqMatches, rfqKeys } from "@/lib/rfq/query";
 import { createPortal } from "react-dom";
 import { format } from "date-fns";
 import {
@@ -2453,6 +2455,7 @@ function MarketplaceComparisonGrid({
 export default function RfqDetailPage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
+  const queryClient = useQueryClient();
   const [rfq, setRfq] = useState<RfqDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState("");
@@ -2490,7 +2493,7 @@ export default function RfqDetailPage() {
   // Defer stock map until core RFQ is on screen so balances don't contend
   // with the RFQ / matches / vendors boot path.
   const { inventoryMap, inventoryLoading } = useInventoryMap(
-    !loading && !!rfq,
+    !loading && !!rfq && !matchesLoading,
     workspaceProductIds
   );
   const inventoryMapRef = useRef(inventoryMap);
@@ -2718,7 +2721,12 @@ export default function RfqDetailPage() {
   }, [catalogStockLookup]);
 
   useEffect(() => {
-    if (inventoryLoading || !selectionsHydrated.current || itemMatches.length === 0) {
+    if (
+      inventoryLoading ||
+      !selectionsHydrated.current ||
+      !selectionsSettled ||
+      itemMatches.length === 0
+    ) {
       return;
     }
     const extraIdsByLine = Object.fromEntries(
@@ -2754,6 +2762,7 @@ export default function RfqDetailPage() {
     itemMatches,
     extraMatchesByLine,
     catalogStockLookup,
+    selectionsSettled,
   ]);
 
   const loadMatches = useCallback(async (saved?: ProductSelections | null) => {
@@ -2762,24 +2771,22 @@ export default function RfqDetailPage() {
     setSelectionsSettled(false);
     skipNextSave.current = true;
     try {
-      const res = await fetch(`/api/rfqs/${id}/matches`);
-      const data = await parseApiJson<{
-        keywords?: string[];
-        matches?: ProductMatch[];
-        itemMatches?: RequirementMatch[];
-        requirements?: RfqRequirementItem[];
-        error?: string;
-      }>(res, "Could not match catalog products");
-      if (!res.ok) {
+      await queryClient.invalidateQueries({ queryKey: rfqKeys.matches(id, false) });
+      const data = await queryClient.fetchQuery({
+        queryKey: rfqKeys.matches(id, false),
+        queryFn: ({ signal }) => fetchRfqMatches(id, { signal }),
+        staleTime: 60_000,
+      });
+      if (!data.ok) {
         setError(
           typeof data.error === "string" ? data.error : "Could not match catalog products"
         );
         return;
       }
       setKeywords(data.keywords || []);
-      const list: ProductMatch[] = data.matches || [];
-      const perItem: RequirementMatch[] = data.itemMatches || [];
-      const reqs: RfqRequirementItem[] = data.requirements || [];
+      const list = (data.matches || []) as ProductMatch[];
+      const perItem = (data.itemMatches || []) as RequirementMatch[];
+      const reqs = (data.requirements || []) as RfqRequirementItem[];
       const added = saved?.addedLines
         ? asAddedLines(saved.addedLines)
         : addedLinesRef.current;
@@ -2798,7 +2805,7 @@ export default function RfqDetailPage() {
     } finally {
       setMatchesLoading(false);
     }
-  }, [id, applySavedSelections]);
+  }, [id, applySavedSelections, queryClient]);
 
   const load = useCallback(async (opts?: { soft?: boolean }) => {
     const soft = Boolean(opts?.soft);
@@ -3330,9 +3337,10 @@ export default function RfqDetailPage() {
     setAcceptNotice("");
 
     const rfqPromise = fetch(`/api/rfqs/${id}`, { signal: controller.signal });
-    // Weighted-only first so the Products pane can populate before AI re-rank.
-    const matchesFastPromise = fetch(`/api/rfqs/${id}/matches?skipAi=1`, {
-      signal: controller.signal,
+    const matchesFastPromise = queryClient.fetchQuery({
+      queryKey: rfqKeys.matches(id, true),
+      queryFn: ({ signal }) => fetchRfqMatches(id, { skipAi: true, signal }),
+      staleTime: 60_000,
     });
 
     function applyMatchPayload(
@@ -3345,9 +3353,9 @@ export default function RfqDetailPage() {
       selections: ProductSelections | null | undefined,
       opts?: { hydrateSelections?: boolean }
     ) {
-      const list: ProductMatch[] = matchData.matches || [];
-      const perItem: RequirementMatch[] = matchData.itemMatches || [];
-      const reqs: RfqRequirementItem[] = matchData.requirements || [];
+      const list = (matchData.matches || []) as ProductMatch[];
+      const perItem = (matchData.itemMatches || []) as RequirementMatch[];
+      const reqs = (matchData.requirements || []) as RfqRequirementItem[];
       let added = addedLinesRef.current;
       if (opts?.hydrateSelections !== false) {
         added = asAddedLines(selections?.addedLines);
@@ -3447,21 +3455,23 @@ export default function RfqDetailPage() {
     async function bootMatches(rfqData: RfqDetail) {
       const selections = rfqData.productSelections;
       try {
-        const fastRes = await matchesFastPromise;
+        const fastData = await matchesFastPromise;
         if (cancelled || bootSeq !== loadSeqRef.current) return;
-        const fastData = await parseApiJson<{
-          keywords?: string[];
-          matches?: ProductMatch[];
-          itemMatches?: RequirementMatch[];
-          requirements?: RfqRequirementItem[];
-          error?: string;
-          aiEligible?: boolean;
-        }>(fastRes, "Could not match catalog products");
-        if (cancelled || bootSeq !== loadSeqRef.current) return;
-        if (fastRes.ok) {
-          applyMatchPayload(fastData, selections);
+        if (fastData.ok) {
+          applyMatchPayload(
+            fastData as {
+              keywords?: string[];
+              matches?: ProductMatch[];
+              itemMatches?: RequirementMatch[];
+              requirements?: RfqRequirementItem[];
+            },
+            selections
+          );
           setMatchesLoading(false);
           void bootVendors();
+          if (rfqData.parsedCategory && !rfqData.parseError) {
+            void loadMarketplacePrices();
+          }
           if (!fastData.aiEligible) return;
         } else {
           setError(
@@ -3482,22 +3492,24 @@ export default function RfqDetailPage() {
 
       // Background AI re-rank — upgrades ordering without blocking the pane.
       try {
-        const fullRes = await fetch(`/api/rfqs/${id}/matches`, {
-          signal: controller.signal,
+        const fullData = await queryClient.fetchQuery({
+          queryKey: rfqKeys.matches(id, false),
+          queryFn: ({ signal }) => fetchRfqMatches(id, { signal }),
+          staleTime: 60_000,
         });
         if (cancelled || bootSeq !== loadSeqRef.current) return;
-        const fullData = await parseApiJson<{
-          keywords?: string[];
-          matches?: ProductMatch[];
-          itemMatches?: RequirementMatch[];
-          requirements?: RfqRequirementItem[];
-          error?: string;
-          reranked?: boolean;
-        }>(fullRes, "Could not match catalog products");
-        if (cancelled || bootSeq !== loadSeqRef.current) return;
-        if (fullRes.ok && fullData.reranked) {
+        if (fullData.ok && fullData.reranked) {
           // Keep any selections the user already made on weighted results.
-          applyMatchPayload(fullData, selections, { hydrateSelections: false });
+          applyMatchPayload(
+            fullData as {
+              keywords?: string[];
+              matches?: ProductMatch[];
+              itemMatches?: RequirementMatch[];
+              requirements?: RfqRequirementItem[];
+            },
+            selections,
+            { hydrateSelections: false }
+          );
         }
       } catch (err) {
         if (err instanceof DOMException && err.name === "AbortError") return;
@@ -3549,7 +3561,7 @@ export default function RfqDetailPage() {
       cancelled = true;
       controller.abort();
     };
-  }, [id, applySavedSelections]);
+  }, [id, applySavedSelections, loadMarketplacePrices, queryClient]);
 
   useEffect(() => {
     if (!selectionsHydrated.current || !id) return;
@@ -3622,7 +3634,7 @@ export default function RfqDetailPage() {
       rfq?.parsedCategory &&
       !marketplaceFetched &&
       !marketplaceLoading &&
-      !matchesLoading &&
+      !loading &&
       !rfq.parseError
     ) {
       const timeout = setTimeout(() => void loadMarketplacePrices(), 0);
@@ -3631,7 +3643,7 @@ export default function RfqDetailPage() {
   }, [
     rfq?.parsedCategory,
     rfq?.parseError,
-    matchesLoading,
+    loading,
     marketplaceFetched,
     marketplaceLoading,
     loadMarketplacePrices,
@@ -3686,19 +3698,16 @@ export default function RfqDetailPage() {
       clearRecoreDraftsForRfq(id);
       setBusy("");
       try {
-        const matchRes = await fetch(`/api/rfqs/${id}/matches?skipAi=1`);
-        const matchData = await parseApiJson<{
-          keywords?: string[];
-          matches?: ProductMatch[];
-          itemMatches?: RequirementMatch[];
-          requirements?: RfqRequirementItem[];
-          error?: string;
-          aiEligible?: boolean;
-        }>(matchRes, "Could not match catalog products");
-        if (matchRes.ok) {
-          const list: ProductMatch[] = matchData.matches || [];
-          const perItem: RequirementMatch[] = matchData.itemMatches || [];
-          const reqs: RfqRequirementItem[] = matchData.requirements || [];
+        await queryClient.invalidateQueries({ queryKey: rfqKeys.matches(id, true) });
+        const matchData = await queryClient.fetchQuery({
+          queryKey: rfqKeys.matches(id, true),
+          queryFn: ({ signal }) => fetchRfqMatches(id, { skipAi: true, signal }),
+          staleTime: 60_000,
+        });
+        if (matchData.ok) {
+          const list = (matchData.matches || []) as ProductMatch[];
+          const perItem = (matchData.itemMatches || []) as RequirementMatch[];
+          const reqs = (matchData.requirements || []) as RfqRequirementItem[];
           const added = nextSelections?.addedLines
             ? asAddedLines(nextSelections.addedLines)
             : addedLinesRef.current;
@@ -3715,17 +3724,21 @@ export default function RfqDetailPage() {
         } else if (typeof matchData.error === "string") {
           setError(matchData.error);
         }
-        if (matchRes.ok && matchData.aiEligible) {
-          void fetch(`/api/rfqs/${id}/matches`)
-            .then((fullRes) => fullRes.json())
-            .then((fullData: { reranked?: boolean; itemMatches?: RequirementMatch[]; requirements?: RfqRequirementItem[]; matches?: ProductMatch[]; keywords?: string[] }) => {
-              if (!fullData?.reranked) return;
-              const perItem = fullData.itemMatches || [];
-              const reqs = fullData.requirements || [];
+        if (matchData.ok && matchData.aiEligible) {
+          void queryClient
+            .fetchQuery({
+              queryKey: rfqKeys.matches(id, false),
+              queryFn: ({ signal }) => fetchRfqMatches(id, { signal }),
+              staleTime: 60_000,
+            })
+            .then((fullData) => {
+              if (!fullData.ok || !fullData.reranked) return;
+              const perItem = (fullData.itemMatches || []) as RequirementMatch[];
+              const reqs = (fullData.requirements || []) as RfqRequirementItem[];
               const added = addedLinesRef.current;
               const merged = mergeAddedRequirementLines(perItem, reqs, added);
               setKeywords(fullData.keywords || []);
-              setMatches(fullData.matches || []);
+              setMatches((fullData.matches || []) as ProductMatch[]);
               setItemMatches(merged.items);
               setRequirements(merged.requirements);
             })
@@ -3897,9 +3910,9 @@ export default function RfqDetailPage() {
         return;
       }
       router.push(`/quotes/${data.id}`);
+      setBusy("");
     } catch (err) {
       setError(userFacingFetchError(err, "Could not create quote"));
-    } finally {
       setBusy("");
     }
   }
@@ -4487,17 +4500,12 @@ export default function RfqDetailPage() {
   );
   const showCoverageWarning =
     uncoveredRequirements.length > 0 || missingFromProductsPanel.length > 0;
-  const quoteCreateReady =
-    !matchesLoading &&
-    selectionsSettled &&
-    (itemMatches.length === 0 || !inventoryLoading);
+  const quoteCreateReady = !matchesLoading && selectionsSettled;
   const quoteCreateBlockedReason = matchesLoading
     ? "Loading matches…"
     : !selectionsSettled
       ? "Loading selections…"
-      : itemMatches.length > 0 && inventoryLoading
-        ? "Loading stock…"
-        : "";
+      : "";
 
   return (
     <div className="w-full space-y-4">
