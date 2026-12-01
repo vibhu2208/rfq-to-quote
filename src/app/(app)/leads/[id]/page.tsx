@@ -245,32 +245,6 @@ export default function LeadDetailPage() {
     body: Record<string, unknown>
   ) {
     setFollowBusy(followUpId);
-    if (body.action === "complete") {
-      setLead((prev) => {
-        if (!prev) return prev;
-        const target = prev.followUps.find((f) => f.id === followUpId);
-        return {
-          ...prev,
-          followUps: prev.followUps.map((f) =>
-            f.id === followUpId ? { ...f, status: "DONE" } : f
-          ),
-          activities: [
-            {
-              id: `optimistic-${followUpId}`,
-              type: "FOLLOW_UP_COMPLETED",
-              title: followUpCompletedTimelineTitle(
-                target?.type || "CALL",
-                target?.title
-              ),
-              body: target?.notes || "",
-              createdAt: new Date().toISOString(),
-              actor: prev.assignedTo,
-            },
-            ...prev.activities,
-          ],
-        };
-      });
-    }
     try {
       const res = await fetch(`/api/leads/${id}/follow-ups`, {
         method: "PATCH",
@@ -279,9 +253,10 @@ export default function LeadDetailPage() {
       });
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
-        window.alert(
-          typeof data.error === "string" ? data.error : "Could not update follow-up"
-        );
+        const message =
+          typeof data.error === "string" ? data.error : "Could not update follow-up";
+        toast(message, "error");
+        await load({ silent: true });
         return;
       }
       setRescheduleFor(null);

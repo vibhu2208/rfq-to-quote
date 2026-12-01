@@ -1,3 +1,9 @@
+import type { Prisma } from "@prisma/client";
+import {
+  vendorHasCategoryMappingWhere,
+  vendorHasMeaningfulPocWhere,
+} from "@/lib/vendor-meaningful-contact";
+
 export type VendorDirectoryFilterInput = {
   mapped?: string | null;
   poc?: string | null;
@@ -6,11 +12,11 @@ export type VendorDirectoryFilterInput = {
 /** Extra Prisma where clauses for the By vendor directory. Unknown values are ignored. */
 export function vendorDirectoryFilters(
   input: VendorDirectoryFilterInput
-): Array<Record<string, unknown>> {
-  const filters: Array<Record<string, unknown>> = [];
-  if (input.mapped === "yes") filters.push({ categories: { some: {} } });
-  if (input.mapped === "no") filters.push({ categories: { none: {} } });
-  if (input.poc === "yes") filters.push({ contacts: { some: {} } });
-  if (input.poc === "no") filters.push({ contacts: { none: {} } });
+): Prisma.VendorWhereInput[] {
+  const filters: Prisma.VendorWhereInput[] = [];
+  if (input.mapped === "yes") filters.push(vendorHasCategoryMappingWhere());
+  if (input.mapped === "no") filters.push({ NOT: vendorHasCategoryMappingWhere() });
+  if (input.poc === "yes") filters.push(vendorHasMeaningfulPocWhere());
+  if (input.poc === "no") filters.push({ NOT: vendorHasMeaningfulPocWhere() });
   return filters;
 }

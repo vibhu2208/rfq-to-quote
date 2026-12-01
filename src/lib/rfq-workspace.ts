@@ -27,9 +27,23 @@ function workspaceAutoBindable(
   if (catalogBindingLooksMismatched(requirementText, productText)) return false;
   if (stockLookup) {
     const onHand = stockLookup(match.product.id);
-    if (onHand != null && onHand <= 0) return false;
+    // Unknown stock (inventory still loading) must not auto-pick OOS catalog rows.
+    if (onHand == null || onHand <= 0) return false;
   }
   return true;
+}
+
+/** First score-ordered match eligible for automatic binding (in-stock when lookup provided). */
+export function firstWorkspaceAutoBindMatch<T extends WorkspaceMatch>(
+  matches: T[],
+  requirementText: string,
+  stockLookup?: CatalogStockLookup
+): T | undefined {
+  return sortMatchesByScore(matches).find(
+    (match) =>
+      match.score >= MIN_AUTO_BIND_SCORE &&
+      workspaceAutoBindable(match, requirementText, stockLookup)
+  );
 }
 
 function bindable(match: WorkspaceMatch) {
@@ -151,10 +165,10 @@ export function reconcileSettledLineSelection<T extends WorkspaceMatch>(input: {
     }
 
     if (!touched.has(item.lineNumber)) {
-      const top = sortMatchesByScore(item.matches).find(
-        (match) =>
-          match.score >= MIN_AUTO_BIND_SCORE &&
-          workspaceAutoBindable(match, item.requirementText, input.stockLookup)
+      const top = firstWorkspaceAutoBindMatch(
+        item.matches,
+        item.requirementText,
+        input.stockLookup
       );
       if (top) {
         lineSelection[item.lineNumber] = top.product.id;
@@ -189,6 +203,17 @@ export function restoreVisibleLineSelection<T extends WorkspaceMatch>(input: {
       extraIds.has(selected) ||
       item.matches.some((match) => match.product.id === selected);
     if (selected && visible) {
+      if (!extraIds.has(selected)) {
+        const match = item.matches.find((row) => row.product.id === selected);
+        if (
+          match &&
+          input.stockLookup &&
+          !workspaceAutoBindable(match, item.requirementText, input.stockLookup)
+        ) {
+          dropped.push(item.lineNumber);
+          continue;
+        }
+      }
       lineSelection[item.lineNumber] = selected;
     } else if (selected) {
       dropped.push(item.lineNumber);
@@ -201,10 +226,10 @@ export function restoreVisibleLineSelection<T extends WorkspaceMatch>(input: {
   for (const item of input.items) {
     if (lineSelection[item.lineNumber]) continue;
     if (!input.autoWhenEmpty && !dropped.includes(item.lineNumber)) continue;
-    const top = sortMatchesByScore(item.matches).find(
-      (match) =>
-        match.score >= MIN_AUTO_BIND_SCORE &&
-        workspaceAutoBindable(match, item.requirementText, input.stockLookup)
+    const top = firstWorkspaceAutoBindMatch(
+      item.matches,
+      item.requirementText,
+      input.stockLookup
     );
     if (top) {
       lineSelection[item.lineNumber] = top.product.id;

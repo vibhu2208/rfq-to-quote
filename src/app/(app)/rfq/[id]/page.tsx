@@ -2470,7 +2470,7 @@ export default function RfqDetailPage() {
   const [extraMatchesByLine, setExtraMatchesByLine] = useState<Record<number, ProductMatch[]>>({});
   // Defer stock map until core RFQ is on screen so balances don't contend
   // with the RFQ / matches / vendors boot path.
-  const { inventoryMap } = useInventoryMap(!loading && !!rfq);
+  const { inventoryMap, inventoryLoading } = useInventoryMap(!loading && !!rfq);
   const inventoryMapRef = useRef(inventoryMap);
   inventoryMapRef.current = inventoryMap;
   const [vendorMatches, setVendorMatches] = useState<VendorMatch[]>([]);
@@ -2694,6 +2694,45 @@ export default function RfqDetailPage() {
       )
     );
   }, [catalogStockLookup]);
+
+  useEffect(() => {
+    if (inventoryLoading || !selectionsHydrated.current || itemMatches.length === 0) {
+      return;
+    }
+    const extraIdsByLine = Object.fromEntries(
+      Object.entries(extraMatchesByLine).map(([key, rows]) => [
+        Number(key),
+        rows.map((row) => row.product.id),
+      ])
+    );
+    const items = itemMatches.map((item) => ({
+      lineNumber: item.lineNumber,
+      requirementText: requirementMatchText(item.requirement),
+      matches: [...(extraMatchesByLine[item.lineNumber] || []), ...item.matches],
+    }));
+    const next = restoreVisibleLineSelection({
+      saved: lineSelectionRef.current,
+      items,
+      extraIdsByLine,
+      autoWhenEmpty: true,
+      stockLookup: catalogStockLookup,
+    });
+    const same =
+      Object.keys(next).length === Object.keys(lineSelectionRef.current).length &&
+      Object.entries(next).every(
+        ([line, pid]) => lineSelectionRef.current[Number(line)] === pid
+      );
+    if (same) return;
+    skipNextSave.current = true;
+    setLineSelection(next);
+    setSelected(new Set(Object.values(next)));
+  }, [
+    inventoryLoading,
+    inventoryMap,
+    itemMatches,
+    extraMatchesByLine,
+    catalogStockLookup,
+  ]);
 
   const loadMatches = useCallback(async (saved?: ProductSelections | null) => {
     setMatchesLoading(true);

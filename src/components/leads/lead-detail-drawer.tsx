@@ -644,41 +644,30 @@ export function LeadDetailDrawer({
       return;
     }
     setFollowBusy(followUpId);
-    setLead((prev) =>
-      prev
-        ? {
-            ...prev,
-            followUps: prev.followUps.map((f) =>
-              f.id === followUpId ? { ...f, status: "DONE" } : f
-            ),
-            activities: [
-              {
-                id: `optimistic-complete-${followUpId}`,
-                type: "FOLLOW_UP_COMPLETED",
-                title: followUpCompletedTimelineTitle(target.type, target.title),
-                body: target.notes || "",
-                createdAt: new Date().toISOString(),
-              },
-              ...prev.activities,
-            ],
-          }
-        : prev
-    );
-    toast("Follow-up marked complete");
     try {
       const res = await fetch(`/api/leads/${leadId}/follow-ups`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ followUpId, action: "complete" }),
       });
+      const data = (await res.json().catch(() => ({}))) as {
+        error?: string;
+        id?: string;
+        status?: string;
+      };
       if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
-        window.alert(
-          typeof data.error === "string" ? data.error : "Could not complete follow-up"
+        toast(
+          typeof data.error === "string" ? data.error : "Could not complete follow-up",
+          "error"
         );
-        void refetch();
+        await refetch();
         return;
       }
+      toast("Follow-up marked complete");
+      await refetch();
+    } catch {
+      toast("Could not complete follow-up", "error");
+      await refetch();
     } finally {
       setFollowBusy(null);
     }

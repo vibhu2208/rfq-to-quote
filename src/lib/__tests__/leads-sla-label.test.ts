@@ -52,6 +52,18 @@ describe("slaLabel", () => {
     ).toBe("On track");
   });
 
+  it("hides Overdue on closed-won leads", () => {
+    const past = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+    expect(
+      slaLabel(
+        row({
+          slaDueAt: past,
+          leadStage: "CLOSED_WON",
+        })
+      )
+    ).toBe("—");
+  });
+
   it("shows Overdue only after the deadline passes", () => {
     const past = new Date(Date.now() - 60 * 1000).toISOString();
     expect(slaLabel(row({ slaDueAt: past }))).toBe("Overdue");
