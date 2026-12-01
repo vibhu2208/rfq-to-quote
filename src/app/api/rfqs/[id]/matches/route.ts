@@ -1,8 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireSession } from "@/lib/api";
-import { matchRfqCatalogHybrid } from "@/lib/hybrid-catalog-match";
-import { loadActiveCatalogForMatch } from "@/lib/active-catalog";
+import { getWorkspaceCatalogMatch } from "@/lib/rfq-workspace-match-cache";
 import { withServerTiming } from "@/lib/server-timing";
 
 type Params = { params: Promise<{ id: string }> };
@@ -19,31 +18,20 @@ export async function GET(req: NextRequest, { params }: Params) {
   const { id } = await params;
   const skipAi = req.nextUrl.searchParams.get("skipAi") === "1";
 
-  const parallelStart = performance.now();
-  const [rfq, products] = await Promise.all([
-    prisma.rfq.findUnique({ where: { id } }),
-    loadActiveCatalogForMatch(),
-  ]);
-  const rfqMs = performance.now() - parallelStart;
-  const catalogMs = rfqMs;
+  const rfqStart = performance.now();
+  const rfq = await prisma.rfq.findUnique({ where: { id } });
+  const rfqMs = performance.now() - rfqStart;
 
   if (!rfq) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
-  const input = {
-    parsedCategory: rfq.parsedCategory,
-    parsedSpecs: rfq.parsedSpecs,
-    subject: rfq.subject,
-    rawText: rfq.rawText,
-  };
-
   const matchStart = performance.now();
   const { keywords, requirements, itemMatches, matches, reranked, aiEligible } =
-    await matchRfqCatalogHybrid(products, input, { skipAi });
+    await getWorkspaceCatalogMatch(id, rfq, { skipAi });
   const matchMs = performance.now() - matchStart;
   const totalMs = performance.now() - t0;
 
   console.info(
-    `[rfq-matches] rfq=${id} skipAi=${skipAi} rfq=${rfqMs.toFixed(0)}ms catalog=${catalogMs.toFixed(0)}ms match=${matchMs.toFixed(0)}ms total=${totalMs.toFixed(0)}ms`
+    `[rfq-matches] rfq=${id} skipAi=${skipAi} rfq=${rfqMs.toFixed(0)}ms match=${matchMs.toFixed(0)}ms total=${totalMs.toFixed(0)}ms`
   );
 
   return withServerTiming(
@@ -56,6 +44,6 @@ export async function GET(req: NextRequest, { params }: Params) {
       reranked,
       aiEligible,
     },
-    { rfq: rfqMs, catalog: catalogMs, match: matchMs, total: totalMs }
+    { rfq: rfqMs, match: matchMs, total: totalMs, cached: matchMs < 5 ? 1 : 0 }
   );
 }

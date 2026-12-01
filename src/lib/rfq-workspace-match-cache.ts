@@ -1,0 +1,180 @@
+import type { Rfq } from "@prisma/client";
+import { activeCatalogFingerprint, loadActiveCatalogForMatch } from "@/lib/active-catalog";
+import {
+  finalizeCatalogMatchPhase,
+  matchRfqCatalogHybrid,
+  retrieveCatalogMatchPhase,
+  type CatalogRetrievalPhase,
+  type HybridCatalogMatchInput,
+  type HybridCatalogMatchResult,
+} from "@/lib/hybrid-catalog-match";
+
+const TTL_MS = 90_000;
+
+type CatalogEntry = {
+  rfqUpdatedAt: string;
+  catalogFingerprint: string;
+  expiresAt: number;
+  retrieval?: CatalogRetrievalPhase;
+  weighted?: HybridCatalogMatchResult;
+  full?: HybridCatalogMatchResult;
+};
+
+const catalogByRfq = new Map<string, CatalogEntry>();
+
+type VendorEntry = {
+  rfqUpdatedAt: string;
+  expiresAt: number;
+  result: unknown;
+};
+
+const vendorByRfq = new Map<string, VendorEntry>();
+
+function rfqStamp(rfq: Pick<Rfq, "updatedAt">): string {
+  return rfq.updatedAt.toISOString();
+}
+
+function catalogKey(
+  rfqId: string,
+  rfqUpdatedAt: string,
+  catalogFingerprint: string
+): string {
+  return `${rfqId}\0${rfqUpdatedAt}\0${catalogFingerprint}`;
+}
+
+function getCatalogEntry(
+  rfqId: string,
+  rfqUpdatedAt: string,
+  catalogFingerprint: string
+): CatalogEntry {
+  const now = Date.now();
+  const key = catalogKey(rfqId, rfqUpdatedAt, catalogFingerprint);
+  let entry = catalogByRfq.get(key);
+  if (!entry || entry.expiresAt < now) {
+    entry = {
+      rfqUpdatedAt,
+      catalogFingerprint,
+      expiresAt: now + TTL_MS,
+    };
+    catalogByRfq.set(key, entry);
+    for (const [k, v] of catalogByRfq) {
+      if (v.expiresAt < now) catalogByRfq.delete(k);
+    }
+  }
+  return entry;
+}
+
+/** Shared weighted + AI catalog match for RFQ workspace endpoints. */
+export async function getWorkspaceCatalogMatch(
+  rfqId: string,
+  rfq: Pick<
+    Rfq,
+    | "updatedAt"
+    | "parsedCategory"
+    | "parsedSpecs"
+    | "subject"
+    | "rawText"
+  >,
+  options: { skipAi: boolean }
+): Promise<HybridCatalogMatchResult> {
+  const products = await loadActiveCatalogForMatch();
+  const catalogFingerprint = activeCatalogFingerprint();
+  const updatedAt = rfqStamp(rfq);
+  const entry = getCatalogEntry(rfqId, updatedAt, catalogFingerprint);
+
+  const input: HybridCatalogMatchInput = {
+    parsedCategory: rfq.parsedCategory,
+    parsedSpecs: rfq.parsedSpecs,
+    subject: rfq.subject,
+    rawText: rfq.rawText,
+  };
+
+  if (!entry.retrieval) {
+    entry.retrieval = retrieveCatalogMatchPhase(products, input);
+  }
+
+  if (options.skipAi) {
+    if (!entry.weighted) {
+      entry.weighted = await finalizeCatalogMatchPhase(
+        products,
+        input,
+        entry.retrieval,
+        { skipAi: true }
+      );
+    }
+    return entry.weighted;
+  }
+
+  if (!entry.full) {
+    entry.full = await finalizeCatalogMatchPhase(products, input, entry.retrieval, {
+      skipAi: false,
+    });
+  }
+  return entry.full;
+}
+
+/** Invalidate cached matches after RFQ parse / spec edits. */
+export function invalidateWorkspaceMatchCache(rfqId: string): void {
+  for (const key of catalogByRfq.keys()) {
+    if (key.startsWith(`${rfqId}\0`)) catalogByRfq.delete(key);
+  }
+  vendorByRfq.delete(rfqId);
+}
+
+export function getWorkspaceVendorMatch<T>(rfqId: string, rfqUpdatedAt: Date): T | null {
+  const entry = vendorByRfq.get(rfqId);
+  if (!entry || entry.expiresAt < Date.now()) {
+    vendorByRfq.delete(rfqId);
+    return null;
+  }
+  if (entry.rfqUpdatedAt !== rfqUpdatedAt.toISOString()) return null;
+  return entry.result as T;
+}
+
+export function setWorkspaceVendorMatch<T>(
+  rfqId: string,
+  rfqUpdatedAt: Date,
+  result: T
+): void {
+  vendorByRfq.set(rfqId, {
+    rfqUpdatedAt: rfqUpdatedAt.toISOString(),
+    expiresAt: Date.now() + TTL_MS,
+    result,
+  });
+}
+
+/** For convert-quote / marketplace when skipAi weighted is enough. */
+export async function getWorkspaceCatalogMatchSkipAi(
+  rfqId: string,
+  rfq: Pick<
+    Rfq,
+    | "updatedAt"
+    | "parsedCategory"
+    | "parsedSpecs"
+    | "subject"
+    | "rawText"
+  >
+): Promise<HybridCatalogMatchResult> {
+  return getWorkspaceCatalogMatch(rfqId, rfq, { skipAi: true });
+}
+
+/** Bypass cache (tests) — full hybrid in one shot. */
+export async function uncachedCatalogMatch(
+  rfq: Pick<
+    Rfq,
+    | "parsedCategory"
+    | "parsedSpecs"
+    | "subject"
+    | "rawText"
+  >,
+  options?: { skipAi?: boolean }
+): Promise<HybridCatalogMatchResult> {
+  const products = await loadActiveCatalogForMatch();
+  const input: HybridCatalogMatchInput = {
+    parsedCategory: rfq.parsedCategory,
+    parsedSpecs: rfq.parsedSpecs,
+    subject: rfq.subject,
+    rawText: rfq.rawText,
+  };
+  return matchRfqCatalogHybrid(products, input, options);
+}

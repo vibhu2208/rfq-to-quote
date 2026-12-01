@@ -30,6 +30,7 @@ import {
 import {
   isOptimisticFollowUpId,
   nextOpenFollowUpDueAt,
+  openFollowUps,
 } from "@/lib/leads/follow-up-optimistic";
 import { useToast } from "@/components/app-toast";
 import { leadsKeys } from "@/lib/leads/query";
@@ -700,16 +701,17 @@ export function LeadDetailDrawer({
       return;
     }
     setFollowBusy(followUpId);
+    let optimisticNextFollowUpAt: string | null = null;
     setLead((prev) => {
       if (!prev) return prev;
       const followUps = prev.followUps.map((f) =>
         f.id === followUpId ? { ...f, status: "DONE" as const } : f
       );
-      const nextFollowUpAt = nextOpenFollowUpDueAt(followUps);
+      optimisticNextFollowUpAt = nextOpenFollowUpDueAt(followUps);
       return {
         ...prev,
         followUps,
-        nextFollowUpAt,
+        nextFollowUpAt: optimisticNextFollowUpAt,
         activities: [
           {
             id: `optimistic-complete-${followUpId}`,
@@ -722,15 +724,7 @@ export function LeadDetailDrawer({
         ],
       };
     });
-    const nextAt = nextOpenFollowUpDueAt(
-      (lead?.followUps || [])
-        .map((f) =>
-          f.id === followUpId
-            ? { ...f, status: "DONE" }
-            : f
-        )
-    );
-    onChanged?.({ nextFollowUpAt: nextAt });
+    onChanged?.({ nextFollowUpAt: optimisticNextFollowUpAt });
     try {
       const res = await fetch(`/api/leads/${leadId}/follow-ups`, {
         method: "PATCH",
@@ -773,7 +767,7 @@ export function LeadDetailDrawer({
 
   const latestQuote = lead?.quotes[0] || null;
   const resumeQuote = lead ? continueQuoteTarget(lead.quotes) : null;
-  const nextFollowUp = lead?.followUps[0] || null;
+  const nextFollowUp = lead ? openFollowUps(lead.followUps)[0] ?? null : null;
   const rfqItems = lead
     ? extractRfqItems(lead.parsedSpecs, lead.rawText)
     : [];

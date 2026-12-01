@@ -3,8 +3,7 @@ import { nextQuoteNumber, decimalToNumber } from "@/lib/quotes";
 import { catalogSellPrice, resolveQuoteUnitPrice } from "@/lib/product-price";
 import { extractRfqItems } from "@/lib/rfq-items";
 import { matchProductsToRfqItems } from "@/lib/product-match";
-import { matchRfqCatalogHybrid } from "@/lib/hybrid-catalog-match";
-import { loadActiveCatalogForMatch } from "@/lib/active-catalog";
+import { getWorkspaceCatalogMatchSkipAi } from "@/lib/rfq-workspace-match-cache";
 import { loadCatalogStockByProductIds } from "@/lib/inventory-stock-lookup";
 import { firstWorkspaceAutoBindMatch } from "@/lib/rfq-workspace";
 import {
@@ -266,7 +265,16 @@ export async function createQuoteFromRfq(input: CreateQuoteFromRfqInput) {
 
   let lineRequests: QuoteFromRfqLine[] =
     explicitLines.length > 0
-      ? explicitLines
+      ? explicitLines.map((line) => ({
+          productId: line.productId,
+          rfqLineId: line.rfqLineId,
+          qty: line.qty,
+          unitPrice: line.unitPrice,
+          costPrice: line.costPrice,
+          costVendorName: line.costVendorName,
+          aliasName: line.aliasName,
+          unit: line.unit,
+        }))
       : productIds.map((pid) => ({
           productId: pid,
           qty: quantities[pid] ?? defaultQty,
@@ -276,6 +284,26 @@ export async function createQuoteFromRfq(input: CreateQuoteFromRfqInput) {
   // sell prices (last → offer → MRP → base) land on the draft quote.
   if (lineRequests.length === 0) {
     lineRequests = await autoMatchQuoteLines(input.rfqId);
+  } else if (
+    explicitLines.length > 0 &&
+    productIds.length === 0 &&
+    explicitLines.every((line) => !line.productId)
+  ) {
+    const auto = await autoMatchQuoteLines(input.rfqId);
+    const boundByLine = new Map(
+      auto
+        .filter((line) => line.rfqLineId != null && line.productId)
+        .map((line) => [line.rfqLineId as number, line])
+    );
+    lineRequests = lineRequests.map((line) => {
+      if (line.productId || line.rfqLineId == null) return line;
+      const bound = boundByLine.get(line.rfqLineId);
+      if (!bound?.productId) return line;
+      return {
+        ...line,
+        productId: bound.productId,
+      };
+    });
   }
 
   if (canMergeDraft) {
@@ -745,17 +773,10 @@ export async function autoMatchQuoteLines(rfqId: string): Promise<QuoteFromRfqLi
   const rfq = await prisma.rfq.findUnique({ where: { id: rfqId } });
   if (!rfq) return [];
 
-  const products = await loadActiveCatalogForMatch();
-  const input = {
-    parsedCategory: rfq.parsedCategory,
-    parsedSpecs: rfq.parsedSpecs,
-    subject: rfq.subject,
-    rawText: rfq.rawText,
-  };
-
-  const { itemMatches, matches: overall } = await matchRfqCatalogHybrid(products, input, {
-    skipAi: true,
-  });
+  const { itemMatches, matches: overall } = await getWorkspaceCatalogMatchSkipAi(
+    rfqId,
+    rfq
+  );
   const stockIds = itemMatches.flatMap((item) =>
     item.matches.slice(0, 12).map((match) => match.product.id)
   );
