@@ -9,6 +9,8 @@ import {
 } from "@/lib/sync-vendors-from-parties";
 import type { Prisma } from "@prisma/client";
 import { vendorDirectoryFilters } from "@/lib/vendor-directory-filters";
+import { vendorDirectoryWhereClause } from "@/lib/vendor-ledger-head";
+import { reclassifyVendorLedgerHeads } from "@/lib/reclassify-vendor-ledger-heads";
 
 const MAX_PAGE_SIZE = 100;
 const DEFAULT_PAGE_SIZE = 50;
@@ -28,6 +30,7 @@ function vendorSearchWhere(
   const extra = vendorDirectoryFilters({ mapped, poc }) as Prisma.VendorWhereInput[];
   return {
     AND: [
+      vendorDirectoryWhereClause(),
       active === "true"
         ? { active: true }
         : active === "false"
@@ -228,8 +231,9 @@ export async function GET(request: NextRequest) {
   if (sync === "true" || sync === "1") {
     await deleteDummyVendors();
     const result = await syncVendorsFromIsVendorParties();
+    const ledger = await reclassifyVendorLedgerHeads();
     if (request.nextUrl.searchParams.get("syncOnly") === "1") {
-      return NextResponse.json(result);
+      return NextResponse.json({ ...result, ledger });
     }
   }
 

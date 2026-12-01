@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Plus, RefreshCw, Search, X } from "lucide-react";
 import { MasterDetailDialog } from "@/components/master-detail-dialog";
 import { ClientOnboardDialog } from "@/components/client-onboard-dialog";
@@ -10,6 +11,12 @@ import {
 } from "@/components/client-contacts-editor";
 import { ClientGstLookupDialog } from "@/components/client-gst-lookup-dialog";
 import { ClientRelatedWork } from "@/components/client-related-work";
+import {
+  clientsListUrlPath,
+  parseClientsPageParam,
+  shouldResetClientsPageOnSearch,
+} from "@/lib/clients-list-url";
+import { partyClientDisplay } from "@/lib/party-display-name";
 
 type BillingAddress = {
   id?: string;
@@ -28,6 +35,7 @@ type Client = {
   legalName: string;
   tradeName: string | null;
   gstin: string | null;
+  gstinLegalName?: string | null;
   pan?: string | null;
   email: string | null;
   phone: string | null;
@@ -77,13 +85,21 @@ const fieldClass =
   "h-9 shrink-0 rounded-full border-0 bg-dark-secondary/[0.05] px-3 text-[13px] text-dark-primary outline-none placeholder:text-mid-green/65 focus:bg-white focus:ring-1 focus:ring-mid-green/30";
 
 export default function ClientsPage() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
   const [clients, setClients] = useState<Client[]>([]);
-  const [q, setQ] = useState("");
-  const [type, setType] = useState("");
-  const [gst, setGst] = useState("");
-  const [vendor, setVendor] = useState("");
+  const [q, setQ] = useState(() => searchParams.get("q") || "");
+  const [debouncedQ, setDebouncedQ] = useState(() =>
+    (searchParams.get("q") || "").trim()
+  );
+  const [type, setType] = useState(() => searchParams.get("type") || "");
+  const [gst, setGst] = useState(() => searchParams.get("gst") || "");
+  const [vendor, setVendor] = useState(() => searchParams.get("vendor") || "");
   const [types, setTypes] = useState<string[]>([]);
-  const [page, setPage] = useState(1);
+  const pageFromUrl = useMemo(
+    () => parseClientsPageParam(searchParams.get("page")),
+    [searchParams]
+  );
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [modalOpen, setModalOpen] = useState(false);
@@ -92,14 +108,48 @@ export default function ClientsPage() {
   const [detailLoading, setDetailLoading] = useState(false);
   const [gstLookup, setGstLookup] = useState<Client | null>(null);
 
+  const debouncedQRef = useRef(debouncedQ);
+  useEffect(() => {
+    debouncedQRef.current = debouncedQ;
+  }, [debouncedQ]);
+
+  useEffect(() => {
+    const timeout = setTimeout(() => {
+      const next = q.trim();
+      const previous = debouncedQRef.current;
+      setDebouncedQ(next);
+      debouncedQRef.current = next;
+      if (shouldResetClientsPageOnSearch(previous, next)) {
+        const params = new URLSearchParams(searchParams.toString());
+        if (next) params.set("q", next);
+        else params.delete("q");
+        params.delete("page");
+        router.replace(clientsListUrlPath(params));
+      }
+    }, 250);
+    return () => clearTimeout(timeout);
+  }, [q, router, searchParams]);
+
+  const replaceListUrl = useCallback(
+    (patch: Record<string, string | null | undefined>) => {
+      const params = new URLSearchParams(searchParams.toString());
+      for (const [key, value] of Object.entries(patch)) {
+        if (value == null || value === "") params.delete(key);
+        else params.set(key, value);
+      }
+      router.replace(clientsListUrlPath(params));
+    },
+    [router, searchParams]
+  );
+
   const load = useCallback(async () => {
     setLoading(true);
     const params = new URLSearchParams({
       active: "true",
-      page: String(page),
+      page: String(pageFromUrl),
       pageSize: String(PAGE_SIZE),
     });
-    if (q) params.set("q", q);
+    if (debouncedQ) params.set("q", debouncedQ);
     if (type) params.set("type", type);
     if (gst) params.set("gst", gst);
     if (vendor) params.set("vendor", vendor);
@@ -114,12 +164,11 @@ export default function ClientsPage() {
       if (Array.isArray(data.types)) setTypes(data.types);
     }
     setLoading(false);
-  }, [q, page, type, gst, vendor]);
+  }, [debouncedQ, pageFromUrl, type, gst, vendor]);
 
   useEffect(() => {
-    const t = setTimeout(load, q ? 250 : 0);
-    return () => clearTimeout(t);
-  }, [load, q]);
+    void load();
+  }, [load]);
 
   async function openDetail(client: Client) {
     setDetail(client);
@@ -139,9 +188,14 @@ export default function ClientsPage() {
   }
 
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
-  const from = total === 0 ? 0 : (page - 1) * PAGE_SIZE + 1;
-  const to = Math.min(page * PAGE_SIZE, total);
-  const filtered = Boolean(q || type || gst || vendor);
+  const from = total === 0 ? 0 : (pageFromUrl - 1) * PAGE_SIZE + 1;
+  const to = Math.min(pageFromUrl * PAGE_SIZE, total);
+  const filtered = Boolean(debouncedQ || type || gst || vendor);
+
+  function goPage(next: number) {
+    const clamped = Math.max(1, Math.min(next, totalPages));
+    replaceListUrl({ page: clamped <= 1 ? null : String(clamped) });
+  }
 
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden rounded-xl bg-white/80 shadow-[0_4px_16px_rgba(11,43,38,0.06)]">
@@ -167,10 +221,7 @@ export default function ClientsPage() {
               type="search"
               value={q}
               autoComplete="off"
-              onChange={(e) => {
-                setQ(e.target.value);
-                setPage(1);
-              }}
+              onChange={(e) => setQ(e.target.value)}
               placeholder="Search name, GSTIN, client ID, type…"
               aria-label="Search clients"
               className="h-9 w-full rounded-full border-0 bg-dark-secondary/[0.05] pl-9 pr-3 text-sm outline-none placeholder:text-mid-green/60 focus:bg-white focus:ring-1 focus:ring-mid-green/30"
@@ -181,7 +232,7 @@ export default function ClientsPage() {
             value={type}
             onChange={(e) => {
               setType(e.target.value);
-              setPage(1);
+              replaceListUrl({ type: e.target.value || null, page: null });
             }}
             aria-label="Client type"
             className={`${fieldClass} max-w-[11rem]`}
@@ -198,7 +249,7 @@ export default function ClientsPage() {
             value={gst}
             onChange={(e) => {
               setGst(e.target.value);
-              setPage(1);
+              replaceListUrl({ gst: e.target.value || null, page: null });
             }}
             aria-label="GST"
             className={`${fieldClass} w-[6.5rem]`}
@@ -213,8 +264,9 @@ export default function ClientsPage() {
               type="checkbox"
               checked={vendor === "1"}
               onChange={(e) => {
-                setVendor(e.target.checked ? "1" : "");
-                setPage(1);
+                const next = e.target.checked ? "1" : "";
+                setVendor(next);
+                replaceListUrl({ vendor: next || null, page: null });
               }}
               className="sr-only"
             />
@@ -229,7 +281,7 @@ export default function ClientsPage() {
                 setType("");
                 setGst("");
                 setVendor("");
-                setPage(1);
+                replaceListUrl({ q: null, type: null, gst: null, vendor: null, page: null });
               }}
               className="inline-flex h-9 shrink-0 items-center gap-1 rounded-full px-2.5 text-sm text-mid-green hover:bg-light-green/15"
             >
@@ -298,6 +350,13 @@ export default function ClientsPage() {
                 const contactName = primary?.name || c.managedByName;
                 const extra =
                   (c.contacts?.length || 0) > 1 ? ` +${(c.contacts?.length || 0) - 1}` : "";
+                const display = partyClientDisplay({
+                  legalName: c.legalName,
+                  tradeName: c.tradeName,
+                  gstinLegalName: c.gstinLegalName,
+                  code: c.code,
+                  sourceClientId: c.sourceClientId,
+                });
                 return (
                   <tr
                     key={c.id}
@@ -308,10 +367,10 @@ export default function ClientsPage() {
                       {c.sourceClientId || c.code}
                     </td>
                     <td className="px-3 py-2 align-middle">
-                      <span className="block truncate">{c.legalName}</span>
-                      {c.tradeName && c.tradeName !== c.legalName ? (
+                      <span className="block truncate">{display.primary}</span>
+                      {display.secondary ? (
                         <span className="mt-0.5 block truncate text-xs text-mid-green">
-                          {c.tradeName}
+                          {display.secondary}
                         </span>
                       ) : null}
                     </td>
@@ -355,26 +414,26 @@ export default function ClientsPage() {
       </div>
 
       {total > 0 ? (
-        <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-light-green/20 px-3 py-2 text-xs text-mid-green">
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-light-green/20 px-3 py-2 pb-24 text-xs text-mid-green">
           <p>
             {loading ? "Loading…" : `${from}–${to} of ${total}`}
           </p>
           {totalPages > 1 ? (
             <div className="flex gap-1.5">
-              {page > 1 ? (
+              {pageFromUrl > 1 ? (
                 <button
                   type="button"
-                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  onClick={() => goPage(pageFromUrl - 1)}
                   disabled={loading}
                   className="rounded-md border border-light-green/40 px-2.5 py-1 hover:bg-white/70 disabled:opacity-40"
                 >
                   Previous
                 </button>
               ) : null}
-              {page < totalPages ? (
+              {pageFromUrl < totalPages ? (
                 <button
                   type="button"
-                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                  onClick={() => goPage(pageFromUrl + 1)}
                   disabled={loading}
                   className="rounded-md border border-light-green/40 px-2.5 py-1 hover:bg-white/70 disabled:opacity-40"
                 >
@@ -389,8 +448,27 @@ export default function ClientsPage() {
       {detail ? (
         <MasterDetailDialog
           kind="client"
-          title={detail.legalName}
-          subtitle={[detail.sourceClientId || detail.code, detail.gstin].filter(Boolean).join(" · ")}
+          title={(() => {
+            const display = partyClientDisplay({
+              legalName: detail.legalName,
+              tradeName: detail.tradeName,
+              gstinLegalName: detail.gstinLegalName,
+              code: detail.code,
+              sourceClientId: detail.sourceClientId,
+            });
+            return display.primary;
+          })()}
+          subtitle={(() => {
+            const display = partyClientDisplay({
+              legalName: detail.legalName,
+              tradeName: detail.tradeName,
+              gstinLegalName: detail.gstinLegalName,
+              code: detail.code,
+              sourceClientId: detail.sourceClientId,
+            });
+            const gstLine = detail.gstin || display.secondary;
+            return [detail.sourceClientId || detail.code, gstLine].filter(Boolean).join(" · ");
+          })()}
           badge={detail.clientTypeName}
           loading={detailLoading}
           data={hasMasterFields(detail.masterData) ? detail.masterData : clientMasterFallback(detail)}

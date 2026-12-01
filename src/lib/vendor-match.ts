@@ -21,6 +21,7 @@ import {
   type RfqRequirementItem,
 } from "@/lib/rfq-items";
 import { normalizeKeywords } from "@/lib/vendor-schema";
+import { classifyVendorLedgerHead } from "@/lib/vendor-ledger-head";
 
 export type VendorMatchInput = {
   parsedCategory?: string | null;
@@ -78,15 +79,11 @@ function categoriesEqual(a?: string | null, b?: string | null): boolean {
 
 /** Ledger / expense party names that must not appear as RFQ vendor suggestions. */
 export function isLedgerExpenseVendorName(name: string): boolean {
-  const upper = name.trim().toUpperCase();
-  if (!upper) return true;
-  return (
-    /^POST OFFICE\b/.test(upper) ||
-    /\bLATE DELIVERY\b/.test(upper) ||
-    /\bPAYMENT CHARGES\b/.test(upper) ||
-    /\bBANK CHARGES\b/.test(upper)
-  );
+  if (!name.trim()) return true;
+  return classifyVendorLedgerHead(name);
 }
+
+const vendorMatchWhere = { active: true, isLedgerHead: false as const };
 
 /**
  * Company-name tokens that appear in Misc vendor keywords and also in RFQ
@@ -661,7 +658,7 @@ export async function matchVendorsToRfq(
   const vendors =
     categoryFilterValues.length === 0
       ? await prisma.vendor.findMany({
-          where: { active: true },
+          where: vendorMatchWhere,
           include: vendorInclude,
           orderBy: { name: "asc" },
         })
@@ -669,7 +666,7 @@ export async function matchVendorsToRfq(
           const [categoryVendors, looseVendors] = await Promise.all([
             prisma.vendor.findMany({
               where: {
-                active: true,
+                ...vendorMatchWhere,
                 categories: {
                   some: { category: { in: categoryFilterValues } },
                 },
@@ -680,7 +677,7 @@ export async function matchVendorsToRfq(
             keywordHints.length > 0
               ? prisma.vendor.findMany({
                   where: {
-                    active: true,
+                    ...vendorMatchWhere,
                     categories: {
                       some: { category: { in: looseCategoryValues } },
                     },

@@ -42,7 +42,7 @@ export const LeadsPagination = memo(function LeadsPagination({
   }
 
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-dark-primary/8 bg-white px-3 py-2">
+    <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-dark-primary/8 bg-white px-3 py-2 pb-24">
       <p className="text-[11px] text-mid-green">
         {from}–{to} of {total}
         {loading ? " · updating…" : ""}

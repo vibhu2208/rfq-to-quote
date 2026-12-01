@@ -2292,7 +2292,7 @@ function AdminVendorsPageInner() {
                     );
                   })}
                   {vendorTotal > 25 ? (
-                    <div className="flex items-center justify-between px-1 pt-2">
+                    <div className="flex items-center justify-between px-1 pb-24 pt-2">
                       <button
                         type="button"
                         disabled={vendorPage <= 1 || vendorSearching}

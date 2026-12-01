@@ -38,6 +38,7 @@ function serializeParty(
     website?: string | null;
     placeOfSupplyCode: string | null;
     gstinVerifiedAt: Date | null;
+    gstinLegalName?: string | null;
     gstinStatus: string | null;
     clientTypeName?: string | null;
     sourceClientId?: string | null;
@@ -81,6 +82,7 @@ function serializeParty(
     website: party.website ?? null,
     placeOfSupplyCode: party.placeOfSupplyCode,
     gstinVerifiedAt: party.gstinVerifiedAt,
+    gstinLegalName: party.gstinLegalName ?? null,
     gstinStatus: party.gstinStatus,
     clientTypeName: party.clientTypeName ?? null,
     sourceClientId: party.sourceClientId ?? null,
@@ -275,6 +277,7 @@ export async function GET(req: NextRequest) {
     website: true,
     placeOfSupplyCode: true,
     gstinVerifiedAt: true,
+    gstinLegalName: true,
     gstinStatus: true,
     clientTypeName: true,
     sourceClientId: true,

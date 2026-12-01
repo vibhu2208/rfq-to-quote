@@ -76,12 +76,12 @@ export default async function DashboardPage() {
         where: { organisationId, active: true, type: { not: "OTHER" } },
       })
     ),
-    prisma.vendor.count({ where: { active: true } }),
+    prisma.vendor.count({ where: { active: true, isLedgerHead: false } }),
     prisma.invoice.count({
       where: { status: { in: ["ISSUED", "PARTIALLY_PAID"] }, balanceDue: { gt: 0 } },
     }),
     prisma.quote.findMany({
-      orderBy: [{ needsAssistance: "desc" }, { updatedAt: "desc" }],
+      orderBy: { updatedAt: "desc" },
       take: 6,
     }),
     prisma.quote.findMany({
