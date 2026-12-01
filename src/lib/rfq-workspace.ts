@@ -17,14 +17,21 @@ type WorkspaceMatch = {
 
 export type CatalogStockLookup = (productId: string) => number | undefined;
 
+function workspaceSpecCompatible(
+  match: WorkspaceMatch,
+  requirementText: string
+): boolean {
+  if (!shouldAutoBindCatalogMatch(bindable(match), requirementText)) return false;
+  const productText = [match.product.name, match.product.description || ""].join(" ");
+  return !catalogBindingLooksMismatched(requirementText, productText);
+}
+
 function workspaceAutoBindable(
   match: WorkspaceMatch,
   requirementText: string,
   stockLookup?: CatalogStockLookup
 ): boolean {
-  if (!shouldAutoBindCatalogMatch(bindable(match), requirementText)) return false;
-  const productText = [match.product.name, match.product.description || ""].join(" ");
-  if (catalogBindingLooksMismatched(requirementText, productText)) return false;
+  if (!workspaceSpecCompatible(match, requirementText)) return false;
   if (stockLookup) {
     const onHand = stockLookup(match.product.id);
     // Unknown stock (inventory still loading) must not auto-pick OOS catalog rows.
@@ -39,11 +46,37 @@ export function firstWorkspaceAutoBindMatch<T extends WorkspaceMatch>(
   requirementText: string,
   stockLookup?: CatalogStockLookup
 ): T | undefined {
-  return sortMatchesByScore(matches, stockLookup).find(
+  const sorted = sortMatchesByScore(matches, stockLookup);
+  const eligible = sorted.filter(
     (match) =>
       match.score >= MIN_AUTO_BIND_SCORE &&
-      workspaceAutoBindable(match, requirementText, stockLookup)
+      workspaceSpecCompatible(match, requirementText)
   );
+  if (eligible.length === 0) return undefined;
+  const best = eligible[0];
+
+  if (!stockLookup) return best;
+
+  const topScore = best.score;
+  const nearTieBand = Math.max(1, topScore * STOCK_NEAR_TIE_RATIO);
+  const nearTie = eligible.filter((m) => topScore - m.score <= nearTieBand);
+
+  if (nearTie.length <= 1) {
+    const qty = stockLookup(best.product.id);
+    if (qty == null) return undefined;
+    if (qty <= 0) return undefined;
+    return best;
+  }
+
+  const stockedNearTie = nearTie.find((m) => {
+    const qty = stockLookup(m.product.id);
+    return qty != null && qty > 0;
+  });
+  if (stockedNearTie) return stockedNearTie;
+
+  const bestQty = stockLookup(best.product.id);
+  if (bestQty != null && bestQty > 0) return best;
+  return undefined;
 }
 
 function bindable(match: WorkspaceMatch) {

@@ -886,6 +886,32 @@ function expandIndexLookupTokens(tokens: Iterable<string>): string[] {
 
 const MIN_PREFILTER_CANDIDATES = 96;
 
+/** Cap inverted-index scoring pool on large catalogs; rare tokens are always pinned. */
+const RETRIEVAL_SCORE_POOL_MAX = 512;
+
+type RequirementScoringBundle = {
+  effectiveReq: MatchConstraints;
+  headFamily: CatalogTypeFamily;
+};
+
+function buildRequirementScoringBundle(
+  constraintText: string | undefined,
+  parsedBrand: string | null | undefined,
+  parsedCategory: string | null | undefined,
+  keywords: string[]
+): RequirementScoringBundle {
+  const reqText =
+    constraintText ||
+    [parsedBrand, parsedCategory, ...keywords].filter(Boolean).join(" ");
+  const reqConstraints = extractMatchConstraints(reqText);
+  const headFamily = requirementHeadTypeFamily(reqText);
+  const effectiveReq =
+    headFamily && !reqConstraints.typeFamily
+      ? { ...reqConstraints, typeFamily: headFamily }
+      : reqConstraints;
+  return { effectiveReq, headFamily };
+}
+
 /**
  * Build brand / type lexicons + IDF stats from the active catalog.
  * Brand = Product.brand values (plus any parsed brands passed later).
@@ -1005,7 +1031,7 @@ function scoreIndexedProduct(
   extraBrands: Set<string>,
   parsedBrand: string | null | undefined,
   parsedCategory: string | null | undefined,
-  constraintText?: string
+  reqBundle: RequirementScoringBundle
 ): ProductMatch | null {
   const matchedTokens: string[] = [];
   let score = 0;
@@ -1046,16 +1072,8 @@ function scoreIndexedProduct(
     score += 10;
   }
 
-  const reqText =
-    constraintText ||
-    [parsedBrand, parsedCategory, ...keywords].filter(Boolean).join(" ");
-  const reqConstraints = extractMatchConstraints(reqText);
   const productConstraints = indexed.constraints;
-  const headFamily = requirementHeadTypeFamily(reqText);
-  const effectiveReq =
-    headFamily && !reqConstraints.typeFamily
-      ? { ...reqConstraints, typeFamily: headFamily }
-      : reqConstraints;
+  const { effectiveReq, headFamily } = reqBundle;
   if (constraintsConflict(effectiveReq, productConstraints)) return null;
   if (headFamily && productConstraints.typeFamily === headFamily) score += 22;
   score += constraintScoreBonus(effectiveReq, productConstraints);
@@ -1117,7 +1135,27 @@ function retrievalCandidateIndices(
   const ranked = [...hitWeight.keys()].sort(
     (a, b) => (hitWeight.get(b) || 0) - (hitWeight.get(a) || 0)
   );
-  return new Set(ranked);
+
+  if (ranked.length <= RETRIEVAL_SCORE_POOL_MAX) {
+    return new Set(ranked);
+  }
+
+  const kept = new Set<number>(ranked.slice(0, RETRIEVAL_SCORE_POOL_MAX));
+  for (const kw of keywords) {
+    const w = weights.get(kw) || 0;
+    // Pin IDF-rare tokens so specific sizes/units are not dropped from the pool.
+    if (w <= 0 || w >= WEIGHT_TYPE) continue;
+    const list = ctx.invertedIndex.get(kw);
+    if (!list) continue;
+    for (const idx of list) kept.add(idx);
+  }
+  for (const kw of expandIndexLookupTokens(keywords)) {
+    if (!HEAD_NOUN_FAMILY[kw]) continue;
+    const list = ctx.invertedIndex.get(kw);
+    if (!list) continue;
+    for (const idx of list) kept.add(idx);
+  }
+  return kept;
 }
 
 function ensureBrandCandidates(
@@ -1179,6 +1217,12 @@ function scoreCatalogPool(
   extraBrands: Set<string>,
   limit: number
 ): ProductMatch[] {
+  const reqBundle = buildRequirementScoringBundle(
+    input.constraintText || undefined,
+    input.parsedBrand,
+    input.parsedCategory,
+    input.keywords
+  );
   const scored: ProductMatch[] = [];
   for (const indexed of pool) {
     const match = scoreIndexedProduct(
@@ -1189,7 +1233,7 @@ function scoreCatalogPool(
       extraBrands,
       input.parsedBrand,
       input.parsedCategory,
-      input.constraintText || undefined
+      reqBundle
     );
     if (match) scored.push(match);
   }
@@ -1244,12 +1288,30 @@ export function retrieveCatalogCandidates(
   }
 
   const candidateIndices = retrievalCandidateIndices(ctx, keywords, weights);
-  const pool =
+  let pool: IndexedProduct[] =
     candidateIndices != null
       ? [...candidateIndices].map((idx) => ctx.products[idx])
       : ctx.products;
 
-  return scoreCatalogPool(ctx, pool, input, weights, extraBrands, limit);
+  let scored = scoreCatalogPool(ctx, pool, input, weights, extraBrands, limit);
+  if (candidateIndices != null && candidateIndices.size > RETRIEVAL_SCORE_POOL_MAX) {
+    const fullTop = retrieveCatalogCandidatesFullScan(ctx, input, 1)[0];
+    const preTop = scored[0];
+    if (fullTop && preTop?.product.id !== fullTop.product.id) {
+      const fullLeaders = retrieveCatalogCandidatesFullScan(ctx, input, 5);
+      const inPool = new Set(pool.map((row) => row.product.id));
+      for (const leader of fullLeaders) {
+        if (inPool.has(leader.product.id)) continue;
+        const idx = ctx.products.findIndex((row) => row.product.id === leader.product.id);
+        if (idx >= 0) {
+          pool.push(ctx.products[idx]);
+          inPool.add(leader.product.id);
+        }
+      }
+      scored = scoreCatalogPool(ctx, pool, input, weights, extraBrands, limit);
+    }
+  }
+  return scored;
 }
 
 function scorePoolWithContext(
