@@ -144,19 +144,19 @@ export function requirementSearchText(item: RfqRequirementItem): string {
 
 /** Bullet / numbered line: "• CCTV Cameras – 10 Units" */
 const BULLET_QTY_LINE =
-  /^\s*(?:[•●◦▪▫\-*]|\d+[.)])\s*(.+?)\s*[–—\-:]\s*(\d+(?:[.,]\d+)?)\s*(units?|pcs|pieces?|nos|sets?|boxes?|pairs?|each|qty)?\.?\s*$/i;
+  /^\s*(?:[•●◦▪▫\-*]|\d+[.)])\s*(.+?)\s*[–—\-:]\s*(\d+(?:[.,]\d+)?)\s*(units?|pcs|pieces?|nos|sets?|(?:box|boxes)|pairs?|each|qty)?\.?\s*$/i;
 
 /** Same pattern without leading bullet (indented sub-lines). */
 const PLAIN_QTY_LINE =
-  /^\s*(.+?)\s*[–—\-:]\s*(\d+(?:[.,]\d+)?)\s*(units?|pcs|pieces?|nos|sets?|boxes?|pairs?|each|qty)?\.?\s*$/i;
+  /^\s*(.+?)\s*[–—\-:]\s*(\d+(?:[.,]\d+)?)\s*(units?|pcs|pieces?|nos|sets?|(?:box|boxes)|pairs?|each|qty)?\.?\s*$/i;
 
 /** "Product name x 10" or "Product name (10 pcs)" */
 const INLINE_QTY_LINE =
-  /^\s*(?:[•●◦▪▫\-*]|\d+[.)])?\s*(.+?)\s*(?:[×x]|\(|qty\s*:?\s*)(\d+(?:[.,]\d+)?)\s*(units?|pcs|pieces?|nos)?\)?\.?\s*$/i;
+  /^\s*(?:[•●◦▪▫\-*]|\d+[.)])?\s*(.+?)\s*(?:[×x]|\(|qty\s*:?\s*)(\d+(?:[.,]\d+)?)\s*(units?|pcs|pieces?|nos|(?:box|boxes)|pairs?|sets?)?\)?\.?\s*$/i;
 
 /** "CAT6 patch cord 1 m ×50" / "QA HDMI cable 3m x 5" */
 const TRAILING_TIMES_QTY =
-  /^\s*(?:[•●◦▪▫\-*]|\d+[.)])?\s*(.+?)\s+[×x]\s*(\d+(?:[.,]\d+)?)\s*$/i;
+  /^\s*(?:[•●◦▪▫\-*]|\d+[.)])?\s*(.+?)\s+[×x]\s*(\d+(?:[.,]\d+)?)\s*((?:box|boxes)|pairs?|sets?|nos|pcs|pieces?|units?)?\.?\s*$/i;
 
 /** "24-inch FHD IPS monitor, qty 15" */
 const TRAILING_COMMA_QTY =
@@ -286,12 +286,12 @@ function parseLine(line: string): Omit<RfqRequirementItem, "lineNumber"> | null 
   const trimmed = line.trim().replace(/\.+$/g, "");
   if (!trimmed || trimmed.length < 4) return null;
 
-  let match = trimmed.match(TRAILING_TIMES_QTY);
+  let   match = trimmed.match(TRAILING_TIMES_QTY);
   if (match) {
     return {
       description: match[1].trim(),
       quantity: parseQty(match[2]),
-      unit: "pcs",
+      unit: normalizeUnit(match[3]),
       brand: null,
       category: null,
     };

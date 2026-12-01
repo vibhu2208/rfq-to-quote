@@ -446,6 +446,8 @@ const HEAD_NOUN_FAMILY: Record<string, CatalogTypeFamily> = {
   wires: "cable",
   cable: "cable",
   cables: "cable",
+  connector: "cable",
+  connectors: "cable",
   rack: "rack",
   racks: "rack",
   cabinet: "rack",
@@ -892,6 +894,7 @@ const RETRIEVAL_SCORE_POOL_MAX = 512;
 type RequirementScoringBundle = {
   effectiveReq: MatchConstraints;
   headFamily: CatalogTypeFamily;
+  constraintText: string;
 };
 
 function buildRequirementScoringBundle(
@@ -909,7 +912,7 @@ function buildRequirementScoringBundle(
     headFamily && !reqConstraints.typeFamily
       ? { ...reqConstraints, typeFamily: headFamily }
       : reqConstraints;
-  return { effectiveReq, headFamily };
+  return { effectiveReq, headFamily, constraintText: reqText };
 }
 
 /**
@@ -1078,6 +1081,42 @@ function scoreIndexedProduct(
   if (headFamily && productConstraints.typeFamily === headFamily) score += 22;
   score += constraintScoreBonus(effectiveReq, productConstraints);
   score = Math.round(score * constraintScorePenalty(effectiveReq, productConstraints));
+
+  const reqNorm = normalizeConstraintText(reqBundle.constraintText);
+  const productNorm = normalizeConstraintText(
+    `${indexed.product.name} ${indexed.product.description || ""}`
+  );
+
+  if (/\bcat6\b/.test(reqNorm) && !/\bcat6\b/.test(productNorm)) {
+    score = Math.round(score * 0.06);
+  } else if (/\bcat5e?\b/.test(reqNorm) && !/\bcat5e?\b/.test(productNorm)) {
+    score = Math.round(score * 0.12);
+  }
+
+  if (headFamily === "rack") {
+    if (
+      /\bservers?\b/.test(productNorm) &&
+      !/\bservers?\b/.test(reqNorm) &&
+      !/^rack\b/i.test(indexed.product.name.trim())
+    ) {
+      score = Math.round(score * 0.15);
+    }
+    if (/\bplate\b/.test(productNorm) && !/\bplate\b/.test(reqNorm)) {
+      score = Math.round(score * 0.1);
+    }
+    if (/\btools?\b|\bcrimp/.test(productNorm) && !/\btools?\b|\bcrimp/.test(reqNorm)) {
+      score = Math.round(score * 0.1);
+    }
+  }
+
+  if (
+    headFamily &&
+    productConstraints.typeFamily &&
+    productConstraints.typeFamily !== headFamily &&
+    TYPE_CONFLICTS[headFamily]?.includes(productConstraints.typeFamily)
+  ) {
+    score = Math.round(score * 0.15);
+  }
 
   if (isFeatureNoiseCandidate(indexed, keywords.length, matchedTokens, ctx, extraBrands)) {
     score = Math.round(score * 0.2);

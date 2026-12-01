@@ -69,6 +69,25 @@ describe("reconcileSettledLineSelection", () => {
 });
 
 describe("restoreVisibleLineSelection", () => {
+  it("keeps a confirmed saved id when it is absent from suggestions", () => {
+    const saved = match("147665", 40, "D-LINK DAP-1360");
+    const visible = match("155134", 60, "16 PORT SWITCH", "16 port gigabit switch");
+    const selection = restoreVisibleLineSelection({
+      saved: { 1: saved.product.id },
+      items: [
+        {
+          lineNumber: 1,
+          requirementText: "16-port switch",
+          matches: [visible],
+        },
+      ],
+      extraIdsByLine: {},
+      autoWhenEmpty: false,
+      confirmedLines: new Set([1]),
+    });
+    expect(selection[1]).toBe(saved.product.id);
+  });
+
   it("does not keep a saved id that is absent from the settled list", () => {
     const visible = match("155134", 60, "16 PORT SWITCH", "16 port gigabit switch");
     const selection = restoreVisibleLineSelection({

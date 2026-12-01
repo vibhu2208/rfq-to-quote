@@ -252,6 +252,79 @@ describe("getWorkspaceCatalogMatch handler path", () => {
     ).toBe(true);
   });
 
+  it("golden: Rack prefers enclosure over rack server and face plate", async () => {
+    const extra = [
+      ...goldenFixture,
+      {
+        ...goldenFixture[0],
+        id: "147823",
+        code: "147823",
+        name: "Dell R540-2U Rack Server",
+        description: "2U rack server",
+        category: "SERVER",
+        sourceProductId: "147823",
+      },
+      {
+        ...goldenFixture[0],
+        id: "147656",
+        code: "147656",
+        name: "D-LINK FACE PLATE",
+        description: "face plate",
+        category: "CABLE",
+        sourceProductId: "147656",
+      },
+    ];
+    const ctx = buildCatalogMatchContext(extra);
+    const activeCatalog = await import("@/lib/active-catalog");
+    vi.mocked(activeCatalog.loadActiveCatalogForMatch).mockResolvedValue(extra);
+    vi.mocked(activeCatalog.getActiveCatalogMatchContext).mockReturnValue(ctx);
+    invalidateWorkspaceMatchCache("rack-golden");
+    const rfq = {
+      updatedAt: new Date("2026-01-01T00:00:00.000Z"),
+      parsedCategory: "NETWORKING",
+      parsedSpecs: {
+        items: [{ description: "Rack", quantity: 1, unit: "pcs", lineNumber: 1 }],
+      },
+      subject: "Rack",
+      rawText: "Rack",
+    };
+    const out = await getWorkspaceCatalogMatch("rack-golden", rfq, { skipAi: true });
+    expect(["151097", "147547", "151120"]).toContain(
+      out.itemMatches[0]?.matches[0]?.product.code
+    );
+  });
+
+  it("golden: CAT6 Wire beats telephone wire", async () => {
+    const extra = [
+      ...goldenFixture,
+      {
+        ...goldenFixture[0],
+        id: "151358",
+        code: "151358",
+        name: "TELEPHONE WIRE",
+        description: "Telephone wire spool",
+        category: "CABLE",
+        sourceProductId: "151358",
+      },
+    ];
+    const ctx = buildCatalogMatchContext(extra);
+    const activeCatalog = await import("@/lib/active-catalog");
+    vi.mocked(activeCatalog.loadActiveCatalogForMatch).mockResolvedValue(extra);
+    vi.mocked(activeCatalog.getActiveCatalogMatchContext).mockReturnValue(ctx);
+    invalidateWorkspaceMatchCache("cat6-golden");
+    const rfq = {
+      updatedAt: new Date("2026-01-02T00:00:00.000Z"),
+      parsedCategory: "CABLE",
+      parsedSpecs: {
+        items: [{ description: "CAT6 Wire", quantity: 1, unit: "pcs", lineNumber: 1 }],
+      },
+      subject: "Cable",
+      rawText: "CAT6 Wire",
+    };
+    const out = await getWorkspaceCatalogMatch("cat6-golden", rfq, { skipAi: true });
+    expect(out.itemMatches[0]?.matches[0]?.product.code).toBe("151276");
+  });
+
   it("keeps PVC BOX ahead of stocked bulk when scores diverge", () => {
     const items = matchProductsToRfqItems(goldenFixture, {
       parsedSpecs: { items: [{ description: "PVC BOX", quantity: 1, unit: "pcs" }] },

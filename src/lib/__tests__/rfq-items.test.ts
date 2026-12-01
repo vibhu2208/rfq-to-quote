@@ -108,6 +108,18 @@ describe("extractRequirementsFromText", () => {
     });
   });
 
+  it("parses RJ-45 Connector x1 box", () => {
+    const text =
+      "16-port switch x3; CAT6 patch cord 1 m x50; RJ-45 Connector x1 box; 24-inch monitor x 2; UPS x 5; wireless mouse x 4";
+    const items = extractRequirementsFromText(text);
+    expect(items).toHaveLength(6);
+    expect(items[2]).toMatchObject({
+      description: "RJ-45 Connector",
+      quantity: 1,
+      unit: "box",
+    });
+  });
+
   it("handles hyphen bullets and numbered lists", () => {
     const text = `- Cat6 Cable – 50 pcs
 2. Dell Laptop – 3 units`;
