@@ -100,6 +100,38 @@ export async function createProformaFromQuote(quoteId: string, userId?: string) 
 
   return prisma.$transaction(
     async (tx) => {
+      const racingProforma = await tx.proformaInvoice.findFirst({
+        where: {
+          quoteId,
+          status: { notIn: [...TERMINAL_DOC_STATUSES] },
+        },
+        select: { id: true, number: true, status: true },
+        orderBy: { createdAt: "asc" },
+      });
+      if (racingProforma) {
+        throw new AccountingError(
+          `This quote already has proforma ${racingProforma.number}. Cancel it before creating another.`,
+          "QUOTE_ALREADY_HAS_PROFORMA",
+          409
+        );
+      }
+
+      const racingTaxInvoice = await tx.invoice.findFirst({
+        where: {
+          status: { notIn: [...TERMINAL_DOC_STATUSES] },
+          proformaInvoice: { quoteId },
+        },
+        select: { id: true, number: true, status: true },
+        orderBy: { createdAt: "asc" },
+      });
+      if (racingTaxInvoice) {
+        throw new AccountingError(
+          `This quote already has tax invoice ${racingTaxInvoice.number}. Cancel it before creating another document.`,
+          "QUOTE_ALREADY_HAS_INVOICE",
+          409
+        );
+      }
+
       const partyFull = await tx.party.findUniqueOrThrow({
         where: { id: party.id },
         include: { addresses: true },
@@ -563,6 +595,42 @@ export async function convertProformaToTaxInvoice(
 
   const invoice = await prisma.$transaction(
     async (tx) => {
+    const convertedAlready = await tx.invoice.findFirst({
+      where: {
+        proformaInvoiceId: proforma.id,
+        status: { notIn: [...TERMINAL_DOC_STATUSES] },
+      },
+      select: { id: true, number: true },
+    });
+    if (convertedAlready) {
+      throw new AccountingError(
+        `This proforma already has tax invoice ${convertedAlready.number}. A proforma can convert to only one GST invoice.`,
+        "PROFORMA_ALREADY_CONVERTED",
+        409
+      );
+    }
+
+    if (proforma.quoteId) {
+      const otherQuoteInvoice = await tx.invoice.findFirst({
+        where: {
+          status: { notIn: [...TERMINAL_DOC_STATUSES] },
+          proformaInvoice: {
+            quoteId: proforma.quoteId,
+            id: { not: proforma.id },
+          },
+        },
+        select: { id: true, number: true },
+        orderBy: { createdAt: "asc" },
+      });
+      if (otherQuoteInvoice) {
+        throw new AccountingError(
+          `Quote already has active tax invoice ${otherQuoteInvoice.number} from another proforma. Cancel that invoice before converting.`,
+          "QUOTE_ALREADY_HAS_INVOICE",
+          409
+        );
+      }
+    }
+
     const created = await buildInvoiceFromLines(tx, {
       ctx,
       partyId: proforma.partyId,

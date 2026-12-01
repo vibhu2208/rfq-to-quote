@@ -127,6 +127,62 @@ export function isHighConfidenceCatalogMatch(
   return workspaceAutoBindable(match, requirementText, stockLookup);
 }
 
+/** Strong match for UI labels — spec-compatible score, without requiring stock on hand. */
+export function isStrongCatalogSuggestion(
+  match: WorkspaceMatch | null | undefined,
+  requirementText: string
+): boolean {
+  if (!match || match.score < HIGH_CONFIDENCE_MATCH_SCORE) return false;
+  return workspaceSpecCompatible(match, requirementText);
+}
+
+export type WorkspaceLineSelectionKind = "saved" | "suggested" | "unmapped";
+
+export function workspaceLineSelectionKind(input: {
+  lineNumber: number;
+  requirementText: string;
+  matches: WorkspaceMatch[];
+  lineSelection: Record<number, string>;
+  selectionSource: Record<number, string | undefined>;
+}): WorkspaceLineSelectionKind {
+  const selected = input.lineSelection[input.lineNumber];
+  if (selected) {
+    return input.selectionSource[input.lineNumber] === "auto" ? "suggested" : "saved";
+  }
+  const top = sortMatchesByScore(input.matches)[0];
+  if (top && isStrongCatalogSuggestion(top, input.requirementText)) {
+    return "suggested";
+  }
+  return "unmapped";
+}
+
+export function workspaceSelectionCounts(input: {
+  items: Array<{
+    lineNumber: number;
+    requirementText: string;
+    matches: WorkspaceMatch[];
+  }>;
+  lineSelection: Record<number, string>;
+  selectionSource: Record<number, string | undefined>;
+}): { saved: number; suggested: number; unmapped: number } {
+  let saved = 0;
+  let suggested = 0;
+  let unmapped = 0;
+  for (const item of input.items) {
+    const kind = workspaceLineSelectionKind({
+      lineNumber: item.lineNumber,
+      requirementText: item.requirementText,
+      matches: item.matches,
+      lineSelection: input.lineSelection,
+      selectionSource: input.selectionSource,
+    });
+    if (kind === "saved") saved += 1;
+    else if (kind === "suggested") suggested += 1;
+    else unmapped += 1;
+  }
+  return { saved, suggested, unmapped };
+}
+
 export function compareMatchesByScore<T extends WorkspaceMatch>(
   a: T,
   b: T,

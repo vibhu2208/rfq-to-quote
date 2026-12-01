@@ -37,9 +37,10 @@ export async function GET(_request: NextRequest, { params }: Params) {
   const names = clientMatchNames(party);
   const quoteOr: Prisma.QuoteWhereInput[] = [
     { rfq: { is: { partyId: party.id } } },
-    ...names.map((name) => ({
-      buyerCompany: { equals: name, mode: "insensitive" as const },
-    })),
+    ...names.flatMap((name) => [
+      { buyerCompany: { equals: name, mode: "insensitive" as const } },
+      { buyerName: { equals: name, mode: "insensitive" as const } },
+    ]),
   ];
   if (party.gstin) {
     quoteOr.push({
