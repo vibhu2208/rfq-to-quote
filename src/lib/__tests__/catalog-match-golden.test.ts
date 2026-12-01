@@ -220,10 +220,27 @@ const goldenCatalog: Product[] = [
     openingStock: new Decimal(0),
   }),
   fakeProduct({
+    id: "147495",
+    code: "147495",
+    name: "RJ45 Connector",
+    category: "CABLE",
+    description: "RJ45 modular connector",
+    openingStock: new Decimal(5),
+  }),
+  fakeProduct({
     id: "155077",
     code: "155077",
     name: "RJ45 CONNECTOR",
     category: "CABLE",
+    description: "RJ45 modular connector",
+    openingStock: new Decimal(0),
+  }),
+  fakeProduct({
+    id: "155077dlink",
+    code: "155078",
+    name: "D-LINK RJ45 CONNECTOR",
+    category: "CABLE",
+    brand: "D-Link",
     description: "RJ45 modular connector",
     openingStock: new Decimal(0),
   }),
@@ -337,8 +354,8 @@ const goldenCases: GoldenCase[] = [
   },
   {
     description: "RJ-45 Connector",
-    assertTop: (code) => expect(code).toBe("155077"),
-    rejectCodes: ["147529"],
+    assertTop: (code) => expect(code).toBe("147495"),
+    rejectCodes: ["147529", "155078"],
   },
   {
     description: "Cat6 patch cord 2 m",

@@ -4,10 +4,11 @@ import { prisma } from "@/lib/prisma";
 import { requireSession } from "@/lib/api";
 import { withServerTiming } from "@/lib/server-timing";
 import { decimalToNumber } from "@/lib/quotes";
+import { CLIENT_BOOKS_BALANCE_NOTE } from "@/lib/client-related";
 import {
-  CLIENT_BOOKS_BALANCE_NOTE,
-  clientMatchNames,
-} from "@/lib/client-related";
+  buildPartyLeadWhere,
+  buildPartyQuoteWhere,
+} from "@/lib/party-related-query";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -34,38 +35,8 @@ export async function GET(_request: NextRequest, { params }: Params) {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
 
-  const names = clientMatchNames(party);
-  const quoteOr: Prisma.QuoteWhereInput[] = [
-    { rfq: { is: { partyId: party.id } } },
-    ...names.map((name) => ({
-      buyerCompany: { equals: name, mode: "insensitive" as const },
-    })),
-  ];
-  if (party.gstin) {
-    quoteOr.push({
-      buyerGstin: { equals: party.gstin, mode: "insensitive" },
-    });
-  }
-  if (party.email) {
-    quoteOr.push({
-      buyerEmail: { equals: party.email, mode: "insensitive" },
-    });
-  }
-
-  const leadOr: Prisma.RfqWhereInput[] = [
-    { partyId: party.id },
-    ...names.map((name) => ({
-      customerCompany: { equals: name, mode: "insensitive" as const },
-    })),
-  ];
-  if (party.email) {
-    leadOr.push({
-      customerEmail: { equals: party.email, mode: "insensitive" },
-    });
-  }
-
-  const quoteWhere: Prisma.QuoteWhereInput = { OR: quoteOr };
-  const leadWhere: Prisma.RfqWhereInput = { OR: leadOr };
+  const quoteWhere = buildPartyQuoteWhere(party);
+  const leadWhere = buildPartyLeadWhere(party);
 
   const [quotes, quoteCount, leads, leadCount, invoices, invoiceCount, outstandingAgg] =
     await Promise.all([

@@ -1,15 +1,36 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { X } from "lucide-react";
 import { groupMasterData } from "@/lib/master-data";
 
-/** Close when the backdrop receives the click, not a full-width dialog wrapper. */
-export function masterDetailOverlayClickShouldClose(
+/** Panel width cap in rem (`w-[min(100%,48rem)]` on the dialog). */
+export const MASTER_DETAIL_PANEL_MAX_REM = 48;
+
+/** Horizontal bounds of the centered panel at a given viewport (matches `px-4` on the overlay). */
+export function masterDetailPanelHorizontalBounds(
+  viewportWidthPx: number,
+  overlayPaddingX = 16
+): { left: number; right: number; width: number } {
+  const maxPanelPx = MASTER_DETAIL_PANEL_MAX_REM * 16;
+  const innerWidth = Math.max(0, viewportWidthPx - overlayPaddingX * 2);
+  const width = Math.min(innerWidth, maxPanelPx);
+  const left = (viewportWidthPx - width) / 2;
+  return { left, right: left + width, width };
+}
+
+/** Close when the click landed outside the visible panel (including the top strip above a centered panel). */
+export function masterDetailOutsidePanelClick(
   target: EventTarget | null,
-  currentTarget: EventTarget | null
+  panel: Element | null
 ): boolean {
-  return target === currentTarget;
+  if (!panel || target == null) return false;
+  return !panel.contains(target as Node);
+}
+
+export function masterDetailEscapeShouldClose(key: string, options?: { defaultPrevented?: boolean }) {
+  if (options?.defaultPrevented) return false;
+  return key === "Escape";
 }
 
 export function MasterDetailDialog({
@@ -35,30 +56,36 @@ export function MasterDetailDialog({
 }) {
   const [showEmpty, setShowEmpty] = useState(false);
   const visible = groupMasterData(data, kind, showEmpty);
+  const panelRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
+      if (!masterDetailEscapeShouldClose(event.key)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      onClose();
     };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
+    document.addEventListener("keydown", onKey, true);
+    return () => document.removeEventListener("keydown", onKey, true);
   }, [onClose]);
 
   return (
     <div
       className="fixed inset-0 z-50 overflow-y-auto bg-dark-primary/40 px-4 py-6"
       role="presentation"
-      onClick={(event) => {
-        if (masterDetailOverlayClickShouldClose(event.target, event.currentTarget)) {
+      onMouseDown={(event) => {
+        if (masterDetailOutsidePanelClick(event.target, panelRef.current)) {
           onClose();
         }
       }}
     >
       <div className="flex min-h-full items-center justify-center">
         <div
+          ref={panelRef}
           className="flex max-h-[92vh] w-[min(100%,48rem)] shrink-0 flex-col overflow-hidden rounded-xl bg-background shadow-xl"
           role="dialog"
           aria-modal="true"
+          onMouseDown={(event) => event.stopPropagation()}
         >
         <div className="flex items-start justify-between gap-3 border-b border-light-green/20 px-6 py-4">
           <div className="min-w-0">
