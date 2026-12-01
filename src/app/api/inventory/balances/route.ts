@@ -4,6 +4,8 @@ import { requireSession } from "@/lib/api";
 import { decimalToNumber } from "@/lib/quotes";
 import { getDefaultOrgContext } from "@/lib/accounting/context";
 import { syncGoodsProductsToWarehouse } from "@/lib/accounting/inventory";
+import { parseInventoryProductIdsParam } from "@/lib/inventory/product-id-query";
+import { withServerTiming } from "@/lib/server-timing";
 
 export async function GET(req: NextRequest) {
   const { error } = await requireSession();
@@ -15,6 +17,9 @@ export async function GET(req: NextRequest) {
   const productId = url.searchParams.get("productId");
   const sync = url.searchParams.get("sync") !== "false";
   const mapOnly = url.searchParams.get("map") === "1";
+  const productIds = parseInventoryProductIdsParam(
+    url.searchParams.get("productIds")
+  );
 
   const ctx = await getDefaultOrgContext();
   const warehouseId = warehouseIdParam || ctx.warehouseId;
@@ -29,9 +34,11 @@ export async function GET(req: NextRequest) {
 
   // Compact payload for RFQ stock badges — skip joins / decimal-heavy rows.
   if (mapOnly && !productId) {
+    const queryStart = performance.now();
     const balances = await prisma.stockBalance.findMany({
       where: {
         warehouseId,
+        ...(productIds?.length ? { productId: { in: productIds } } : {}),
         product: { active: true, productType: "GOODS" },
       },
       select: {
@@ -41,6 +48,7 @@ export async function GET(req: NextRequest) {
         product: { select: { openingStock: true } },
       },
     });
+    const queryMs = performance.now() - queryStart;
     const map: Record<string, number> = {};
     for (const row of balances) {
       const onHand = decimalToNumber(row.quantityOnHand);
@@ -50,9 +58,13 @@ export async function GET(req: NextRequest) {
       map[row.productId] = available > 0 ? available : opening;
     }
     const totalMs = performance.now() - t0;
-    console.info(`[inventory-map] total=${totalMs.toFixed(0)}ms rows=${Object.keys(map).length}`);
-    const { withServerTiming } = await import("@/lib/server-timing");
-    return withServerTiming({ synced: syncResult, map }, { total: totalMs });
+    console.info(
+      `[inventory-map] total=${totalMs.toFixed(0)}ms query=${queryMs.toFixed(0)}ms rows=${Object.keys(map).length} scoped=${Boolean(productIds?.length)}`
+    );
+    return withServerTiming(
+      { synced: syncResult, map },
+      { query: queryMs, total: totalMs }
+    );
   }
 
   const balances = await prisma.stockBalance.findMany({

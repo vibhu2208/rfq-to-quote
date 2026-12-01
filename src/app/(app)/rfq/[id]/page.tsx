@@ -28,6 +28,7 @@ import {
   type PickableProduct,
 } from "@/components/rfq-product-picker";
 import { extractRfqItems, parseQuantityFromDescription } from "@/lib/rfq-items";
+import { collectRfqWorkspaceProductIds } from "@/lib/rfq-inventory-ids";
 import { productKeyForLine } from "@/lib/vendor-match";
 import { LEAD_STAGE_LABELS } from "@/lib/leads/constants";
 import { formatLeadCompactTimestamp } from "@/components/leads/leads-workbench-helpers";
@@ -2468,9 +2469,29 @@ export default function RfqDetailPage() {
     Record<number, string>
   >({});
   const [extraMatchesByLine, setExtraMatchesByLine] = useState<Record<number, ProductMatch[]>>({});
+  const workspaceProductIds = useMemo(
+    () =>
+      collectRfqWorkspaceProductIds({
+        matches,
+        itemMatches,
+        extraMatchesByLine,
+        lineSelection,
+        productSelections: rfq?.productSelections ?? null,
+      }),
+    [
+      matches,
+      itemMatches,
+      extraMatchesByLine,
+      lineSelection,
+      rfq?.productSelections,
+    ]
+  );
   // Defer stock map until core RFQ is on screen so balances don't contend
   // with the RFQ / matches / vendors boot path.
-  const { inventoryMap, inventoryLoading } = useInventoryMap(!loading && !!rfq);
+  const { inventoryMap, inventoryLoading } = useInventoryMap(
+    !loading && !!rfq,
+    workspaceProductIds
+  );
   const inventoryMapRef = useRef(inventoryMap);
   inventoryMapRef.current = inventoryMap;
   const [vendorMatches, setVendorMatches] = useState<VendorMatch[]>([]);

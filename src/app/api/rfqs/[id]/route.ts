@@ -61,10 +61,12 @@ async function withNormalizedCustomerIdentity<
 
   if (!changed) return rfq;
 
-  await prisma.rfq.update({
-    where: { id: rfq.id },
-    data: next,
-  });
+  void prisma.rfq
+    .update({
+      where: { id: rfq.id },
+      data: next,
+    })
+    .catch(() => {});
 
   return { ...rfq, ...next };
 }
