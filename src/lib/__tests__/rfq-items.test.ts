@@ -142,6 +142,25 @@ describe("stripQuoteIntroFromDescription", () => {
       "16-port switch"
     );
   });
+
+  it("removes Need: and similar RFQ intros", () => {
+    expect(stripQuoteIntroFromDescription("Need: HDMI cable 3m")).toBe("HDMI cable 3m");
+    expect(stripQuoteIntroFromDescription("Requirement - Cat6 patch cord 2 m")).toBe(
+      "Cat6 patch cord 2 m"
+    );
+  });
+});
+
+describe("extractRequirementsFromText — Need prefix", () => {
+  it("parses composite Need: line into clean product descriptions", () => {
+    const raw =
+      "Need: HDMI cable 3m x 5; Cat6 patch cord 2 m x 10; wireless mouse x 4";
+    const items = extractRequirementsFromText(raw);
+    expect(items[0].description).toBe("HDMI cable 3m");
+    expect(items[0].quantity).toBe(5);
+    expect(items[1].description).toBe("Cat6 patch cord 2 m");
+    expect(items[2].description).toBe("wireless mouse");
+  });
 });
 
 describe("finalizeParsedItemsForRfq", () => {

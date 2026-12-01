@@ -451,6 +451,34 @@ describe("catalog auto-match constraints", () => {
     ).toBe(true);
   });
 
+  it("prefers HDMI cable 3 m over HDMI CABLE 1 when RFQ asks for 3m", () => {
+    const hdmiCatalog = [
+      fakeProduct({
+        id: "hdmi-1",
+        code: "147513",
+        name: "HDMI CABLE 1",
+        category: "CABLE",
+        description: "HDMI cable 1 meter",
+      }),
+      fakeProduct({
+        id: "hdmi-3",
+        code: "151455",
+        name: "HDMI CABLE 3 METER",
+        category: "CABLE",
+        description: "HDMI cable 3 meter",
+      }),
+    ];
+    const matches = matchProductsToRfqItems(hdmiCatalog, {
+      parsedSpecs: {
+        items: [{ description: "HDMI cable 3m", quantity: 5, unit: "pcs" }],
+      },
+    });
+    expect(matches[0]?.matches[0]?.product.code).toBe("151455");
+    expect(matches[0]?.matches[0]?.score).toBeGreaterThan(
+      matches[0]?.matches.find((m) => m.product.code === "147513")?.score ?? 0
+    );
+  });
+
   it("KAN-57: flags a 22-inch FHD suggestion against a 27-inch QHD request", () => {
     const matches = matchProductsToRfqItems(catalog, {
       parsedSpecs: {

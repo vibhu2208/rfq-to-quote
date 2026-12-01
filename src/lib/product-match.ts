@@ -230,6 +230,8 @@ export function normalizeConstraintText(text: string): string {
   return String(text || "")
     .toLowerCase()
     .replace(/[“”″]/g, '"')
+    .replace(/(\d+(?:\.\d+)?)(?:\s*)?(?:m|mtr|meter|metre|meters|metres)\b/gi, "$1 m")
+    .replace(/(\d+(?:\.\d+)?)m\b/gi, "$1 m")
     .replace(/\bcat[\s\-]*([56])e?\b/gi, "cat$1")
     .replace(/\b(twenty[\s\-]+four|twentyfour)\s*-?\s*ports?\b/gi, "24-port")
     .replace(/\b(thirty[\s\-]+two|thirtytwo)\s*-?\s*ports?\b/gi, "32-port")
@@ -244,9 +246,28 @@ export function normalizeConstraintText(text: string): string {
 }
 
 function isCableLikeText(t: string): boolean {
-  return /\b(?:patch\s*(?:cords?|cables?|leads?)|jumper\s*(?:cords?|cables?|leads?)|cat[56]\b|hdmi\s*cables?|network\s*cables?|lan\s*cables?|ethernet\s*cables?)\b/.test(
+  return /\b(?:patch\s*(?:cords?|cables?|leads?)|jumper\s*(?:cords?|cables?|leads?)|cat[56]\b|hdmi\s*cables?|hdmi\s*cable\b|network\s*cables?|lan\s*cables?|ethernet\s*cables?)\b/.test(
     t
   );
+}
+
+function parseCableMetersFromText(t: string): number | null {
+  const normalized = normalizeConstraintText(t);
+  const spaced = normalized.match(/\b(\d+(?:\.\d+)?)\s+m\b/);
+  if (spaced) return Number(spaced[1]);
+  const glued = normalized.match(/\b(\d+(?:\.\d+)?)m\b/);
+  if (glued) return Number(glued[1]);
+  const words = normalized.match(
+    /\b(\d+(?:\.\d+)?)\s*(?:mtr|meter|metre|meters|metres)\b/
+  );
+  if (words) return Number(words[1]);
+  if (isCableLikeText(normalized)) {
+    const trailing = normalized.match(
+      /\b(?:cable|cord|lead|hdmi)\s+(\d+(?:\.\d+)?)\b/
+    );
+    if (trailing) return Number(trailing[1]);
+  }
+  return null;
 }
 
 /** Structured specs used as hard filters (beyond bag-of-words). */
@@ -268,8 +289,7 @@ export function extractMatchConstraints(text: string): MatchConstraints {
 
   const cableMeters = (() => {
     if (!isCableLikeText(t)) return null;
-    const m = t.match(/\b(\d+(?:\.\d+)?)\s*(?:m|mtr|meter|metre|meters|metres)\b/);
-    return m ? Number(m[1]) : null;
+    return parseCableMetersFromText(t);
   })();
 
   const capacityKva = (() => {
@@ -468,7 +488,13 @@ function constraintScoreBonus(req: MatchConstraints, product: MatchConstraints):
   let bonus = 0;
   if (req.typeFamily && req.typeFamily === product.typeFamily) bonus += 12;
   if (req.screenInches != null && req.screenInches === product.screenInches) bonus += 10;
-  if (req.cableMeters != null && product.cableMeters != null) bonus += 8;
+  if (
+    req.cableMeters != null &&
+    product.cableMeters != null &&
+    Math.abs(req.cableMeters - product.cableMeters) <= 0.05
+  ) {
+    bonus += 14;
+  }
   if (req.capacityKva != null && product.capacityKva != null) bonus += 10;
   if (req.capacityGb != null && req.capacityGb === product.capacityGb) bonus += 12;
   if (req.portCount != null && req.portCount === product.portCount) bonus += 8;
@@ -502,6 +528,13 @@ function constraintScorePenalty(req: MatchConstraints, product: MatchConstraints
     req.portCount !== product.portCount
   ) {
     score *= 0.35;
+  }
+  if (
+    req.cableMeters != null &&
+    product.cableMeters != null &&
+    Math.abs(req.cableMeters - product.cableMeters) > 0.05
+  ) {
+    score *= 0.12;
   }
   if (req.resolution && product.resolution && req.resolution !== product.resolution) {
     score *= 0.4;

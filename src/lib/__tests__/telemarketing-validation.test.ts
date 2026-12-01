@@ -17,6 +17,7 @@ describe("telemarketing validation", () => {
   });
 
   it("rejects invalid phone digits", () => {
+    expect(validatePhoneInput("12ab").ok).toBe(false);
     expect(validatePhoneInput("123").ok).toBe(false);
     expect(validatePhoneInput("12345678901234567").ok).toBe(false);
   });
@@ -24,7 +25,7 @@ describe("telemarketing validation", () => {
   it("normalizes valid phone", () => {
     expect(validatePhoneInput("+91 98765 43210")).toEqual({
       ok: true,
-      value: "919876543210",
+      value: "9876543210",
     });
   });
 

@@ -372,11 +372,16 @@ function parseLine(line: string): Omit<RfqRequirementItem, "lineNumber"> | null 
 const COMPOSITE_SPLIT =
   /[;,](?=\s*[^,;]+(?:,\s*qty\s*:?\s*\d+(?:[.,]\d+)?|[×x]\s*\d+(?:[.,]\d+)?|\d+\s*(?:nos|pcs|pieces?|units?)\b))/i;
 
-const QUOTE_INTRO_PREFIX = /^(?:please\s+)?(?:kindly\s+)?quote(?:\s+for)?[:\s]+/i;
+const RFQ_REQUEST_INTRO =
+  /^(?:(?:need(?:ed)?|requirements?|require(?:ment)?s?|we\s+need|we\s+require|please\s+(?:quote|supply|send\s+quote\s+for)|kindly\s+(?:quote|provide)|quote\s+for|pls\s+quote|request\s+for\s+quotation|rfq|enquiry\s+for)\s*[:\-]\s*|(?:please\s+)?(?:kindly\s+)?quote(?:\s+for)?\s*[:\-]\s*)/i;
 
-/** Remove "Please quote:" / "Kindly quote for" prefixes from a single item line. */
+/** Remove leading RFQ request phrases (Need:, Please quote:, RFQ -, etc.) from a product line. */
 export function stripQuoteIntroFromDescription(description: string): string {
-  return description.replace(QUOTE_INTRO_PREFIX, "").trim();
+  let text = description.trim();
+  while (RFQ_REQUEST_INTRO.test(text)) {
+    text = text.replace(RFQ_REQUEST_INTRO, "").trim();
+  }
+  return text;
 }
 
 const COMMERCIAL_TERMS_HINT =
@@ -394,30 +399,24 @@ function peelTrailingCommercialTerms(segment: string): string {
   return match[1].trim();
 }
 
-function prepareRequirementSegment(segment: string, stripQuotePrefix: boolean): string {
-  let piece = segment.trim();
-  if (stripQuotePrefix) {
-    piece = piece.replace(QUOTE_INTRO_PREFIX, "");
-  }
-  return peelTrailingCommercialTerms(piece);
+function prepareRequirementSegment(segment: string): string {
+  const peeled = peelTrailingCommercialTerms(segment.trim());
+  return stripQuoteIntroFromDescription(peeled);
 }
 
 function expandCompositeRequirementLines(lines: string[]): string[] {
   const expanded: string[] = [];
-  let firstSegment = true;
   for (const line of lines) {
     const trimmed = line.trim();
     if (!trimmed) continue;
     if (COMPOSITE_SPLIT.test(trimmed)) {
       for (const part of trimmed.split(COMPOSITE_SPLIT)) {
-        const piece = prepareRequirementSegment(part, firstSegment);
-        firstSegment = false;
+        const piece = prepareRequirementSegment(part);
         if (piece.length >= 4) expanded.push(piece);
       }
       continue;
     }
-    expanded.push(prepareRequirementSegment(trimmed, firstSegment));
-    firstSegment = false;
+    expanded.push(prepareRequirementSegment(trimmed));
   }
   return expanded;
 }
@@ -435,7 +434,11 @@ export function extractRequirementsFromText(rawText: string): RfqRequirementItem
   for (const line of lines) {
     const parsed = parseLine(line);
     if (parsed) {
-      items.push({ ...parsed, lineNumber: items.length + 1 });
+      items.push({
+        ...parsed,
+        description: stripQuoteIntroFromDescription(parsed.description),
+        lineNumber: items.length + 1,
+      });
     }
   }
 

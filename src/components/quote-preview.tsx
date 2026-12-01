@@ -26,6 +26,11 @@ import {
 } from "@/lib/quote-format";
 import { effectiveUnitPrice } from "@/lib/quote-discount";
 import { formatQuoteTaxAnalysis } from "@/lib/quote-tax-analysis";
+import {
+  buildQuotePreviewTableLines,
+  quoteLineTaxAmount,
+  quotePreviewTableTotalTax,
+} from "@/lib/quote-preview-display";
 import { formatWarrantyLabel } from "@/lib/quote-warranty";
 import { Minus, X } from "lucide-react";
 
@@ -140,11 +145,6 @@ function lineTaxable(line: QuotePreviewLine) {
   return Math.round(line.qty * unit * 100) / 100;
 }
 
-function lineTax(line: QuotePreviewLine, withGst: boolean) {
-  if (!withGst) return 0;
-  return Math.round(((lineTaxable(line) * line.taxRate) / 100) * 100) / 100;
-}
-
 function displayName(line: QuotePreviewLine) {
   return line.aliasName?.trim() || line.description.trim();
 }
@@ -179,18 +179,16 @@ export function QuotePreviewModal({
   const displayIntro = introText?.trim() || quoteIntro(company.name);
   const displayTerms = termsText?.trim() || defaultQuoteTerms(company.paymentTerms);
   const displayClosing = closingText?.trim() || QUOTE_CLOSING;
-  const filledLines = lineItems.filter(
-    (l) => displayName(l) || l.unitPrice > 0 || l.qty > 0
-  );
-  const displayLines = filledLines.length > 0 ? filledLines : lineItems.slice(0, 1);
+  const displayLines = buildQuotePreviewTableLines(lineItems, calc, withGst);
+  const productLines = displayLines.filter((l) => l.key !== "__freight__");
   const qtyByUnit = new Map<string, number>();
-  for (const line of displayLines) {
+  for (const line of productLines) {
     const unit = (line.unit || "pcs").trim().toLowerCase() || "pcs";
     qtyByUnit.set(unit, (qtyByUnit.get(unit) || 0) + line.qty);
   }
   const mixedUnits = qtyByUnit.size > 1;
-  const totalQty = displayLines.reduce((s, l) => s + l.qty, 0);
-  const totalTax = displayLines.reduce((s, l) => s + lineTax(l, withGst), 0);
+  const totalQty = productLines.reduce((s, l) => s + l.qty, 0);
+  const totalTax = quotePreviewTableTotalTax(calc, withGst);
   const signatory = quoteSignatoryName(company.signatory);
   const signPhone = (company.mobile || company.phone || "").replace(/^\+91\s*/, "").trim();
   const bankLines = quoteBankDetailsLines(company);
@@ -406,7 +404,7 @@ export function QuotePreviewModal({
               <tbody>
                 {displayLines.map((line, i) => {
                   const taxable = lineTaxable(line);
-                  const tax = lineTax(line, withGst);
+                  const tax = quoteLineTaxAmount(line, withGst);
                   const amount = Math.round((taxable + tax) * 100) / 100;
                   const name = displayName(line);
                   const details = line.aliasName?.trim()
