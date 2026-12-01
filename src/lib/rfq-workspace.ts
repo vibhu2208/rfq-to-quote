@@ -68,6 +68,9 @@ export const HIGH_CONFIDENCE_MATCH_SCORE = 45;
 export const MATCH_SCORE_TITLE =
   "Catalog match score: weighted overlap of brand, type, and specs. Higher is a closer match. This is not the AI parse confidence in the header. Scores can pass 100 when several signals overlap.";
 
+/** Stock may reorder suggestions only when scores are within this ratio of the stronger match. */
+export const STOCK_NEAR_TIE_RATIO = 0.03;
+
 export function requirementMatchText(item: {
   brand?: string | null;
   description?: string | null;
@@ -92,7 +95,10 @@ export function compareMatchesByScore<T extends WorkspaceMatch>(
   stockLookup?: CatalogStockLookup
 ): number {
   const scoreDiff = b.score - a.score;
-  if (scoreDiff !== 0) return scoreDiff;
+  if (scoreDiff !== 0) {
+    const top = Math.max(a.score, b.score);
+    if (top > 0 && Math.abs(scoreDiff) / top > STOCK_NEAR_TIE_RATIO) return scoreDiff;
+  }
   if (stockLookup) {
     const aQty = stockLookup(a.product.id);
     const bQty = stockLookup(b.product.id);
@@ -100,6 +106,7 @@ export function compareMatchesByScore<T extends WorkspaceMatch>(
     const bIn = bQty != null && bQty > 0 ? 1 : 0;
     if (bIn !== aIn) return bIn - aIn;
   }
+  if (scoreDiff !== 0) return scoreDiff;
   return a.product.name.localeCompare(b.product.name);
 }
 
@@ -120,12 +127,7 @@ export function sortMatchesForWorkspace<T extends WorkspaceMatch>(
   }
 ): T[] {
   const sorted = sortMatchesByScore(matches, options?.stockLookup);
-  const auto = firstWorkspaceAutoBindMatch(
-    sorted,
-    requirementText,
-    options?.stockLookup
-  );
-  const leadId = options?.selectedId ?? auto?.product.id;
+  const leadId = options?.selectedId;
   if (!leadId) return sorted;
   const idx = sorted.findIndex((match) => match.product.id === leadId);
   if (idx <= 0) return sorted;

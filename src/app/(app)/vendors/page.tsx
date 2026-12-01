@@ -762,10 +762,17 @@ export default function VendorsPage() {
       ) : null}
 
       {modalOpen ? (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-dark-primary/40 px-4">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-dark-primary/40 px-4"
+          role="presentation"
+          onClick={() => setModalOpen(false)}
+        >
           <form
             onSubmit={save}
             className="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-xl bg-background p-6 shadow-xl"
+            role="dialog"
+            aria-modal="true"
+            onClick={(event) => event.stopPropagation()}
           >
             <div className="flex items-center justify-between">
               <h2 className="text-lg font-semibold">

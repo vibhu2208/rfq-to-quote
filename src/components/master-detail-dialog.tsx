@@ -37,8 +37,17 @@ export function MasterDetailDialog({
   }, [onClose]);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-dark-primary/40 px-4 py-6">
-      <div className="flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-xl bg-background shadow-xl">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-dark-primary/40 px-4 py-6"
+      role="presentation"
+      onClick={onClose}
+    >
+      <div
+        className="flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-xl bg-background shadow-xl"
+        role="dialog"
+        aria-modal="true"
+        onClick={(event) => event.stopPropagation()}
+      >
         <div className="flex items-start justify-between gap-3 border-b border-light-green/20 px-6 py-4">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">

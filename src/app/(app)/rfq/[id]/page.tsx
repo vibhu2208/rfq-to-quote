@@ -3790,6 +3790,7 @@ export default function RfqDetailPage() {
     const rows: Array<{
       rfqLineId?: number;
       productId: string | null;
+      customLine?: boolean;
       qty: number;
       unitPrice?: number;
       costPrice?: number;
@@ -3830,6 +3831,7 @@ export default function RfqDetailPage() {
       rows.push({
         rfqLineId: lineNum,
         productId: selectedPid || null,
+        ...(!selectedPid ? { customLine: true as const } : {}),
         qty: requirement.quantity > 0 ? requirement.quantity : 1,
         aliasName: requirement.description,
         unit: requirement.unit,

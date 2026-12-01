@@ -5,6 +5,7 @@ import {
   extractCommercialAsks,
   reconcileSettledLineSelection,
   restoreVisibleLineSelection,
+  sortMatchesByScore,
   visibleSuggestions,
 } from "@/lib/rfq-workspace";
 
@@ -177,6 +178,24 @@ describe("restoreVisibleLineSelection", () => {
       autoWhenEmpty: true,
     });
     expect(selection[1]).toBeUndefined();
+  });
+});
+
+describe("sortMatchesByScore stock near-tie", () => {
+  it("does not prefer in-stock when relevance gap exceeds 3%", () => {
+    const out = match("pvc", 100, "PVC BOX");
+    const bulk = match("bulk", 80, "CABLE CAT6 BOX");
+    const ordered = sortMatchesByScore([bulk, out], (id) =>
+      id === "bulk" ? 10 : 0
+    );
+    expect(ordered[0]?.product.id).toBe("pvc");
+  });
+
+  it("prefers in-stock only within 3% score band", () => {
+    const a = match("a", 100, "A");
+    const b = match("b", 99, "B");
+    const ordered = sortMatchesByScore([a, b], (id) => (id === "b" ? 5 : 0));
+    expect(ordered[0]?.product.id).toBe("b");
   });
 });
 

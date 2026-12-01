@@ -33,6 +33,8 @@ export type QuoteFromRfqLine = {
   unit?: string;
   /** RFQ workspace line — stable key for draft sync merge. */
   rfqLineId?: number;
+  /** Client chose a custom / unbound line — do not run catalog auto-match. */
+  customLine?: boolean;
   /** True when top catalog hit was skipped as weak/mismatched. */
   matchWeak?: boolean;
 };
@@ -170,8 +172,30 @@ export async function createQuoteFromRfq(
   input: CreateQuoteFromRfqInput,
   opts?: { timings?: CreateQuoteTimings }
 ) {
+  const productIds = input.productIds || [];
+  const quantities = input.quantities || {};
+  const explicitLines = input.lines || [];
+
+  const linesNeedingCatalogMatchEarly = explicitLines.filter(
+    (line) => !line.productId && !line.customLine
+  );
+  const parallelOnlyLineIds =
+    linesNeedingCatalogMatchEarly.length > 0 &&
+    linesNeedingCatalogMatchEarly.every((line) => line.rfqLineId != null)
+      ? linesNeedingCatalogMatchEarly.map((line) => line.rfqLineId as number)
+      : undefined;
+  const matchT0 = performance.now();
+  const parallelMatchPromise =
+    explicitLines.length === 0 && productIds.length === 0
+      ? autoMatchQuoteLines(input.rfqId)
+      : linesNeedingCatalogMatchEarly.length > 0
+        ? autoMatchQuoteLines(input.rfqId, {
+            onlyLineIds: parallelOnlyLineIds,
+          })
+        : null;
+
   const rfqT0 = performance.now();
-  const [rfq, updating] = await Promise.all([
+  const [rfq, updating, parallelAutoMatch] = await Promise.all([
     prisma.rfq.findUnique({ where: { id: input.rfqId } }),
     input.updateQuoteId
       ? prisma.quote.findFirst({
@@ -182,13 +206,15 @@ export async function createQuoteFromRfq(
           },
         })
       : Promise.resolve(null),
+    parallelMatchPromise ?? Promise.resolve(null),
   ]);
-  if (opts?.timings) opts.timings.rfqMs = performance.now() - rfqT0;
+  if (opts?.timings) {
+    opts.timings.rfqMs = performance.now() - rfqT0;
+    opts.timings.matchMs = parallelMatchPromise
+      ? performance.now() - matchT0
+      : 0;
+  }
   if (!rfq) throw new Error("RFQ not found");
-
-  const productIds = input.productIds || [];
-  const quantities = input.quantities || {};
-  const explicitLines = input.lines || [];
 
   const specs = rfq.parsedSpecs as Record<string, unknown> | null;
   const meta = (specs?._meta as { summary?: string } | undefined) || {};
@@ -293,37 +319,23 @@ export async function createQuoteFromRfq(
           costVendorName: line.costVendorName,
           aliasName: line.aliasName,
           unit: line.unit,
+          customLine: line.customLine,
         }))
       : productIds.map((pid) => ({
           productId: pid,
           qty: quantities[pid] ?? defaultQty,
         }));
 
-  const allLinesProductBound =
-    lineRequests.length > 0 && lineRequests.every((line) => Boolean(line.productId));
-
-  // Lead "Create quotation" posts with no lines — auto-match catalog so
-  // sell prices (last → offer → MRP → base) land on the draft quote.
-  if (lineRequests.length === 0) {
-    const matchT0 = performance.now();
-    lineRequests = await autoMatchQuoteLines(input.rfqId);
-    if (opts?.timings) opts.timings.matchMs = performance.now() - matchT0;
-  } else if (
-    !allLinesProductBound &&
-    explicitLines.length > 0 &&
-    productIds.length === 0 &&
-    lineRequests.some((line) => !line.productId && line.rfqLineId != null)
-  ) {
-    const matchT0 = performance.now();
-    const auto = await autoMatchQuoteLines(input.rfqId);
-    if (opts?.timings) opts.timings.matchMs = performance.now() - matchT0;
+  if (lineRequests.length === 0 && parallelAutoMatch) {
+    lineRequests = parallelAutoMatch;
+  } else if (lineRequests.length > 0 && parallelAutoMatch) {
     const boundByLine = new Map(
-      auto
+      parallelAutoMatch
         .filter((line) => line.rfqLineId != null && line.productId)
         .map((line) => [line.rfqLineId as number, line])
     );
     lineRequests = lineRequests.map((line) => {
-      if (line.productId || line.rfqLineId == null) return line;
+      if (line.productId || line.customLine || line.rfqLineId == null) return line;
       const bound = boundByLine.get(line.rfqLineId);
       if (!bound?.productId) return line;
       return {
@@ -331,8 +343,6 @@ export async function createQuoteFromRfq(
         productId: bound.productId,
       };
     });
-  } else if (allLinesProductBound && opts?.timings) {
-    opts.timings.matchMs = 0;
   }
 
   if (canMergeDraft) {
@@ -539,6 +549,7 @@ export async function createQuoteFromRfq(
           lineTotal: round2(qty * unitPrice),
           sortOrder: i,
           rfqLineId: req.rfqLineId ?? null,
+          customItem: Boolean(req.customLine ?? true),
         } satisfies LineCreate;
       }
 
@@ -833,7 +844,10 @@ export async function logQuoteGeneratedActivity(input: {
   });
 }
 
-export async function autoMatchQuoteLines(rfqId: string): Promise<QuoteFromRfqLine[]> {
+export async function autoMatchQuoteLines(
+  rfqId: string,
+  opts?: { onlyLineIds?: number[] }
+): Promise<QuoteFromRfqLine[]> {
   const rfq = await prisma.rfq.findUnique({ where: { id: rfqId } });
   if (!rfq) return [];
 
@@ -850,7 +864,12 @@ export async function autoMatchQuoteLines(rfqId: string): Promise<QuoteFromRfqLi
   const lines: QuoteFromRfqLine[] = [];
   const used = new Set<string>();
 
+  const onlyLines = opts?.onlyLineIds?.length
+    ? new Set(opts.onlyLineIds)
+    : null;
+
   for (const item of itemMatches) {
+    if (onlyLines && !onlyLines.has(item.requirement.lineNumber)) continue;
     const qty = item.requirement.quantity > 0 ? item.requirement.quantity : 1;
     const aliasName = item.requirement.description;
     const unit = item.requirement.unit;
