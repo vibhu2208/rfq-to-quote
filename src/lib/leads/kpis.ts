@@ -287,9 +287,8 @@ export async function markBreachedSlas() {
       archivedAt: null,
       slaDueAt: { lt: now },
       slaBreachedAt: null,
-      leadStage: {
-        notIn: ["CLOSED_WON", "DISQUALIFIED", "DEAL_LOST"],
-      },
+      leadStage: { in: ["NEW_LEAD", "CONTACTED"] },
+      quotes: { none: {} },
     },
     select: { id: true, priority: true },
     take: 200,

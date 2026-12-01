@@ -2,6 +2,7 @@ import { formatDistanceToNowStrict } from "date-fns";
 import type { LeadRow } from "@/components/leads/types";
 import { DEFAULT_LEAD_COLUMNS, type LeadColumnId } from "@/lib/leads/constants";
 import { leadSlaDisplayLabel } from "@/lib/leads/sla-display";
+import { leadHasAnyQuote } from "@/lib/leads/sla-status";
 import { formatTelemarketingInstant } from "@/lib/telemarketing/datetime";
 import type { LeadStage } from "@prisma/client";
 
@@ -121,6 +122,7 @@ export function slaLabel(row: LeadRow) {
     leadStage: row.leadStage as LeadStage,
     intakeKind: row.intakeKind,
     archivedAt: row.archivedAt ?? null,
+    hasQuote: leadHasAnyQuote(row),
   });
 }
 

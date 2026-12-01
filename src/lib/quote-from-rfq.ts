@@ -688,6 +688,8 @@ export async function createQuoteFromRfq(input: CreateQuoteFromRfqInput) {
               taxRate: line.taxRate,
               lineTotal: line.lineTotal,
               sortOrder: line.sortOrder,
+              rfqLineId: line.rfqLineId ?? null,
+              customItem: Boolean(line.customItem ?? !line.productId),
             })),
           });
           await persistQuoteLineVendorCosts(tx, created.id, lines);
@@ -705,6 +707,8 @@ export async function createQuoteFromRfq(input: CreateQuoteFromRfqInput) {
             taxRate: line.taxRate,
             lineTotal: line.lineTotal,
             sortOrder: line.sortOrder,
+            rfqLineId: line.rfqLineId ?? null,
+            customItem: Boolean(line.customItem ?? !line.productId),
           })),
         });
         await persistQuoteLineVendorCosts(tx, created.id, lines);

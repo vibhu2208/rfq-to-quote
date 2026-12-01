@@ -17,4 +17,11 @@ describe("vendor directory filters", () => {
       vendorHasMeaningfulPocWhere(),
     ]);
   });
+
+  it("does not use contacts none / categories none (live DB always has rows)", () => {
+    const noPoc = vendorDirectoryFilters({ poc: "no" });
+    expect(JSON.stringify(noPoc)).not.toContain('"none":{}');
+    const unmapped = vendorDirectoryFilters({ mapped: "no" });
+    expect(JSON.stringify(unmapped)).not.toContain('"none":{}');
+  });
 });

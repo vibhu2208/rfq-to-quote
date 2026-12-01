@@ -1,5 +1,6 @@
 import type { LeadStage } from "@prisma/client";
 import { TERMINAL_STAGES } from "@/lib/leads/constants";
+import { PRE_QUOTE_SLA_STAGES } from "@/lib/leads/sla-status";
 
 const SLA_TIME_ZONE = "Asia/Kolkata";
 
@@ -20,18 +21,24 @@ export type LeadSlaDisplayInput = {
   leadStage: LeadStage;
   intakeKind?: string | null;
   archivedAt?: string | Date | null;
+  /** When true, time-to-first-quote SLA is met (any quote exists). */
+  hasQuote?: boolean;
 };
 
 /**
  * SLA column rule (KAN-133):
- * - Default SLA = lead creation/stage reset + 24h stored on `slaDueAt` (UTC instant).
- * - Overdue only when that instant is in the past, for open pipeline leads.
- * - Closed / lost / disqualified, junk/skipped intake, and archived leads show "—".
+ * - SLA = time-to-first-quote (NEW_LEAD / CONTACTED, no quotes yet).
+ * - Overdue only when slaDueAt is in the past under those conditions.
+ * - Terminal stages, junk/skipped, archived, post-quote stages, or any quote → "—".
  */
 export function leadSlaDisplayLabel(input: LeadSlaDisplayInput): string {
   if (input.archivedAt) return "—";
   if (input.intakeKind === "JUNK" || input.intakeKind === "SKIPPED") return "—";
   if (isTerminalLeadStage(input.leadStage)) return "—";
+  if (input.hasQuote) return "—";
+  if (!(PRE_QUOTE_SLA_STAGES as readonly string[]).includes(input.leadStage)) {
+    return "—";
+  }
 
   const dueMs = slaDueInstantUtc(input.slaDueAt);
   if (dueMs == null) return "—";

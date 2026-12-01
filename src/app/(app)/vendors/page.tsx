@@ -2,6 +2,10 @@
 
 import Link from "next/link";
 import {
+  vendorContactColumnLines,
+  vendorHasPoc,
+} from "@/lib/vendor-poc-mapping";
+import {
   FormEvent,
   useCallback,
   useEffect,
@@ -151,8 +155,12 @@ function VendorRows({
           {slice.map((vendor, index) => {
             const absoluteIndex = startIndex + index;
             const pocCount = (vendor.contacts || []).filter(
-              (contact) => contact.email || contact.phone
+              (contact) =>
+                String(contact.phone || "").trim() ||
+                String(contact.email || "").trim()
             ).length;
+            const contactCol = vendorContactColumnLines(vendor);
+            const hasPoc = vendorHasPoc(vendor);
             return (
               <tr
                 key={vendor.id}
@@ -165,14 +173,16 @@ function VendorRows({
               >
                 <td className="px-4 py-3 font-medium">{vendor.name}</td>
                 <td className="px-4 py-3">
-                  <div>{vendor.phone || "—"}</div>
-                  <div className="text-xs text-mid-green">{vendor.email}</div>
+                  <div>{contactCol.primary}</div>
+                  {contactCol.secondary ? (
+                    <div className="text-xs text-mid-green">{contactCol.secondary}</div>
+                  ) : null}
                   {vendor.whatsappId ? (
                     <div className="mt-0.5 text-[11px] text-mid-green">
                       WA {vendor.whatsappId}
                     </div>
                   ) : null}
-                  {pocCount > 0 ? (
+                  {hasPoc && pocCount > 0 ? (
                     <div className="mt-1 text-[11px] text-mid-green">
                       {pocCount} POC{pocCount === 1 ? "" : "s"}
                     </div>

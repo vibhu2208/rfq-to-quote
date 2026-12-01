@@ -78,7 +78,10 @@ export async function POST(req: NextRequest, { params }: Params) {
     whatsappBody: parsed.data.whatsappBody,
   });
 
-  return NextResponse.json(result, { status: 201 });
+  return NextResponse.json(
+    { ...result.followUp, followUp: result.followUp, notifications: result.notifications },
+    { status: 201 }
+  );
 }
 
 const patchSchema = z.object({

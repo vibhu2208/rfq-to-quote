@@ -606,25 +606,34 @@ export function LeadDetailDrawer({
     }
     const created = (await res.json().catch(() => null)) as {
       id?: string;
+      followUp?: {
+        id?: string;
+        type?: string;
+        status?: string;
+        dueAt?: string;
+        title?: string;
+        notes?: string;
+      };
       type?: string;
       status?: string;
       dueAt?: string;
       title?: string;
       notes?: string;
     } | null;
-    const savedTitle = created?.title || scheduledTitle;
+    const savedRow = created?.followUp ?? created;
+    const savedTitle = savedRow?.title || scheduledTitle;
     setFollowTitle("");
     setFollowDue("");
     setLead((prev) => {
       if (!prev) return prev;
       const withoutPlaceholder = prev.followUps.filter((f) => f.id !== optimisticId);
       const saved = {
-        id: created?.id || optimisticId,
-        type: created?.type || followType,
-        status: created?.status || "PENDING",
-        dueAt: created?.dueAt || dueIso,
+        id: savedRow?.id || optimisticId,
+        type: savedRow?.type || followType,
+        status: savedRow?.status || "PENDING",
+        dueAt: savedRow?.dueAt || dueIso,
         title: savedTitle,
-        notes: created?.notes || "",
+        notes: savedRow?.notes || "",
       };
       const rest = withoutPlaceholder.filter((f) => f.id !== saved.id);
       return {
@@ -665,6 +674,7 @@ export function LeadDetailDrawer({
       }
       toast("Follow-up marked complete");
       await refetch();
+      onChanged?.();
     } catch {
       toast("Could not complete follow-up", "error");
       await refetch();

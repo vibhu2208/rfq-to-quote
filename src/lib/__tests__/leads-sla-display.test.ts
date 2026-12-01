@@ -8,14 +8,14 @@ describe("leadSlaDisplayLabel", () => {
     ).toBe("—");
   });
 
-  it("shows On track when deadline is in the future", () => {
+  it("shows dash for qualified stage (post pre-quote SLA)", () => {
     const future = new Date(Date.now() + 60 * 60 * 1000).toISOString();
     expect(
       leadSlaDisplayLabel({
         slaDueAt: future,
         leadStage: "QUALIFIED",
       })
-    ).toBe("On track");
+    ).toBe("—");
   });
 
   it("shows Overdue only after the deadline passes for open leads", () => {
