@@ -164,7 +164,7 @@ describe("restoreVisibleLineSelection", () => {
     expect(selection[1]).toBe("dell-ok");
   });
 
-  it("does not auto-select while stock is unknown", () => {
+  it("auto-selects from score when stock is still loading (unknown)", () => {
     const only = match("x", 80, "HDMI CABLE 3M", "HDMI cable 3 meter");
     const selection = restoreVisibleLineSelection({
       saved: {},
@@ -179,7 +179,7 @@ describe("restoreVisibleLineSelection", () => {
       autoWhenEmpty: true,
       stockLookup: () => undefined,
     });
-    expect(selection[1]).toBeUndefined();
+    expect(selection[1]).toBe("x");
   });
 
   it("leaves the line unselected when every candidate is out of stock", () => {
@@ -234,6 +234,15 @@ describe("sortMatchesByScore stock near-tie", () => {
     const b = match("b", 99, "B");
     const ordered = sortMatchesByScore([a, b], (id) => (id === "b" ? 5 : 0));
     expect(ordered[0]?.product.id).toBe("b");
+  });
+
+  it("breaks score ties by product code", () => {
+    const a = match("200", 50, "Z product");
+    const b = match("100", 50, "A product");
+    a.product.code = "200";
+    b.product.code = "100";
+    const ordered = sortMatchesByScore([a, b]);
+    expect(ordered[0]?.product.code).toBe("100");
   });
 });
 

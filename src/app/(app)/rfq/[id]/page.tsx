@@ -55,6 +55,7 @@ import {
   relevantListings,
 } from "@/lib/marketplace/relevance";
 import {
+  buildLegacyLineSelectionContexts,
   confirmedLineNumbers,
   mergeSelectionSourceWithSaved,
   pickConfirmedLineSelection,
@@ -2603,13 +2604,28 @@ export default function RfqDetailPage() {
     itemMatchesRef.current = itemMatches;
     extrasRef.current = extraMatchesByLine;
     addedLinesRef.current = addedLines;
+    const legacyContexts = buildLegacyLineSelectionContexts({
+      lineSelection,
+      items: itemMatches.map((item) => ({
+        lineNumber: item.lineNumber,
+        requirementText: requirementMatchText(item.requirement),
+        matches: [...(extraMatchesByLine[item.lineNumber] || []), ...item.matches],
+      })),
+      extraIdsByLine: Object.fromEntries(
+        Object.entries(extraMatchesByLine).map(([key, rows]) => [
+          Number(key),
+          rows.map((row) => row.product.id),
+        ])
+      ),
+    });
     confirmedLinesRef.current = confirmedLineNumbers(
       Object.fromEntries(
         Object.entries(lineSelection).map(([line, pid]) => [String(line), pid])
       ),
       Object.fromEntries(
         Object.entries(selectionSource).map(([line, src]) => [String(line), src])
-      )
+      ),
+      legacyContexts
     );
   }, [lineSelection, selectionSource, itemMatches, extraMatchesByLine, addedLines]);
 
@@ -2672,7 +2688,6 @@ export default function RfqDetailPage() {
       saved!.lineSelection,
       saved!.selectionSource
     );
-    const confirmed = confirmedLineNumbers(saved!.lineSelection, mergedSource);
 
     const vendorSel: Record<number, string> = {};
     for (const [k, v] of Object.entries(saved!.lineVendorSelection || {})) {
@@ -2731,13 +2746,24 @@ export default function RfqDetailPage() {
     for (const [line, rows] of Object.entries(extrasByLine)) {
       extraIdsByLine[Number(line)] = rows.map((row) => row.product.id);
     }
+    const workspaceItems = perItem.map((item) => ({
+      lineNumber: item.lineNumber,
+      requirementText: requirementMatchText(item.requirement),
+      matches: [...(extrasByLine[item.lineNumber] || []), ...item.matches],
+    }));
+    const legacyContexts = buildLegacyLineSelectionContexts({
+      lineSelection: savedMap,
+      items: workspaceItems,
+      extraIdsByLine,
+    });
+    const confirmed = confirmedLineNumbers(
+      saved!.lineSelection,
+      mergedSource,
+      legacyContexts
+    );
     const lineSel = restoreVisibleLineSelection({
       saved: savedMap,
-      items: perItem.map((item) => ({
-        lineNumber: item.lineNumber,
-        requirementText: requirementMatchText(item.requirement),
-        matches: [...(extrasByLine[item.lineNumber] || []), ...item.matches],
-      })),
+      items: workspaceItems,
       extraIdsByLine,
       autoWhenEmpty: false,
       confirmedLines: confirmed,
@@ -2747,6 +2773,11 @@ export default function RfqDetailPage() {
     for (const [key, src] of Object.entries(mergedSource)) {
       const line = Number(key);
       if (Number.isFinite(line) && lineSel[line]) nextSource[line] = src;
+    }
+    for (const line of confirmed) {
+      if (lineSel[line] && nextSource[line] == null) {
+        nextSource[line] = "manual";
+      }
     }
     for (const [lineStr, pid] of Object.entries(lineSel)) {
       const line = Number(lineStr);
@@ -3462,13 +3493,13 @@ export default function RfqDetailPage() {
         requirements?: RfqRequirementItem[];
       },
       selections: ProductSelections | null | undefined,
-      opts?: { hydrateSelections?: boolean }
+      opts?: { hydrateSelections?: boolean; matchesOnly?: boolean }
     ) {
       const list = (matchData.matches || []) as ProductMatch[];
       const perItem = (matchData.itemMatches || []) as RequirementMatch[];
       const reqs = (matchData.requirements || []) as RfqRequirementItem[];
       let added = addedLinesRef.current;
-      if (opts?.hydrateSelections !== false) {
+      if (opts?.hydrateSelections !== false && !opts?.matchesOnly) {
         added = asAddedLines(selections?.addedLines);
         addedLinesRef.current = added;
         setAddedLines(added);
@@ -3478,6 +3509,9 @@ export default function RfqDetailPage() {
       setMatches(list);
       setItemMatches(merged.items);
       setRequirements(merged.requirements);
+      if (opts?.matchesOnly) {
+        return;
+      }
       if (opts?.hydrateSelections !== false) {
         applySavedSelections(selections ?? null, list, merged.items);
         setExpandedSearchLine(null);
@@ -3642,7 +3676,6 @@ export default function RfqDetailPage() {
         });
         if (cancelled || bootSeq !== loadSeqRef.current) return;
         if (fullData.ok && fullData.reranked) {
-          // Keep any selections the user already made on weighted results.
           applyMatchPayload(
             fullData as {
               keywords?: string[];
@@ -3651,7 +3684,7 @@ export default function RfqDetailPage() {
               requirements?: RfqRequirementItem[];
             },
             selections,
-            { hydrateSelections: false }
+            { matchesOnly: true }
           );
         }
       } catch (err) {
@@ -4677,6 +4710,15 @@ export default function RfqDetailPage() {
       ? pricedCostLines.reduce((sum, line) => sum + (line.lineTotal || 0), 0)
       : null;
   const linesMappedCount = Object.keys(lineSelection).length;
+  const selectionSavedCount = itemMatches.filter(
+    (item) =>
+      lineSelection[item.lineNumber] &&
+      selectionSource[item.lineNumber] !== "auto"
+  ).length;
+  const selectionSuggestedCount = itemMatches.filter(
+    (item) =>
+      lineSelection[item.lineNumber] && selectionSource[item.lineNumber] === "auto"
+  ).length;
   const quoteProductCount =
     itemMatches.length > 0 ? linesMappedCount : selected.size;
   const unmappedCount = itemMatches.filter((item) => !lineSelection[item.lineNumber]).length;
@@ -5118,9 +5160,9 @@ export default function RfqDetailPage() {
             {itemMatches.length > 0 ? (
               <span
                 className="rounded-full bg-dark-secondary/8 px-2 py-0.5 text-[11px] font-medium tabular-nums text-mid-green"
-                title="Selected lines. This is not proof the catalog product matches the request."
+                title="Saved lines are user-confirmed; suggested lines are automatic picks that may change on refresh."
               >
-                {linesMappedCount}/{itemMatches.length} selected
+                {selectionSavedCount} saved · {selectionSuggestedCount} suggested
                 {unmappedCount > 0 ? ` · ${unmappedCount} unmapped` : ""}
                 {unpricedCount > 0 ? ` · ${unpricedCount} unpriced` : ""}
               </span>
@@ -5304,6 +5346,19 @@ export default function RfqDetailPage() {
                           })()}
                         </div>
                         <div className="flex shrink-0 items-center gap-1">
+                          {lineSelection[item.lineNumber] ? (
+                            <span
+                              className={`rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${
+                                selectionSource[item.lineNumber] === "auto"
+                                  ? "bg-amber-100 text-amber-900"
+                                  : "bg-mid-green/20 text-dark-primary"
+                              }`}
+                            >
+                              {selectionSource[item.lineNumber] === "auto"
+                                ? "Suggested"
+                                : "Saved"}
+                            </span>
+                          ) : null}
                           <Link
                             href={`/admin/vendors?tab=category&q=${encodeURIComponent(
                               item.requirement.description.slice(0, 80)

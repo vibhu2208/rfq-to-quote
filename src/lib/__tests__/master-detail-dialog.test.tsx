@@ -1,0 +1,53 @@
+/**
+ * @vitest-environment happy-dom
+ */
+import { describe, expect, it, vi } from "vitest";
+import { createRoot } from "react-dom/client";
+import { act } from "react";
+import {
+  MASTER_DETAIL_BACKDROP_SELECTOR,
+  MasterDetailDialog,
+  masterDetailOverlayClickShouldClose,
+} from "@/components/master-detail-dialog";
+
+describe("MasterDetailDialog overlay", () => {
+  it("closes only when the backdrop element received the click", () => {
+    const backdrop = {};
+    const panel = {};
+
+    expect(masterDetailOverlayClickShouldClose(backdrop, backdrop)).toBe(true);
+    expect(masterDetailOverlayClickShouldClose(panel, backdrop)).toBe(false);
+    expect(masterDetailOverlayClickShouldClose(null, backdrop)).toBe(false);
+  });
+
+  it("calls onClose when the backdrop is clicked", () => {
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+  const root = createRoot(host);
+    const onClose = vi.fn();
+    act(() => {
+      root.render(
+        <MasterDetailDialog
+          title="Client"
+          kind="client"
+          data={{}}
+          onClose={onClose}
+        />
+      );
+    });
+
+    const backdrop = document.querySelector(
+      MASTER_DETAIL_BACKDROP_SELECTOR
+    ) as HTMLElement | null;
+    expect(backdrop).toBeTruthy();
+    act(() => {
+      backdrop?.dispatchEvent(
+        new MouseEvent("click", { bubbles: true, cancelable: true })
+      );
+    });
+    expect(onClose).toHaveBeenCalledTimes(1);
+
+    root.unmount();
+    host.remove();
+  });
+});

@@ -17,7 +17,7 @@ import {
 const TTL_MS = 30 * 60_000;
 
 /** Bump when match scoring / retrieval logic changes so warm caches recompute. */
-export const CATALOG_MATCH_LOGIC_VERSION = "5";
+export const CATALOG_MATCH_LOGIC_VERSION = "6";
 
 type CatalogEntry = {
   rfqUpdatedAt: string;
