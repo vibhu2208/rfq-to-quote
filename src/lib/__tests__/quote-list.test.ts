@@ -68,10 +68,12 @@ describe("quoteListWhere", () => {
       { id: "asc" },
     ]);
     expect(quoteListOrderBy(parseQuoteListFilters({ sort: "updated", dir: "desc" }))).toEqual([
-      { issuedAt: { sort: "desc", nulls: "last" } },
       { updatedAt: "desc" },
       { id: "asc" },
     ]);
+    expect(quoteListSortQuery(parseQuoteListFilters({}), "updated")).toBe(
+      "/quotes?sort=updated&dir=desc"
+    );
   });
 
   it("builds sort and export links without dropping filters", () => {

@@ -29,6 +29,7 @@ import { formatQuoteTaxAnalysis } from "@/lib/quote-tax-analysis";
 import {
   buildQuotePreviewTableLines,
   quoteLineTaxAmount,
+  quotePreviewQtyTotal,
   quotePreviewTableTotalTax,
 } from "@/lib/quote-preview-display";
 import { formatWarrantyLabel } from "@/lib/quote-warranty";
@@ -181,13 +182,13 @@ export function QuotePreviewModal({
   const displayClosing = closingText?.trim() || QUOTE_CLOSING;
   const displayLines = buildQuotePreviewTableLines(lineItems, calc, withGst);
   const productLines = displayLines.filter((l) => l.key !== "__freight__");
+  const totalQty = quotePreviewQtyTotal(displayLines);
   const qtyByUnit = new Map<string, number>();
   for (const line of productLines) {
     const unit = (line.unit || "pcs").trim().toLowerCase() || "pcs";
     qtyByUnit.set(unit, (qtyByUnit.get(unit) || 0) + line.qty);
   }
   const mixedUnits = qtyByUnit.size > 1;
-  const totalQty = productLines.reduce((s, l) => s + l.qty, 0);
   const totalTax = quotePreviewTableTotalTax(calc, withGst);
   const signatory = quoteSignatoryName(company.signatory);
   const signPhone = (company.mobile || company.phone || "").replace(/^\+91\s*/, "").trim();

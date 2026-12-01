@@ -13,7 +13,10 @@ import {
   QUOTE_CLOSING,
 } from "@/lib/quote-format";
 import { sanitizeFileName } from "@/lib/quote-attachments";
-import { freightTaxRateFromLines } from "@/lib/quote-preview-display";
+import {
+  QUOTE_FREIGHT_ROW_DESCRIPTION,
+  freightTaxRateFromLines,
+} from "@/lib/quote-preview-display";
 
 type QuoteForPdf = Quote & {
   lineItems: Array<
@@ -113,7 +116,7 @@ export async function buildQuotePdfBuffer(quote: QuoteForPdf): Promise<{
         const freightRate = freightTaxRateFromLines(rows);
         const freightTax = round2((deliveryCharge * freightRate) / 100);
         rows.push({
-          description: "Freight / forwarding charges",
+          description: QUOTE_FREIGHT_ROW_DESCRIPTION,
           aliasName: "",
           qty: 1,
           unit: "lot",

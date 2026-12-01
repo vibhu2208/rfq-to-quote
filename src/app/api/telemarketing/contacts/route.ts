@@ -154,6 +154,25 @@ export async function POST(req: NextRequest) {
   }
 
   const createdIds: string[] = [];
+  const created: Array<{
+    id: string;
+    name: string;
+    company: string;
+    role: string;
+    phone: string;
+    email: string;
+    source: string;
+    callStatus: string;
+    tags: string[];
+    assignedToUserId: string | null;
+    convertedLeadId: string | null;
+    archivedAt: Date | null;
+    createdAt: Date;
+    updatedAt: Date;
+    assignedTo: { id: string; name: string; email: string } | null;
+    reminders: Array<{ id: string; type: string; dueAt: Date; notes: string }>;
+    _count: { reminders: number; calls: number; alternatives: number };
+  }> = [];
   const errors: { index: number; error: string }[] = [];
 
   for (let i = 0; i < parsed.data.contacts.length; i++) {
@@ -195,8 +214,14 @@ export async function POST(req: NextRequest) {
         source: "MANUAL",
         assignedToUserId: row.assignedToUserId || null,
       },
+      select: listSelect,
     });
     createdIds.push(contact.id);
+    created.push({
+      ...contact,
+      tags: parseTagsJson(contact.tags as unknown),
+      reminders: [],
+    });
 
     await logTelemarketingTimeline({
       contactId: contact.id,
@@ -207,5 +232,17 @@ export async function POST(req: NextRequest) {
     });
   }
 
-  return NextResponse.json({ createdIds, errors });
+  const createdPayload = created.map((row) => ({
+    ...row,
+    callStatus: row.callStatus,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+    archivedAt: row.archivedAt?.toISOString() ?? null,
+    reminders: row.reminders.map((reminder) => ({
+      ...reminder,
+      dueAt: reminder.dueAt.toISOString(),
+    })),
+  }));
+
+  return NextResponse.json({ createdIds, created: createdPayload, errors });
 }

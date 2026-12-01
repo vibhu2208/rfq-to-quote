@@ -546,7 +546,32 @@ export function TelemarketingWorkbench() {
       setNewContacts([
         { name: "", company: "", role: "", phone: "", email: "", assignedToUserId: "" },
       ]);
-      await refreshContactsOnly();
+      const createdRows = (data.created || []) as ContactRow[];
+      const canPrepend =
+        view === "active" &&
+        page === 0 &&
+        !searchFiltersActive &&
+        createdRows.length > 0;
+      if (canPrepend) {
+        setItems((prev) => {
+          const seen = new Set(prev.map((row) => row.id));
+          const fresh = createdRows.filter((row) => !seen.has(row.id));
+          return [...fresh, ...prev];
+        });
+        setTotal((value) => value + createdRows.length);
+        setStatusCounts((prev) => {
+          const next: Record<string, number> = {
+            ...prev,
+            ALL: (prev.ALL || 0) + createdRows.length,
+          };
+          for (const row of createdRows) {
+            next[row.callStatus] = (next[row.callStatus] || 0) + 1;
+          }
+          return next;
+        });
+      } else {
+        await refreshContactsOnly();
+      }
       toast("Contact(s) added", "success");
     } finally {
       setNewSubmitting(false);
