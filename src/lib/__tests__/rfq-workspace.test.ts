@@ -7,6 +7,8 @@ import {
   restoreVisibleLineSelection,
   sortMatchesByScore,
   visibleSuggestions,
+  workspaceLineSelectionKind,
+  workspaceSelectionCounts,
 } from "@/lib/rfq-workspace";
 
 function match(id: string, score: number, name: string, description = ""): ProductMatch {
@@ -289,6 +291,33 @@ describe("visibleSuggestions", () => {
     ];
     const visible = visibleSuggestions(matches, "e", 4);
     expect(visible.map((row) => row.product.id)).toEqual(["a", "b", "c", "d", "e"]);
+  });
+});
+
+describe("workspaceSelectionCounts", () => {
+  it("treats a strong unbound top match as suggested, not unmapped", () => {
+    const hdmi = match("151455", 99, "HDMI CABLE 3M", "HDMI cable 3 meter");
+    const counts = workspaceSelectionCounts({
+      items: [
+        {
+          lineNumber: 36,
+          requirementText: "HDMI cable 3m",
+          matches: [hdmi],
+        },
+      ],
+      lineSelection: {},
+      selectionSource: {},
+    });
+    expect(counts).toEqual({ saved: 0, suggested: 1, unmapped: 0 });
+    expect(
+      workspaceLineSelectionKind({
+        lineNumber: 36,
+        requirementText: "HDMI cable 3m",
+        matches: [hdmi],
+        lineSelection: {},
+        selectionSource: {},
+      })
+    ).toBe("suggested");
   });
 });
 

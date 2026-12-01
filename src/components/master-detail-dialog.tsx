@@ -42,15 +42,15 @@ export function MasterDetailDialog({
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") onClose();
     };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
+    document.addEventListener("keydown", onKey, true);
+    return () => document.removeEventListener("keydown", onKey, true);
   }, [onClose]);
 
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto">
+    <div className="pointer-events-none fixed inset-0 z-50 overflow-y-auto">
       <div
         data-master-detail-backdrop
-        className="fixed inset-0 bg-dark-primary/40"
+        className="pointer-events-auto fixed inset-0 bg-dark-primary/40"
         role="presentation"
         aria-hidden
         onClick={onClose}

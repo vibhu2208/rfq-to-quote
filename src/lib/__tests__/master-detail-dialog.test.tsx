@@ -50,4 +50,31 @@ describe("MasterDetailDialog overlay", () => {
     root.unmount();
     host.remove();
   });
+
+  it("calls onClose when Escape is pressed", () => {
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    const onClose = vi.fn();
+    act(() => {
+      root.render(
+        <MasterDetailDialog
+          title="Client"
+          kind="client"
+          data={{}}
+          onClose={onClose}
+        />
+      );
+    });
+
+    act(() => {
+      document.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true })
+      );
+    });
+    expect(onClose).toHaveBeenCalledTimes(1);
+
+    root.unmount();
+    host.remove();
+  });
 });

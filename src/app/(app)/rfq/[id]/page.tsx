@@ -74,6 +74,8 @@ import {
   sortMatchesForWorkspace,
   visibleSuggestions,
   rfqRequirementsMissingFromProductPanel,
+  workspaceLineSelectionKind,
+  workspaceSelectionCounts,
 } from "@/lib/rfq-workspace";
 import { structureEmailBodyForDisplay } from "@/lib/email-text";
 import {
@@ -4710,18 +4712,20 @@ export default function RfqDetailPage() {
       ? pricedCostLines.reduce((sum, line) => sum + (line.lineTotal || 0), 0)
       : null;
   const linesMappedCount = Object.keys(lineSelection).length;
-  const selectionSavedCount = itemMatches.filter(
-    (item) =>
-      lineSelection[item.lineNumber] &&
-      selectionSource[item.lineNumber] !== "auto"
-  ).length;
-  const selectionSuggestedCount = itemMatches.filter(
-    (item) =>
-      lineSelection[item.lineNumber] && selectionSource[item.lineNumber] === "auto"
-  ).length;
+  const workspaceCounts = workspaceSelectionCounts({
+    items: itemMatches.map((item) => ({
+      lineNumber: item.lineNumber,
+      requirementText: requirementMatchText(item.requirement),
+      matches: lineMatches(item),
+    })),
+    lineSelection,
+    selectionSource,
+  });
+  const selectionSavedCount = workspaceCounts.saved;
+  const selectionSuggestedCount = workspaceCounts.suggested;
   const quoteProductCount =
     itemMatches.length > 0 ? linesMappedCount : selected.size;
-  const unmappedCount = itemMatches.filter((item) => !lineSelection[item.lineNumber]).length;
+  const unmappedCount = workspaceCounts.unmapped;
   const unpricedCount = itemMatches.filter((item) => {
     if (!lineSelection[item.lineNumber]) return false;
     const chosen = selectedProductForLine(item.lineNumber);
@@ -5346,19 +5350,28 @@ export default function RfqDetailPage() {
                           })()}
                         </div>
                         <div className="flex shrink-0 items-center gap-1">
-                          {lineSelection[item.lineNumber] ? (
-                            <span
-                              className={`rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${
-                                selectionSource[item.lineNumber] === "auto"
-                                  ? "bg-amber-100 text-amber-900"
-                                  : "bg-mid-green/20 text-dark-primary"
-                              }`}
-                            >
-                              {selectionSource[item.lineNumber] === "auto"
-                                ? "Suggested"
-                                : "Saved"}
-                            </span>
-                          ) : null}
+                          {(() => {
+                            const kind = workspaceLineSelectionKind({
+                              lineNumber: item.lineNumber,
+                              requirementText,
+                              matches: combinedMatches,
+                              lineSelection,
+                              selectionSource,
+                            });
+                            if (kind === "unmapped") return null;
+                            const isSuggested = kind === "suggested";
+                            return (
+                              <span
+                                className={`rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${
+                                  isSuggested
+                                    ? "bg-amber-100 text-amber-900"
+                                    : "bg-mid-green/20 text-dark-primary"
+                                }`}
+                              >
+                                {isSuggested ? "Suggested" : "Saved"}
+                              </span>
+                            );
+                          })()}
                           <Link
                             href={`/admin/vendors?tab=category&q=${encodeURIComponent(
                               item.requirement.description.slice(0, 80)

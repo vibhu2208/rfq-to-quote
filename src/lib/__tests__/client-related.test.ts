@@ -3,6 +3,7 @@ import {
   CLIENT_BOOKS_BALANCE_NOTE,
   clientMatchNames,
   leadMatchesClient,
+  normalizeCompanyName,
   quoteMatchesClient,
 } from "@/lib/client-related";
 
@@ -17,6 +18,43 @@ const client = {
 describe("client related work matching", () => {
   it("does not use a very short trade name as a company match", () => {
     expect(clientMatchNames(client)).toEqual(["3A Exports"]);
+  });
+
+  it("includes gstin legal name and normalises buyer whitespace", () => {
+    const uni = {
+      id: "p_gla",
+      legalName: "GLA UNIVERSITY",
+      tradeName: null,
+      gstinLegalName: "GLA UNIVERSITY",
+      gstin: null,
+      email: null,
+    };
+    expect(clientMatchNames(uni)).toEqual(["GLA UNIVERSITY"]);
+    expect(normalizeCompanyName("GLA  UNIVERSITY")).toBe("gla university");
+    expect(
+      quoteMatchesClient(
+        {
+          buyerCompany: "GLA  UNIVERSITY",
+          buyerName: "",
+          buyerGstin: "",
+          buyerEmail: "",
+          rfqPartyId: null,
+        },
+        uni
+      )
+    ).toBe(true);
+    expect(
+      quoteMatchesClient(
+        {
+          buyerCompany: "",
+          buyerName: "GLA UNIVERSITY",
+          buyerGstin: "",
+          buyerEmail: "",
+          rfqPartyId: null,
+        },
+        uni
+      )
+    ).toBe(true);
   });
 
   it("matches quotes and leads for that client and ignores other companies", () => {

@@ -161,7 +161,7 @@ export function quoteListOrderBy(
       // Same field as the list "Updated" column (`formatQuoteListUpdated(updatedAt)`).
       return withStableId([{ updatedAt: dir }]);
     default:
-      return withStableId([{ needsAssistance: "desc" }, { updatedAt: "desc" }]);
+      return withStableId([{ updatedAt: "desc" }]);
   }
 }
 
