@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { X } from "lucide-react";
 import { groupMasterData } from "@/lib/master-data";
 
@@ -27,6 +27,14 @@ export function MasterDetailDialog({
 }) {
   const [showEmpty, setShowEmpty] = useState(false);
   const visible = groupMasterData(data, kind, showEmpty);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [onClose]);
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-dark-primary/40 px-4 py-6">

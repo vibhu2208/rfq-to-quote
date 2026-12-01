@@ -294,6 +294,9 @@ export async function createQuoteFromRfq(
           qty: quantities[pid] ?? defaultQty,
         }));
 
+  const allLinesProductBound =
+    lineRequests.length > 0 && lineRequests.every((line) => Boolean(line.productId));
+
   // Lead "Create quotation" posts with no lines — auto-match catalog so
   // sell prices (last → offer → MRP → base) land on the draft quote.
   if (lineRequests.length === 0) {
@@ -301,6 +304,7 @@ export async function createQuoteFromRfq(
     lineRequests = await autoMatchQuoteLines(input.rfqId);
     if (opts?.timings) opts.timings.matchMs = performance.now() - matchT0;
   } else if (
+    !allLinesProductBound &&
     explicitLines.length > 0 &&
     productIds.length === 0 &&
     lineRequests.some((line) => !line.productId && line.rfqLineId != null)
@@ -322,6 +326,8 @@ export async function createQuoteFromRfq(
         productId: bound.productId,
       };
     });
+  } else if (allLinesProductBound && opts?.timings) {
+    opts.timings.matchMs = 0;
   }
 
   if (canMergeDraft) {

@@ -720,8 +720,11 @@ type IndexedProduct = {
   tokens: Set<string>;
   nameTokens: string[];
   identityTokens: Set<string>;
+  identityCodes: string[];
   brandTokens: Set<string>;
   categoryTokens: Set<string>;
+  /** Precomputed — avoids re-running constraint regexes per candidate. */
+  constraints: MatchConstraints;
 };
 
 export type CatalogMatchContext = {
@@ -731,6 +734,10 @@ export type CatalogMatchContext = {
   /** token → document frequency across catalog */
   df: Map<string, number>;
   nDocs: number;
+  /** token → product indices for weighted keyword prefilter */
+  invertedIndex: Map<string, number[]>;
+  /** normalized identity code → product index */
+  identityByCode: Map<string, number>;
 };
 
 function buildTypeLexicon(): Set<string> {
@@ -752,6 +759,8 @@ export function buildCatalogMatchContext(products: Product[]): CatalogMatchConte
   const brandLexicon = new Set<string>();
   const typeLexicon = buildTypeLexicon();
   const df = new Map<string, number>();
+  const invertedIndex = new Map<string, number[]>();
+  const identityByCode = new Map<string, number>();
   const indexed: IndexedProduct[] = [];
 
   for (const p of active) {
@@ -762,22 +771,34 @@ export function buildCatalogMatchContext(products: Product[]): CatalogMatchConte
     const identity = tokenize(
       [p.code, p.modelNo, p.partNo, p.popularCode, p.commCode].filter(Boolean).join(" ")
     );
+    const identityCodes = catalogIdentityCodes(p);
     const categoryTokens = tokenize([p.category, p.subCategory].filter(Boolean).join(" "));
     const descTokens = tokenize((p.description || "").slice(0, 280));
     const all = [...nameTokens, ...identity, ...brandParts, ...categoryTokens, ...descTokens];
     const tokenSet = new Set(all);
 
-    for (const t of tokenSet) {
-      df.set(t, (df.get(t) || 0) + 1);
+    const productIndex = indexed.length;
+    for (const code of identityCodes) {
+      if (!identityByCode.has(code)) identityByCode.set(code, productIndex);
     }
 
+    for (const t of tokenSet) {
+      df.set(t, (df.get(t) || 0) + 1);
+      const bucket = invertedIndex.get(t);
+      if (bucket) bucket.push(productIndex);
+      else invertedIndex.set(t, [productIndex]);
+    }
+
+    const productText = [p.name, p.description || ""].join(" ");
     indexed.push({
       product: p,
       tokens: tokenSet,
       nameTokens,
       identityTokens: new Set(identity),
+      identityCodes,
       brandTokens: new Set(brandParts),
       categoryTokens: new Set(categoryTokens),
+      constraints: extractMatchConstraints(productText),
     });
   }
 
@@ -787,6 +808,8 @@ export function buildCatalogMatchContext(products: Product[]): CatalogMatchConte
     typeLexicon,
     df,
     nDocs: Math.max(indexed.length, 1),
+    invertedIndex,
+    identityByCode,
   };
 }
 
@@ -881,9 +904,8 @@ function scoreIndexedProduct(
   const reqText =
     constraintText ||
     [parsedBrand, parsedCategory, ...keywords].filter(Boolean).join(" ");
-  const productText = [indexed.product.name, indexed.product.description || ""].join(" ");
   const reqConstraints = extractMatchConstraints(reqText);
-  const productConstraints = extractMatchConstraints(productText);
+  const productConstraints = indexed.constraints;
   if (constraintsConflict(reqConstraints, productConstraints)) return null;
   score += constraintScoreBonus(reqConstraints, productConstraints);
   score = Math.round(score * constraintScorePenalty(reqConstraints, productConstraints));
@@ -894,6 +916,38 @@ function scoreIndexedProduct(
 
   if (score < MIN_MATCH_SCORE || matchedTokens.length === 0) return null;
   return toProductMatch(indexed.product, score, [...new Set(matchedTokens)]);
+}
+
+function indicesForTokens(ctx: CatalogMatchContext, tokens: string[]): Set<number> {
+  const out = new Set<number>();
+  for (const token of tokens) {
+    const list = ctx.invertedIndex.get(token);
+    if (!list) continue;
+    for (const idx of list) out.add(idx);
+  }
+  return out;
+}
+
+function retrievalCandidateIndices(
+  ctx: CatalogMatchContext,
+  keywords: string[],
+  weights: Map<string, number>
+): Set<number> | null {
+  const ranked: number[] = [];
+  const hitWeight = new Map<number, number>();
+  for (const kw of keywords) {
+    const w = weights.get(kw) || 0;
+    if (w <= 0) continue;
+    const list = ctx.invertedIndex.get(kw);
+    if (!list) continue;
+    for (const idx of list) {
+      hitWeight.set(idx, (hitWeight.get(idx) || 0) + w);
+    }
+  }
+  if (hitWeight.size === 0) return null;
+  for (const [idx, score] of hitWeight) ranked.push(idx);
+  ranked.sort((a, b) => (hitWeight.get(b) || 0) - (hitWeight.get(a) || 0));
+  return new Set(ranked);
 }
 
 function ensureBrandCandidates(
@@ -908,7 +962,14 @@ function ensureBrandCandidates(
   const extras: ProductMatch[] = [];
   const reqText = String(constraintText || "").trim();
 
-  for (const indexed of ctx.products) {
+  const brandIndices =
+    brandTokens.length > 0 ? indicesForTokens(ctx, brandTokens) : new Set<number>();
+  const pool =
+    brandIndices.size > 0
+      ? [...brandIndices].map((idx) => ctx.products[idx])
+      : ctx.products;
+
+  for (const indexed of pool) {
     if (seen.has(indexed.product.id)) continue;
     const hit = brandTokens.some(
       (b) => haystackHasToken(indexed.brandTokens, b) || haystackHasToken(indexed.tokens, b)
@@ -954,8 +1015,14 @@ export function retrieveCatalogCandidates(
     weights.set(kw, wordWeight(kw, ctx, extraBrands));
   }
 
+  const candidateIndices = retrievalCandidateIndices(ctx, keywords, weights);
+  const pool =
+    candidateIndices != null
+      ? [...candidateIndices].map((idx) => ctx.products[idx])
+      : ctx.products;
+
   const scored: ProductMatch[] = [];
-  for (const indexed of ctx.products) {
+  for (const indexed of pool) {
     const match = scoreIndexedProduct(
       indexed,
       keywords,
@@ -1051,9 +1118,16 @@ function matchRequirementItem(
   });
   const code = (item.code || "").trim().toLowerCase();
   const exact = code
-    ? ctx.products
-        .filter((p) => catalogIdentityCodes(p.product).includes(code))
-        .map((p) => toProductMatch(p.product, 1000, [item.code || p.product.code]))
+    ? (() => {
+        const idx = ctx.identityByCode.get(code);
+        if (idx != null) {
+          const row = ctx.products[idx];
+          return [toProductMatch(row.product, 1000, [item.code || row.product.code])];
+        }
+        return ctx.products
+          .filter((p) => p.identityCodes.includes(code))
+          .map((p) => toProductMatch(p.product, 1000, [item.code || p.product.code]));
+      })()
     : [];
 
   if (keywords.length === 0) {

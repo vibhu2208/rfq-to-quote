@@ -4538,9 +4538,10 @@ export default function RfqDetailPage() {
     parsedRequirements,
     itemMatches
   );
-  const showCoverageWarning =
-    uncoveredRequirements.length > 0 || missingFromProductsPanel.length > 0;
   const quoteCreateReady = !matchesLoading && selectionsSettled;
+  const showCoverageWarning =
+    quoteCreateReady &&
+    (uncoveredRequirements.length > 0 || missingFromProductsPanel.length > 0);
   const quoteCreateBlockedReason = matchesLoading
     ? "Loading matches…"
     : !selectionsSettled
@@ -4991,7 +4992,7 @@ export default function RfqDetailPage() {
             </button>
           </div>
 
-          {uncoveredRequirements.length > 0 ? (
+          {showCoverageWarning && uncoveredRequirements.length > 0 ? (
             <div className="border-b border-amber-200/80 bg-amber-50 px-3 py-2 text-xs text-amber-950">
               {uncoveredRequirements.length} RFQ line
               {uncoveredRequirements.length === 1 ? "" : "s"} not covered in the

@@ -6,13 +6,20 @@ import {
   vendorHasPoc,
 } from "@/lib/vendor-poc-mapping";
 import {
+  parseVendorsPageParam,
+  shouldResetVendorsPageOnSearch,
+  vendorsListUrlPath,
+} from "@/lib/vendors-list-url";
+import {
   FormEvent,
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   useTransition,
 } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Pencil, Plus, RefreshCw, Search, Upload, X } from "lucide-react";
 import { PRODUCT_CATEGORIES } from "@/lib/categories";
 
@@ -288,11 +295,20 @@ function VendorRows({
 }
 
 export default function VendorsPage() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
   const [vendors, setVendors] = useState<Vendor[]>([]);
-  const [q, setQ] = useState("");
-  const [debouncedQ, setDebouncedQ] = useState("");
-  const [activeFilter, setActiveFilter] = useState("all");
-  const [page, setPage] = useState(1);
+  const [q, setQ] = useState(() => searchParams.get("q") || "");
+  const [debouncedQ, setDebouncedQ] = useState(() =>
+    (searchParams.get("q") || "").trim()
+  );
+  const [activeFilter, setActiveFilter] = useState(
+    () => searchParams.get("active") || "all"
+  );
+  const pageFromUrl = useMemo(
+    () => parseVendorsPageParam(searchParams.get("page")),
+    [searchParams]
+  );
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [filtering, setFiltering] = useState(false);
@@ -306,6 +322,23 @@ export default function VendorsPage() {
   const requestIdRef = useRef(0);
   const abortRef = useRef<AbortController | null>(null);
   const hasRowsRef = useRef(false);
+  const debouncedQRef = useRef(debouncedQ);
+
+  useEffect(() => {
+    debouncedQRef.current = debouncedQ;
+  }, [debouncedQ]);
+
+  const replaceListUrl = useCallback(
+    (patch: Record<string, string | null | undefined>) => {
+      const params = new URLSearchParams(searchParams.toString());
+      for (const [key, value] of Object.entries(patch)) {
+        if (value == null || value === "" || value === "all") params.delete(key);
+        else params.set(key, value);
+      }
+      router.replace(vendorsListUrlPath(params));
+    },
+    [router, searchParams]
+  );
 
   useEffect(() => {
     // Invalidate as soon as the box changes — don't wait for debounce, or a
@@ -314,11 +347,20 @@ export default function VendorsPage() {
     abortRef.current?.abort();
     setFiltering(true);
     const timeout = setTimeout(() => {
-      setDebouncedQ(q.trim());
-      setPage(1);
+      const next = q.trim();
+      const previous = debouncedQRef.current;
+      setDebouncedQ(next);
+      debouncedQRef.current = next;
+      if (shouldResetVendorsPageOnSearch(previous, next)) {
+        const params = new URLSearchParams(searchParams.toString());
+        if (next) params.set("q", next);
+        else params.delete("q");
+        params.delete("page");
+        router.replace(vendorsListUrlPath(params));
+      }
     }, 300);
     return () => clearTimeout(timeout);
-  }, [q]);
+  }, [q, router, searchParams]);
 
   const load = useCallback(async () => {
     const requestId = ++requestIdRef.current;
@@ -329,7 +371,7 @@ export default function VendorsPage() {
     setFiltering(true);
     const params = new URLSearchParams({
       list: "1",
-      page: String(page),
+      page: String(pageFromUrl),
       pageSize: String(PAGE_SIZE),
     });
     if (debouncedQ) params.set("q", debouncedQ);
@@ -367,11 +409,20 @@ export default function VendorsPage() {
         setFiltering(false);
       }
     }
-  }, [activeFilter, debouncedQ, page]);
+  }, [activeFilter, debouncedQ, pageFromUrl]);
 
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    if (!modalOpen) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setModalOpen(false);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [modalOpen]);
 
   async function syncFromClients() {
     setSyncing(true);
@@ -560,8 +611,13 @@ export default function VendorsPage() {
   }
 
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
-  const from = total === 0 ? 0 : (page - 1) * PAGE_SIZE + 1;
-  const to = Math.min(page * PAGE_SIZE, total);
+  const from = total === 0 ? 0 : (pageFromUrl - 1) * PAGE_SIZE + 1;
+  const to = Math.min(pageFromUrl * PAGE_SIZE, total);
+
+  function goPage(next: number) {
+    const clamped = Math.max(1, Math.min(next, totalPages));
+    replaceListUrl({ page: clamped <= 1 ? null : String(clamped) });
+  }
   const pending = loading || filtering;
 
   return (
@@ -631,8 +687,11 @@ export default function VendorsPage() {
           value={activeFilter}
           onChange={(event) => {
             setFiltering(true);
-            setPage(1);
             setActiveFilter(event.target.value);
+            replaceListUrl({
+              active: event.target.value === "all" ? null : event.target.value,
+              page: null,
+            });
           }}
           className="rounded-lg border border-light-green/40 bg-white/50 px-3 py-2 text-sm"
         >
@@ -679,23 +738,21 @@ export default function VendorsPage() {
       {total > 0 ? (
         <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-light-green/20 px-3 py-2 pb-24 text-sm">
           <p className="text-mid-green">
-            Page {page} of {totalPages}
+            Page {pageFromUrl} of {totalPages}
           </p>
           <div className="flex gap-2">
             <button
               type="button"
-              disabled={page <= 1 || pending}
-              onClick={() => setPage((current) => Math.max(1, current - 1))}
+              disabled={pageFromUrl <= 1 || pending}
+              onClick={() => goPage(pageFromUrl - 1)}
               className="rounded-lg border border-light-green/50 bg-white/50 px-3 py-1.5 disabled:opacity-50"
             >
               Previous
             </button>
             <button
               type="button"
-              disabled={page >= totalPages || pending}
-              onClick={() =>
-                setPage((current) => Math.min(totalPages, current + 1))
-              }
+              disabled={pageFromUrl >= totalPages || pending}
+              onClick={() => goPage(pageFromUrl + 1)}
               className="rounded-lg border border-light-green/50 bg-white/50 px-3 py-1.5 disabled:opacity-50"
             >
               Next
