@@ -81,12 +81,24 @@ function StockBadge({
   );
 }
 
-export function useInventoryMap(enabled = true) {
+export function useInventoryMap(
+  enabled = true,
+  productIds?: string[] | null
+) {
   const [inventoryMap, setInventoryMap] = useState<Record<string, number>>({});
   const [loading, setLoading] = useState(Boolean(enabled));
+  const scopedKey =
+    productIds == null
+      ? ""
+      : [...new Set(productIds.filter(Boolean))].sort().join(",");
 
   useEffect(() => {
     if (!enabled) {
+      setLoading(false);
+      return;
+    }
+    if (productIds != null && productIds.length === 0) {
+      setInventoryMap({});
       setLoading(false);
       return;
     }
@@ -94,7 +106,13 @@ export function useInventoryMap(enabled = true) {
     (async () => {
       setLoading(true);
       // map=1 returns { productId: qty } only — avoids shipping full balance rows.
-      const res = await fetch("/api/inventory/balances?sync=false&map=1");
+      const scoped =
+        scopedKey.length > 0
+          ? `&productIds=${encodeURIComponent(scopedKey)}`
+          : "";
+      const res = await fetch(
+        `/api/inventory/balances?sync=false&map=1${scoped}`
+      );
       if (!res.ok) {
         if (!cancelled) setLoading(false);
         return;
@@ -121,7 +139,7 @@ export function useInventoryMap(enabled = true) {
     return () => {
       cancelled = true;
     };
-  }, [enabled]);
+  }, [enabled, scopedKey, productIds]);
 
   return { inventoryMap, inventoryLoading: loading };
 }

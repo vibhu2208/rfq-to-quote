@@ -11,6 +11,8 @@ import { searchMarketplaces } from "@/lib/marketplace/search";
 import { loadStoredMarketplacePrices, normalizeMarketplaceComparison, saveMarketplacePrices } from "@/lib/marketplace/store";
 import { relevantListings, usableCatalogPrice } from "@/lib/marketplace/relevance";
 import type { MarketplaceComparison, MarketplaceLineComparison } from "@/lib/marketplace/types";
+import { loadActiveCatalogForMatch } from "@/lib/active-catalog";
+import { withServerTiming } from "@/lib/server-timing";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -61,6 +63,7 @@ export async function GET(req: NextRequest, { params }: Params) {
   const { error } = await requireSession();
   if (error) return error;
 
+  const t0 = performance.now();
   const { id } = await params;
   const refresh = req.nextUrl.searchParams.get("refresh") === "true";
 
@@ -84,16 +87,18 @@ export async function GET(req: NextRequest, { params }: Params) {
 
   if (!refresh) {
     const stored = await loadStoredMarketplacePrices(id, query);
-    if (stored) return NextResponse.json(stored);
-    return NextResponse.json(emptyComparison(query, rfq));
+    const totalMs = performance.now() - t0;
+    const payload = stored ?? emptyComparison(query, rfq);
+    return withServerTiming(payload, { total: totalMs, cached: stored ? 1 : 0 });
   }
 
   const lineQueries = buildMarketplaceLineQueries(input);
-  const products = await prisma.product.findMany({
-    where: { active: true },
-    select: CATALOG_MATCH_SELECT,
-  });
+  const catalogStart = performance.now();
+  const products = await loadActiveCatalogForMatch();
+  const catalogMs = performance.now() - catalogStart;
+  const matchStart = performance.now();
   const itemMatches = matchProductsToRfqItems(products as Product[], input, 4);
+  const matchMs = performance.now() - matchStart;
 
   const errors: string[] = [];
   const lines: MarketplaceLineComparison[] = await Promise.all(
@@ -144,5 +149,10 @@ export async function GET(req: NextRequest, { params }: Params) {
   result.needsFetch = false;
 
   await saveMarketplacePrices(id, query, result);
-  return NextResponse.json(result);
+  const totalMs = performance.now() - t0;
+  return withServerTiming(result, {
+    catalog: catalogMs,
+    match: matchMs,
+    total: totalMs,
+  });
 }

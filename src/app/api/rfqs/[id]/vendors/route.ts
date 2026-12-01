@@ -4,6 +4,7 @@ import { requireSession } from "@/lib/api";
 import { normalizeStoredRfqCategories } from "@/lib/categories";
 import { matchVendorsToRfq, type VendorMatch } from "@/lib/vendor-match";
 import { getOutreachMapForRfq } from "@/lib/vendor-outreach";
+import { withServerTiming } from "@/lib/server-timing";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -70,8 +71,11 @@ export async function GET(_request: NextRequest, { params }: Params) {
   const { error } = await requireSession();
   if (error) return error;
 
+  const t0 = performance.now();
   const { id } = await params;
+  const rfqStart = performance.now();
   const rfq = await prisma.rfq.findUnique({ where: { id } });
+  const rfqMs = performance.now() - rfqStart;
   if (!rfq) {
     return NextResponse.json({ error: "RFQ not found" }, { status: 404 });
   }
@@ -81,6 +85,7 @@ export async function GET(_request: NextRequest, { params }: Params) {
     parsedSpecs: rfq.parsedSpecs,
   });
 
+  const matchStart = performance.now();
   const [result, outreaches] = await Promise.all([
     matchVendorsToRfq({
       parsedCategory: normalized.parsedCategory || rfq.parsedCategory,
@@ -90,6 +95,7 @@ export async function GET(_request: NextRequest, { params }: Params) {
     }),
     getOutreachMapForRfq(id),
   ]);
+  const matchMs = performance.now() - matchStart;
   const matchedIds = new Set(result.matches.map((match) => match.vendor.id));
   const matches = result.matches.map((match) => ({
     ...match,
@@ -153,5 +159,12 @@ export async function GET(_request: NextRequest, { params }: Params) {
     }
   }
 
-  return NextResponse.json({ ...result, matches });
+  const totalMs = performance.now() - t0;
+  console.info(
+    `[rfq-vendors] rfq=${id} rfq=${rfqMs.toFixed(0)}ms match=${matchMs.toFixed(0)}ms total=${totalMs.toFixed(0)}ms`
+  );
+  return withServerTiming(
+    { ...result, matches },
+    { rfq: rfqMs, match: matchMs, total: totalMs }
+  );
 }

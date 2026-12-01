@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { format, formatDistanceToNowStrict } from "date-fns";
 import { ChevronDown, X } from "lucide-react";
@@ -27,6 +27,10 @@ import {
   followUpCompletedTimelineTitle,
   followUpScheduledTimelineTitle,
 } from "@/lib/leads/follow-up-timeline";
+import {
+  isOptimisticFollowUpId,
+  nextOpenFollowUpDueAt,
+} from "@/lib/leads/follow-up-optimistic";
 import { useToast } from "@/components/app-toast";
 import { leadsKeys } from "@/lib/leads/query";
 import { extractRfqItems } from "@/lib/rfq-items";
@@ -274,6 +278,13 @@ export function LeadDetailDrawer({
   const [saving, setSaving] = useState(false);
   const [schedulingFollowUp, setSchedulingFollowUp] = useState(false);
   const [followBusy, setFollowBusy] = useState<string | null>(null);
+  const [persistingFollowUpIds, setPersistingFollowUpIds] = useState<
+    Set<string>
+  >(() => new Set());
+  const [queuedCompleteIds, setQueuedCompleteIds] = useState<Set<string>>(
+    () => new Set()
+  );
+  const queuedCompleteRef = useRef<Set<string>>(new Set());
   const [note, setNote] = useState("");
   const [followTitle, setFollowTitle] = useState("");
   const [followDue, setFollowDue] = useState("");
@@ -552,6 +563,7 @@ export function LeadDetailDrawer({
     const dueIso = due.toISOString();
     const optimisticId = `local-${Date.now()}`;
     const scheduledTitle = followTitle;
+    setPersistingFollowUpIds((prev) => new Set(prev).add(optimisticId));
     setLead((prev) =>
       prev
         ? {
@@ -586,25 +598,31 @@ export function LeadDetailDrawer({
         : prev
     );
     toast("Follow-up scheduled");
-    const res = await fetch(`/api/leads/${leadId}/follow-ups`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        type: followType,
-        dueAt: dueIso,
-        title: followTitle,
-      }),
-    });
-    if (!res.ok) {
-      const data = await res.json().catch(() => ({}));
-      window.alert(
-        typeof data.error === "string" ? data.error : "Could not schedule follow-up"
-      );
-      void refetch();
-      setSchedulingFollowUp(false);
-      return;
-    }
-    const created = (await res.json().catch(() => null)) as {
+    let savedId: string | undefined;
+    try {
+      const res = await fetch(`/api/leads/${leadId}/follow-ups`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          type: followType,
+          dueAt: dueIso,
+          title: followTitle,
+        }),
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        toast(
+          typeof data.error === "string"
+            ? data.error
+            : "Could not schedule follow-up",
+          "error"
+        );
+        queuedCompleteRef.current.delete(optimisticId);
+        setQueuedCompleteIds(new Set(queuedCompleteRef.current));
+        void refetch();
+        return;
+      }
+      const created = (await res.json().catch(() => null)) as {
       id?: string;
       followUp?: {
         id?: string;
@@ -619,40 +637,100 @@ export function LeadDetailDrawer({
       dueAt?: string;
       title?: string;
       notes?: string;
-    } | null;
-    const savedRow = created?.followUp ?? created;
-    const savedTitle = savedRow?.title || scheduledTitle;
-    setFollowTitle("");
-    setFollowDue("");
-    setLead((prev) => {
-      if (!prev) return prev;
-      const withoutPlaceholder = prev.followUps.filter((f) => f.id !== optimisticId);
-      const saved = {
-        id: savedRow?.id || optimisticId,
-        type: savedRow?.type || followType,
-        status: savedRow?.status || "PENDING",
-        dueAt: savedRow?.dueAt || dueIso,
-        title: savedTitle,
-        notes: savedRow?.notes || "",
-      };
-      const rest = withoutPlaceholder.filter((f) => f.id !== saved.id);
-      return {
-        ...prev,
-        nextFollowUpAt: dueIso,
-        followUps: [saved, ...rest],
-      };
-    });
-    onChanged?.({ nextFollowUpAt: dueIso });
-    setSchedulingFollowUp(false);
+      } | null;
+      const savedRow = created?.followUp ?? created;
+      savedId = savedRow?.id;
+      const savedTitle = savedRow?.title || scheduledTitle;
+      setFollowTitle("");
+      setFollowDue("");
+      setLead((prev) => {
+        if (!prev) return prev;
+        const withoutPlaceholder = prev.followUps.filter(
+          (f) => f.id !== optimisticId
+        );
+        const saved = {
+          id: savedRow?.id || optimisticId,
+          type: savedRow?.type || followType,
+          status: savedRow?.status || "PENDING",
+          dueAt: savedRow?.dueAt || dueIso,
+          title: savedTitle,
+          notes: savedRow?.notes || "",
+        };
+        const rest = withoutPlaceholder.filter((f) => f.id !== saved.id);
+        return {
+          ...prev,
+          nextFollowUpAt: dueIso,
+          followUps: [saved, ...rest],
+        };
+      });
+      onChanged?.({ nextFollowUpAt: dueIso });
+      const shouldComplete = queuedCompleteRef.current.has(optimisticId);
+      queuedCompleteRef.current.delete(optimisticId);
+      setQueuedCompleteIds(new Set(queuedCompleteRef.current));
+      if (shouldComplete && savedId) {
+        void completeFollowUp(savedId);
+      }
+    } catch {
+      toast("Could not schedule follow-up", "error");
+      queuedCompleteRef.current.delete(optimisticId);
+      setQueuedCompleteIds(new Set(queuedCompleteRef.current));
+      void refetch();
+    } finally {
+      setPersistingFollowUpIds((prev) => {
+        const next = new Set(prev);
+        next.delete(optimisticId);
+        return next;
+      });
+      setSchedulingFollowUp(false);
+    }
   }
 
   async function completeFollowUp(followUpId: string) {
     if (!leadId || followBusy) return;
+    if (isOptimisticFollowUpId(followUpId)) {
+      queuedCompleteRef.current.add(followUpId);
+      setQueuedCompleteIds(new Set(queuedCompleteRef.current));
+      return;
+    }
+    const snapshot = queryClient.getQueryData(
+      leadsKeys.detail(leadId, "drawer")
+    ) as LeadDetail | null | undefined;
     const target = lead?.followUps.find((f) => f.id === followUpId);
     if (!target || (target.status !== "PENDING" && target.status !== "OVERDUE")) {
       return;
     }
     setFollowBusy(followUpId);
+    setLead((prev) => {
+      if (!prev) return prev;
+      const followUps = prev.followUps.map((f) =>
+        f.id === followUpId ? { ...f, status: "DONE" as const } : f
+      );
+      const nextFollowUpAt = nextOpenFollowUpDueAt(followUps);
+      return {
+        ...prev,
+        followUps,
+        nextFollowUpAt,
+        activities: [
+          {
+            id: `optimistic-complete-${followUpId}`,
+            type: "FOLLOW_UP_COMPLETED",
+            title: followUpCompletedTimelineTitle(target.type, target.title),
+            body: target.notes || "",
+            createdAt: new Date().toISOString(),
+          },
+          ...prev.activities,
+        ],
+      };
+    });
+    const nextAt = nextOpenFollowUpDueAt(
+      (lead?.followUps || [])
+        .map((f) =>
+          f.id === followUpId
+            ? { ...f, status: "DONE" }
+            : f
+        )
+    );
+    onChanged?.({ nextFollowUpAt: nextAt });
     try {
       const res = await fetch(`/api/leads/${leadId}/follow-ups`, {
         method: "PATCH",
@@ -669,15 +747,23 @@ export function LeadDetailDrawer({
           typeof data.error === "string" ? data.error : "Could not complete follow-up",
           "error"
         );
-        await refetch();
+        if (snapshot) {
+          queryClient.setQueryData(leadsKeys.detail(leadId, "drawer"), snapshot);
+        }
+        onChanged?.(
+          snapshot ? { nextFollowUpAt: snapshot.nextFollowUpAt } : undefined
+        );
         return;
       }
       toast("Follow-up marked complete");
-      await refetch();
-      onChanged?.();
     } catch {
       toast("Could not complete follow-up", "error");
-      await refetch();
+      if (snapshot) {
+        queryClient.setQueryData(leadsKeys.detail(leadId, "drawer"), snapshot);
+      }
+      onChanged?.(
+        snapshot ? { nextFollowUpAt: snapshot.nextFollowUpAt } : undefined
+      );
     } finally {
       setFollowBusy(null);
     }
@@ -946,6 +1032,9 @@ export function LeadDetailDrawer({
               {lead.followUps.slice(0, 5).map((f) => {
                 const open = f.status === "PENDING" || f.status === "OVERDUE";
                 const busy = followBusy === f.id;
+                const persisting =
+                  persistingFollowUpIds.has(f.id) || queuedCompleteIds.has(f.id);
+                const completeDisabled = busy || persisting;
                 return (
                   <div
                     key={f.id}
@@ -964,11 +1053,15 @@ export function LeadDetailDrawer({
                       {open ? (
                         <button
                           type="button"
-                          disabled={busy}
+                          disabled={completeDisabled}
                           onClick={() => void completeFollowUp(f.id)}
                           className="text-xs font-medium text-mid-green hover:underline disabled:opacity-50"
                         >
-                          {busy ? "Completing…" : "Complete"}
+                          {persisting
+                            ? "Saving…"
+                            : busy
+                              ? "Completing…"
+                              : "Complete"}
                         </button>
                       ) : null}
                     </div>
