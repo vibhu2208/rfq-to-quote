@@ -294,6 +294,21 @@ describe("getWorkspaceCatalogMatch handler path", () => {
     );
   });
 
+  it("returns identical weighted matches on two handler calls", async () => {
+    const rfq = {
+      updatedAt: new Date("2026-01-01T00:00:00.000Z"),
+      parsedCategory: "NETWORKING",
+      parsedSpecs: {
+        items: [{ description: "Rack", quantity: 1, unit: "pcs", lineNumber: 1 }],
+      },
+      subject: "Rack",
+      rawText: "Rack",
+    };
+    const first = await getWorkspaceCatalogMatch("det-rack", rfq, { skipAi: true });
+    const second = await getWorkspaceCatalogMatch("det-rack", rfq, { skipAi: true });
+    expect(JSON.stringify(first.itemMatches)).toBe(JSON.stringify(second.itemMatches));
+  });
+
   it("golden: bare Rack never picks D-LINK IO PORT", async () => {
     const extra = [
       ...goldenFixture,
@@ -333,6 +348,58 @@ describe("getWorkspaceCatalogMatch handler path", () => {
     const out = await getWorkspaceCatalogMatch("rack-io", rfq, { skipAi: true });
     const top = out.itemMatches[0]?.matches[0]?.product.code;
     expect(top).not.toBe("147688");
+    expect(["151097", "154051"]).toContain(top);
+  });
+
+  it("golden: bare Rack never picks optical interconnect or access point", async () => {
+    const extra = [
+      ...goldenFixture,
+      {
+        ...goldenFixture[0],
+        id: "147757",
+        code: "147757",
+        name: "D-LINK OPTICAL FIBER INTERCONNECT",
+        description: "Fiber interconnect",
+        category: "NETWORKING",
+        sourceProductId: "147757",
+      },
+      {
+        ...goldenFixture[0],
+        id: "147807",
+        code: "147807",
+        name: "DAP-2660 access point",
+        description: "Wireless access point",
+        category: "NETWORKING",
+        sourceProductId: "147807",
+      },
+      {
+        ...goldenFixture[0],
+        id: "154051",
+        code: "154051",
+        name: "NETWORKING RACK - 2U (84733099)",
+        description: "2U networking rack",
+        category: "NETWORKING",
+        sourceProductId: "154051",
+      },
+    ];
+    const ctx = buildCatalogMatchContext(extra);
+    const activeCatalog = await import("@/lib/active-catalog");
+    vi.mocked(activeCatalog.loadActiveCatalogForMatch).mockResolvedValue(extra);
+    vi.mocked(activeCatalog.getActiveCatalogMatchContext).mockReturnValue(ctx);
+    invalidateWorkspaceMatchCache("rack-bare");
+    const rfq = {
+      updatedAt: new Date("2026-01-04T00:00:00.000Z"),
+      parsedCategory: "NETWORKING",
+      parsedSpecs: {
+        items: [{ description: "Rack", quantity: 1, unit: "pcs", lineNumber: 1 }],
+      },
+      subject: "Rack",
+      rawText: "Rack",
+    };
+    const out = await getWorkspaceCatalogMatch("rack-bare", rfq, { skipAi: true });
+    const top = out.itemMatches[0]?.matches[0]?.product.code;
+    expect(top).not.toBe("147757");
+    expect(top).not.toBe("147807");
     expect(["151097", "154051"]).toContain(top);
   });
 

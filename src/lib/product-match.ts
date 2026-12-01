@@ -1094,10 +1094,14 @@ function scoreIndexedProduct(
   }
 
   if (headFamily === "rack") {
+    const nameTrim = indexed.product.name.trim();
+    if (!/\bracks?\b/i.test(nameTrim)) {
+      score = Math.round(score * 0.04);
+    }
     if (
       /\bservers?\b/.test(productNorm) &&
       !/\bservers?\b/.test(reqNorm) &&
-      !/^rack\b/i.test(indexed.product.name.trim())
+      !/^rack\b/i.test(nameTrim)
     ) {
       score = Math.round(score * 0.15);
     }
@@ -1109,6 +1113,18 @@ function scoreIndexedProduct(
     }
     if (/\b(?:i\/?o\s*port)\b/.test(productNorm) && !/\b(?:i\/?o)\b/.test(reqNorm)) {
       score = Math.round(score * 0.08);
+    }
+    if (
+      /\b(?:optical|fibre|fiber)\b|\binterconnect\b/i.test(productNorm) &&
+      !/\b(?:optical|fibre|fiber|interconnect)\b/i.test(reqNorm)
+    ) {
+      score = Math.round(score * 0.05);
+    }
+    if (
+      /\baccess\s*point\b|\bwireless\b/i.test(productNorm) &&
+      !/\baccess\s*point\b/i.test(reqNorm)
+    ) {
+      score = Math.round(score * 0.06);
     }
   }
 
