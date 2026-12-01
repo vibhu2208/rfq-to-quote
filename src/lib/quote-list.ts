@@ -158,13 +158,8 @@ export function quoteListOrderBy(
     case "total":
       return withStableId([{ grandTotal: dir }, { updatedAt: "desc" }]);
     case "updated":
-      // Rows show issuedAt when set, otherwise updatedAt. Null issue dates sort last
-      // so a filled quotation date is not ordered by a later edit timestamp.
-      // id breaks ties so offset pages do not repeat or skip a row.
-      return withStableId([
-        { issuedAt: { sort: dir, nulls: "last" } },
-        { updatedAt: dir },
-      ]);
+      // Same field as the list "Updated" column (`formatQuoteListUpdated(updatedAt)`).
+      return withStableId([{ updatedAt: dir }]);
     default:
       return withStableId([{ needsAssistance: "desc" }, { updatedAt: "desc" }]);
   }
@@ -176,11 +171,12 @@ export function quoteListSortQuery(
   column: QuoteListSort
 ): string {
   const active = f.sort === column;
+  const implicitUpdatedDesc = !f.sort && column === "updated";
   const dir: "asc" | "desc" = !active
     ? column === "buyer" || column === "number" || column === "status"
       ? "asc"
       : "desc"
-    : f.dir === "asc"
+    : implicitUpdatedDesc || f.dir === "asc"
       ? "desc"
       : "asc";
   return quoteListQuery({ ...f, sort: column, dir, page: 1 });

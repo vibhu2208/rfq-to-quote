@@ -24,6 +24,7 @@ export type LeadRow = {
   slaBreachedAt: string | null;
   createdAt: string;
   updatedAt: string;
+  archivedAt?: string | null;
   assignedTo: LeadUser | null;
   quotes: {
     id: string;

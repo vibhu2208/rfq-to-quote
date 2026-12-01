@@ -24,34 +24,28 @@ export const CATALOG_MATCH_SELECT = {
   active: true,
 } as const;
 
-type CatalogMatchProduct = Pick<Product, keyof typeof CATALOG_MATCH_SELECT>;
-
-const CACHE_TTL_MS = 120_000;
-
-type CacheEntry = {
-  loadedAt: number;
-  products: CatalogMatchProduct[];
+type CachedCatalog = {
+  fingerprint: string;
+  products: Product[];
 };
 
-const globalCache = globalThis as unknown as {
-  __quoteFlowCatalogMatchCache?: CacheEntry;
-};
+let cached: CachedCatalog | null = null;
 
-export async function loadActiveCatalogMatchProducts(): Promise<
-  CatalogMatchProduct[]
-> {
-  const now = Date.now();
-  const cached = globalCache.__quoteFlowCatalogMatchCache;
-  if (cached && now - cached.loadedAt < CACHE_TTL_MS) {
+/** Reuse the active catalog across RFQ match/quote requests until products change. */
+export async function loadActiveCatalogForMatch(): Promise<Product[]> {
+  const agg = await prisma.product.aggregate({
+    where: { active: true },
+    _max: { updatedAt: true },
+    _count: { _all: true },
+  });
+  const fingerprint = `${agg._count._all}:${agg._max.updatedAt?.toISOString() ?? "none"}`;
+  if (cached?.fingerprint === fingerprint) {
     return cached.products;
   }
   const products = await prisma.product.findMany({
     where: { active: true },
     select: CATALOG_MATCH_SELECT,
   });
-  globalCache.__quoteFlowCatalogMatchCache = {
-    loadedAt: now,
-    products,
-  };
-  return products;
+  cached = { fingerprint, products: products as Product[] };
+  return cached.products;
 }

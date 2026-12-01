@@ -4,6 +4,7 @@ import path from "node:path";
 import { Document, Page, Text, View, StyleSheet, Image, pdf } from "@react-pdf/renderer";
 import { amountInWords, round2 } from "@/lib/accounting/money";
 import { formatQuoteTaxAnalysis } from "@/lib/quote-tax-analysis";
+import { quotePreviewQtyTotal } from "@/lib/quote-preview-display";
 import {
   QUOTE_CLOSING,
   QUOTE_TEMPLATE_BLUE,
@@ -379,7 +380,7 @@ function QuoteDocument({ data }: { data: QuotePdfData }) {
   const closing = data.closingText?.trim() || QUOTE_CLOSING;
   const withGst = data.withGst;
   const totalTax = withGst ? data.gstAmount : 0;
-  const totalQty = data.lineItems.reduce((sum, l) => sum + l.qty, 0);
+  const totalQty = quotePreviewQtyTotal(data.lineItems);
   const taxableAmount = Math.max(
     0,
     round2(

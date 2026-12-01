@@ -52,6 +52,18 @@ describe("slaLabel", () => {
     ).toBe("On track");
   });
 
+  it("hides Overdue on closed-won leads", () => {
+    const past = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+    expect(
+      slaLabel(
+        row({
+          slaDueAt: past,
+          leadStage: "CLOSED_WON",
+        })
+      )
+    ).toBe("—");
+  });
+
   it("shows Overdue only for pre-quote stages without any quote", () => {
     const past = new Date(Date.now() - 60 * 1000).toISOString();
     expect(slaLabel(row({ slaDueAt: past, leadStage: "NEW_LEAD" }))).toBe(
@@ -73,7 +85,16 @@ describe("slaLabel", () => {
         row({
           slaDueAt: past,
           leadStage: "NEW_LEAD",
-          quotes: [{ id: "q1", quoteNumber: "Q-1", status: "DRAFT" }],
+          quotes: [
+            {
+              id: "q1",
+              quoteNumber: "Q-1",
+              status: "DRAFT",
+              grandTotal: 0,
+              version: 1,
+              createdAt: new Date().toISOString(),
+            },
+          ],
         })
       )
     ).toBe("—");

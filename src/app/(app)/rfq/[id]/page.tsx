@@ -2470,7 +2470,7 @@ export default function RfqDetailPage() {
   const [extraMatchesByLine, setExtraMatchesByLine] = useState<Record<number, ProductMatch[]>>({});
   // Defer stock map until core RFQ is on screen so balances don't contend
   // with the RFQ / matches / vendors boot path.
-  const { inventoryMap } = useInventoryMap(!loading && !!rfq);
+  const { inventoryMap, inventoryLoading } = useInventoryMap(!loading && !!rfq);
   const inventoryMapRef = useRef(inventoryMap);
   inventoryMapRef.current = inventoryMap;
   const [vendorMatches, setVendorMatches] = useState<VendorMatch[]>([]);
@@ -2694,6 +2694,45 @@ export default function RfqDetailPage() {
       )
     );
   }, [catalogStockLookup]);
+
+  useEffect(() => {
+    if (inventoryLoading || !selectionsHydrated.current || itemMatches.length === 0) {
+      return;
+    }
+    const extraIdsByLine = Object.fromEntries(
+      Object.entries(extraMatchesByLine).map(([key, rows]) => [
+        Number(key),
+        rows.map((row) => row.product.id),
+      ])
+    );
+    const items = itemMatches.map((item) => ({
+      lineNumber: item.lineNumber,
+      requirementText: requirementMatchText(item.requirement),
+      matches: [...(extraMatchesByLine[item.lineNumber] || []), ...item.matches],
+    }));
+    const next = restoreVisibleLineSelection({
+      saved: lineSelectionRef.current,
+      items,
+      extraIdsByLine,
+      autoWhenEmpty: true,
+      stockLookup: catalogStockLookup,
+    });
+    const same =
+      Object.keys(next).length === Object.keys(lineSelectionRef.current).length &&
+      Object.entries(next).every(
+        ([line, pid]) => lineSelectionRef.current[Number(line)] === pid
+      );
+    if (same) return;
+    skipNextSave.current = true;
+    setLineSelection(next);
+    setSelected(new Set(Object.values(next)));
+  }, [
+    inventoryLoading,
+    inventoryMap,
+    itemMatches,
+    extraMatchesByLine,
+    catalogStockLookup,
+  ]);
 
   const loadMatches = useCallback(async (saved?: ProductSelections | null) => {
     setMatchesLoading(true);
@@ -3575,6 +3614,7 @@ export default function RfqDetailPage() {
 
   async function reparse() {
     setBusy("parse");
+    setMatchesLoading(true);
     setError("");
     try {
       const res = await fetch(`/api/rfqs/${id}/parse`, { method: "POST" });
@@ -3584,12 +3624,14 @@ export default function RfqDetailPage() {
       );
       if (!res.ok) {
         setError(typeof data.error === "string" ? data.error : "Parse failed");
+        setMatchesLoading(false);
         return;
       }
       const nextSelections =
         data.productSelections === undefined
           ? rfq?.productSelections ?? null
           : data.productSelections;
+      const rawText = data.rawText ?? rfq?.rawText ?? "";
       setRfq((prev) => ({
         ...prev!,
         ...data,
@@ -3598,6 +3640,16 @@ export default function RfqDetailPage() {
         messages: data.messages ?? prev?.messages ?? [],
         quotes: data.quotes ?? prev?.quotes ?? [],
       }));
+      const parsedItems = extractRfqItems(data.parsedSpecs ?? null, rawText);
+      setRequirements(parsedItems);
+      setItemMatches(
+        parsedItems.map((requirement) => ({
+          lineNumber: requirement.lineNumber,
+          requirement,
+          keywords: [],
+          matches: [],
+        }))
+      );
       if (!nextSelections) {
         setSelected(new Set());
         setLineSelection({});
@@ -3607,15 +3659,65 @@ export default function RfqDetailPage() {
         addedLinesRef.current = [];
       }
       clearRecoreDraftsForRfq(id);
-      await Promise.all([
-        loadMatches(nextSelections),
-        loadVendorMatches(),
-      ]);
+      setBusy("");
+      try {
+        const matchRes = await fetch(`/api/rfqs/${id}/matches?skipAi=1`);
+        const matchData = await parseApiJson<{
+          keywords?: string[];
+          matches?: ProductMatch[];
+          itemMatches?: RequirementMatch[];
+          requirements?: RfqRequirementItem[];
+          error?: string;
+          aiEligible?: boolean;
+        }>(matchRes, "Could not match catalog products");
+        if (matchRes.ok) {
+          const list: ProductMatch[] = matchData.matches || [];
+          const perItem: RequirementMatch[] = matchData.itemMatches || [];
+          const reqs: RfqRequirementItem[] = matchData.requirements || [];
+          const added = nextSelections?.addedLines
+            ? asAddedLines(nextSelections.addedLines)
+            : addedLinesRef.current;
+          addedLinesRef.current = added;
+          setAddedLines(added);
+          const merged = mergeAddedRequirementLines(perItem, reqs, added);
+          setKeywords(matchData.keywords || []);
+          setMatches(list);
+          setItemMatches(merged.items);
+          setRequirements(merged.requirements);
+          applySavedSelections(nextSelections, list, merged.items);
+          selectionsHydrated.current = true;
+          setExpandedSearchLine(null);
+        } else if (typeof matchData.error === "string") {
+          setError(matchData.error);
+        }
+        if (matchRes.ok && matchData.aiEligible) {
+          void fetch(`/api/rfqs/${id}/matches`)
+            .then((fullRes) => fullRes.json())
+            .then((fullData: { reranked?: boolean; itemMatches?: RequirementMatch[]; requirements?: RfqRequirementItem[]; matches?: ProductMatch[]; keywords?: string[] }) => {
+              if (!fullData?.reranked) return;
+              const perItem = fullData.itemMatches || [];
+              const reqs = fullData.requirements || [];
+              const added = addedLinesRef.current;
+              const merged = mergeAddedRequirementLines(perItem, reqs, added);
+              setKeywords(fullData.keywords || []);
+              setMatches(fullData.matches || []);
+              setItemMatches(merged.items);
+              setRequirements(merged.requirements);
+            })
+            .catch(() => undefined);
+        }
+      } catch (err) {
+        setError(userFacingFetchError(err, "Could not match catalog products"));
+      } finally {
+        setMatchesLoading(false);
+      }
+      void loadVendorMatches();
       setMarketplaceFetched(false);
       setMarketplace(null);
       void loadMarketplacePrices();
     } catch (err) {
       setError(userFacingFetchError(err, "Parse failed"));
+      setMatchesLoading(false);
     } finally {
       setBusy("");
     }
@@ -4887,9 +4989,11 @@ export default function RfqDetailPage() {
           </div>
 
           <div className="max-h-[34rem] overflow-y-auto">
-            {matchesLoading ? (
+            {matchesLoading || busy === "parse" ? (
               <div className="space-y-3 px-3 py-4 animate-pulse" aria-busy="true">
-                <p className="text-center text-sm text-mid-green">Matching catalog…</p>
+                <p className="text-center text-sm text-mid-green">
+                  {busy === "parse" ? "Re-parsing…" : "Matching catalog…"}
+                </p>
                 {Array.from({ length: 3 }).map((_, index) => (
                   <div
                     key={index}

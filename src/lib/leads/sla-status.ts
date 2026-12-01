@@ -22,20 +22,3 @@ export function isLeadSlaTracked(
   if (hasQuote) return false;
   return PRE_QUOTE_SLA_STAGES.includes(leadStage);
 }
-
-export type SlaDisplayLabel = "—" | "On track" | "Overdue";
-
-export function leadSlaDisplayLabel(input: {
-  leadStage: LeadStage;
-  slaDueAt: string | Date | null | undefined;
-  hasQuote: boolean;
-  nowMs?: number;
-}): SlaDisplayLabel {
-  if (!isLeadSlaTracked(input.leadStage, input.hasQuote)) return "—";
-  if (!input.slaDueAt) return "—";
-  const due = new Date(input.slaDueAt).getTime();
-  if (!Number.isFinite(due)) return "—";
-  const now = input.nowMs ?? Date.now();
-  if (due < now) return "Overdue";
-  return "On track";
-}

@@ -1,9 +1,10 @@
 import { formatDistanceToNowStrict } from "date-fns";
 import type { LeadRow } from "@/components/leads/types";
 import { DEFAULT_LEAD_COLUMNS, type LeadColumnId } from "@/lib/leads/constants";
+import { leadSlaDisplayLabel } from "@/lib/leads/sla-display";
+import { leadHasAnyQuote } from "@/lib/leads/sla-status";
 import { formatTelemarketingInstant } from "@/lib/telemarketing/datetime";
 import type { LeadStage } from "@prisma/client";
-import { leadHasAnyQuote, leadSlaDisplayLabel } from "@/lib/leads/sla-status";
 
 export const COLUMN_LABELS: Record<LeadColumnId, string> = {
   leadId: "Lead / Source",
@@ -117,8 +118,10 @@ export function money(value: string | number | null | undefined) {
 
 export function slaLabel(row: LeadRow) {
   return leadSlaDisplayLabel({
-    leadStage: row.leadStage as LeadStage,
     slaDueAt: row.slaDueAt,
+    leadStage: row.leadStage as LeadStage,
+    intakeKind: row.intakeKind,
+    archivedAt: row.archivedAt ?? null,
     hasQuote: leadHasAnyQuote(row),
   });
 }

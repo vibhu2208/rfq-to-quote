@@ -1,9 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
-import type { Product } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { requireSession } from "@/lib/api";
 import { matchRfqCatalogHybrid } from "@/lib/hybrid-catalog-match";
-import { loadActiveCatalogMatchProducts } from "@/lib/catalog-active-products";
+import { loadActiveCatalogForMatch } from "@/lib/active-catalog";
 import { withServerTiming } from "@/lib/server-timing";
 
 type Params = { params: Promise<{ id: string }> };
@@ -20,15 +19,15 @@ export async function GET(req: NextRequest, { params }: Params) {
   const { id } = await params;
   const skipAi = req.nextUrl.searchParams.get("skipAi") === "1";
 
-  const rfqStart = performance.now();
-  const rfq = await prisma.rfq.findUnique({ where: { id } });
-  const rfqMs = performance.now() - rfqStart;
+  const parallelStart = performance.now();
+  const [rfq, products] = await Promise.all([
+    prisma.rfq.findUnique({ where: { id } }),
+    loadActiveCatalogForMatch(),
+  ]);
+  const rfqMs = performance.now() - parallelStart;
+  const catalogMs = rfqMs;
 
   if (!rfq) return NextResponse.json({ error: "Not found" }, { status: 404 });
-
-  const catalogStart = performance.now();
-  const products = await loadActiveCatalogMatchProducts();
-  const catalogMs = performance.now() - catalogStart;
 
   const input = {
     parsedCategory: rfq.parsedCategory,
@@ -39,7 +38,7 @@ export async function GET(req: NextRequest, { params }: Params) {
 
   const matchStart = performance.now();
   const { keywords, requirements, itemMatches, matches, reranked, aiEligible } =
-    await matchRfqCatalogHybrid(products as Product[], input, { skipAi });
+    await matchRfqCatalogHybrid(products, input, { skipAi });
   const matchMs = performance.now() - matchStart;
   const totalMs = performance.now() - t0;
 

@@ -2,6 +2,30 @@ import { round2 } from "@/lib/accounting/money";
 import { effectiveUnitPrice } from "@/lib/quote-discount";
 import type { QuoteCalcResult } from "@/lib/tax";
 
+export const QUOTE_FREIGHT_ROW_DESCRIPTION = "Freight / forwarding charges";
+
+export function isQuoteFreightDisplayLine(line: {
+  key?: string;
+  description?: string;
+  unit?: string;
+}): boolean {
+  if (line.key === "__freight__") return true;
+  return (
+    (line.description || "").trim().toLowerCase() ===
+      QUOTE_FREIGHT_ROW_DESCRIPTION.toLowerCase() &&
+    (line.unit || "").trim().toLowerCase() === "lot"
+  );
+}
+
+/** Sum product quantities for preview/PDF totals (excludes synthetic freight rows). */
+export function quotePreviewQtyTotal(
+  lines: Array<{ key?: string; description?: string; unit?: string; qty: number }>
+): number {
+  return lines
+    .filter((line) => !isQuoteFreightDisplayLine(line))
+    .reduce((sum, line) => sum + line.qty, 0);
+}
+
 export type QuotePreviewDisplayLine = {
   key: string;
   description: string;
@@ -58,7 +82,7 @@ export function buildQuotePreviewTableLines(
     ...base,
     {
       key: "__freight__",
-      description: "Freight / forwarding charges",
+      description: QUOTE_FREIGHT_ROW_DESCRIPTION,
       qty: 1,
       unit: "lot",
       unitPrice: calc.deliveryCharge,

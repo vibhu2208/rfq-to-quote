@@ -53,7 +53,7 @@ export function vendorIsUnmappedCategories(
   );
 }
 
-const HAS_POC_WHERE: Prisma.VendorWhereInput = {
+export const vendorHasMeaningfulPocWhere = (): Prisma.VendorWhereInput => ({
   OR: [
     {
       AND: [{ phone: { not: null } }, { NOT: { phone: "" } }],
@@ -69,7 +69,11 @@ const HAS_POC_WHERE: Prisma.VendorWhereInput = {
       },
     },
   ],
-};
+});
+
+export function vendorHasCategoryMappingWhere(): Prisma.VendorWhereInput {
+  return { categories: { some: vendorIsMappedCategoryWhere() } };
+}
 
 export type VendorDirectoryFilterInput = {
   mapped?: string | null;
@@ -82,18 +86,16 @@ export function vendorDirectoryFilterClauses(
 ): Prisma.VendorWhereInput[] {
   const filters: Prisma.VendorWhereInput[] = [];
   if (input.mapped === "yes") {
-    filters.push({ categories: { some: vendorIsMappedCategoryWhere() } });
+    filters.push(vendorHasCategoryMappingWhere());
   }
   if (input.mapped === "no") {
-    filters.push({
-      categories: { none: vendorIsMappedCategoryWhere() },
-    });
+    filters.push({ NOT: vendorHasCategoryMappingWhere() });
   }
   if (input.poc === "yes") {
-    filters.push(HAS_POC_WHERE);
+    filters.push(vendorHasMeaningfulPocWhere());
   }
   if (input.poc === "no") {
-    filters.push({ NOT: HAS_POC_WHERE });
+    filters.push({ NOT: vendorHasMeaningfulPocWhere() });
   }
   return filters;
 }
