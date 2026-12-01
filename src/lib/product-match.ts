@@ -247,6 +247,8 @@ export function normalizeConstraintText(text: string): string {
   return String(text || "")
     .toLowerCase()
     .replace(/[“”″]/g, '"')
+    .replace(/\brj[\s\-]*45\b/gi, "rj45")
+    .replace(/\b(\d{2}(?:\.\d+)?)(?:inch|in)(?![a-z])/gi, "$1 inch")
     .replace(/(\d+(?:\.\d+)?)(?:\s*)?(?:m|mtr|meter|metre|meters|metres)\b/gi, "$1 m")
     .replace(/(\d+(?:\.\d+)?)m\b/gi, "$1 m")
     .replace(/\bcat[\s\-]*([56])e?\b/gi, "cat$1")
@@ -303,7 +305,9 @@ export function extractMatchConstraints(text: string): MatchConstraints {
     const m2 = withoutPorts.match(
       /\b(\d{2}(?:\.\d+)?)\s+(?:fhd|uhd|qhd|ips|led|lcd)?\s*(?:monitor|display|tv|screen)\b/
     );
-    return m2 ? Number(m2[1]) : null;
+    if (m2) return Number(m2[1]);
+    const glued = withoutPorts.match(/\b(\d{2})(?:inch|in)\b/);
+    return glued ? Number(glued[1]) : null;
   })();
 
   const cableMeters = (() => {
@@ -357,6 +361,7 @@ export function extractMatchConstraints(text: string): MatchConstraints {
 
   const typeFamily: CatalogTypeFamily = (() => {
     if (/\bmouses?\b|\bmice\b/.test(t)) return "mouse";
+    if (/\bpvc\b/.test(t) && /\bbox(?:es)?\b/.test(t)) return "wall_box";
     if (/\b(?:i\/?o\s*)?box(?:es)?\b/.test(t) && !/\bpatch\s*panel/.test(t)) {
       return "wall_box";
     }
@@ -590,6 +595,14 @@ function constraintScoreBonus(req: MatchConstraints, product: MatchConstraints):
 /** Soft demotion when product adds PoE/size extras the RFQ never asked for. */
 function constraintScorePenalty(req: MatchConstraints, product: MatchConstraints): number {
   let score = 1;
+  if (
+    req.typeFamily &&
+    product.typeFamily &&
+    req.typeFamily !== product.typeFamily &&
+    TYPE_CONFLICTS[req.typeFamily]?.includes(product.typeFamily)
+  ) {
+    score *= 0.08;
+  }
   if (req.wantsPoe == null && product.wantsPoe === true && req.typeFamily === "switch") {
     score *= 0.45;
   }
@@ -853,6 +866,9 @@ const INDEX_LOOKUP_ALIASES: Record<string, string[]> = {
   patchcable: ["patchcord", "cat6", "cable"],
   monitor: ["monitors", "tft", "display"],
   monitors: ["monitor", "tft"],
+  rj45: ["connector", "connectors"],
+  connector: ["rj45", "connectors"],
+  connectors: ["rj45", "connector"],
 };
 
 function expandIndexLookupTokens(tokens: Iterable<string>): string[] {
@@ -1047,6 +1063,15 @@ function scoreIndexedProduct(
 
   if (isFeatureNoiseCandidate(indexed, keywords.length, matchedTokens, ctx, extraBrands)) {
     score = Math.round(score * 0.2);
+  }
+
+  const productName = indexed.product.name.toLowerCase();
+  if (
+    (effectiveReq.typeFamily === "cable" || headFamily === "cable") &&
+    /\bmanager\b/.test(productName) &&
+    !/\bcat[56]\b/.test(productName)
+  ) {
+    score = Math.round(score * 0.12);
   }
 
   if (score < MIN_MATCH_SCORE || matchedTokens.length === 0) return null;

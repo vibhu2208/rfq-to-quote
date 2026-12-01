@@ -30,6 +30,7 @@ const bodySchema = z.object({
         costVendorName: z.string().optional(),
         aliasName: z.string().optional(),
         unit: z.string().optional(),
+        customLine: z.boolean().optional(),
       })
     )
     .optional(),
@@ -59,6 +60,7 @@ export async function POST(req: NextRequest, { params }: Params) {
     costVendorName?: string;
     aliasName?: string;
     unit?: string;
+    customLine?: boolean;
   }> = [];
   let syncDraft = false;
   let preview = false;
@@ -79,6 +81,7 @@ export async function POST(req: NextRequest, { params }: Params) {
         costVendorName: line.costVendorName?.trim() || undefined,
         aliasName: line.aliasName?.trim() || undefined,
         unit: line.unit?.trim() || undefined,
+        customLine: Boolean(line.customLine),
       }));
     }
   } catch {
@@ -101,6 +104,7 @@ export async function POST(req: NextRequest, { params }: Params) {
               costVendorName: line.costVendorName,
               aliasName: line.aliasName,
               unit: line.unit,
+              customLine: line.customLine,
             }))
           : undefined,
     };
