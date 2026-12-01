@@ -25,10 +25,13 @@ export function stableSortedProductIdsKey(productIds: string[] | null | undefine
 
 export async function fetchRfqMatches(
   rfqId: string,
-  opts?: { skipAi?: boolean; signal?: AbortSignal }
+  opts?: { skipAi?: boolean; refresh?: boolean; signal?: AbortSignal }
 ): Promise<RfqMatchesPayload & { ok: boolean }> {
-  const qs = opts?.skipAi ? "?skipAi=1" : "";
-  const res = await fetch(`/api/rfqs/${rfqId}/matches${qs}`, {
+  const qs = new URLSearchParams();
+  if (opts?.skipAi) qs.set("skipAi", "1");
+  if (opts?.refresh) qs.set("refresh", "1");
+  const suffix = qs.size > 0 ? `?${qs.toString()}` : "";
+  const res = await fetch(`/api/rfqs/${rfqId}/matches${suffix}`, {
     signal: opts?.signal,
   });
   const data = await parseApiJson<RfqMatchesPayload>(

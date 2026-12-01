@@ -16,6 +16,9 @@ import {
 /** Weighted retrieval + AI rerank — aligned with catalog fingerprint invalidation. */
 const TTL_MS = 30 * 60_000;
 
+/** Bump when match scoring / retrieval logic changes so warm caches recompute. */
+export const CATALOG_MATCH_LOGIC_VERSION = "3";
+
 type CatalogEntry = {
   rfqUpdatedAt: string;
   catalogFingerprint: string;
@@ -44,7 +47,7 @@ function catalogKey(
   rfqUpdatedAt: string,
   catalogFingerprint: string
 ): string {
-  return `${rfqId}\0${rfqUpdatedAt}\0${catalogFingerprint}`;
+  return `${CATALOG_MATCH_LOGIC_VERSION}\0${rfqId}\0${rfqUpdatedAt}\0${catalogFingerprint}`;
 }
 
 function getCatalogEntry(
@@ -123,7 +126,8 @@ export async function getWorkspaceCatalogMatch(
 /** Invalidate cached matches after RFQ parse / spec edits. */
 export function invalidateWorkspaceMatchCache(rfqId: string): void {
   for (const key of catalogByRfq.keys()) {
-    if (key.startsWith(`${rfqId}\0`)) catalogByRfq.delete(key);
+    const parts = key.split("\0");
+    if (parts[1] === rfqId) catalogByRfq.delete(key);
   }
   vendorByRfq.delete(rfqId);
 }

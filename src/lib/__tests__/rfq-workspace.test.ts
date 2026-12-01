@@ -107,9 +107,28 @@ describe("restoreVisibleLineSelection", () => {
     expect(selection[1]).toBe("151042");
   });
 
-  it("does not auto-select a zero-stock monitor when a stocked alternative exists", () => {
+  it("does not skip a stronger OOS monitor when the stocked alt is outside 3%", () => {
     const zero = match("dell-0", 80, "DELL monitor 0 OUT", "27 inch QHD");
     const stocked = match("dell-ok", 75, "DELL 27 QHD IN", "27 inch QHD");
+    const selection = restoreVisibleLineSelection({
+      saved: {},
+      items: [
+        {
+          lineNumber: 1,
+          requirementText: "27-inch QHD monitor",
+          matches: [zero, stocked],
+        },
+      ],
+      extraIdsByLine: {},
+      autoWhenEmpty: true,
+      stockLookup: (id) => (id === "dell-0" ? 0 : 6),
+    });
+    expect(selection[1]).toBeUndefined();
+  });
+
+  it("auto-selects a stocked near-tie instead of a zero-stock leader", () => {
+    const zero = match("dell-0", 100, "DELL monitor 0 OUT", "27 inch QHD");
+    const stocked = match("dell-ok", 99, "DELL 27 QHD IN", "27 inch QHD");
     const selection = restoreVisibleLineSelection({
       saved: {},
       items: [

@@ -8,7 +8,10 @@ import {
 } from "@/lib/active-catalog";
 
 void catalogWarmReady;
-import { getWorkspaceCatalogMatch } from "@/lib/rfq-workspace-match-cache";
+import {
+  getWorkspaceCatalogMatch,
+  invalidateWorkspaceMatchCache,
+} from "@/lib/rfq-workspace-match-cache";
 import { withServerTiming } from "@/lib/server-timing";
 
 type Params = { params: Promise<{ id: string }> };
@@ -24,11 +27,23 @@ export async function GET(req: NextRequest, { params }: Params) {
   const t0 = performance.now();
   const { id } = await params;
   const skipAi = req.nextUrl.searchParams.get("skipAi") === "1";
+  const refresh = req.nextUrl.searchParams.get("refresh") === "1";
+  if (refresh) invalidateWorkspaceMatchCache(id);
 
   await ensureActiveCatalogWarm();
 
   const rfqStart = performance.now();
-  const rfq = await prisma.rfq.findUnique({ where: { id } });
+  const rfq = await prisma.rfq.findUnique({
+    where: { id },
+    select: {
+      id: true,
+      updatedAt: true,
+      parsedCategory: true,
+      parsedSpecs: true,
+      subject: true,
+      rawText: true,
+    },
+  });
   const rfqMs = performance.now() - rfqStart;
 
   if (!rfq) return NextResponse.json({ error: "Not found" }, { status: 404 });

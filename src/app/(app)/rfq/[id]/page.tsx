@@ -2779,7 +2779,7 @@ export default function RfqDetailPage() {
       await queryClient.invalidateQueries({ queryKey: rfqKeys.matches(id, false) });
       const data = await queryClient.fetchQuery({
         queryKey: rfqKeys.matches(id, false),
-        queryFn: ({ signal }) => fetchRfqMatches(id, { signal }),
+        queryFn: ({ signal }) => fetchRfqMatches(id, { refresh: true, signal }),
         staleTime: 60_000,
       });
       if (!data.ok) {
@@ -2801,7 +2801,14 @@ export default function RfqDetailPage() {
       setMatches(list);
       setItemMatches(merged.items);
       setRequirements(merged.requirements);
-      applySavedSelections(saved, list, merged.items);
+      const recomputeSelections = saved
+        ? {
+            ...saved,
+            lineSelection: {},
+            selectedIds: [],
+          }
+        : null;
+      applySavedSelections(recomputeSelections, list, merged.items);
       setExpandedSearchLine(null);
       selectionsHydrated.current = true;
       setSelectionsSettled(true);

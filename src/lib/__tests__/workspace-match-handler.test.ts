@@ -1,0 +1,265 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { Product } from "@prisma/client";
+import { Decimal } from "@prisma/client/runtime/library";
+import { buildCatalogMatchContext, matchProductsToRfqItems } from "@/lib/product-match";
+import {
+  getWorkspaceCatalogMatch,
+  invalidateWorkspaceMatchCache,
+} from "@/lib/rfq-workspace-match-cache";
+import { sortMatchesByScore } from "@/lib/rfq-workspace";
+
+vi.mock("@/lib/active-catalog", () => ({
+  loadActiveCatalogForMatch: vi.fn(),
+  getActiveCatalogMatchContext: vi.fn(),
+  activeCatalogFingerprint: vi.fn(() => "fixture"),
+  ensureActiveCatalogWarm: vi.fn(),
+  catalogWarmReady: Promise.resolve(),
+  consumeLastCatalogLoadMs: vi.fn(() => 0),
+}));
+
+const goldenFixture: Product[] = [
+  {
+    id: "151276",
+    code: "151276",
+    name: "CAT6 CABLE",
+    description: "Cat6 UTP cable",
+    unit: "pcs",
+    uqc: "NOS",
+    hsnCode: null,
+    productType: "GOODS",
+    sourceProductId: "151276",
+    modelNo: null,
+    partNo: null,
+    commCode: null,
+    category: "CABLE",
+    subCategory: null,
+    brand: null,
+    batchNo: null,
+    popularCode: null,
+    photoPath: null,
+    gstTaxName: null,
+    mrp: null,
+    lastPrice: null,
+    lastPricedAt: null,
+    openingStock: new Decimal(0),
+    isStockable: true,
+    sourceGender: null,
+    masterData: {},
+    basePrice: new Decimal(100),
+    offerPrice: new Decimal(100),
+    taxRate: new Decimal(18),
+    taxCategory: "GST18",
+    active: true,
+    organisationId: "org1",
+    createdAt: new Date(),
+    updatedAt: new Date(),
+  },
+  {
+    id: "151097",
+    code: "151097",
+    name: "RACK 9U",
+    description: "9U network rack",
+    unit: "pcs",
+    uqc: "NOS",
+    hsnCode: null,
+    productType: "GOODS",
+    sourceProductId: "151097",
+    modelNo: null,
+    partNo: null,
+    commCode: null,
+    category: "NETWORKING",
+    subCategory: null,
+    brand: null,
+    batchNo: null,
+    popularCode: null,
+    photoPath: null,
+    gstTaxName: null,
+    mrp: null,
+    lastPrice: null,
+    lastPricedAt: null,
+    openingStock: new Decimal(0),
+    isStockable: true,
+    sourceGender: null,
+    masterData: {},
+    basePrice: new Decimal(100),
+    offerPrice: new Decimal(100),
+    taxRate: new Decimal(18),
+    taxCategory: "GST18",
+    active: true,
+    organisationId: "org1",
+    createdAt: new Date(),
+    updatedAt: new Date(),
+  },
+  {
+    id: "147656",
+    code: "147656",
+    name: "D-LINK FACE PLATE",
+    description: "Keystone face plate",
+    unit: "pcs",
+    uqc: "NOS",
+    hsnCode: null,
+    productType: "GOODS",
+    sourceProductId: "147656",
+    modelNo: null,
+    partNo: null,
+    commCode: null,
+    category: "CABLE",
+    subCategory: null,
+    brand: "D-Link",
+    batchNo: null,
+    popularCode: null,
+    photoPath: null,
+    gstTaxName: null,
+    mrp: null,
+    lastPrice: null,
+    lastPricedAt: null,
+    openingStock: new Decimal(50),
+    isStockable: true,
+    sourceGender: null,
+    masterData: {},
+    basePrice: new Decimal(100),
+    offerPrice: new Decimal(100),
+    taxRate: new Decimal(18),
+    taxCategory: "GST18",
+    active: true,
+    organisationId: "org1",
+    createdAt: new Date(),
+    updatedAt: new Date(),
+  },
+  {
+    id: "151425",
+    code: "151425",
+    name: "PVC BOX",
+    description: "PVC wall box",
+    unit: "pcs",
+    uqc: "NOS",
+    hsnCode: null,
+    productType: "GOODS",
+    sourceProductId: "151425",
+    modelNo: null,
+    partNo: null,
+    commCode: null,
+    category: "CABLE",
+    subCategory: null,
+    brand: null,
+    batchNo: null,
+    popularCode: null,
+    photoPath: null,
+    gstTaxName: null,
+    mrp: null,
+    lastPrice: null,
+    lastPricedAt: null,
+    openingStock: new Decimal(0),
+    isStockable: true,
+    sourceGender: null,
+    masterData: {},
+    basePrice: new Decimal(100),
+    offerPrice: new Decimal(100),
+    taxRate: new Decimal(18),
+    taxCategory: "GST18",
+    active: true,
+    organisationId: "org1",
+    createdAt: new Date(),
+    updatedAt: new Date(),
+  },
+  {
+    id: "147521",
+    code: "147521",
+    name: "CABLE CAT6 150MTR BOX",
+    description: "Cat6 bulk cable 150m box",
+    unit: "pcs",
+    uqc: "NOS",
+    hsnCode: null,
+    productType: "GOODS",
+    sourceProductId: "147521",
+    modelNo: null,
+    partNo: null,
+    commCode: null,
+    category: "CABLE",
+    subCategory: null,
+    brand: null,
+    batchNo: null,
+    popularCode: null,
+    photoPath: null,
+    gstTaxName: null,
+    mrp: null,
+    lastPrice: null,
+    lastPricedAt: null,
+    openingStock: new Decimal(50),
+    isStockable: true,
+    sourceGender: null,
+    masterData: {},
+    basePrice: new Decimal(100),
+    offerPrice: new Decimal(100),
+    taxRate: new Decimal(18),
+    taxCategory: "GST18",
+    active: true,
+    organisationId: "org1",
+    createdAt: new Date(),
+    updatedAt: new Date(),
+  },
+];
+
+function withNoiseCatalog(size: number): Product[] {
+  const rows: Product[] = [...goldenFixture];
+  for (let i = 0; i < size; i++) {
+    rows.push({
+      ...goldenFixture[0],
+      id: `noise-${i}`,
+      code: `N-${i}`,
+      name: `MISC CABLE PATCH ITEM ${i}`,
+      description: `Generic cable accessory noise product ${i}`,
+      category: "CABLE",
+      sourceProductId: `N-${i}`,
+    });
+  }
+  return rows;
+}
+
+describe("getWorkspaceCatalogMatch handler path", () => {
+  beforeEach(async () => {
+    const activeCatalog = await import("@/lib/active-catalog");
+    const ctx = buildCatalogMatchContext(goldenFixture);
+    vi.mocked(activeCatalog.loadActiveCatalogForMatch).mockResolvedValue(goldenFixture);
+    vi.mocked(activeCatalog.getActiveCatalogMatchContext).mockReturnValue(ctx);
+    invalidateWorkspaceMatchCache("rfq-1");
+  });
+
+  it("runs hybrid match through workspace cache with skipAi", async () => {
+    const rfq = {
+      updatedAt: new Date("2026-01-01T00:00:00.000Z"),
+      parsedCategory: "CABLE",
+      parsedSpecs: {
+        items: [{ description: "Rack 9U", quantity: 1, unit: "pcs", lineNumber: 1 }],
+      },
+      subject: "Racks",
+      rawText: "Line 1 Rack 9U",
+    };
+    const first = await getWorkspaceCatalogMatch("rfq-1", rfq, { skipAi: true });
+    expect(first.itemMatches[0]?.matches[0]?.product.code).toBe("151097");
+
+    const noisy = withNoiseCatalog(2800);
+    const noisyCtx = buildCatalogMatchContext(noisy);
+    const activeCatalog = await import("@/lib/active-catalog");
+    vi.mocked(activeCatalog.loadActiveCatalogForMatch).mockResolvedValue(noisy);
+    vi.mocked(activeCatalog.getActiveCatalogMatchContext).mockReturnValue(noisyCtx);
+    invalidateWorkspaceMatchCache("rfq-1");
+
+    const second = await getWorkspaceCatalogMatch("rfq-noisy", rfq, { skipAi: true });
+    expect(second.itemMatches[0]?.matches[0]?.product.code).toBe("151097");
+    expect(
+      second.itemMatches[0]?.matches.every((m) => m.product.code !== "147656")
+    ).toBe(true);
+  });
+
+  it("keeps PVC BOX ahead of stocked bulk when scores diverge", () => {
+    const items = matchProductsToRfqItems(goldenFixture, {
+      parsedSpecs: { items: [{ description: "PVC BOX", quantity: 1, unit: "pcs" }] },
+    });
+    const matches = items[0]?.matches || [];
+    const ordered = sortMatchesByScore(matches, (id) =>
+      id === "151425" ? 0 : id === "147521" ? 50 : 5
+    );
+    expect(ordered[0]?.product.code).toBe("151425");
+  });
+});
