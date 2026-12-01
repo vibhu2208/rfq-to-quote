@@ -287,7 +287,7 @@ export async function createQuoteFromRfq(input: CreateQuoteFromRfqInput) {
   } else if (
     explicitLines.length > 0 &&
     productIds.length === 0 &&
-    explicitLines.every((line) => !line.productId)
+    lineRequests.some((line) => !line.productId && line.rfqLineId != null)
   ) {
     const auto = await autoMatchQuoteLines(input.rfqId);
     const boundByLine = new Map(
@@ -752,21 +752,21 @@ export async function createQuoteFromRfq(input: CreateQuoteFromRfqInput) {
     { maxWait: 10_000, timeout: 20_000 }
   );
 
-  try {
-    // Draft create must NOT advance leadStage to QUOTE_SENT — that happens on send
-    // via syncLeadStageFromQuoteStatus(SENT). Keep activity for CRM history only.
-    const { logLeadActivity } = await import("@/lib/leads/activity");
-    await logLeadActivity({
-      rfqId: rfq.id,
-      type: "QUOTE_GENERATED",
-      title: `Quote ${quote.quoteNumber} created`,
-      meta: { quoteId: quote.id, quoteNumber: quote.quoteNumber },
-    });
-  } catch {
-    // CRM sync is best-effort
-  }
-
   return quote;
+}
+
+export async function logQuoteGeneratedActivity(input: {
+  rfqId: string;
+  quoteId: string;
+  quoteNumber: string;
+}) {
+  const { logLeadActivity } = await import("@/lib/leads/activity");
+  await logLeadActivity({
+    rfqId: input.rfqId,
+    type: "QUOTE_GENERATED",
+    title: `Quote ${input.quoteNumber} created`,
+    meta: { quoteId: input.quoteId, quoteNumber: input.quoteNumber },
+  });
 }
 
 export async function autoMatchQuoteLines(rfqId: string): Promise<QuoteFromRfqLine[]> {

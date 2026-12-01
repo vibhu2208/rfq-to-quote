@@ -9,6 +9,12 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import { useQuery } from "@tanstack/react-query";
+import {
+  fetchInventoryBalancesMap,
+  rfqKeys,
+  stableSortedProductIdsKey,
+} from "@/lib/rfq/query";
 import { createPortal } from "react-dom";
 import { ChevronDown, Package, Plus, Search, X } from "lucide-react";
 import { Money } from "@/components/ui";
@@ -85,63 +91,26 @@ export function useInventoryMap(
   enabled = true,
   productIds?: string[] | null
 ) {
-  const [inventoryMap, setInventoryMap] = useState<Record<string, number>>({});
-  const [loading, setLoading] = useState(Boolean(enabled));
-  const scopedKey =
-    productIds == null
-      ? ""
-      : [...new Set(productIds.filter(Boolean))].sort().join(",");
+  const scopedKey = stableSortedProductIdsKey(productIds);
+  const fetchEnabled =
+    enabled && (productIds == null || productIds.length > 0);
 
-  useEffect(() => {
-    if (!enabled) {
-      setLoading(false);
-      return;
-    }
-    if (productIds != null && productIds.length === 0) {
-      setInventoryMap({});
-      setLoading(false);
-      return;
-    }
-    let cancelled = false;
-    (async () => {
-      setLoading(true);
-      // map=1 returns { productId: qty } only — avoids shipping full balance rows.
-      const scoped =
-        scopedKey.length > 0
-          ? `&productIds=${encodeURIComponent(scopedKey)}`
-          : "";
-      const res = await fetch(
-        `/api/inventory/balances?sync=false&map=1${scoped}`
-      );
-      if (!res.ok) {
-        if (!cancelled) setLoading(false);
-        return;
-      }
-      const data = await res.json();
-      const map: Record<string, number> = {};
-      if (data.map && typeof data.map === "object") {
-        for (const [productId, qty] of Object.entries(
-          data.map as Record<string, unknown>
-        )) {
-          const n = Number(qty);
-          if (Number.isFinite(n)) map[productId] = n;
-        }
-      } else {
-        for (const row of (data.balances || []) as InventoryBalance[]) {
-          map[row.productId] = row.quantityOnHand;
-        }
-      }
-      if (!cancelled) {
-        setInventoryMap(map);
-        setLoading(false);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [enabled, scopedKey, productIds]);
+  const { data, isFetching, isLoading } = useQuery({
+    queryKey: rfqKeys.inventoryBalances(scopedKey),
+    queryFn: ({ signal }) => fetchInventoryBalancesMap(scopedKey, signal),
+    enabled: fetchEnabled,
+    placeholderData: (previous) => previous,
+  });
 
-  return { inventoryMap, inventoryLoading: loading };
+  const inventoryMap =
+    !fetchEnabled || (productIds != null && productIds.length === 0)
+      ? {}
+      : (data ?? {});
+
+  return {
+    inventoryMap,
+    inventoryLoading: fetchEnabled && (isLoading || isFetching) && !data,
+  };
 }
 
 type DropdownRect = { top: number; left: number; width: number };

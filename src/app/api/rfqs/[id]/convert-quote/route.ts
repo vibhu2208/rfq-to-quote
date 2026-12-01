@@ -1,12 +1,14 @@
-import { NextRequest, NextResponse } from "next/server";
+import { after, NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { requireSession } from "@/lib/api";
 import {
   createQuoteFromRfq,
+  logQuoteGeneratedActivity,
   previewSyncDraftQuoteFromRfq,
   QuoteLineValidationError,
   syncDraftQuoteFromRfq,
 } from "@/lib/quote-from-rfq";
+import { withServerTiming } from "@/lib/server-timing";
 import { Prisma } from "@prisma/client";
 
 type Params = { params: Promise<{ id: string }> };
@@ -110,11 +112,23 @@ export async function POST(req: NextRequest, { params }: Params) {
       }
     }
 
+    const t0 = performance.now();
     const quote = syncDraft
       ? await syncDraftQuoteFromRfq(createInput)
       : await createQuoteFromRfq(createInput);
-    return NextResponse.json(
+    const persistMs = performance.now() - t0;
+
+    after(() =>
+      void logQuoteGeneratedActivity({
+        rfqId: id,
+        quoteId: quote.id,
+        quoteNumber: quote.quoteNumber,
+      }).catch(() => {})
+    );
+
+    return withServerTiming(
       { id: quote.id, quoteNumber: quote.quoteNumber, updated: syncDraft },
+      { persist: persistMs, total: persistMs },
       { status: syncDraft ? 200 : 201 }
     );
   } catch (e) {

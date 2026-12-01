@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from "next/server";
+import { after, NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { requireSession } from "@/lib/api";
 import { prisma } from "@/lib/prisma";
@@ -6,7 +6,9 @@ import {
   FollowUpClosedError,
   cancelFollowUp,
   completeFollowUp,
-  createFollowUp,
+  createFollowUpRecord,
+  deliverFollowUpNotifications,
+  logFollowUpScheduled,
   rescheduleFollowUp,
 } from "@/lib/leads/follow-ups";
 import { validateFutureDateTime } from "@/lib/datetime/future-datetime";
@@ -63,7 +65,7 @@ export async function POST(req: NextRequest, { params }: Params) {
     return NextResponse.json({ error: futureErr }, { status: 400 });
   }
 
-  const result = await createFollowUp({
+  const followUpInput = {
     rfqId: id,
     type: parsed.data.type,
     dueAt,
@@ -76,10 +78,34 @@ export async function POST(req: NextRequest, { params }: Params) {
     emailSubject: parsed.data.emailSubject,
     emailBody: parsed.data.emailBody,
     whatsappBody: parsed.data.whatsappBody,
+  };
+
+  const followUp = await createFollowUpRecord(followUpInput);
+
+  after(async () => {
+    try {
+      await logFollowUpScheduled({ ...followUpInput, followUpId: followUp.id });
+    } catch (err) {
+      console.warn(
+        "[follow-up] timeline write failed",
+        err instanceof Error ? err.message : err
+      );
+    }
+    try {
+      await deliverFollowUpNotifications({
+        ...followUpInput,
+        followUpId: followUp.id,
+      });
+    } catch (err) {
+      console.warn(
+        "[follow-up] notification delivery failed",
+        err instanceof Error ? err.message : err
+      );
+    }
   });
 
   return NextResponse.json(
-    { ...result.followUp, followUp: result.followUp, notifications: result.notifications },
+    { ...followUp, followUp, notifications: {} },
     { status: 201 }
   );
 }

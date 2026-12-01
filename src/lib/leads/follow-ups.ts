@@ -34,7 +34,7 @@ export type FollowUpNotifications = {
   whatsapp?: FollowUpNotifyChannelResult;
 };
 
-export async function createFollowUp(input: {
+export type CreateFollowUpInput = {
   rfqId: string;
   type?: FollowUpType;
   dueAt: Date;
@@ -49,52 +49,41 @@ export async function createFollowUp(input: {
   emailSubject?: string;
   emailBody?: string;
   whatsappBody?: string;
-}) {
+};
+
+/** Persist follow-up row and CRM pointer — safe to await on the POST hot path. */
+export async function createFollowUpRecord(input: CreateFollowUpInput) {
   const futureErr = validateFutureDateTime(input.dueAt);
   if (futureErr) {
     throw new Error(futureErr);
   }
 
-  const notifyChannels = [
-    ...(input.notifyEmail ? (["EMAIL"] as const) : []),
-    ...(input.notifyWhatsapp ? (["WHATSAPP"] as const) : []),
-  ];
+  return prisma.$transaction(async (tx) => {
+    const followUp = await tx.leadFollowUp.create({
+      data: {
+        rfqId: input.rfqId,
+        type: input.type || "CALL",
+        dueAt: input.dueAt,
+        title: input.title || "",
+        notes: input.notes || "",
+        assignedToId: input.assignedToId || null,
+        createdById: input.createdById || null,
+        status: "PENDING",
+      },
+    });
 
-  const followUp = await prisma.leadFollowUp.create({
-    data: {
-      rfqId: input.rfqId,
-      type: input.type || "CALL",
-      dueAt: input.dueAt,
-      title: input.title || "",
-      notes: input.notes || "",
-      assignedToId: input.assignedToId || null,
-      createdById: input.createdById || null,
-      status: "PENDING",
-    },
+    await tx.rfq.update({
+      where: { id: input.rfqId },
+      data: { nextFollowUpAt: input.dueAt },
+    });
+
+    return followUp;
   });
+}
 
-  await prisma.rfq.update({
-    where: { id: input.rfqId },
-    data: { nextFollowUpAt: input.dueAt },
-  });
-
-  await logLeadActivity({
-    rfqId: input.rfqId,
-    type: "FOLLOW_UP_SCHEDULED",
-    title: followUpScheduledTitle(
-      input.type || "CALL",
-      input.dueAt,
-      input.title
-    ),
-    body: input.notes || "",
-    actorId: input.createdById,
-    meta: {
-      followUpId: followUp.id,
-      dueAt: input.dueAt.toISOString(),
-      notifyChannels,
-    },
-  });
-
+export async function deliverFollowUpNotifications(
+  input: CreateFollowUpInput & { followUpId: string }
+): Promise<FollowUpNotifications> {
   const notifications: FollowUpNotifications = {};
 
   if (input.notifyEmail || input.notifyWhatsapp) {
@@ -148,7 +137,7 @@ export async function createFollowUp(input: {
               body: emailBody,
               meta: {
                 kind: "reminder_notify",
-                followUpId: followUp.id,
+                followUpId: input.followUpId,
                 to,
                 messageId: sent.messageId,
                 subject: emailSubject,
@@ -164,7 +153,7 @@ export async function createFollowUp(input: {
             actorId: input.createdById,
             meta: {
               kind: "reminder_notify",
-              followUpId: followUp.id,
+              followUpId: input.followUpId,
               to,
               messageId: sent.messageId,
             },
@@ -203,7 +192,7 @@ export async function createFollowUp(input: {
               body: whatsappBody,
               meta: {
                 kind: "reminder_notify",
-                followUpId: followUp.id,
+                followUpId: input.followUpId,
                 to: sent.to || to,
                 messageId: sent.messageId,
               },
@@ -218,7 +207,7 @@ export async function createFollowUp(input: {
             actorId: input.createdById,
             meta: {
               kind: "reminder_notify",
-              followUpId: followUp.id,
+              followUpId: input.followUpId,
               to: sent.to || to,
               messageId: sent.messageId,
             },
@@ -235,6 +224,41 @@ export async function createFollowUp(input: {
     }
   }
 
+  return notifications;
+}
+
+export async function logFollowUpScheduled(input: CreateFollowUpInput & { followUpId: string }) {
+  const notifyChannels = [
+    ...(input.notifyEmail ? (["EMAIL"] as const) : []),
+    ...(input.notifyWhatsapp ? (["WHATSAPP"] as const) : []),
+  ];
+
+  await logLeadActivity({
+    rfqId: input.rfqId,
+    type: "FOLLOW_UP_SCHEDULED",
+    title: followUpScheduledTitle(
+      input.type || "CALL",
+      input.dueAt,
+      input.title
+    ),
+    body: input.notes || "",
+    actorId: input.createdById,
+    meta: {
+      followUpId: input.followUpId,
+      dueAt: input.dueAt.toISOString(),
+      notifyChannels,
+    },
+  });
+}
+
+/** Legacy entry — runs timeline + notifications on the request thread. */
+export async function createFollowUp(input: CreateFollowUpInput) {
+  const followUp = await createFollowUpRecord(input);
+  await logFollowUpScheduled({ ...input, followUpId: followUp.id });
+  const notifications = await deliverFollowUpNotifications({
+    ...input,
+    followUpId: followUp.id,
+  });
   return { followUp, notifications };
 }
 
