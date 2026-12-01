@@ -112,11 +112,13 @@ export async function POST(req: NextRequest, { params }: Params) {
       }
     }
 
+    const timings = { rfqMs: 0, matchMs: 0, productsMs: 0, txMs: 0 };
     const t0 = performance.now();
     const quote = syncDraft
       ? await syncDraftQuoteFromRfq(createInput)
-      : await createQuoteFromRfq(createInput);
-    const persistMs = performance.now() - t0;
+      : await createQuoteFromRfq(createInput, { timings });
+    const totalMs = performance.now() - t0;
+    const persistMs = timings.txMs || totalMs;
 
     after(() =>
       void logQuoteGeneratedActivity({
@@ -126,9 +128,34 @@ export async function POST(req: NextRequest, { params }: Params) {
       }).catch(() => {})
     );
 
+    const lineProductIds = [
+      ...new Set(
+        (
+          lines.length > 0
+            ? lines
+                .map((line) => line.productId?.trim() || null)
+                .filter((id): id is string => Boolean(id))
+            : productIds
+        ).filter(Boolean)
+      ),
+    ];
+
     return withServerTiming(
-      { id: quote.id, quoteNumber: quote.quoteNumber, updated: syncDraft },
-      { persist: persistMs, total: persistMs },
+      {
+        id: quote.id,
+        quoteNumber: quote.quoteNumber,
+        updated: syncDraft,
+        editorSeed: lineProductIds.length
+          ? { productIds: lineProductIds }
+          : undefined,
+      },
+      {
+        rfq: timings.rfqMs,
+        match: timings.matchMs,
+        products: timings.productsMs,
+        persist: persistMs,
+        total: totalMs,
+      },
       { status: syncDraft ? 200 : 201 }
     );
   } catch (e) {

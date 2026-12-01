@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { requireSession } from "@/lib/api";
 import { decimalToNumber } from "@/lib/quotes";
 import { syncProductToInventory } from "@/lib/accounting/inventory";
+import { invalidateActiveCatalogCache } from "@/lib/active-catalog";
 
 const productSchema = z.object({
   code: z.string().min(1).optional(),
@@ -87,6 +88,7 @@ export async function PATCH(req: NextRequest, { params }: Params) {
       });
     }
 
+    invalidateActiveCatalogCache();
     return NextResponse.json(serializeProduct(product));
   } catch {
     return NextResponse.json({ error: "Update failed" }, { status: 400 });
@@ -102,5 +104,6 @@ export async function DELETE(_req: NextRequest, { params }: Params) {
     where: { id },
     data: { active: false },
   });
+  invalidateActiveCatalogCache();
   return NextResponse.json(serializeProduct(product));
 }

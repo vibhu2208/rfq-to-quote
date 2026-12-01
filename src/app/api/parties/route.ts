@@ -22,6 +22,7 @@ import {
   createPartyFromOnboard,
   loadOnboardedParty,
 } from "@/lib/client-onboard-save";
+import { withServerTiming } from "@/lib/server-timing";
 
 function serializeParty(
   party: {
@@ -112,6 +113,7 @@ export async function GET(req: NextRequest) {
   const { error } = await requireSession();
   if (error) return error;
 
+  const t0 = performance.now();
   const url = new URL(req.url);
   const q = url.searchParams.get("q")?.trim() || "";
   const activeParam = url.searchParams.get("active");
@@ -340,7 +342,10 @@ export async function GET(req: NextRequest) {
     const types = typeRows
       .map((row) => row.clientTypeName)
       .filter((name): name is string => Boolean(name && name.trim()));
-    return NextResponse.json({ items, total, page, pageSize, types });
+    return withServerTiming(
+      { items, total, page, pageSize, types },
+      { total: performance.now() - t0, queries: 3 }
+    );
   }
 
   const ranked = q ? rankPartiesByQuery(parties, q) : parties;

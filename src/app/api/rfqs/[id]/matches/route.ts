@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireSession } from "@/lib/api";
+import { consumeLastCatalogLoadMs } from "@/lib/active-catalog";
 import { getWorkspaceCatalogMatch } from "@/lib/rfq-workspace-match-cache";
 import { withServerTiming } from "@/lib/server-timing";
 
@@ -28,6 +29,7 @@ export async function GET(req: NextRequest, { params }: Params) {
   const { keywords, requirements, itemMatches, matches, reranked, aiEligible } =
     await getWorkspaceCatalogMatch(id, rfq, { skipAi });
   const matchMs = performance.now() - matchStart;
+  const catalogMs = consumeLastCatalogLoadMs();
   const totalMs = performance.now() - t0;
 
   console.info(
@@ -44,6 +46,12 @@ export async function GET(req: NextRequest, { params }: Params) {
       reranked,
       aiEligible,
     },
-    { rfq: rfqMs, match: matchMs, total: totalMs, cached: matchMs < 5 ? 1 : 0 }
+    {
+      rfq: rfqMs,
+      catalog: catalogMs,
+      match: matchMs,
+      total: totalMs,
+      cached: catalogMs < 1 && matchMs < 15 ? 1 : 0,
+    }
   );
 }

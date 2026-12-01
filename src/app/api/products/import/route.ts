@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { requireSession } from "@/lib/api";
 import { getDefaultOrgContext } from "@/lib/accounting/context";
 import { syncProductToInventory } from "@/lib/accounting/inventory";
+import { invalidateActiveCatalogCache } from "@/lib/active-catalog";
 
 type Row = Record<string, unknown>;
 
@@ -125,5 +126,6 @@ export async function POST(req: NextRequest) {
     synced += 1;
   }
 
+  if (created > 0 || updated > 0) invalidateActiveCatalogCache();
   return NextResponse.json({ created, updated, synced, total: products.length });
 }

@@ -6,6 +6,7 @@ import { decimalToNumber } from "@/lib/quotes";
 import { catalogSellPrice } from "@/lib/product-price";
 import { getDefaultOrgContext } from "@/lib/accounting/context";
 import { syncProductToInventory } from "@/lib/accounting/inventory";
+import { invalidateActiveCatalogCache } from "@/lib/active-catalog";
 import {
   isWeakCatalogMatch,
   rankProductsByQuery,
@@ -273,6 +274,7 @@ export async function POST(req: NextRequest) {
       gstRegistrationId: ctx.gstRegistrationId,
     });
 
+    invalidateActiveCatalogCache();
     return NextResponse.json(serializeProduct(product), { status: 201 });
   } catch (e: unknown) {
     const message = e instanceof Error ? e.message : "Failed to create product";

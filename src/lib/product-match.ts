@@ -1006,11 +1006,12 @@ export function matchProductsToRfq(
     subject?: string;
     rawText?: string;
   },
-  limit = 8
+  limit = 8,
+  prebuiltContext?: CatalogMatchContext
 ): ProductMatch[] {
   const keywords = extractKeywords(input);
   if (keywords.length === 0) return [];
-  const ctx = buildCatalogMatchContext(products);
+  const ctx = prebuiltContext ?? buildCatalogMatchContext(products);
   const specs = (input.parsedSpecs || {}) as { brand?: string | null };
   return scorePoolWithContext(ctx, keywords, specs.brand, input.parsedCategory, limit);
 }
@@ -1100,12 +1101,13 @@ export function matchProductsToRfqItems(
     subject?: string;
     rawText?: string;
   },
-  limitPerItem = CATALOG_RETRIEVAL_LIMIT
+  limitPerItem = CATALOG_RETRIEVAL_LIMIT,
+  prebuiltContext?: CatalogMatchContext
 ): RequirementMatch[] {
   const items = extractRfqItems(input.parsedSpecs, input.rawText);
   if (items.length === 0) return [];
 
-  const ctx = buildCatalogMatchContext(products);
+  const ctx = prebuiltContext ?? buildCatalogMatchContext(products);
   return items.map((requirement) => {
     const { keywords, matches } = matchRequirementItem(
       ctx,

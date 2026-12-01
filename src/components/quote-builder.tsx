@@ -9,6 +9,12 @@ import {
   useRef,
   useState,
 } from "react";
+import { useQuery } from "@tanstack/react-query";
+import {
+  fetchInventoryBalancesMap,
+  rfqKeys,
+  stableSortedProductIdsKey,
+} from "@/lib/rfq/query";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import {
@@ -1115,29 +1121,27 @@ export function QuoteBuilder({
 
   const stockProductKey = useMemo(
     () =>
-      [...new Set(form.lineItems.map((line) => line.productId).filter(Boolean))].join(
-        "\n"
+      stableSortedProductIdsKey(
+        form.lineItems
+          .map((line) => line.productId)
+          .filter((id): id is string => Boolean(id))
       ),
     [form.lineItems]
   );
 
+  const { data: scopedStockMap } = useQuery({
+    queryKey: rfqKeys.inventoryBalances(stockProductKey),
+    queryFn: () => fetchInventoryBalancesMap(stockProductKey),
+    enabled: Boolean(stockProductKey),
+    staleTime: 120_000,
+    placeholderData: (previous) => previous,
+  });
+
   useEffect(() => {
-    if (!stockProductKey) return;
-    let cancelled = false;
-    void (async () => {
-      try {
-        const res = await fetch("/api/inventory/balances?map=1&sync=false");
-        if (!res.ok || cancelled) return;
-        const data = (await res.json()) as { map?: Record<string, number> };
-        if (!cancelled && data.map) setStockByProductId(data.map);
-      } catch {
-        // Stock badges stay hidden when inventory cannot be read.
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [stockProductKey]);
+    if (scopedStockMap && Object.keys(scopedStockMap).length > 0) {
+      setStockByProductId((prev) => ({ ...prev, ...scopedStockMap }));
+    }
+  }, [scopedStockMap]);
 
   async function searchCatalogWithAi() {
     const query = searchQ.trim();

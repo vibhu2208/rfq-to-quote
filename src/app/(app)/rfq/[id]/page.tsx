@@ -4,7 +4,12 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { fetchRfqMatches, rfqKeys } from "@/lib/rfq/query";
+import {
+  fetchInventoryBalancesMap,
+  fetchRfqMatches,
+  rfqKeys,
+  stableSortedProductIdsKey,
+} from "@/lib/rfq/query";
 import { createPortal } from "react-dom";
 import { format } from "date-fns";
 import {
@@ -3458,6 +3463,26 @@ export default function RfqDetailPage() {
         const fastData = await matchesFastPromise;
         if (cancelled || bootSeq !== loadSeqRef.current) return;
         if (fastData.ok) {
+          const list = (fastData.matches || []) as ProductMatch[];
+          const perItem = (fastData.itemMatches || []) as RequirementMatch[];
+          const reqs = (fastData.requirements || []) as RfqRequirementItem[];
+          const added = asAddedLines(selections?.addedLines);
+          const merged = mergeAddedRequirementLines(perItem, reqs, added);
+          const prefetchIds = collectRfqWorkspaceProductIds({
+            matches: list,
+            itemMatches: merged.items,
+            extraMatchesByLine: {},
+            lineSelection: selections?.lineSelection || {},
+            productSelections: selections ?? null,
+          });
+          const prefetchKey = stableSortedProductIdsKey(prefetchIds);
+          if (prefetchKey) {
+            void queryClient.prefetchQuery({
+              queryKey: rfqKeys.inventoryBalances(prefetchKey),
+              queryFn: () => fetchInventoryBalancesMap(prefetchKey),
+              staleTime: 120_000,
+            });
+          }
           applyMatchPayload(
             fastData as {
               keywords?: string[];
@@ -3893,10 +3918,11 @@ export default function RfqDetailPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
-      const data = await parseApiJson<{ id?: string; error?: string }>(
-        res,
-        "Could not create quote"
-      );
+      const data = await parseApiJson<{
+        id?: string;
+        error?: string;
+        editorSeed?: { productIds?: string[] };
+      }>(res, "Could not create quote");
       if (!res.ok) {
         setError(
           typeof data.error === "string" && data.error.trim()
@@ -3909,6 +3935,20 @@ export default function RfqDetailPage() {
         setError("Could not create quote");
         return;
       }
+      const seedIds = data.editorSeed?.productIds?.length
+        ? data.editorSeed.productIds
+        : workspaceQuoteLines()
+            .map((line) => line.productId)
+            .filter((pid): pid is string => Boolean(pid));
+      const stockKey = stableSortedProductIdsKey(seedIds);
+      if (stockKey) {
+        void queryClient.prefetchQuery({
+          queryKey: rfqKeys.inventoryBalances(stockKey),
+          queryFn: () => fetchInventoryBalancesMap(stockKey),
+          staleTime: 120_000,
+        });
+      }
+      router.prefetch(`/quotes/${data.id}`);
       router.push(`/quotes/${data.id}`);
       setBusy("");
     } catch (err) {

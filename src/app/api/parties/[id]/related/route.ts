@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { requireSession } from "@/lib/api";
+import { withServerTiming } from "@/lib/server-timing";
 import { decimalToNumber } from "@/lib/quotes";
 import {
   CLIENT_BOOKS_BALANCE_NOTE,
@@ -14,6 +15,7 @@ export async function GET(_request: NextRequest, { params }: Params) {
   const { error } = await requireSession();
   if (error) return error;
 
+  const t0 = performance.now();
   const { id } = await params;
   const party = await prisma.party.findUnique({
     where: { id },
@@ -123,7 +125,9 @@ export async function GET(_request: NextRequest, { params }: Params) {
 
   const outstandingDue = decimalToNumber(outstandingAgg._sum.balanceDue);
 
-  return NextResponse.json({
+  const totalMs = performance.now() - t0;
+  return withServerTiming(
+    {
     quotes: quotes.map((quote) => ({
       id: quote.id,
       quoteNumber: quote.quoteNumber,
@@ -157,5 +161,7 @@ export async function GET(_request: NextRequest, { params }: Params) {
     openingBalance: decimalToNumber(party.openingBalance),
     openingDrCr: party.openingDrCr,
     booksNote: CLIENT_BOOKS_BALANCE_NOTE,
-  });
+  },
+    { total: totalMs, queries: 8 }
+  );
 }

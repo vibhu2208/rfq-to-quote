@@ -11,6 +11,7 @@ import type { Prisma } from "@prisma/client";
 import { vendorDirectoryFilters } from "@/lib/vendor-directory-filters";
 import { vendorDirectoryWhereClause } from "@/lib/vendor-ledger-head";
 import { reclassifyVendorLedgerHeads } from "@/lib/reclassify-vendor-ledger-heads";
+import { withServerTiming } from "@/lib/server-timing";
 
 const MAX_PAGE_SIZE = 100;
 const DEFAULT_PAGE_SIZE = 50;
@@ -201,6 +202,7 @@ export async function GET(request: NextRequest) {
   const { error } = await requireSession();
   if (error) return error;
 
+  const t0 = performance.now();
   const q = request.nextUrl.searchParams.get("q")?.trim() || "";
   const active = request.nextUrl.searchParams.get("active");
   const sync = request.nextUrl.searchParams.get("sync");
@@ -266,12 +268,15 @@ export async function GET(request: NextRequest) {
         take: pageSize,
       }),
     ]);
-    return NextResponse.json({
-      items: vendors.map(serializeLightVendor),
-      total,
-      page,
-      pageSize,
-    });
+    return withServerTiming(
+      {
+        items: vendors.map(serializeLightVendor),
+        total,
+        page,
+        pageSize,
+      },
+      { total: performance.now() - t0, queries: 2 }
+    );
   }
 
   if (list || paged) {
@@ -318,14 +323,12 @@ export async function GET(request: NextRequest) {
 
     const items = vendors.map(serializeListVendor);
     if (paged) {
-      return NextResponse.json({
-        items,
-        total,
-        page,
-        pageSize,
-      });
+      return withServerTiming(
+        { items, total, page, pageSize },
+        { total: performance.now() - t0, queries: 2 }
+      );
     }
-    return NextResponse.json(items);
+    return withServerTiming(items, { total: performance.now() - t0, queries: 1 });
   }
 
   if (light) {

@@ -2193,8 +2193,12 @@ function AdminVendorsPageInner() {
                   key={value}
                   type="button"
                   onClick={() => {
+                    if (vendorMapFilter === value) return;
                     setVendorMapFilter(value);
                     setVendorPage(1);
+                    setVendors([]);
+                    setVendorTotal(0);
+                    setVendorSearching(true);
                   }}
                   className={`rounded-md px-1.5 py-0.5 text-[10px] font-medium ${
                     vendorMapFilter === value
