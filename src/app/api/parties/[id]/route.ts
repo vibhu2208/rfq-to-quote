@@ -31,6 +31,7 @@ function serializeParty(party: {
   website: string | null;
   placeOfSupplyCode: string | null;
   gstinVerifiedAt: Date | null;
+  gstinLegalName: string | null;
   gstinStatus: string | null;
   creditLimit: unknown;
   openingBalance: unknown;
@@ -91,6 +92,7 @@ function serializeParty(party: {
     website: party.website,
     placeOfSupplyCode: party.placeOfSupplyCode,
     gstinVerifiedAt: party.gstinVerifiedAt,
+    gstinLegalName: party.gstinLegalName,
     gstinStatus: party.gstinStatus,
     creditLimit: decimalToNumber(party.creditLimit),
     openingBalance: decimalToNumber(party.openingBalance),

@@ -4,6 +4,7 @@ import {
   resolveVendorCategoryId,
   type VendorInput,
 } from "@/lib/vendor-schema";
+import { classifyVendorLedgerHead } from "@/lib/vendor-ledger-head";
 
 const vendorInclude = {
   categories: { orderBy: [{ category: "asc" as const }, { subcategory: "asc" as const }] },
@@ -40,6 +41,7 @@ export async function createVendorWithRelations(data: VendorInput) {
         whatsappId: data.whatsappId || null,
         preferredChannel: data.preferredChannel,
         active: data.active,
+        isLedgerHead: classifyVendorLedgerHead(data.name),
         categories: {
           create: data.categories.map((category) => ({
             category: normalizeVendorCategory(category.category),
@@ -82,6 +84,7 @@ export async function replaceVendorWithRelations(id: string, data: VendorInput) 
         whatsappId: data.whatsappId || null,
         preferredChannel: data.preferredChannel,
         active: data.active,
+        isLedgerHead: classifyVendorLedgerHead(data.name),
         categories: {
           create: data.categories.map((category) => ({
             category: normalizeVendorCategory(category.category),

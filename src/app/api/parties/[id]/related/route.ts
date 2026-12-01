@@ -22,6 +22,7 @@ export async function GET(_request: NextRequest, { params }: Params) {
       legalName: true,
       tradeName: true,
       gstin: true,
+      gstinLegalName: true,
       email: true,
       openingBalance: true,
       openingDrCr: true,
@@ -64,7 +65,7 @@ export async function GET(_request: NextRequest, { params }: Params) {
   const quoteWhere: Prisma.QuoteWhereInput = { OR: quoteOr };
   const leadWhere: Prisma.RfqWhereInput = { OR: leadOr };
 
-  const [quotes, quoteCount, leads, leadCount, invoices, invoiceCount] =
+  const [quotes, quoteCount, leads, leadCount, invoices, invoiceCount, outstandingAgg] =
     await Promise.all([
       prisma.quote.findMany({
         where: quoteWhere,
@@ -110,7 +111,17 @@ export async function GET(_request: NextRequest, { params }: Params) {
         },
       }),
       prisma.invoice.count({ where: { partyId: party.id } }),
+      prisma.invoice.aggregate({
+        where: {
+          partyId: party.id,
+          status: { in: ["ISSUED", "PARTIALLY_PAID"] },
+          balanceDue: { gt: 0 },
+        },
+        _sum: { balanceDue: true },
+      }),
     ]);
+
+  const outstandingDue = decimalToNumber(outstandingAgg._sum.balanceDue);
 
   return NextResponse.json({
     quotes: quotes.map((quote) => ({
@@ -142,6 +153,7 @@ export async function GET(_request: NextRequest, { params }: Params) {
       balanceDue: decimalToNumber(invoice.balanceDue),
     })),
     invoiceCount,
+    outstandingDue,
     openingBalance: decimalToNumber(party.openingBalance),
     openingDrCr: party.openingDrCr,
     booksNote: CLIENT_BOOKS_BALANCE_NOTE,

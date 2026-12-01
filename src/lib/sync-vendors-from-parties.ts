@@ -2,6 +2,8 @@ import { randomBytes } from "node:crypto";
 import { prisma } from "@/lib/prisma";
 import { UNCATEGORIZED_CATEGORY } from "@/lib/categories";
 import { tokenize } from "@/lib/product-match";
+import { classifyVendorLedgerHead } from "@/lib/vendor-ledger-head";
+import { reclassifyVendorLedgerHeads } from "@/lib/reclassify-vendor-ledger-heads";
 
 const BATCH = 200;
 
@@ -58,6 +60,7 @@ async function upsertVendorFromParty(party: {
   const active = Boolean(party.active && party.isVendor);
   const channel = preferredChannel(email, phone);
   const nameKeywords = tokenize(name);
+  const isLedgerHead = classifyVendorLedgerHead(name);
 
   let vendor = await prisma.vendor.findUnique({
     where: { partyId: party.id },
@@ -101,6 +104,7 @@ async function upsertVendorFromParty(party: {
         whatsappId: phone,
         preferredChannel: channel,
         active,
+        isLedgerHead,
       },
     });
   } else {
@@ -113,6 +117,7 @@ async function upsertVendorFromParty(party: {
         whatsappId: phone,
         preferredChannel: channel,
         active,
+        isLedgerHead,
         categories: {
           create: {
             category: UNCATEGORIZED_CATEGORY,
@@ -266,6 +271,7 @@ export async function syncVendorsFromIsVendorParties(options?: {
     whatsappId: string | null;
     preferredChannel: "EMAIL" | "WHATSAPP";
     active: boolean;
+    isLedgerHead: boolean;
   }> = [];
   const toUpdate: Array<{
     id: string;
@@ -276,6 +282,7 @@ export async function syncVendorsFromIsVendorParties(options?: {
     whatsappId: string | null;
     preferredChannel: "EMAIL" | "WHATSAPP";
     active: boolean;
+    isLedgerHead: boolean;
   }> = [];
   const categoryCreates: Array<{
     id: string;
@@ -302,6 +309,7 @@ export async function syncVendorsFromIsVendorParties(options?: {
     const phoneDigits = phone ? phone.replace(/\D/g, "") : "";
     const active = Boolean(party.active && party.isVendor);
     const channel = preferredChannel(email, phone);
+    const isLedgerHead = classifyVendorLedgerHead(name);
 
     let vendor =
       byPartyId.get(party.id) ||
@@ -320,6 +328,7 @@ export async function syncVendorsFromIsVendorParties(options?: {
         whatsappId: phone,
         preferredChannel: channel,
         active,
+        isLedgerHead,
       });
       byPartyId.set(party.id, vendor);
     } else {
@@ -334,6 +343,7 @@ export async function syncVendorsFromIsVendorParties(options?: {
         whatsappId: phone,
         preferredChannel: channel,
         active,
+        isLedgerHead,
       });
       byPartyId.set(party.id, vendor);
       if (email) byEmail.set(email.toLowerCase(), vendor);
@@ -378,6 +388,7 @@ export async function syncVendorsFromIsVendorParties(options?: {
             whatsappId: row.whatsappId,
             preferredChannel: row.preferredChannel,
             active: row.active,
+            isLedgerHead: row.isLedgerHead,
           },
         })
       )
@@ -419,6 +430,8 @@ export async function syncVendorsFromIsVendorParties(options?: {
       AND p."isVendor" = false
       AND v.active = true
   `;
+
+  await reclassifyVendorLedgerHeads();
 
   return {
     created: toCreate.length,

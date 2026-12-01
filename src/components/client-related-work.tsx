@@ -39,6 +39,7 @@ type RelatedWork = {
   leadCount: number;
   invoices: RelatedInvoice[];
   invoiceCount: number;
+  outstandingDue: number;
   openingBalance: number;
   openingDrCr: string | null;
   booksNote: string;
@@ -233,6 +234,14 @@ export function ClientRelatedWork({
               <p className="mt-1 text-xs text-mid-green">No quotes yet for this client.</p>
             )}
             <div className="mt-3 flex flex-wrap items-baseline justify-between gap-2 border-t border-light-green/20 pt-2">
+              <h4 className="text-xs font-semibold uppercase tracking-wide text-mid-green">
+                Outstanding (unpaid invoices)
+              </h4>
+              <span className="font-medium text-dark-primary tabular-nums">
+                {money(data.outstandingDue ?? 0)}
+              </span>
+            </div>
+            <div className="mt-2 flex flex-wrap items-baseline justify-between gap-2">
               <h4 className="text-xs font-semibold uppercase tracking-wide text-mid-green">
                 Opening balance
               </h4>

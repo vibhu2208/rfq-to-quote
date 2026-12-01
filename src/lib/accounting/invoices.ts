@@ -31,9 +31,54 @@ async function loadQuote(quoteId: string) {
   });
 }
 
+const TERMINAL_DOC_STATUSES = ["VOID", "CANCELLED"] as const;
+
+async function findActiveProformaForQuote(quoteId: string) {
+  return prisma.proformaInvoice.findFirst({
+    where: {
+      quoteId,
+      status: { notIn: [...TERMINAL_DOC_STATUSES] },
+    },
+    select: { id: true, number: true, status: true },
+    orderBy: { createdAt: "asc" },
+  });
+}
+
+async function findActiveTaxInvoiceForQuote(quoteId: string, exceptProformaId?: string) {
+  return prisma.invoice.findFirst({
+    where: {
+      status: { notIn: [...TERMINAL_DOC_STATUSES] },
+      proformaInvoice: {
+        quoteId,
+        ...(exceptProformaId ? { id: { not: exceptProformaId } } : {}),
+      },
+    },
+    select: { id: true, number: true, status: true, proformaInvoiceId: true },
+    orderBy: { createdAt: "asc" },
+  });
+}
+
 export async function createProformaFromQuote(quoteId: string, userId?: string) {
   const ctx = await getDefaultOrgContext();
   const quote = await loadQuote(quoteId);
+
+  const existingProforma = await findActiveProformaForQuote(quoteId);
+  if (existingProforma) {
+    throw new AccountingError(
+      `This quote already has proforma ${existingProforma.number}. Cancel it before creating another.`,
+      "QUOTE_ALREADY_HAS_PROFORMA",
+      409
+    );
+  }
+
+  const existingTaxInvoice = await findActiveTaxInvoiceForQuote(quoteId);
+  if (existingTaxInvoice) {
+    throw new AccountingError(
+      `This quote already has tax invoice ${existingTaxInvoice.number}. Cancel it before creating another document.`,
+      "QUOTE_ALREADY_HAS_INVOICE",
+      409
+    );
+  }
 
   // Resolve fiscal period + party outside the write transaction so pooler
   // latency does not blow the default 5s interactive transaction timeout.
@@ -474,6 +519,20 @@ export async function convertProformaToTaxInvoice(
       "PROFORMA_ALREADY_CONVERTED",
       409
     );
+  }
+
+  if (proforma.quoteId) {
+    const otherInvoice = await findActiveTaxInvoiceForQuote(
+      proforma.quoteId,
+      proforma.id
+    );
+    if (otherInvoice) {
+      throw new AccountingError(
+        `Quote already has active tax invoice ${otherInvoice.number} from another proforma. Cancel that invoice before converting.`,
+        "QUOTE_ALREADY_HAS_INVOICE",
+        409
+      );
+    }
   }
 
   if (proforma.status === "CANCELLED" || proforma.status === "VOID") {

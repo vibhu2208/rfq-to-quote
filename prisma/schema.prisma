@@ -662,6 +662,8 @@ model Vendor {
   whatsappId       String?
   preferredChannel VendorPreferredChannel @default(EMAIL)
   active           Boolean                @default(true)
+  /// Accounting ledger head imported from books — excluded from vendor directory / RFQ suggestions.
+  isLedgerHead     Boolean                @default(false)
   createdAt        DateTime               @default(now())
   updatedAt        DateTime               @updatedAt
 
@@ -675,6 +677,8 @@ model Vendor {
   @@index([phone])
   @@index([email])
   @@index([active])
+  @@index([isLedgerHead])
+  @@index([active, isLedgerHead])
 }
 
 /// Point of contact at a vendor — Recore can email one or many.
