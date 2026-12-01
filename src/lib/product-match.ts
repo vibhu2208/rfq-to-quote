@@ -8,6 +8,17 @@ import {
 } from "@/lib/rfq-items";
 import { PRODUCT_CATEGORIES, isUncategorizedCategory } from "@/lib/categories";
 
+function compareCatalogMatchScore(
+  a: { score: number; product: { id: string; code?: string; name: string } },
+  b: { score: number; product: { id: string; code?: string; name: string } }
+): number {
+  const scoreDiff = b.score - a.score;
+  if (scoreDiff !== 0) return scoreDiff;
+  const aCode = (a.product.code || a.product.id).trim();
+  const bCode = (b.product.code || b.product.id).trim();
+  return aCode.localeCompare(bCode);
+}
+
 /** Map AI/parsed category → product code prefixes (deterministic, no AI). */
 export const CATEGORY_CODE_PREFIXES: Record<string, string[]> = {
   CCTV: ["CCTV-"],
@@ -1094,10 +1105,14 @@ function scoreIndexedProduct(
   }
 
   if (headFamily === "rack") {
+    const nameTrim = indexed.product.name.trim();
+    if (!/\bracks?\b/i.test(nameTrim)) {
+      score = Math.round(score * 0.04);
+    }
     if (
       /\bservers?\b/.test(productNorm) &&
       !/\bservers?\b/.test(reqNorm) &&
-      !/^rack\b/i.test(indexed.product.name.trim())
+      !/^rack\b/i.test(nameTrim)
     ) {
       score = Math.round(score * 0.15);
     }
@@ -1109,6 +1124,18 @@ function scoreIndexedProduct(
     }
     if (/\b(?:i\/?o\s*port)\b/.test(productNorm) && !/\b(?:i\/?o)\b/.test(reqNorm)) {
       score = Math.round(score * 0.08);
+    }
+    if (
+      /\b(?:optical|fibre|fiber)\b|\binterconnect\b/i.test(productNorm) &&
+      !/\b(?:optical|fibre|fiber|interconnect)\b/i.test(reqNorm)
+    ) {
+      score = Math.round(score * 0.05);
+    }
+    if (
+      /\baccess\s*point\b|\bwireless\b/i.test(productNorm) &&
+      !/\baccess\s*point\b/i.test(reqNorm)
+    ) {
+      score = Math.round(score * 0.06);
     }
   }
 
@@ -1294,7 +1321,7 @@ function scoreCatalogPool(
     );
     if (match) scored.push(match);
   }
-  scored.sort((a, b) => b.score - a.score || a.product.name.localeCompare(b.product.name));
+  scored.sort(compareCatalogMatchScore);
   return ensureBrandCandidates(
     scored,
     ctx,
@@ -1534,9 +1561,7 @@ export function flattenRequirementMatches(itemMatches: RequirementMatch[]): Prod
       }
     }
   }
-  return [...byId.values()].sort(
-    (a, b) => b.score - a.score || a.product.name.localeCompare(b.product.name)
-  );
+  return [...byId.values()].sort(compareCatalogMatchScore);
 }
 
 /** Reorder a line's matches by an ordered id list (AI). Unmentioned keep relative order at end. */
@@ -1557,6 +1582,6 @@ export function applyRerankOrder(
   }
   // AI may return a lower keyword score first. The number shown in the
   // workspace is this score, so the visible order has to follow it (KAN-46).
-  out.sort((a, b) => b.score - a.score || a.product.name.localeCompare(b.product.name));
+  out.sort(compareCatalogMatchScore);
   return out.slice(0, limit);
 }

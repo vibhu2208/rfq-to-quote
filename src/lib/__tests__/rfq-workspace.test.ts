@@ -7,6 +7,8 @@ import {
   restoreVisibleLineSelection,
   sortMatchesByScore,
   visibleSuggestions,
+  workspaceLineSelectionKind,
+  workspaceSelectionCounts,
 } from "@/lib/rfq-workspace";
 
 function match(id: string, score: number, name: string, description = ""): ProductMatch {
@@ -164,7 +166,7 @@ describe("restoreVisibleLineSelection", () => {
     expect(selection[1]).toBe("dell-ok");
   });
 
-  it("does not auto-select while stock is unknown", () => {
+  it("auto-selects from score when stock is still loading (unknown)", () => {
     const only = match("x", 80, "HDMI CABLE 3M", "HDMI cable 3 meter");
     const selection = restoreVisibleLineSelection({
       saved: {},
@@ -179,7 +181,7 @@ describe("restoreVisibleLineSelection", () => {
       autoWhenEmpty: true,
       stockLookup: () => undefined,
     });
-    expect(selection[1]).toBeUndefined();
+    expect(selection[1]).toBe("x");
   });
 
   it("leaves the line unselected when every candidate is out of stock", () => {
@@ -235,6 +237,15 @@ describe("sortMatchesByScore stock near-tie", () => {
     const ordered = sortMatchesByScore([a, b], (id) => (id === "b" ? 5 : 0));
     expect(ordered[0]?.product.id).toBe("b");
   });
+
+  it("breaks score ties by product code", () => {
+    const a = match("200", 50, "Z product");
+    const b = match("100", 50, "A product");
+    a.product.code = "200";
+    b.product.code = "100";
+    const ordered = sortMatchesByScore([a, b]);
+    expect(ordered[0]?.product.code).toBe("100");
+  });
 });
 
 describe("acceptHighConfidenceSelections", () => {
@@ -280,6 +291,33 @@ describe("visibleSuggestions", () => {
     ];
     const visible = visibleSuggestions(matches, "e", 4);
     expect(visible.map((row) => row.product.id)).toEqual(["a", "b", "c", "d", "e"]);
+  });
+});
+
+describe("workspaceSelectionCounts", () => {
+  it("treats a strong unbound top match as suggested, not unmapped", () => {
+    const hdmi = match("151455", 99, "HDMI CABLE 3M", "HDMI cable 3 meter");
+    const counts = workspaceSelectionCounts({
+      items: [
+        {
+          lineNumber: 36,
+          requirementText: "HDMI cable 3m",
+          matches: [hdmi],
+        },
+      ],
+      lineSelection: {},
+      selectionSource: {},
+    });
+    expect(counts).toEqual({ saved: 0, suggested: 1, unmapped: 0 });
+    expect(
+      workspaceLineSelectionKind({
+        lineNumber: 36,
+        requirementText: "HDMI cable 3m",
+        matches: [hdmi],
+        lineSelection: {},
+        selectionSource: {},
+      })
+    ).toBe("suggested");
   });
 });
 

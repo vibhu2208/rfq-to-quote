@@ -9,17 +9,7 @@ export type PartyForRelatedWork = ClientIdentity & {
 
 /** Company / display names used for buyer and lead matching. */
 export function partyMatchNames(party: PartyForRelatedWork): string[] {
-  const seen = new Set(clientMatchNames(party).map((n) => n.toLowerCase()));
-  const names = [...clientMatchNames(party)];
-  for (const raw of [party.gstinLegalName]) {
-    const name = String(raw || "").trim();
-    if (name.length < 4) continue;
-    const key = name.toLowerCase();
-    if (seen.has(key)) continue;
-    seen.add(key);
-    names.push(name);
-  }
-  return names;
+  return clientMatchNames(party);
 }
 
 export function buildPartyLeadWhere(party: PartyForRelatedWork): Prisma.RfqWhereInput {

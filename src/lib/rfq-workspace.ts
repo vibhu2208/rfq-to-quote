@@ -12,8 +12,14 @@ type WorkspaceMatch = {
     id: string;
     name: string;
     description?: string;
+    code?: string;
   };
 };
+
+function productCodeForTiebreak(match: WorkspaceMatch): string {
+  const code = match.product.code?.trim();
+  return code || match.product.id;
+}
 
 export type CatalogStockLookup = (productId: string) => number | undefined;
 
@@ -34,8 +40,8 @@ function workspaceAutoBindable(
   if (!workspaceSpecCompatible(match, requirementText)) return false;
   if (stockLookup) {
     const onHand = stockLookup(match.product.id);
-    // Unknown stock (inventory still loading) must not auto-pick OOS catalog rows.
-    if (onHand == null || onHand <= 0) return false;
+  // Block only confirmed zero stock; unknown stock must not block deterministic scoring.
+    if (onHand != null && onHand <= 0) return false;
   }
   return true;
 }
@@ -63,8 +69,7 @@ export function firstWorkspaceAutoBindMatch<T extends WorkspaceMatch>(
 
   if (nearTie.length <= 1) {
     const qty = stockLookup(best.product.id);
-    if (qty == null) return undefined;
-    if (qty <= 0) return undefined;
+    if (qty != null && qty <= 0) return undefined;
     return best;
   }
 
@@ -75,8 +80,8 @@ export function firstWorkspaceAutoBindMatch<T extends WorkspaceMatch>(
   if (stockedNearTie) return stockedNearTie;
 
   const bestQty = stockLookup(best.product.id);
-  if (bestQty != null && bestQty > 0) return best;
-  return undefined;
+  if (bestQty != null && bestQty <= 0) return undefined;
+  return best;
 }
 
 function bindable(match: WorkspaceMatch) {
@@ -122,6 +127,62 @@ export function isHighConfidenceCatalogMatch(
   return workspaceAutoBindable(match, requirementText, stockLookup);
 }
 
+/** Strong match for UI labels — spec-compatible score, without requiring stock on hand. */
+export function isStrongCatalogSuggestion(
+  match: WorkspaceMatch | null | undefined,
+  requirementText: string
+): boolean {
+  if (!match || match.score < HIGH_CONFIDENCE_MATCH_SCORE) return false;
+  return workspaceSpecCompatible(match, requirementText);
+}
+
+export type WorkspaceLineSelectionKind = "saved" | "suggested" | "unmapped";
+
+export function workspaceLineSelectionKind(input: {
+  lineNumber: number;
+  requirementText: string;
+  matches: WorkspaceMatch[];
+  lineSelection: Record<number, string>;
+  selectionSource: Record<number, string | undefined>;
+}): WorkspaceLineSelectionKind {
+  const selected = input.lineSelection[input.lineNumber];
+  if (selected) {
+    return input.selectionSource[input.lineNumber] === "auto" ? "suggested" : "saved";
+  }
+  const top = sortMatchesByScore(input.matches)[0];
+  if (top && isStrongCatalogSuggestion(top, input.requirementText)) {
+    return "suggested";
+  }
+  return "unmapped";
+}
+
+export function workspaceSelectionCounts(input: {
+  items: Array<{
+    lineNumber: number;
+    requirementText: string;
+    matches: WorkspaceMatch[];
+  }>;
+  lineSelection: Record<number, string>;
+  selectionSource: Record<number, string | undefined>;
+}): { saved: number; suggested: number; unmapped: number } {
+  let saved = 0;
+  let suggested = 0;
+  let unmapped = 0;
+  for (const item of input.items) {
+    const kind = workspaceLineSelectionKind({
+      lineNumber: item.lineNumber,
+      requirementText: item.requirementText,
+      matches: item.matches,
+      lineSelection: input.lineSelection,
+      selectionSource: input.selectionSource,
+    });
+    if (kind === "saved") saved += 1;
+    else if (kind === "suggested") suggested += 1;
+    else unmapped += 1;
+  }
+  return { saved, suggested, unmapped };
+}
+
 export function compareMatchesByScore<T extends WorkspaceMatch>(
   a: T,
   b: T,
@@ -140,7 +201,7 @@ export function compareMatchesByScore<T extends WorkspaceMatch>(
     if (bIn !== aIn) return bIn - aIn;
   }
   if (scoreDiff !== 0) return scoreDiff;
-  return a.product.name.localeCompare(b.product.name);
+  return productCodeForTiebreak(a).localeCompare(productCodeForTiebreak(b));
 }
 
 export function sortMatchesByScore<T extends WorkspaceMatch>(

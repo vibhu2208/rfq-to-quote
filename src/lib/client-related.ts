@@ -4,6 +4,7 @@ export type ClientIdentity = {
   id: string;
   legalName: string;
   tradeName?: string | null;
+  gstinLegalName?: string | null;
   gstin?: string | null;
   email?: string | null;
 };
@@ -15,16 +16,21 @@ function clean(value: string | null | undefined) {
   return String(value || "").trim();
 }
 
+/** Collapse whitespace for stable buyer↔client company matching. */
+export function normalizeCompanyName(company: string): string {
+  return clean(company).replace(/\s+/g, " ").toLowerCase();
+}
+
 /** Company names long enough to match quotes and leads without colliding. */
 export function clientMatchNames(
-  client: Pick<ClientIdentity, "legalName" | "tradeName">
+  client: Pick<ClientIdentity, "legalName" | "tradeName" | "gstinLegalName">
 ): string[] {
   const seen = new Set<string>();
   const names: string[] = [];
-  for (const raw of [client.legalName, client.tradeName]) {
+  for (const raw of [client.legalName, client.tradeName, client.gstinLegalName]) {
     const name = clean(raw);
     if (name.length < MIN_COMPANY_NAME) continue;
-    const key = name.toLowerCase();
+    const key = normalizeCompanyName(name);
     if (seen.has(key)) continue;
     seen.add(key);
     names.push(name);
@@ -38,9 +44,22 @@ function equalsFold(left: string | null | undefined, right: string | null | unde
   return Boolean(a) && a === b;
 }
 
+function buyerFieldMatchesName(
+  field: string | null | undefined,
+  name: string
+): boolean {
+  const value = clean(field);
+  if (!value) return false;
+  return (
+    equalsFold(value, name) ||
+    normalizeCompanyName(value) === normalizeCompanyName(name)
+  );
+}
+
 export function quoteMatchesClient(
   quote: {
     buyerCompany?: string | null;
+    buyerName?: string | null;
     buyerGstin?: string | null;
     buyerEmail?: string | null;
     rfqPartyId?: string | null;
@@ -50,8 +69,10 @@ export function quoteMatchesClient(
   if (quote.rfqPartyId && quote.rfqPartyId === client.id) return true;
   if (equalsFold(quote.buyerGstin, client.gstin)) return true;
   if (equalsFold(quote.buyerEmail, client.email)) return true;
-  return clientMatchNames(client).some((name) =>
-    equalsFold(quote.buyerCompany, name)
+  return clientMatchNames(client).some(
+    (name) =>
+      buyerFieldMatchesName(quote.buyerCompany, name) ||
+      buyerFieldMatchesName(quote.buyerName, name)
   );
 }
 
