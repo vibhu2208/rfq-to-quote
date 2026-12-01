@@ -27,9 +27,9 @@ describe("rfq-line-selection", () => {
     ).toEqual(new Set([1]));
   });
 
-  it("merges missing sources as manual for saved lines", () => {
+  it("does not infer manual for legacy rows missing selectionSource", () => {
     expect(
-      mergeSelectionSourceWithSaved({ "1": "x" }, { "2": "auto" })
-    ).toEqual({ "1": "manual", "2": "auto" });
+      mergeSelectionSourceWithSaved({ "1": "x", "2": "y" }, { "2": "auto" })
+    ).toEqual({ "2": "auto" });
   });
 });

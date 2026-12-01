@@ -4,6 +4,14 @@ import { useEffect, useState, type ReactNode } from "react";
 import { X } from "lucide-react";
 import { groupMasterData } from "@/lib/master-data";
 
+/** Close when the backdrop receives the click, not a full-width dialog wrapper. */
+export function masterDetailOverlayClickShouldClose(
+  target: EventTarget | null,
+  currentTarget: EventTarget | null
+): boolean {
+  return target === currentTarget;
+}
+
 export function MasterDetailDialog({
   title,
   subtitle,
@@ -38,16 +46,20 @@ export function MasterDetailDialog({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-dark-primary/40 px-4 py-6"
+      className="fixed inset-0 z-50 overflow-y-auto bg-dark-primary/40 px-4 py-6"
       role="presentation"
-      onClick={onClose}
+      onClick={(event) => {
+        if (masterDetailOverlayClickShouldClose(event.target, event.currentTarget)) {
+          onClose();
+        }
+      }}
     >
-      <div
-        className="flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-xl bg-background shadow-xl"
-        role="dialog"
-        aria-modal="true"
-        onClick={(event) => event.stopPropagation()}
-      >
+      <div className="flex min-h-full items-center justify-center">
+        <div
+          className="flex max-h-[92vh] w-[min(100%,48rem)] shrink-0 flex-col overflow-hidden rounded-xl bg-background shadow-xl"
+          role="dialog"
+          aria-modal="true"
+        >
         <div className="flex items-start justify-between gap-3 border-b border-light-green/20 px-6 py-4">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
@@ -112,6 +124,7 @@ export function MasterDetailDialog({
               Close
             </button>
           </div>
+        </div>
         </div>
       </div>
     </div>

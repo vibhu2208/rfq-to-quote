@@ -34,17 +34,13 @@ export function confirmedLineNumbers(
   return lines;
 }
 
-/** Treat existing persisted selections as user-confirmed when source is absent. */
+/** Merge persisted selectionSource without inferring manual for legacy rows. */
 export function mergeSelectionSourceWithSaved(
   lineSelection: Record<string, string> | undefined | null,
   selectionSource: Record<string, LineSelectionSource> | undefined | null
 ): Record<string, LineSelectionSource> {
   const merged: Record<string, LineSelectionSource> = { ...(selectionSource || {}) };
-  if (!lineSelection) return merged;
-  for (const [key, productId] of Object.entries(lineSelection)) {
-    if (!productId) continue;
-    if (merged[key] == null) merged[key] = "manual";
-  }
+  void lineSelection;
   return merged;
 }
 

@@ -294,6 +294,48 @@ describe("getWorkspaceCatalogMatch handler path", () => {
     );
   });
 
+  it("golden: bare Rack never picks D-LINK IO PORT", async () => {
+    const extra = [
+      ...goldenFixture,
+      {
+        ...goldenFixture[0],
+        id: "147688",
+        code: "147688",
+        name: "D-LINK IO PORT",
+        description: "Keystone I/O port",
+        category: "CABLE",
+        sourceProductId: "147688",
+      },
+      {
+        ...goldenFixture[0],
+        id: "154051",
+        code: "154051",
+        name: "NETWORKING RACK - 2U (84733099)",
+        description: "2U networking rack",
+        category: "NETWORKING",
+        sourceProductId: "154051",
+      },
+    ];
+    const ctx = buildCatalogMatchContext(extra);
+    const activeCatalog = await import("@/lib/active-catalog");
+    vi.mocked(activeCatalog.loadActiveCatalogForMatch).mockResolvedValue(extra);
+    vi.mocked(activeCatalog.getActiveCatalogMatchContext).mockReturnValue(ctx);
+    invalidateWorkspaceMatchCache("rack-io");
+    const rfq = {
+      updatedAt: new Date("2026-01-03T00:00:00.000Z"),
+      parsedCategory: "NETWORKING",
+      parsedSpecs: {
+        items: [{ description: "Rack", quantity: 1, unit: "pcs", lineNumber: 1 }],
+      },
+      subject: "Rack",
+      rawText: "Rack",
+    };
+    const out = await getWorkspaceCatalogMatch("rack-io", rfq, { skipAi: true });
+    const top = out.itemMatches[0]?.matches[0]?.product.code;
+    expect(top).not.toBe("147688");
+    expect(["151097", "154051"]).toContain(top);
+  });
+
   it("golden: CAT6 Wire beats telephone wire", async () => {
     const extra = [
       ...goldenFixture,
@@ -305,6 +347,24 @@ describe("getWorkspaceCatalogMatch handler path", () => {
         description: "Telephone wire spool",
         category: "CABLE",
         sourceProductId: "151358",
+      },
+      {
+        ...goldenFixture[0],
+        id: "151492",
+        code: "151492",
+        name: "CAT6 I/O",
+        description: "Cat6 I/O module",
+        category: "CABLE",
+        sourceProductId: "151492",
+      },
+      {
+        ...goldenFixture[0],
+        id: "151900",
+        code: "151900",
+        name: "CAT6 PATCH CORD 1 MTR COMMSCOPE",
+        description: "Cat6 patch cord 1 meter",
+        category: "CABLE",
+        sourceProductId: "151900",
       },
     ];
     const ctx = buildCatalogMatchContext(extra);
@@ -323,6 +383,8 @@ describe("getWorkspaceCatalogMatch handler path", () => {
     };
     const out = await getWorkspaceCatalogMatch("cat6-golden", rfq, { skipAi: true });
     expect(out.itemMatches[0]?.matches[0]?.product.code).toBe("151276");
+    expect(out.itemMatches[0]?.matches[0]?.product.code).not.toBe("151492");
+    expect(out.itemMatches[0]?.matches[0]?.product.code).not.toBe("151900");
   });
 
   it("keeps PVC BOX ahead of stocked bulk when scores diverge", () => {

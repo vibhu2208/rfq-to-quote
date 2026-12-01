@@ -375,7 +375,7 @@ export function extractMatchConstraints(text: string): MatchConstraints {
     if (/\bpatch\s*panels?\b|\bpatch\s*penals?\b/.test(t)) return "patch_panel";
     if (
       /\b(?:patch|jumper)\s*(?:cords?|cables?|leads?)\b/.test(t) ||
-      (/\bcat[56]\b/.test(t) && /\b(?:leads?|cords?|cables?|jumpers?)\b/.test(t))
+      (/\bcat[56]\b/.test(t) && /\b(?:leads?|cords?|jumpers?)\b/.test(t))
     ) {
       return "patch_cord";
     }
@@ -428,7 +428,7 @@ export function extractMatchConstraints(text: string): MatchConstraints {
 const TYPE_CONFLICTS: Partial<Record<NonNullable<CatalogTypeFamily>, CatalogTypeFamily[]>> = {
   monitor: ["cable", "patch_cord", "patch_panel", "rack", "wall_box", "mouse", "switch", "ups", "ram", "ssd", "hdd", "display"],
   display: ["cable", "patch_cord", "patch_panel", "rack", "wall_box", "mouse", "switch", "ups", "monitor", "ram", "ssd", "hdd"],
-  cable: ["monitor", "display", "wall_box", "rack", "mouse", "ups", "switch", "patch_panel", "ram", "ssd", "hdd"],
+  cable: ["monitor", "display", "wall_box", "rack", "mouse", "ups", "switch", "patch_panel", "patch_cord", "ram", "ssd", "hdd"],
   patch_cord: ["monitor", "display", "wall_box", "rack", "mouse", "ups", "switch", "patch_panel", "ram", "ssd", "hdd"],
   patch_panel: ["monitor", "display", "rack", "wall_box", "mouse", "ups", "patch_cord", "cable", "switch", "ram", "ssd", "hdd"],
   rack: ["monitor", "display", "patch_panel", "patch_cord", "wall_box", "mouse", "cable", "ups", "switch", "ram", "ssd", "hdd"],
@@ -933,7 +933,7 @@ export function buildCatalogMatchContext(products: Product[]): CatalogMatchConte
     const brandParts = tokenize(p.brand || "");
     for (const b of brandParts) brandLexicon.add(b);
 
-    const nameTokens = tokenize(p.name);
+    const nameTokens = tokenize(p.name.replace(/\s+/g, " ").trim());
     const identity = tokenize(
       [p.code, p.modelNo, p.partNo, p.popularCode, p.commCode].filter(Boolean).join(" ")
     );
@@ -1106,6 +1106,9 @@ function scoreIndexedProduct(
     }
     if (/\btools?\b|\bcrimp/.test(productNorm) && !/\btools?\b|\bcrimp/.test(reqNorm)) {
       score = Math.round(score * 0.1);
+    }
+    if (/\b(?:i\/?o\s*port)\b/.test(productNorm) && !/\b(?:i\/?o)\b/.test(reqNorm)) {
+      score = Math.round(score * 0.08);
     }
   }
 

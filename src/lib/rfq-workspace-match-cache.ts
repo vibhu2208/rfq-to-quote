@@ -17,7 +17,7 @@ import {
 const TTL_MS = 30 * 60_000;
 
 /** Bump when match scoring / retrieval logic changes so warm caches recompute. */
-export const CATALOG_MATCH_LOGIC_VERSION = "4";
+export const CATALOG_MATCH_LOGIC_VERSION = "5";
 
 type CatalogEntry = {
   rfqUpdatedAt: string;
@@ -114,6 +114,10 @@ export async function getWorkspaceCatalogMatch(
   if (options.skipAi) {
     if (entry.weighted && weightedLooksStale(entry.weighted)) {
       delete entry.weighted;
+      delete entry.retrieval;
+    }
+    if (!entry.retrieval) {
+      entry.retrieval = retrieveCatalogMatchPhase(products, input, matchContext);
     }
     if (!entry.weighted) {
       entry.weighted = await finalizeCatalogMatchPhase(
