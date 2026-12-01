@@ -32,8 +32,10 @@ function SortHeader({
   filters: QuoteListFilters;
   align?: "right";
 }) {
-  const active = filters.sort === column;
-  const arrow = active ? (filters.dir === "asc" ? " ↑" : " ↓") : "";
+  const defaultUpdatedDesc = !filters.sort && column === "updated";
+  const active = filters.sort === column || defaultUpdatedDesc;
+  const dir = filters.sort === column ? filters.dir : defaultUpdatedDesc ? "desc" : filters.dir;
+  const arrow = active ? (dir === "asc" ? " ↑" : " ↓") : "";
   return (
     <th
       className={`px-3 py-2 font-medium ${align === "right" ? "text-right" : ""}`}

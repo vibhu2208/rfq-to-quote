@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   buildQuotePreviewTableLines,
   quoteLineTaxAmount,
+  quotePreviewQtyTotal,
   quotePreviewTableTotalTax,
 } from "@/lib/quote-preview-display";
 
@@ -57,5 +58,6 @@ describe("quote preview display totals", () => {
       true
     );
     expect(rows.some((r) => r.key === "__freight__")).toBe(true);
+    expect(quotePreviewQtyTotal(rows)).toBe(1);
   });
 });
