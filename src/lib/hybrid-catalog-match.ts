@@ -26,21 +26,25 @@ export type HybridCatalogMatchResult = {
   aiEligible: boolean;
 };
 
-/**
- * Weighted top-20 retrieval + one batched AI re-rank (minimal tokens).
- * Falls back to weighted scores if AI is unavailable / fails.
- */
-export async function matchRfqCatalogHybrid(
+export type HybridCatalogMatchInput = {
+  parsedCategory?: string | null;
+  parsedSpecs?: unknown;
+  subject?: string;
+  rawText?: string;
+};
+
+export type CatalogRetrievalPhase = {
+  keywords: string[];
+  requirements: ReturnType<typeof extractRfqItems>;
+  retrieved: RequirementMatch[];
+  aiEligible: boolean;
+};
+
+/** Weighted catalog retrieval only — safe to reuse for skipAi and AI re-rank. */
+export function retrieveCatalogMatchPhase(
   products: Product[],
-  input: {
-    parsedCategory?: string | null;
-    parsedSpecs?: unknown;
-    subject?: string;
-    rawText?: string;
-  },
-  options?: { skipAi?: boolean; suggestionLimit?: number }
-): Promise<HybridCatalogMatchResult> {
-  const suggestionLimit = options?.suggestionLimit ?? CATALOG_SUGGESTION_LIMIT;
+  input: HybridCatalogMatchInput
+): CatalogRetrievalPhase {
   const requirements = extractRfqItems(input.parsedSpecs, input.rawText);
   const keywords = extractKeywords(input);
 
@@ -66,8 +70,25 @@ export async function matchRfqCatalogHybrid(
     (line) => !line.exact && line.candidates.length > 0
   );
 
+  return { keywords, requirements, retrieved, aiEligible };
+}
+
+/**
+ * Weighted top-20 retrieval + one batched AI re-rank (minimal tokens).
+ * Falls back to weighted scores if AI is unavailable / fails.
+ */
+export async function finalizeCatalogMatchPhase(
+  products: Product[],
+  input: HybridCatalogMatchInput,
+  retrieval: CatalogRetrievalPhase,
+  options?: { skipAi?: boolean; suggestionLimit?: number }
+): Promise<HybridCatalogMatchResult> {
+  const suggestionLimit = options?.suggestionLimit ?? CATALOG_SUGGESTION_LIMIT;
+  const { keywords, requirements, retrieved, aiEligible } = retrieval;
+
   let itemMatches = retrieved;
   let reranked = false;
+  const rerankPayload = buildRerankPayload(retrieved);
 
   if (!options?.skipAi && aiEligible) {
     try {
@@ -100,4 +121,18 @@ export async function matchRfqCatalogHybrid(
     reranked,
     aiEligible,
   };
+}
+
+export async function matchRfqCatalogHybrid(
+  products: Product[],
+  input: HybridCatalogMatchInput,
+  options?: {
+    skipAi?: boolean;
+    suggestionLimit?: number;
+    precomputedRetrieval?: CatalogRetrievalPhase;
+  }
+): Promise<HybridCatalogMatchResult> {
+  const retrieval =
+    options?.precomputedRetrieval ?? retrieveCatalogMatchPhase(products, input);
+  return finalizeCatalogMatchPhase(products, input, retrieval, options);
 }

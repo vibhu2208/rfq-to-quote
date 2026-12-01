@@ -5,6 +5,10 @@ import { normalizeStoredRfqCategories } from "@/lib/categories";
 import { matchVendorsToRfq, type VendorMatch } from "@/lib/vendor-match";
 import { getOutreachMapForRfq } from "@/lib/vendor-outreach";
 import { withServerTiming } from "@/lib/server-timing";
+import {
+  getWorkspaceVendorMatch,
+  setWorkspaceVendorMatch,
+} from "@/lib/rfq-workspace-match-cache";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -85,16 +89,25 @@ export async function GET(_request: NextRequest, { params }: Params) {
     parsedSpecs: rfq.parsedSpecs,
   });
 
+  const outreachStart = performance.now();
+  const outreaches = await getOutreachMapForRfq(id);
+  const outreachMs = performance.now() - outreachStart;
+
+  const vendorInput = {
+    parsedCategory: normalized.parsedCategory || rfq.parsedCategory,
+    parsedSpecs: normalized.parsedSpecs || rfq.parsedSpecs,
+    subject: rfq.subject,
+    rawText: rfq.rawText,
+  };
+
   const matchStart = performance.now();
-  const [result, outreaches] = await Promise.all([
-    matchVendorsToRfq({
-      parsedCategory: normalized.parsedCategory || rfq.parsedCategory,
-      parsedSpecs: normalized.parsedSpecs || rfq.parsedSpecs,
-      subject: rfq.subject,
-      rawText: rfq.rawText,
-    }),
-    getOutreachMapForRfq(id),
-  ]);
+  type VendorMatchResult = Awaited<ReturnType<typeof matchVendorsToRfq>>;
+  let result = getWorkspaceVendorMatch<VendorMatchResult>(id, rfq.updatedAt);
+  const vendorMatchCached = Boolean(result);
+  if (!result) {
+    result = await matchVendorsToRfq(vendorInput);
+    setWorkspaceVendorMatch(id, rfq.updatedAt, result);
+  }
   const matchMs = performance.now() - matchStart;
   const matchedIds = new Set(result.matches.map((match) => match.vendor.id));
   const matches = result.matches.map((match) => ({
@@ -165,6 +178,12 @@ export async function GET(_request: NextRequest, { params }: Params) {
   );
   return withServerTiming(
     { ...result, matches },
-    { rfq: rfqMs, match: matchMs, total: totalMs }
+    {
+      rfq: rfqMs,
+      match: matchMs,
+      outreach: outreachMs,
+      total: totalMs,
+      cached: vendorMatchCached ? 1 : 0,
+    }
   );
 }

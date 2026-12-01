@@ -31,6 +31,11 @@ type CachedCatalog = {
 
 let cached: CachedCatalog | null = null;
 
+/** Last active-catalog fingerprint after {@link loadActiveCatalogForMatch}. */
+export function activeCatalogFingerprint(): string {
+  return cached?.fingerprint ?? "unknown";
+}
+
 /** Reuse the active catalog across RFQ match/quote requests until products change. */
 export async function loadActiveCatalogForMatch(): Promise<Product[]> {
   const agg = await prisma.product.aggregate({

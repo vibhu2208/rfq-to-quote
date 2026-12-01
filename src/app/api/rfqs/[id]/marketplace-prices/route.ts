@@ -1,46 +1,20 @@
 import { NextRequest, NextResponse } from "next/server";
-import type { Product } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { requireSession } from "@/lib/api";
-import {
-  catalogBindingLooksMismatched,
-  matchProductsToRfqItems,
-} from "@/lib/product-match";
+import { catalogBindingLooksMismatched } from "@/lib/product-match";
 import { buildMarketplaceLineQueries, buildMarketplaceQuery, extractBudget } from "@/lib/marketplace/query";
 import { searchMarketplaces } from "@/lib/marketplace/search";
 import { loadStoredMarketplacePrices, normalizeMarketplaceComparison, saveMarketplacePrices } from "@/lib/marketplace/store";
 import { relevantListings, usableCatalogPrice } from "@/lib/marketplace/relevance";
 import type { MarketplaceComparison, MarketplaceLineComparison } from "@/lib/marketplace/types";
-import { loadActiveCatalogForMatch } from "@/lib/active-catalog";
 import { withServerTiming } from "@/lib/server-timing";
+import { getWorkspaceCatalogMatchSkipAi } from "@/lib/rfq-workspace-match-cache";
 
 type Params = { params: Promise<{ id: string }> };
 
 export const dynamic = "force-dynamic";
 
 export const maxDuration = 60;
-
-const CATALOG_MATCH_SELECT = {
-  id: true,
-  code: true,
-  name: true,
-  description: true,
-  unit: true,
-  offerPrice: true,
-  lastPrice: true,
-  basePrice: true,
-  mrp: true,
-  taxRate: true,
-  brand: true,
-  category: true,
-  subCategory: true,
-  modelNo: true,
-  partNo: true,
-  popularCode: true,
-  commCode: true,
-  sourceProductId: true,
-  active: true,
-} as const;
 
 function emptyComparison(query: string, rfq: {
   parsedSpecs: unknown;
@@ -93,11 +67,12 @@ export async function GET(req: NextRequest, { params }: Params) {
   }
 
   const lineQueries = buildMarketplaceLineQueries(input);
-  const catalogStart = performance.now();
-  const products = await loadActiveCatalogForMatch();
-  const catalogMs = performance.now() - catalogStart;
   const matchStart = performance.now();
-  const itemMatches = matchProductsToRfqItems(products as Product[], input, 4);
+  const hybrid = await getWorkspaceCatalogMatchSkipAi(id, rfq);
+  const itemMatches = hybrid.itemMatches.map((item) => ({
+    ...item,
+    matches: item.matches.slice(0, 4),
+  }));
   const matchMs = performance.now() - matchStart;
 
   const errors: string[] = [];
@@ -151,8 +126,8 @@ export async function GET(req: NextRequest, { params }: Params) {
   await saveMarketplacePrices(id, query, result);
   const totalMs = performance.now() - t0;
   return withServerTiming(result, {
-    catalog: catalogMs,
     match: matchMs,
     total: totalMs,
+    cached: matchMs < 5 ? 1 : 0,
   });
 }

@@ -2464,6 +2464,7 @@ export default function RfqDetailPage() {
   const [keywords, setKeywords] = useState<string[]>([]);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [matchesLoading, setMatchesLoading] = useState(false);
+  const [selectionsSettled, setSelectionsSettled] = useState(false);
   const [lineSelection, setLineSelection] = useState<Record<number, string>>({});
   const [lineVendorSelection, setLineVendorSelection] = useState<
     Record<number, string>
@@ -2758,6 +2759,7 @@ export default function RfqDetailPage() {
   const loadMatches = useCallback(async (saved?: ProductSelections | null) => {
     setMatchesLoading(true);
     selectionsHydrated.current = false;
+    setSelectionsSettled(false);
     skipNextSave.current = true;
     try {
       const res = await fetch(`/api/rfqs/${id}/matches`);
@@ -2790,6 +2792,7 @@ export default function RfqDetailPage() {
       applySavedSelections(saved, list, merged.items);
       setExpandedSearchLine(null);
       selectionsHydrated.current = true;
+      setSelectionsSettled(true);
     } catch (err) {
       setError(userFacingFetchError(err, "Could not match catalog products"));
     } finally {
@@ -3318,6 +3321,7 @@ export default function RfqDetailPage() {
     setMarketplaceFetched(false);
     setMarketplaceError("");
     selectionsHydrated.current = false;
+    setSelectionsSettled(false);
     skipNextSave.current = true;
     touchedLinesRef.current = new Set();
     addedLinesRef.current = [];
@@ -3328,9 +3332,6 @@ export default function RfqDetailPage() {
     const rfqPromise = fetch(`/api/rfqs/${id}`, { signal: controller.signal });
     // Weighted-only first so the Products pane can populate before AI re-rank.
     const matchesFastPromise = fetch(`/api/rfqs/${id}/matches?skipAi=1`, {
-      signal: controller.signal,
-    });
-    const vendorsPromise = fetch(`/api/rfqs/${id}/vendors`, {
       signal: controller.signal,
     });
 
@@ -3362,6 +3363,7 @@ export default function RfqDetailPage() {
         applySavedSelections(selections ?? null, list, merged.items);
         setExpandedSearchLine(null);
         selectionsHydrated.current = true;
+        setSelectionsSettled(true);
         return;
       }
 
@@ -3459,6 +3461,7 @@ export default function RfqDetailPage() {
         if (fastRes.ok) {
           applyMatchPayload(fastData, selections);
           setMatchesLoading(false);
+          void bootVendors();
           if (!fastData.aiEligible) return;
         } else {
           setError(
@@ -3504,7 +3507,9 @@ export default function RfqDetailPage() {
 
     async function bootVendors() {
       try {
-        const vendorsRes = await vendorsPromise;
+        const vendorsRes = await fetch(`/api/rfqs/${id}/vendors`, {
+          signal: controller.signal,
+        });
         if (cancelled || vendorSeq !== vendorLoadSeqRef.current) return;
         const vendorData = await parseApiJson<{
           matches?: VendorMatch[];
@@ -3534,7 +3539,6 @@ export default function RfqDetailPage() {
       }
     }
 
-    void bootVendors();
     void (async () => {
       const rfqData = await bootRfq();
       if (cancelled || bootSeq !== loadSeqRef.current || !rfqData) return;
@@ -4483,6 +4487,17 @@ export default function RfqDetailPage() {
   );
   const showCoverageWarning =
     uncoveredRequirements.length > 0 || missingFromProductsPanel.length > 0;
+  const quoteCreateReady =
+    !matchesLoading &&
+    selectionsSettled &&
+    (itemMatches.length === 0 || !inventoryLoading);
+  const quoteCreateBlockedReason = matchesLoading
+    ? "Loading matches…"
+    : !selectionsSettled
+      ? "Loading selections…"
+      : itemMatches.length > 0 && inventoryLoading
+        ? "Loading stock…"
+        : "";
 
   return (
     <div className="w-full space-y-4">
@@ -4556,40 +4571,53 @@ export default function RfqDetailPage() {
             <button
               type="button"
               onClick={() => void convertToQuote()}
-              disabled={!!busy}
-              title={`Refresh draft ${draftQuote.quoteNumber} from current matches`}
+              disabled={!!busy || !quoteCreateReady}
+              title={
+                quoteCreateBlockedReason ||
+                `Refresh draft ${draftQuote.quoteNumber} from current matches`
+              }
               className="inline-flex h-8 items-center rounded-full bg-mid-green px-3 text-xs font-medium text-background transition hover:bg-dark-secondary disabled:opacity-60"
             >
               {busy === "quote"
                 ? "Updating…"
-                : quoteProductCount > 0
-                  ? `Update draft · ${quoteProductCount} lines`
-                  : "Update draft"}
+                : quoteCreateBlockedReason
+                  ? quoteCreateBlockedReason
+                  : quoteProductCount > 0
+                    ? `Update draft · ${quoteProductCount} lines`
+                    : "Update draft"}
             </button>
           ) : (
             <button
               type="button"
               onClick={() => void convertToQuote()}
-              disabled={!!busy}
-              title="Create a quotation from the selected matches"
+              disabled={!!busy || !quoteCreateReady}
+              title={
+                quoteCreateBlockedReason ||
+                "Create a quotation from the selected matches"
+              }
               className="inline-flex h-8 items-center rounded-full bg-mid-green px-3 text-xs font-medium text-background transition hover:bg-dark-secondary disabled:opacity-60"
             >
               {busy === "quote"
                 ? "Creating…"
-                : quoteProductCount > 0
-                  ? `New quote · ${quoteProductCount} lines`
-                  : "New quote"}
+                : quoteCreateBlockedReason
+                  ? quoteCreateBlockedReason
+                  : quoteProductCount > 0
+                    ? `New quote · ${quoteProductCount} lines`
+                    : "New quote"}
             </button>
           )}
           {draftQuote ? (
             <button
               type="button"
               onClick={() => void convertToQuote({ forceNew: true })}
-              disabled={!!busy}
-              title="Create a separate quote instead of updating the draft"
+              disabled={!!busy || !quoteCreateReady}
+              title={
+                quoteCreateBlockedReason ||
+                "Create a separate quote instead of updating the draft"
+              }
               className="inline-flex h-8 items-center rounded-full bg-dark-secondary/[0.05] px-2.5 text-xs font-medium text-mid-green transition hover:bg-light-green/20 disabled:opacity-60"
             >
-              New quote
+              {quoteCreateBlockedReason || "New quote"}
             </button>
           ) : null}
           <button
