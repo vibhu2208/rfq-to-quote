@@ -160,7 +160,10 @@ export type CreateQuoteTimings = {
   rfqMs: number;
   matchMs: number;
   productsMs: number;
+  quoteNumberMs: number;
+  totalsMs: number;
   txMs: number;
+  txLinesMs: number;
 };
 
 export async function createQuoteFromRfq(
@@ -193,7 +196,9 @@ export async function createQuoteFromRfq(
   const defaultQty =
     typeof specs?.quantity === "number" && specs.quantity > 0 ? specs.quantity : 1;
 
-  const quoteNumber = updating?.quoteNumber ?? (await nextQuoteNumber());
+  const quoteNumberPromise = updating?.quoteNumber
+    ? Promise.resolve(updating.quoteNumber)
+    : nextQuoteNumber();
 
   type LineCreate = {
     productId: string | null;
@@ -652,13 +657,20 @@ export async function createQuoteFromRfq(
 
   lines = sanitizeQuoteLinesForCreate(lines as QuoteLineSanitizeInput[]);
 
+  const totalsT0 = performance.now();
   const subtotal = round2(lines.reduce((s, l) => s + l.lineTotal, 0));
   const gstAmount = round2(
     lines.reduce((s, l) => s + (l.lineTotal * l.taxRate) / 100, 0)
   );
   const grandTotal = round2(subtotal + gstAmount);
+  if (opts?.timings) opts.timings.totalsMs = performance.now() - totalsT0;
+
+  const quoteNumberT0 = performance.now();
+  const quoteNumber = await quoteNumberPromise;
+  if (opts?.timings) opts.timings.quoteNumberMs = performance.now() - quoteNumberT0;
 
   const txT0 = performance.now();
+  let lineWriteMs = 0;
   const quote = await prisma.$transaction(
     async (tx) => {
       const header = {
@@ -693,6 +705,7 @@ export async function createQuoteFromRfq(
           });
 
       if (mergedDraft) {
+        const linesT0 = performance.now();
         const keepIds = lines.map((line) => line.id).filter(Boolean) as string[];
         if (keepIds.length > 0) {
           await tx.quoteLineItem.deleteMany({
@@ -701,34 +714,50 @@ export async function createQuoteFromRfq(
         } else {
           await tx.quoteLineItem.deleteMany({ where: { quoteId: updating!.id } });
         }
-        for (const line of lines) {
-          const row = {
-            productId: line.productId,
-            description: line.description,
-            aliasName: line.aliasName,
-            qty: line.qty,
-            unit: line.unit,
-            unitPrice: line.unitPrice,
-            taxRate: line.taxRate,
-            lineTotal: line.lineTotal,
-            sortOrder: line.sortOrder,
-            rfqLineId: line.rfqLineId ?? null,
-            discountPercent: line.discountPercent ?? 0,
-            customItem: Boolean(line.customItem),
-          };
-          if (line.id) {
-            await tx.quoteLineItem.update({
-              where: { id: line.id },
-              data: row,
-            });
-          } else {
-            await tx.quoteLineItem.create({
-              data: { quoteId: created.id, ...row },
-            });
-          }
+        const toCreate = lines.filter((line) => !line.id);
+        const toUpdate = lines.filter((line) => line.id);
+        if (toCreate.length > 0) {
+          await tx.quoteLineItem.createMany({
+            data: toCreate.map((line) => ({
+              quoteId: created.id,
+              productId: line.productId,
+              description: line.description,
+              aliasName: line.aliasName,
+              qty: line.qty,
+              unit: line.unit,
+              unitPrice: line.unitPrice,
+              taxRate: line.taxRate,
+              lineTotal: line.lineTotal,
+              sortOrder: line.sortOrder,
+              rfqLineId: line.rfqLineId ?? null,
+              discountPercent: line.discountPercent ?? 0,
+              customItem: Boolean(line.customItem),
+            })),
+          });
+        }
+        for (const line of toUpdate) {
+          await tx.quoteLineItem.update({
+            where: { id: line.id },
+            data: {
+              productId: line.productId,
+              description: line.description,
+              aliasName: line.aliasName,
+              qty: line.qty,
+              unit: line.unit,
+              unitPrice: line.unitPrice,
+              taxRate: line.taxRate,
+              lineTotal: line.lineTotal,
+              sortOrder: line.sortOrder,
+              rfqLineId: line.rfqLineId ?? null,
+              discountPercent: line.discountPercent ?? 0,
+              customItem: Boolean(line.customItem),
+            },
+          });
         }
         await persistQuoteLineVendorCosts(tx, created.id, lines);
+        lineWriteMs = performance.now() - linesT0;
       } else if (updating) {
+        const linesT0 = performance.now();
         await tx.quoteLineItem.deleteMany({ where: { quoteId: updating.id } });
         if (lines.length > 0) {
           await tx.quoteLineItem.createMany({
@@ -749,7 +778,9 @@ export async function createQuoteFromRfq(
           });
           await persistQuoteLineVendorCosts(tx, created.id, lines);
         }
+        lineWriteMs = performance.now() - linesT0;
       } else if (lines.length > 0) {
+        const linesT0 = performance.now();
         await tx.quoteLineItem.createMany({
           data: lines.map((line) => ({
             quoteId: created.id,
@@ -767,6 +798,7 @@ export async function createQuoteFromRfq(
           })),
         });
         await persistQuoteLineVendorCosts(tx, created.id, lines);
+        lineWriteMs = performance.now() - linesT0;
       }
 
       await tx.rfq.update({
@@ -778,7 +810,11 @@ export async function createQuoteFromRfq(
     },
     { maxWait: 10_000, timeout: 20_000 }
   );
-  if (opts?.timings) opts.timings.txMs = performance.now() - txT0;
+  const txDone = performance.now() - txT0;
+  if (opts?.timings) {
+    opts.timings.txMs = txDone;
+    opts.timings.txLinesMs = lineWriteMs;
+  }
 
   return quote;
 }

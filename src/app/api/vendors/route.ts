@@ -16,6 +16,24 @@ import { withServerTiming } from "@/lib/server-timing";
 const MAX_PAGE_SIZE = 100;
 const DEFAULT_PAGE_SIZE = 50;
 
+/** One maintenance/sync pass at a time — avoids cold-load connection stampedes. */
+let vendorMaintenanceInFlight: Promise<unknown> | null = null;
+
+async function runVendorMaintenance<T>(work: () => Promise<T>): Promise<T> {
+  while (vendorMaintenanceInFlight) {
+    try {
+      await vendorMaintenanceInFlight;
+    } catch {
+      // ignore — caller will retry or run its own work
+    }
+  }
+  const current = work();
+  vendorMaintenanceInFlight = current.finally(() => {
+    if (vendorMaintenanceInFlight === current) vendorMaintenanceInFlight = null;
+  });
+  return current;
+}
+
 function parsePositiveInt(value: string | null, fallback: number) {
   const parsed = Number(value || "");
   return Number.isFinite(parsed) && parsed > 0 ? Math.floor(parsed) : fallback;
@@ -231,11 +249,14 @@ export async function GET(request: NextRequest) {
           : DEFAULT_PAGE_SIZE;
 
   if (sync === "true" || sync === "1") {
-    await deleteDummyVendors();
-    const result = await syncVendorsFromIsVendorParties();
-    const ledger = await reclassifyVendorLedgerHeads();
+    const maintenance = await runVendorMaintenance(async () => {
+      await deleteDummyVendors();
+      const result = await syncVendorsFromIsVendorParties();
+      const ledger = await reclassifyVendorLedgerHeads();
+      return { result, ledger };
+    });
     if (request.nextUrl.searchParams.get("syncOnly") === "1") {
-      return NextResponse.json({ ...result, ledger });
+      return NextResponse.json({ ...maintenance.result, ledger: maintenance.ledger });
     }
   }
 

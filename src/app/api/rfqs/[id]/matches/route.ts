@@ -1,7 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireSession } from "@/lib/api";
-import { consumeLastCatalogLoadMs, ensureActiveCatalogWarm } from "@/lib/active-catalog";
+import {
+  catalogWarmReady,
+  consumeLastCatalogLoadMs,
+  ensureActiveCatalogWarm,
+} from "@/lib/active-catalog";
+
+void catalogWarmReady;
 import { getWorkspaceCatalogMatch } from "@/lib/rfq-workspace-match-cache";
 import { withServerTiming } from "@/lib/server-timing";
 
