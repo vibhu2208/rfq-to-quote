@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { requireSession } from "@/lib/api";
 import { serializeVendor, vendorInputSchema } from "@/lib/vendor-schema";
 import { replaceVendorWithRelations } from "@/lib/vendor-persist";
+import { withServerTiming } from "@/lib/server-timing";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -10,6 +11,7 @@ export async function GET(request: NextRequest, { params }: Params) {
   const { error } = await requireSession();
   if (error) return error;
 
+  const t0 = performance.now();
   const { id } = await params;
   const light = request.nextUrl.searchParams.get("light") === "1";
   const vendor = await prisma.vendor.findUnique({
@@ -33,7 +35,10 @@ export async function GET(request: NextRequest, { params }: Params) {
   if (!vendor) {
     return NextResponse.json({ error: "Vendor not found" }, { status: 404 });
   }
-  return NextResponse.json(serializeVendor(vendor));
+  return withServerTiming(serializeVendor(vendor), {
+    total: performance.now() - t0,
+    light: light ? 1 : 0,
+  });
 }
 
 export async function PATCH(request: NextRequest, { params }: Params) {

@@ -225,6 +225,7 @@ model Product {
 
   @@index([name])
   @@index([active])
+  @@index([active, updatedAt])
   @@index([organisationId])
   @@index([hsnCode])
   @@index([category])
@@ -524,6 +525,8 @@ model Quote {
   @@index([threadRef])
   @@index([needsAssistance])
   @@index([buyerEmail])
+  @@index([buyerCompany])
+  @@index([buyerGstin])
 }
 
 model QuoteAttachment {

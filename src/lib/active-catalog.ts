@@ -1,5 +1,9 @@
 import type { Product } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import {
+  buildCatalogMatchContext,
+  type CatalogMatchContext,
+} from "@/lib/product-match";
 
 /** Fields required by hybrid catalog match — excludes bulky masterData JSON. */
 export const CATALOG_MATCH_SELECT = {
@@ -27,13 +31,53 @@ export const CATALOG_MATCH_SELECT = {
 type CachedCatalog = {
   fingerprint: string;
   products: Product[];
+  matchContext: CatalogMatchContext;
 };
 
 let cached: CachedCatalog | null = null;
+let loadInFlight: Promise<CachedCatalog> | null = null;
+let lastCatalogLoadMs = 0;
+
+/** Milliseconds spent loading the catalog from Postgres on the last refresh (0 when served from cache). */
+export function consumeLastCatalogLoadMs(): number {
+  const ms = lastCatalogLoadMs;
+  lastCatalogLoadMs = 0;
+  return ms;
+}
 
 /** Last active-catalog fingerprint after {@link loadActiveCatalogForMatch}. */
 export function activeCatalogFingerprint(): string {
   return cached?.fingerprint ?? "unknown";
+}
+
+/** Pre-built match index — reuse instead of rebuilding on every /matches request. */
+export function getActiveCatalogMatchContext(): CatalogMatchContext | null {
+  return cached?.matchContext ?? null;
+}
+
+export function invalidateActiveCatalogCache(): void {
+  cached = null;
+  loadInFlight = null;
+}
+
+async function refreshActiveCatalog(fingerprint: string): Promise<CachedCatalog> {
+  const loadStart = performance.now();
+  const products = await prisma.product.findMany({
+    where: { active: true },
+    select: CATALOG_MATCH_SELECT,
+  });
+  lastCatalogLoadMs = performance.now() - loadStart;
+  const cast = products as Product[];
+  const entry: CachedCatalog = {
+    fingerprint,
+    products: cast,
+    matchContext: buildCatalogMatchContext(cast),
+  };
+  cached = entry;
+  console.info(
+    `[catalog-cache] refreshed products=${cast.length} load=${lastCatalogLoadMs.toFixed(0)}ms`
+  );
+  return entry;
 }
 
 /** Reuse the active catalog across RFQ match/quote requests until products change. */
@@ -47,10 +91,25 @@ export async function loadActiveCatalogForMatch(): Promise<Product[]> {
   if (cached?.fingerprint === fingerprint) {
     return cached.products;
   }
-  const products = await prisma.product.findMany({
-    where: { active: true },
-    select: CATALOG_MATCH_SELECT,
+
+  if (loadInFlight) {
+    const entry = await loadInFlight;
+    if (entry.fingerprint === fingerprint) return entry.products;
+  }
+
+  const refresh = refreshActiveCatalog(fingerprint);
+  loadInFlight = refresh;
+  try {
+    const entry = await refresh;
+    return entry.products;
+  } finally {
+    if (loadInFlight === refresh) loadInFlight = null;
+  }
+}
+
+/** Non-blocking warm for cold Render instances / after deploy. */
+export function warmActiveCatalog(): void {
+  void loadActiveCatalogForMatch().catch((err) => {
+    console.warn("[catalog-warm] failed", err);
   });
-  cached = { fingerprint, products: products as Product[] };
-  return cached.products;
 }

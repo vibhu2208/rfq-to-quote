@@ -6,6 +6,7 @@ import {
   extractKeywords,
   CATALOG_RETRIEVAL_LIMIT,
   CATALOG_SUGGESTION_LIMIT,
+  type CatalogMatchContext,
   type RequirementMatch,
   type ProductMatch,
 } from "@/lib/product-match";
@@ -43,7 +44,8 @@ export type CatalogRetrievalPhase = {
 /** Weighted catalog retrieval only — safe to reuse for skipAi and AI re-rank. */
 export function retrieveCatalogMatchPhase(
   products: Product[],
-  input: HybridCatalogMatchInput
+  input: HybridCatalogMatchInput,
+  prebuiltContext?: CatalogMatchContext
 ): CatalogRetrievalPhase {
   const requirements = extractRfqItems(input.parsedSpecs, input.rawText);
   const keywords = extractKeywords(input);
@@ -61,7 +63,8 @@ export function retrieveCatalogMatchPhase(
               items: requirements,
             },
           },
-          CATALOG_RETRIEVAL_LIMIT
+          CATALOG_RETRIEVAL_LIMIT,
+          prebuiltContext
         )
       : [];
 
@@ -81,7 +84,11 @@ export async function finalizeCatalogMatchPhase(
   products: Product[],
   input: HybridCatalogMatchInput,
   retrieval: CatalogRetrievalPhase,
-  options?: { skipAi?: boolean; suggestionLimit?: number }
+  options?: {
+    skipAi?: boolean;
+    suggestionLimit?: number;
+    prebuiltContext?: CatalogMatchContext;
+  }
 ): Promise<HybridCatalogMatchResult> {
   const suggestionLimit = options?.suggestionLimit ?? CATALOG_SUGGESTION_LIMIT;
   const { keywords, requirements, retrieved, aiEligible } = retrieval;
@@ -111,7 +118,12 @@ export async function finalizeCatalogMatchPhase(
   const matches =
     itemMatches.length > 0
       ? flattenRequirementMatches(itemMatches)
-      : matchProductsToRfq(products, input, suggestionLimit);
+      : matchProductsToRfq(
+          products,
+          input,
+          suggestionLimit,
+          options?.prebuiltContext
+        );
 
   return {
     keywords,
@@ -130,9 +142,11 @@ export async function matchRfqCatalogHybrid(
     skipAi?: boolean;
     suggestionLimit?: number;
     precomputedRetrieval?: CatalogRetrievalPhase;
+    prebuiltContext?: CatalogMatchContext;
   }
 ): Promise<HybridCatalogMatchResult> {
   const retrieval =
-    options?.precomputedRetrieval ?? retrieveCatalogMatchPhase(products, input);
+    options?.precomputedRetrieval ??
+    retrieveCatalogMatchPhase(products, input, options?.prebuiltContext);
   return finalizeCatalogMatchPhase(products, input, retrieval, options);
 }

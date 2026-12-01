@@ -1,5 +1,9 @@
 import type { Rfq } from "@prisma/client";
-import { activeCatalogFingerprint, loadActiveCatalogForMatch } from "@/lib/active-catalog";
+import {
+  activeCatalogFingerprint,
+  getActiveCatalogMatchContext,
+  loadActiveCatalogForMatch,
+} from "@/lib/active-catalog";
 import {
   finalizeCatalogMatchPhase,
   matchRfqCatalogHybrid,
@@ -9,7 +13,8 @@ import {
   type HybridCatalogMatchResult,
 } from "@/lib/hybrid-catalog-match";
 
-const TTL_MS = 90_000;
+/** Weighted retrieval + AI rerank — aligned with catalog fingerprint invalidation. */
+const TTL_MS = 30 * 60_000;
 
 type CatalogEntry = {
   rfqUpdatedAt: string;
@@ -78,6 +83,7 @@ export async function getWorkspaceCatalogMatch(
   options: { skipAi: boolean }
 ): Promise<HybridCatalogMatchResult> {
   const products = await loadActiveCatalogForMatch();
+  const matchContext = getActiveCatalogMatchContext() ?? undefined;
   const catalogFingerprint = activeCatalogFingerprint();
   const updatedAt = rfqStamp(rfq);
   const entry = getCatalogEntry(rfqId, updatedAt, catalogFingerprint);
@@ -90,7 +96,7 @@ export async function getWorkspaceCatalogMatch(
   };
 
   if (!entry.retrieval) {
-    entry.retrieval = retrieveCatalogMatchPhase(products, input);
+    entry.retrieval = retrieveCatalogMatchPhase(products, input, matchContext);
   }
 
   if (options.skipAi) {
@@ -99,7 +105,7 @@ export async function getWorkspaceCatalogMatch(
         products,
         input,
         entry.retrieval,
-        { skipAi: true }
+        { skipAi: true, prebuiltContext: matchContext }
       );
     }
     return entry.weighted;
@@ -108,6 +114,7 @@ export async function getWorkspaceCatalogMatch(
   if (!entry.full) {
     entry.full = await finalizeCatalogMatchPhase(products, input, entry.retrieval, {
       skipAi: false,
+      prebuiltContext: matchContext,
     });
   }
   return entry.full;
@@ -170,11 +177,16 @@ export async function uncachedCatalogMatch(
   options?: { skipAi?: boolean }
 ): Promise<HybridCatalogMatchResult> {
   const products = await loadActiveCatalogForMatch();
+  const matchContext = getActiveCatalogMatchContext() ?? undefined;
   const input: HybridCatalogMatchInput = {
     parsedCategory: rfq.parsedCategory,
     parsedSpecs: rfq.parsedSpecs,
     subject: rfq.subject,
     rawText: rfq.rawText,
   };
-  return matchRfqCatalogHybrid(products, input, options);
+  return matchRfqCatalogHybrid(products, input, {
+    ...options,
+    precomputedRetrieval: retrieveCatalogMatchPhase(products, input, matchContext),
+    prebuiltContext: matchContext,
+  });
 }

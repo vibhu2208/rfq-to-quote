@@ -156,8 +156,31 @@ export async function syncDraftQuoteFromRfq(input: CreateQuoteFromRfqInput) {
   return createQuoteFromRfq({ ...input, updateQuoteId: existing.id });
 }
 
-export async function createQuoteFromRfq(input: CreateQuoteFromRfqInput) {
-  const rfq = await prisma.rfq.findUnique({ where: { id: input.rfqId } });
+export type CreateQuoteTimings = {
+  rfqMs: number;
+  matchMs: number;
+  productsMs: number;
+  txMs: number;
+};
+
+export async function createQuoteFromRfq(
+  input: CreateQuoteFromRfqInput,
+  opts?: { timings?: CreateQuoteTimings }
+) {
+  const rfqT0 = performance.now();
+  const [rfq, updating] = await Promise.all([
+    prisma.rfq.findUnique({ where: { id: input.rfqId } }),
+    input.updateQuoteId
+      ? prisma.quote.findFirst({
+          where: {
+            id: input.updateQuoteId,
+            rfqId: input.rfqId,
+            status: "DRAFT",
+          },
+        })
+      : Promise.resolve(null),
+  ]);
+  if (opts?.timings) opts.timings.rfqMs = performance.now() - rfqT0;
   if (!rfq) throw new Error("RFQ not found");
 
   const productIds = input.productIds || [];
@@ -170,15 +193,6 @@ export async function createQuoteFromRfq(input: CreateQuoteFromRfqInput) {
   const defaultQty =
     typeof specs?.quantity === "number" && specs.quantity > 0 ? specs.quantity : 1;
 
-  const updating = input.updateQuoteId
-    ? await prisma.quote.findFirst({
-        where: {
-          id: input.updateQuoteId,
-          rfqId: rfq.id,
-          status: "DRAFT",
-        },
-      })
-    : null;
   const quoteNumber = updating?.quoteNumber ?? (await nextQuoteNumber());
 
   type LineCreate = {
@@ -283,13 +297,17 @@ export async function createQuoteFromRfq(input: CreateQuoteFromRfqInput) {
   // Lead "Create quotation" posts with no lines — auto-match catalog so
   // sell prices (last → offer → MRP → base) land on the draft quote.
   if (lineRequests.length === 0) {
+    const matchT0 = performance.now();
     lineRequests = await autoMatchQuoteLines(input.rfqId);
+    if (opts?.timings) opts.timings.matchMs = performance.now() - matchT0;
   } else if (
     explicitLines.length > 0 &&
     productIds.length === 0 &&
     lineRequests.some((line) => !line.productId && line.rfqLineId != null)
   ) {
+    const matchT0 = performance.now();
     const auto = await autoMatchQuoteLines(input.rfqId);
+    if (opts?.timings) opts.timings.matchMs = performance.now() - matchT0;
     const boundByLine = new Map(
       auto
         .filter((line) => line.rfqLineId != null && line.productId)
@@ -457,11 +475,13 @@ export async function createQuoteFromRfq(input: CreateQuoteFromRfqInput) {
     const ids = lineRequests
       .map((l) => l.productId)
       .filter((id): id is string => Boolean(id));
+    const productsT0 = performance.now();
     let products = ids.length
       ? await prisma.product.findMany({
           where: { id: { in: ids }, active: true },
         })
       : [];
+    if (opts?.timings) opts.timings.productsMs = performance.now() - productsT0;
     if (products.length < ids.length) {
       const found = new Set(products.map((p) => p.id));
       const missing = ids.filter((id) => !found.has(id));
@@ -632,6 +652,7 @@ export async function createQuoteFromRfq(input: CreateQuoteFromRfqInput) {
   );
   const grandTotal = round2(subtotal + gstAmount);
 
+  const txT0 = performance.now();
   const quote = await prisma.$transaction(
     async (tx) => {
       const header = {
@@ -751,6 +772,7 @@ export async function createQuoteFromRfq(input: CreateQuoteFromRfqInput) {
     },
     { maxWait: 10_000, timeout: 20_000 }
   );
+  if (opts?.timings) opts.timings.txMs = performance.now() - txT0;
 
   return quote;
 }
