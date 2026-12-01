@@ -1,4 +1,5 @@
 import { Prisma } from "@prisma/client";
+import { touchQuoteUpdatedAtSql, type QuoteSqlTx } from "@/lib/quote-touch";
 
 type CostLine = {
   sortOrder: number;
@@ -6,14 +7,11 @@ type CostLine = {
   costVendorName?: string;
 };
 
-type SqlTx = {
-  $executeRaw: (query: Prisma.Sql | TemplateStringsArray, ...values: unknown[]) => Promise<unknown>;
-};
-
 export async function persistQuoteLineVendorCosts(
-  tx: SqlTx,
+  tx: QuoteSqlTx,
   quoteId: string,
-  lines: CostLine[]
+  lines: CostLine[],
+  options?: { touchParent?: boolean }
 ) {
   const priced = lines
     .map((line) => ({
@@ -42,4 +40,8 @@ export async function persistQuoteLineVendorCosts(
     FROM (VALUES ${values}) AS v(sort, cost, vendor)
     WHERE li."quoteId" = ${quoteId} AND li."sortOrder" = v.sort
   `;
+
+  if (options?.touchParent !== false) {
+    await touchQuoteUpdatedAtSql(tx, quoteId);
+  }
 }

@@ -19,6 +19,7 @@ import {
   QuoteLineValidationError,
   sanitizeQuoteLinesForCreate,
 } from "@/lib/quote-line-sanitize";
+import { persistQuoteLineVendorCosts } from "@/lib/quote-line-cost-persist";
 
 const moneyAmount = z.coerce.number().nonnegative().max(MAX_QUOTE_MONEY);
 const unitPriceAmount = z.coerce
@@ -417,6 +418,18 @@ export async function PUT(req: NextRequest, { params }: Params) {
       } catch {
         // CRM sync best-effort
       }
+    }
+
+    if (lineItems.length > 0) {
+      await persistQuoteLineVendorCosts(
+        prisma,
+        id,
+        lineItems.map((l, i) => ({
+          sortOrder: l.sortOrder ?? i,
+          costPrice: l.costPrice,
+          costVendorName: l.costVendorName,
+        }))
+      );
     }
 
     return NextResponse.json(quote);

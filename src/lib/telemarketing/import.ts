@@ -10,8 +10,10 @@ export function pickMappedColumn(row: ImportRow, column?: string | null) {
 }
 
 export function normalizePhone(raw: string) {
-  const digits = raw.replace(/\D/g, "");
-  if (digits.length < 7 || digits.length > 15) return "";
+  let digits = raw.replace(/\D/g, "");
+  if (digits.startsWith("0")) digits = digits.slice(1);
+  if (digits.length === 12 && digits.startsWith("91")) digits = digits.slice(2);
+  if (digits.length < 10 || digits.length > 13) return "";
   return digits;
 }
 

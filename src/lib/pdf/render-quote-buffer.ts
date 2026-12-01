@@ -13,6 +13,7 @@ import {
   QUOTE_CLOSING,
 } from "@/lib/quote-format";
 import { sanitizeFileName } from "@/lib/quote-attachments";
+import { freightTaxRateFromLines } from "@/lib/quote-preview-display";
 
 type QuoteForPdf = Quote & {
   lineItems: Array<
@@ -78,7 +79,8 @@ export async function buildQuotePdfBuffer(quote: QuoteForPdf): Promise<{
       bankAccount: company.bankAccount,
       bankAccountType: company.bankAccountType,
     },
-    lineItems: quote.lineItems.map((li) => {
+    lineItems: (() => {
+      const rows = quote.lineItems.map((li) => {
       const qty = decimalToNumber(li.qty);
       const listPrice = decimalToNumber(li.unitPrice);
       const discountPercent = decimalToNumber(li.discountPercent);
@@ -105,7 +107,29 @@ export async function buildQuotePdfBuffer(quote: QuoteForPdf): Promise<{
           warrantyService: li.warrantyService,
         }),
       };
-    }),
+      });
+      const deliveryCharge = decimalToNumber(quote.deliveryCharge);
+      if (withGst && deliveryCharge > 0) {
+        const freightRate = freightTaxRateFromLines(rows);
+        const freightTax = round2((deliveryCharge * freightRate) / 100);
+        rows.push({
+          description: "Freight / forwarding charges",
+          aliasName: "",
+          qty: 1,
+          unit: "lot",
+          unitPrice: deliveryCharge,
+          discountPercent: 0,
+          taxRate: freightRate,
+          lineTotal: deliveryCharge,
+          taxAmount: freightTax,
+          amount: round2(deliveryCharge + freightTax),
+          hsnCode: undefined,
+          productCode: undefined,
+          warrantyLabel: "",
+        });
+      }
+      return rows;
+    })(),
   });
 
   // Quote numbers like "Q/26-27/151" must not become nested paths on disk.

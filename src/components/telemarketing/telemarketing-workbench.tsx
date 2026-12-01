@@ -253,6 +253,16 @@ export function TelemarketingWorkbench() {
     void loadContactsPage(0);
   }, [loadContactsPage]);
 
+  const refreshContactsOnly = useCallback(async () => {
+    const params = new URLSearchParams(listQueryBase);
+    params.set("skip", String(page * PAGE_SIZE));
+    const listRes = await fetch(`/api/telemarketing/contacts?${params}`);
+    const list = await listRes.json();
+    setItems(list.items || []);
+    setStatusCounts(list.statusCounts || {});
+    setTotal(list.total || 0);
+  }, [listQueryBase, page]);
+
   const { district: districtTags, board: boardTags } = useMemo(
     () => partitionTelemarketingTags(tagOptions),
     [tagOptions]
@@ -480,8 +490,22 @@ export function TelemarketingWorkbench() {
   async function submitNewContacts() {
     const localErrors: Record<number, string> = {};
     newContacts.forEach((c, i) => {
-      if (!c.phone.trim() && !c.email.trim()) {
+      if (!contactRequiresPhoneOrEmail(c.phone, c.email)) {
         localErrors[i] = "Phone or email is required";
+        return;
+      }
+      if (c.phone.trim()) {
+        const phoneCheck = validatePhoneInput(c.phone);
+        if (!phoneCheck.ok) {
+          localErrors[i] = phoneCheck.error;
+          return;
+        }
+      }
+      if (c.email.trim()) {
+        const emailCheck = validateEmailInput(c.email);
+        if (!emailCheck.ok) {
+          localErrors[i] = emailCheck.error;
+        }
       }
     });
     setNewFormErrors(localErrors);
@@ -522,7 +546,7 @@ export function TelemarketingWorkbench() {
       setNewContacts([
         { name: "", company: "", role: "", phone: "", email: "", assignedToUserId: "" },
       ]);
-      refreshList();
+      await refreshContactsOnly();
       toast("Contact(s) added", "success");
     } finally {
       setNewSubmitting(false);

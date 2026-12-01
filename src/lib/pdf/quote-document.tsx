@@ -377,10 +377,17 @@ function QuoteDocument({ data }: { data: QuotePdfData }) {
   const intro = data.introText?.trim() || quoteIntro(data.company.name);
   const terms = data.termsText?.trim() || `Payment Terms: ${paymentTerms}`;
   const closing = data.closingText?.trim() || QUOTE_CLOSING;
-  const totalTax = data.lineItems.reduce((sum, l) => sum + l.taxAmount, 0);
-  const totalQty = data.lineItems.reduce((sum, l) => sum + l.qty, 0);
-  const taxableAmount = Math.max(0, round2(data.subtotal - data.discountAmount));
   const withGst = data.withGst;
+  const totalTax = withGst ? data.gstAmount : 0;
+  const totalQty = data.lineItems.reduce((sum, l) => sum + l.qty, 0);
+  const taxableAmount = Math.max(
+    0,
+    round2(
+      data.subtotal -
+        data.discountAmount +
+        (withGst && data.deliveryCharge > 0 ? data.deliveryCharge : 0)
+    )
+  );
   const showHsn = data.showHsn !== false;
   const bankLines = quoteBankDetailsLines(data.company);
   const contactLines = quoteContactFooterLines(data.company);
@@ -558,7 +565,7 @@ function QuoteDocument({ data }: { data: QuotePdfData }) {
                 <Text style={[styles.td, styles.colRate]} />
                 <Text style={[styles.tdBold, styles.colGst, styles.center]}>Total</Text>
                 <Text style={[styles.tdBold, styles.colTax, styles.right]}>
-                  {formatQuoteAmount(totalTax || data.gstAmount)}
+                  {formatQuoteAmount(totalTax)}
                 </Text>
               </>
             ) : (

@@ -6,6 +6,11 @@ import { prisma } from "@/lib/prisma";
 import { logTelemarketingTimeline } from "@/lib/telemarketing/timeline";
 import { parseTagsJson } from "@/lib/telemarketing/contact-update";
 import {
+  contactRequiresPhoneOrEmail,
+  validateEmailInput,
+  validatePhoneInput,
+} from "@/lib/telemarketing/validation";
+import {
   applyTelemarketingTextSearch,
   buildTelemarketingListWhere,
 } from "@/lib/telemarketing/list-query";
@@ -153,11 +158,31 @@ export async function POST(req: NextRequest) {
 
   for (let i = 0; i < parsed.data.contacts.length; i++) {
     const row = parsed.data.contacts[i];
-    const phone = row.phone.trim();
-    const email = row.email.trim();
-    if (!phone && !email) {
+    const phoneRaw = row.phone.trim();
+    const emailRaw = row.email.trim();
+    if (!contactRequiresPhoneOrEmail(phoneRaw, emailRaw)) {
       errors.push({ index: i, error: "Phone or email is required" });
       continue;
+    }
+
+    let phone = "";
+    if (phoneRaw) {
+      const phoneResult = validatePhoneInput(phoneRaw);
+      if (!phoneResult.ok) {
+        errors.push({ index: i, error: phoneResult.error });
+        continue;
+      }
+      phone = phoneResult.value;
+    }
+
+    let email = "";
+    if (emailRaw) {
+      const emailResult = validateEmailInput(emailRaw);
+      if (!emailResult.ok) {
+        errors.push({ index: i, error: emailResult.error });
+        continue;
+      }
+      email = emailResult.value;
     }
 
     const contact = await prisma.telemarketingContact.create({

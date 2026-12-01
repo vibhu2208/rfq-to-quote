@@ -9,7 +9,7 @@ export function validatePhoneInput(raw: string): { ok: true; value: string } | {
   }
   const digits = normalizePhone(trimmed);
   if (!digits) {
-    return { ok: false, error: "Phone must be 7–15 digits" };
+    return { ok: false, error: "Phone must be 10–13 digits (numbers only)" };
   }
   return { ok: true, value: digits };
 }
