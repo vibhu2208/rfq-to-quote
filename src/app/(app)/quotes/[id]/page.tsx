@@ -45,7 +45,6 @@ export default async function EditQuotePage({ params }: Props) {
           leadNumber: true,
           channel: true,
           subject: true,
-          rawText: true,
           parsedCategory: true,
           parsedSpecs: true,
           customerName: true,
@@ -66,8 +65,8 @@ export default async function EditQuotePage({ params }: Props) {
         category: quote.rfq.parsedCategory,
         customerName: quote.rfq.customerName,
         customerCompany: quote.rfq.customerCompany,
-        rawText: quote.rfq.rawText || "",
-        items: extractRfqItems(quote.rfq.parsedSpecs, quote.rfq.rawText).map(
+        rawText: "",
+        items: extractRfqItems(quote.rfq.parsedSpecs).map(
           (item) => ({
             lineNumber: item.lineNumber,
             description: item.description,

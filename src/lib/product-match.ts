@@ -1161,6 +1161,21 @@ function scoreIndexedProduct(
     score = Math.round(score * 0.12);
   }
 
+  const reqLabel = normalizeConstraintText(reqBundle.constraintText).replace(/\s+/g, " ").trim();
+  const productLabel = normalizeConstraintText(indexed.product.name).replace(/\s+/g, " ").trim();
+  if (reqLabel && reqLabel === productLabel) {
+    score += 72;
+  } else if (reqLabel && productLabel.startsWith(reqLabel)) {
+    score += 28;
+  } else if (
+    reqLabel &&
+    indexed.brandTokens.size > 0 &&
+    !(parsedBrand || "").trim() &&
+    !brandToks.some((b) => haystackHasToken(indexed.brandTokens, b))
+  ) {
+    score = Math.round(score * 0.88);
+  }
+
   if (score < MIN_MATCH_SCORE || matchedTokens.length === 0) return null;
   return toProductMatch(indexed.product, score, [...new Set(matchedTokens)]);
 }

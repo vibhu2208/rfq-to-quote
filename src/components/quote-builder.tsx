@@ -555,6 +555,7 @@ export function QuoteBuilder({
   );
   const [commercialOverride, setCommercialOverride] =
     useState<CommercialTerms | null>(null);
+  const [deferredRequirementRawText, setDeferredRequirementRawText] = useState("");
   const formRef = useRef(form);
   formRef.current = form;
   const versionRef = useRef<number | undefined>(initial?.version);
@@ -851,7 +852,7 @@ export function QuoteBuilder({
   }
 
   useEffect(() => {
-    if (!rfqId) return;
+    if (!rfqId || !showVendorCost) return;
     let cancelled = false;
     void (async () => {
       try {
@@ -889,7 +890,26 @@ export function QuoteBuilder({
     return () => {
       cancelled = true;
     };
-  }, [rfqId]);
+  }, [rfqId, showVendorCost]);
+
+  useEffect(() => {
+    if (!requirementContext?.rfqId || requirementContext.rawText.trim()) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const res = await fetch(`/api/rfqs/${requirementContext.rfqId}`);
+        if (!res.ok || cancelled) return;
+        const data = (await res.json()) as { rawText?: string };
+        if (cancelled || typeof data.rawText !== "string" || !data.rawText.trim()) return;
+        setDeferredRequirementRawText(data.rawText);
+      } catch {
+        // Quote editor still works without full RFQ body text.
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [requirementContext?.rfqId, requirementContext?.rawText]);
 
   const marketplaceQueries = useMemo(() => {
     const queries = new Set<string>();
@@ -1932,7 +1952,7 @@ export function QuoteBuilder({
   const hasOverrides = hasManualMoneyOverride(form.manualOverrides);
   const requirementText = [
     requirementContext?.subject,
-    requirementContext?.rawText,
+    requirementContext?.rawText?.trim() || deferredRequirementRawText,
   ]
     .filter(Boolean)
     .join("\n");
@@ -4302,7 +4322,12 @@ export function QuoteBuilder({
     <div className="flex flex-col gap-3 lg:flex-row lg:items-start">
       {formBody}
       <div className="lg:sticky lg:top-3 lg:self-start lg:max-h-[calc(100vh-5rem)]">
-        <QuoteRequirementSidebar context={requirementContext} />
+        <QuoteRequirementSidebar
+          context={{
+            ...requirementContext,
+            rawText: requirementContext.rawText?.trim() || deferredRequirementRawText,
+          }}
+        />
       </div>
     </div>
   );

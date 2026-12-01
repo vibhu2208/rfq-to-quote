@@ -4,7 +4,22 @@ import { useEffect, useState, type ReactNode } from "react";
 import { X } from "lucide-react";
 import { groupMasterData } from "@/lib/master-data";
 
+/** Panel width cap in rem (`w-[min(100%,48rem)]` on the dialog). */
+export const MASTER_DETAIL_PANEL_MAX_REM = 48;
+
 export const MASTER_DETAIL_BACKDROP_SELECTOR = "[data-master-detail-backdrop]";
+
+/** Horizontal bounds of the centered panel at a given viewport (matches `px-4` on the overlay). */
+export function masterDetailPanelHorizontalBounds(
+  viewportWidthPx: number,
+  overlayPaddingX = 16
+): { left: number; right: number; width: number } {
+  const maxPanelPx = MASTER_DETAIL_PANEL_MAX_REM * 16;
+  const innerWidth = Math.max(0, viewportWidthPx - overlayPaddingX * 2);
+  const width = Math.min(innerWidth, maxPanelPx);
+  const left = (viewportWidthPx - width) / 2;
+  return { left, right: left + width, width };
+}
 
 /** Close when the dedicated backdrop layer received the click. */
 export function masterDetailOverlayClickShouldClose(
@@ -12,6 +27,20 @@ export function masterDetailOverlayClickShouldClose(
   backdrop: EventTarget | null
 ): boolean {
   return Boolean(target && backdrop && target === backdrop);
+}
+
+/** Close when the click landed outside the visible panel (including the top strip above a centered panel). */
+export function masterDetailOutsidePanelClick(
+  target: EventTarget | null,
+  panel: Element | null
+): boolean {
+  if (!panel || target == null) return false;
+  return !panel.contains(target as Node);
+}
+
+export function masterDetailEscapeShouldClose(key: string, options?: { defaultPrevented?: boolean }) {
+  if (options?.defaultPrevented) return false;
+  return key === "Escape";
 }
 
 export function MasterDetailDialog({
@@ -40,7 +69,10 @@ export function MasterDetailDialog({
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
+      if (!masterDetailEscapeShouldClose(event.key)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      onClose();
     };
     document.addEventListener("keydown", onKey, true);
     return () => document.removeEventListener("keydown", onKey, true);
