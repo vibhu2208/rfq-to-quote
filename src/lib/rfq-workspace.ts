@@ -196,12 +196,15 @@ export function reconcileSettledLineSelection<T extends WorkspaceMatch>(input: {
   nextItems: Array<LineMatches<T>>;
   extraIdsByLine: Record<number, string[]>;
   touchedLines: number[];
+  /** Lines that must keep their selection even when suggestions change. */
+  confirmedLines?: Set<number>;
   stockLookup?: CatalogStockLookup;
 }): {
   lineSelection: Record<number, string>;
   pinFromPrevious: Array<{ lineNumber: number; match: T }>;
 } {
   const touched = new Set(input.touchedLines);
+  const confirmed = input.confirmedLines ?? new Set<number>();
   const previousByLine = new Map(input.previousItems.map((item) => [item.lineNumber, item]));
   const lineSelection: Record<number, string> = {};
   const pinFromPrevious: Array<{ lineNumber: number; match: T }> = [];
@@ -213,6 +216,19 @@ export function reconcileSettledLineSelection<T extends WorkspaceMatch>(input: {
       ...item.matches.map((match) => match.product.id),
       ...extraIds,
     ]);
+
+    if (selected && (confirmed.has(item.lineNumber) || touched.has(item.lineNumber))) {
+      if (!visible.has(selected)) {
+        const previous = previousByLine
+          .get(item.lineNumber)
+          ?.matches.find((match) => match.product.id === selected);
+        if (previous) {
+          pinFromPrevious.push({ lineNumber: item.lineNumber, match: previous });
+        }
+      }
+      lineSelection[item.lineNumber] = selected;
+      continue;
+    }
 
     if (selected && visible.has(selected)) {
       if (!extraIds.has(selected)) {
@@ -264,10 +280,13 @@ export function restoreVisibleLineSelection<T extends WorkspaceMatch>(input: {
   extraIdsByLine: Record<number, string[]>;
   /** When nothing was saved, auto-pick a compatible top match. */
   autoWhenEmpty: boolean;
+  /** Lines that must keep their saved product id (even if hidden from suggestions). */
+  confirmedLines?: Set<number>;
   stockLookup?: CatalogStockLookup;
 }): Record<number, string> {
   const lineSelection: Record<number, string> = {};
   const saved = input.saved || {};
+  const confirmed = input.confirmedLines ?? new Set<number>();
   const dropped: number[] = [];
 
   for (const item of input.items) {
@@ -277,6 +296,12 @@ export function restoreVisibleLineSelection<T extends WorkspaceMatch>(input: {
       !selected ||
       extraIds.has(selected) ||
       item.matches.some((match) => match.product.id === selected);
+
+    if (selected && confirmed.has(item.lineNumber)) {
+      lineSelection[item.lineNumber] = selected;
+      continue;
+    }
+
     if (selected && visible) {
       if (!extraIds.has(selected)) {
         const match = item.matches.find((row) => row.product.id === selected);
@@ -300,6 +325,7 @@ export function restoreVisibleLineSelection<T extends WorkspaceMatch>(input: {
 
   for (const item of input.items) {
     if (lineSelection[item.lineNumber]) continue;
+    if (confirmed.has(item.lineNumber)) continue;
     if (!input.autoWhenEmpty && !dropped.includes(item.lineNumber)) continue;
     const top = firstWorkspaceAutoBindMatch(
       item.matches,

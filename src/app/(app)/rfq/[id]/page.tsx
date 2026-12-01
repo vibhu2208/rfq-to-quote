@@ -55,6 +55,12 @@ import {
   relevantListings,
 } from "@/lib/marketplace/relevance";
 import {
+  confirmedLineNumbers,
+  mergeSelectionSourceWithSaved,
+  pickConfirmedLineSelection,
+  type LineSelectionSource,
+} from "@/lib/rfq-line-selection";
+import {
   MATCH_SCORE_TITLE,
   acceptHighConfidenceSelections,
   previewStrongMatchesForAccept,
@@ -106,6 +112,8 @@ type ProductMatch = {
 
 type ProductSelections = {
   lineSelection?: Record<string, string>;
+  /** manual = user pick / legacy saved; auto = algorithmic bind (refresh may replace). */
+  selectionSource?: Record<string, LineSelectionSource>;
   /** Map of RFQ lineNumber → vendorId for sell-price override on convert. */
   lineVendorSelection?: Record<string, string>;
   selectedIds?: string[];
@@ -2474,6 +2482,7 @@ export default function RfqDetailPage() {
   const [matchesLoading, setMatchesLoading] = useState(false);
   const [selectionsSettled, setSelectionsSettled] = useState(false);
   const [lineSelection, setLineSelection] = useState<Record<number, string>>({});
+  const [selectionSource, setSelectionSource] = useState<Record<number, LineSelectionSource>>({});
   const [lineVendorSelection, setLineVendorSelection] = useState<
     Record<number, string>
   >({});
@@ -2580,17 +2589,29 @@ export default function RfqDetailPage() {
   const [missingItemText, setMissingItemText] = useState("");
   const selectionsHydrated = useRef(false);
   const skipNextSave = useRef(true);
+  const selectionDirtyRef = useRef(false);
   const addedLinesRef = useRef<RfqRequirementItem[]>([]);
   const touchedLinesRef = useRef<Set<number>>(new Set());
+  const confirmedLinesRef = useRef<Set<number>>(new Set());
+  const selectionSourceRef = useRef(selectionSource);
   const lineSelectionRef = useRef(lineSelection);
   const itemMatchesRef = useRef(itemMatches);
   const extrasRef = useRef(extraMatchesByLine);
   useEffect(() => {
     lineSelectionRef.current = lineSelection;
+    selectionSourceRef.current = selectionSource;
     itemMatchesRef.current = itemMatches;
     extrasRef.current = extraMatchesByLine;
     addedLinesRef.current = addedLines;
-  }, [lineSelection, itemMatches, extraMatchesByLine, addedLines]);
+    confirmedLinesRef.current = confirmedLineNumbers(
+      Object.fromEntries(
+        Object.entries(lineSelection).map(([line, pid]) => [String(line), pid])
+      ),
+      Object.fromEntries(
+        Object.entries(selectionSource).map(([line, src]) => [String(line), src])
+      )
+    );
+  }, [lineSelection, selectionSource, itemMatches, extraMatchesByLine, addedLines]);
 
   function asAddedLines(
     rows: ProductSelections["addedLines"] | undefined
@@ -2635,12 +2656,23 @@ export default function RfqDetailPage() {
         stockLookup: catalogStockLookup,
       });
       const auto = new Set<string>(Object.values(autoLines));
+      const autoSource: Record<number, LineSelectionSource> = {};
+      for (const line of Object.keys(autoLines).map(Number)) {
+        autoSource[line] = "auto";
+      }
       setSelected(auto);
       setLineSelection(autoLines);
+      setSelectionSource(autoSource);
       setLineVendorSelection({});
       setExtraMatchesByLine({});
       return;
     }
+
+    const mergedSource = mergeSelectionSourceWithSaved(
+      saved!.lineSelection,
+      saved!.selectionSource
+    );
+    const confirmed = confirmedLineNumbers(saved!.lineSelection, mergedSource);
 
     const vendorSel: Record<number, string> = {};
     for (const [k, v] of Object.entries(saved!.lineVendorSelection || {})) {
@@ -2708,11 +2740,22 @@ export default function RfqDetailPage() {
       })),
       extraIdsByLine,
       autoWhenEmpty: false,
+      confirmedLines: confirmed,
       stockLookup: catalogStockLookup,
     });
+    const nextSource: Record<number, LineSelectionSource> = {};
+    for (const [key, src] of Object.entries(mergedSource)) {
+      const line = Number(key);
+      if (Number.isFinite(line) && lineSel[line]) nextSource[line] = src;
+    }
+    for (const [lineStr, pid] of Object.entries(lineSel)) {
+      const line = Number(lineStr);
+      if (pid && nextSource[line] == null) nextSource[line] = "auto";
+    }
 
     setExtraMatchesByLine(extrasByLine);
     setLineSelection(lineSel);
+    setSelectionSource(nextSource);
     setLineVendorSelection(vendorSel);
     setSelected(
       new Set(
@@ -2750,6 +2793,7 @@ export default function RfqDetailPage() {
       items,
       extraIdsByLine,
       autoWhenEmpty: true,
+      confirmedLines: confirmedLinesRef.current,
       stockLookup: catalogStockLookup,
     });
     const same =
@@ -2759,7 +2803,14 @@ export default function RfqDetailPage() {
       );
     if (same) return;
     skipNextSave.current = true;
+    selectionDirtyRef.current = false;
+    const nextSource = { ...selectionSourceRef.current };
+    for (const lineStr of Object.keys(next)) {
+      const line = Number(lineStr);
+      if (Number.isFinite(line) && nextSource[line] == null) nextSource[line] = "auto";
+    }
     setLineSelection(next);
+    setSelectionSource(nextSource);
     setSelected(new Set(Object.values(next)));
   }, [
     inventoryLoading,
@@ -2801,14 +2852,61 @@ export default function RfqDetailPage() {
       setMatches(list);
       setItemMatches(merged.items);
       setRequirements(merged.requirements);
+      const confirmed = saved
+        ? confirmedLineNumbers(
+            saved.lineSelection,
+            mergeSelectionSourceWithSaved(saved.lineSelection, saved.selectionSource)
+          )
+        : new Set<number>();
       const recomputeSelections = saved
         ? {
             ...saved,
-            lineSelection: {},
-            selectedIds: [],
+            lineSelection: Object.fromEntries(
+              Object.entries(saved.lineSelection || {}).filter(
+                ([key, pid]) => pid && confirmed.has(Number(key))
+              )
+            ),
+            selectionSource: Object.fromEntries(
+              Object.entries(
+                mergeSelectionSourceWithSaved(saved.lineSelection, saved.selectionSource)
+              ).filter(([key]) => confirmed.has(Number(key)))
+            ),
+            selectedIds: Object.values(
+              pickConfirmedLineSelection(saved.lineSelection, confirmed)
+            ),
           }
         : null;
+      selectionDirtyRef.current = true;
+      const confirmedMap = saved
+        ? pickConfirmedLineSelection(saved.lineSelection, confirmed)
+        : {};
+      const mergedSourceForRefresh = saved
+        ? mergeSelectionSourceWithSaved(saved.lineSelection, saved.selectionSource)
+        : {};
       applySavedSelections(recomputeSelections, list, merged.items);
+      const recomputed = restoreVisibleLineSelection({
+        saved: confirmedMap,
+        items: merged.items.map((item) => ({
+          lineNumber: item.lineNumber,
+          requirementText: requirementMatchText(item.requirement),
+          matches: item.matches,
+        })),
+        extraIdsByLine: {},
+        autoWhenEmpty: true,
+        confirmedLines: confirmed,
+        stockLookup: catalogStockLookup,
+      });
+      const nextSrc: Record<number, LineSelectionSource> = {};
+      for (const [lineStr, pid] of Object.entries(recomputed)) {
+        const line = Number(lineStr);
+        if (!pid || !Number.isFinite(line)) continue;
+        nextSrc[line] = confirmed.has(line)
+          ? mergedSourceForRefresh[String(line)] || "manual"
+          : "auto";
+      }
+      setLineSelection(recomputed);
+      setSelectionSource(nextSrc);
+      setSelected(new Set(Object.values(recomputed)));
       setExpandedSearchLine(null);
       selectionsHydrated.current = true;
       setSelectionsSettled(true);
@@ -3342,6 +3440,7 @@ export default function RfqDetailPage() {
     selectionsHydrated.current = false;
     setSelectionsSettled(false);
     skipNextSave.current = true;
+    selectionDirtyRef.current = false;
     touchedLinesRef.current = new Set();
     addedLinesRef.current = [];
     setAddedLines([]);
@@ -3405,6 +3504,7 @@ export default function RfqDetailPage() {
           ])
         ),
         touchedLines: [...touchedLinesRef.current],
+        confirmedLines: confirmedLinesRef.current,
         stockLookup: catalogStockLookup,
       });
       if (reconciled.pinFromPrevious.length > 0) {
@@ -3601,6 +3701,7 @@ export default function RfqDetailPage() {
       skipNextSave.current = false;
       return;
     }
+    if (!selectionDirtyRef.current) return;
 
     const lineSelectionPayload: Record<string, string> = {};
     for (const [line, productId] of Object.entries(lineSelection)) {
@@ -3629,8 +3730,16 @@ export default function RfqDetailPage() {
       }
     }
 
+    const selectionSourcePayload: Record<string, LineSelectionSource> = {};
+    for (const [line, src] of Object.entries(selectionSource)) {
+      if (lineSelectionPayload[String(line)]) {
+        selectionSourcePayload[String(line)] = src;
+      }
+    }
+
     const payload: ProductSelections = {
       lineSelection: lineSelectionPayload,
+      selectionSource: selectionSourcePayload,
       lineVendorSelection: lineVendorPayload,
       selectedIds: [...selected],
       extras,
@@ -3650,6 +3759,7 @@ export default function RfqDetailPage() {
       }).then(async (res) => {
         if (!res.ok) return;
         const updated = await res.json();
+        selectionDirtyRef.current = false;
         setRfq((prev) =>
           prev
             ? { ...prev, productSelections: updated.productSelections ?? payload }
@@ -3659,7 +3769,16 @@ export default function RfqDetailPage() {
     }, 450);
 
     return () => clearTimeout(timeout);
-  }, [id, selected, lineSelection, lineVendorSelection, extraMatchesByLine, matches, addedLines]);
+  }, [
+    id,
+    selected,
+    lineSelection,
+    selectionSource,
+    lineVendorSelection,
+    extraMatchesByLine,
+    matches,
+    addedLines,
+  ]);
 
   useEffect(() => {
     if (
@@ -4071,6 +4190,7 @@ export default function RfqDetailPage() {
         // Newest manual pick stays at the front so it appears in the visible top row.
         return { ...prev, [lineNumber]: [match, ...existing] };
       });
+      selectionDirtyRef.current = true;
       setLineSelection((prev) => {
         const oldPid = prev[lineNumber];
         setSelected((s) => {
@@ -4081,6 +4201,7 @@ export default function RfqDetailPage() {
         });
         return { ...prev, [lineNumber]: product.id };
       });
+      setSelectionSource((prev) => ({ ...prev, [lineNumber]: "manual" }));
       return;
     }
 
@@ -4093,6 +4214,7 @@ export default function RfqDetailPage() {
 
   function toggleProductForLine(lineNumber: number, productId: string) {
     touchedLinesRef.current.add(lineNumber);
+    selectionDirtyRef.current = true;
     setLineSelection((prev) => {
       const current = prev[lineNumber];
       if (current === productId) {
@@ -4103,6 +4225,11 @@ export default function RfqDetailPage() {
         });
         const rest = { ...prev };
         delete rest[lineNumber];
+        setSelectionSource((src) => {
+          const next = { ...src };
+          delete next[lineNumber];
+          return next;
+        });
         return rest;
       }
       setSelected((s) => {
@@ -4111,6 +4238,7 @@ export default function RfqDetailPage() {
         next.add(productId);
         return next;
       });
+      setSelectionSource((src) => ({ ...src, [lineNumber]: "manual" }));
       return { ...prev, [lineNumber]: productId };
     });
   }
@@ -4411,7 +4539,15 @@ export default function RfqDetailPage() {
     setAcceptReview(null);
     if (acceptedLines.length === 0) return;
     setAcceptUndo({ ...lineSelection });
+    selectionDirtyRef.current = true;
     setLineSelection(next);
+    setSelectionSource((prev) => {
+      const merged = { ...prev };
+      for (const line of acceptedLines) {
+        merged[line] = "auto";
+      }
+      return merged;
+    });
     setSelected(new Set(Object.values(next)));
     setAcceptNotice(
       `Accepted ${acceptedLines.length} high-confidence match${

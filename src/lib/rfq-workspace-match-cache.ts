@@ -17,7 +17,7 @@ import {
 const TTL_MS = 30 * 60_000;
 
 /** Bump when match scoring / retrieval logic changes so warm caches recompute. */
-export const CATALOG_MATCH_LOGIC_VERSION = "3";
+export const CATALOG_MATCH_LOGIC_VERSION = "4";
 
 type CatalogEntry = {
   rfqUpdatedAt: string;
@@ -102,7 +102,19 @@ export async function getWorkspaceCatalogMatch(
     entry.retrieval = retrieveCatalogMatchPhase(products, input, matchContext);
   }
 
+  function weightedLooksStale(result: HybridCatalogMatchResult | undefined): boolean {
+    if (!result) return false;
+    return result.itemMatches.some(
+      (row) =>
+        String(row.requirement?.description || "").trim().length > 0 &&
+        (row.matches?.length ?? 0) === 0
+    );
+  }
+
   if (options.skipAi) {
+    if (entry.weighted && weightedLooksStale(entry.weighted)) {
+      delete entry.weighted;
+    }
     if (!entry.weighted) {
       entry.weighted = await finalizeCatalogMatchPhase(
         products,
