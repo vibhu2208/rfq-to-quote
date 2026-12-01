@@ -1,4 +1,4 @@
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { QuoteBuilder, type QuoteFormState } from "@/components/quote-builder";
 import { QuoteLifecyclePanel } from "@/components/quote-lifecycle-panel";
 import { QuoteAccountingActions } from "@/components/quote-accounting-actions";
@@ -18,6 +18,15 @@ export default async function EditQuotePage({ params }: Props) {
   if (id === "new") {
     const company = getCompanyConfig();
     return <QuoteBuilder sellerState={company.sellerState} company={company} />;
+  }
+  if (/^Q-\d{4}-/i.test(id)) {
+    const byNumber = await prisma.quote.findUnique({
+      where: { quoteNumber: id },
+      select: { id: true },
+    });
+    if (byNumber && byNumber.id !== id) {
+      redirect(`/quotes/${byNumber.id}`);
+    }
   }
   const quote = await prisma.quote.findUnique({
     where: { id },

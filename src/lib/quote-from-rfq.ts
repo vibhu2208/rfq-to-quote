@@ -1,3 +1,4 @@
+import { resolveCatalogProductsForQuote } from "@/lib/active-catalog";
 import { prisma } from "@/lib/prisma";
 import { nextQuoteNumber, decimalToNumber } from "@/lib/quotes";
 import { catalogSellPrice, resolveQuoteUnitPrice } from "@/lib/product-price";
@@ -93,9 +94,7 @@ export async function previewSyncDraftQuoteFromRfq(
     .map((l) => l.productId)
     .filter((id): id is string => Boolean(id));
   const products =
-    productIds.length > 0
-      ? await prisma.product.findMany({ where: { id: { in: productIds } } })
-      : [];
+    productIds.length > 0 ? await resolveCatalogProductsForQuote(productIds) : [];
   const byId = new Map(products.map((p) => [p.id, p]));
 
   const { changes, lines, unmatchedExisting, staleRfqBindings } = mergeDraftQuoteLines(
@@ -354,11 +353,11 @@ export async function createQuoteFromRfq(
     const mergeProductIds = explicitLines
       .map((l) => l.productId)
       .filter((id): id is string => Boolean(id));
+    const mergeProductsT0 = performance.now();
     const mergeProducts = mergeProductIds.length
-      ? await prisma.product.findMany({
-          where: { id: { in: mergeProductIds }, active: true },
-        })
+      ? await resolveCatalogProductsForQuote(mergeProductIds)
       : [];
+    if (opts?.timings) opts.timings.productsMs = performance.now() - mergeProductsT0;
     const mergeById = new Map(mergeProducts.map((p) => [p.id, p]));
     const claimed = new Set<number>();
     const { lines: merged } = mergeDraftQuoteLines(
@@ -497,18 +496,8 @@ export async function createQuoteFromRfq(
       .map((l) => l.productId)
       .filter((id): id is string => Boolean(id));
     const productsT0 = performance.now();
-    let products = ids.length
-      ? await prisma.product.findMany({
-          where: { id: { in: ids }, active: true },
-        })
-      : [];
+    const products = ids.length ? await resolveCatalogProductsForQuote(ids) : [];
     if (opts?.timings) opts.timings.productsMs = performance.now() - productsT0;
-    if (products.length < ids.length) {
-      const found = new Set(products.map((p) => p.id));
-      const missing = ids.filter((id) => !found.has(id));
-      const extra = await prisma.product.findMany({ where: { id: { in: missing } } });
-      products = [...products, ...extra];
-    }
     const byId = new Map(products.map((p) => [p.id, p]));
     const claimed = new Set<number>();
     const topMatchProductIds =
