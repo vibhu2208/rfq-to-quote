@@ -102,6 +102,7 @@ export function ProductDetailDialog({
 
   return (
     <MasterDetailDialog
+      open
       kind="product"
       title={title}
       subtitle={[subtitle !== "Mapped product" ? subtitle : null, category]
