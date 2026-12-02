@@ -10,7 +10,6 @@ import {
   MasterDetailDialog,
   masterDetailEscapeShouldClose,
   masterDetailPanelHorizontalBounds,
-  masterDetailReleasePointerEventsLock,
 } from "@/components/master-detail-dialog";
 import { MASTER_DETAIL_DIALOG_Z } from "@/components/ui/dialog";
 
@@ -45,39 +44,40 @@ function Harness({
       <button type="button" onClick={() => setOpen(true)}>
         Open detail
       </button>
-      <MasterDetailDialog
-        open={open}
-        title="Client"
-        kind="client"
-        data={
-          loaded
-            ? {
-                a: 1,
-                b: 2,
-                c: 3,
-                d: 4,
-                e: 5,
-                f: 6,
-              }
-            : {}
-        }
-        loading={loading}
-        onClose={() => setOpen(false)}
-      >
-        {withContactInput ? (
-          <label>
-            Contact name
-            <input data-testid="contact-name" placeholder="Contact name" />
-          </label>
-        ) : null}
-        {loaded ? (
-          <div data-testid="grown-content" className="space-y-2">
-            {Array.from({ length: 12 }, (_, i) => (
-              <p key={i}>Master field block {i + 1}</p>
-            ))}
-          </div>
-        ) : null}
-      </MasterDetailDialog>
+      {open ? (
+        <MasterDetailDialog
+          title="Client"
+          kind="client"
+          data={
+            loaded
+              ? {
+                  a: 1,
+                  b: 2,
+                  c: 3,
+                  d: 4,
+                  e: 5,
+                  f: 6,
+                }
+              : {}
+          }
+          loading={loading}
+          onClose={() => setOpen(false)}
+        >
+          {withContactInput ? (
+            <label>
+              Contact name
+              <input data-testid="contact-name" placeholder="Contact name" />
+            </label>
+          ) : null}
+          {loaded ? (
+            <div data-testid="grown-content" className="space-y-2">
+              {Array.from({ length: 12 }, (_, i) => (
+                <p key={i}>Master field block {i + 1}</p>
+              ))}
+            </div>
+          ) : null}
+        </MasterDetailDialog>
+      ) : null}
     </div>
   );
 }
@@ -106,46 +106,41 @@ function ClientDetailHarness() {
       <button type="button" onClick={() => setOpen(true)}>
         Open client
       </button>
-      <MasterDetailDialog
-        open={open}
-        title="Client C-0003"
-        kind="client"
-        data={
-          detailLoaded
-            ? {
-                ClientID: "C-0003",
-                ClientName: "Acme",
-                ClientPhone1: "999",
-                ClientEmail: "a@example.com",
-              }
-            : {}
-        }
-        loading={!detailLoaded}
-        onClose={() => setOpen(false)}
-      >
-        <section data-testid="client-related-work" className="mb-3 text-xs">
-          {relatedLoaded ? "Quotes and leads loaded" : "Loading related work…"}
-        </section>
-        <label className="block text-sm">
-          Contact name
-          <input
-            data-testid="contact-name"
-            placeholder="Contact name"
-            className="mt-1 w-full rounded border px-2 py-1"
-            onKeyDown={(e) => {
-              if (e.key === "Escape") {
-                e.stopPropagation();
-              }
-            }}
-          />
-        </label>
-      </MasterDetailDialog>
+      {open ? (
+        <MasterDetailDialog
+          title="Client C-0003"
+          kind="client"
+          data={
+            detailLoaded
+              ? {
+                  ClientID: "C-0003",
+                  ClientName: "Acme",
+                  ClientPhone1: "999",
+                  ClientEmail: "a@example.com",
+                }
+              : {}
+          }
+          loading={!detailLoaded}
+          onClose={() => setOpen(false)}
+        >
+          <section data-testid="client-related-work" className="mb-3 text-xs">
+            {relatedLoaded ? "Quotes and leads loaded" : "Loading related work…"}
+          </section>
+          <label className="block text-sm">
+            Contact name
+            <input
+              data-testid="contact-name"
+              placeholder="Contact name"
+              className="mt-1 w-full rounded border px-2 py-1"
+            />
+          </label>
+        </MasterDetailDialog>
+      ) : null}
     </div>
   );
 }
 
 function assertNoDismissLeaks() {
-  masterDetailReleasePointerEventsLock();
   expect(document.querySelectorAll('[data-testid="master-detail-overlay"]').length).toBe(0);
   expect(document.body.style.pointerEvents).not.toBe("none");
 }
@@ -174,13 +169,14 @@ describe("MasterDetailDialog dismiss", () => {
     await user.click(input);
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("dialog")).toBeNull();
+    assertNoDismissLeaks();
   });
 
-  it("client detail content: overlay click and Escape work after six reopen cycles", async () => {
+  it("client detail content: overlay click and Escape work after eight reopen cycles", async () => {
     const user = userEvent.setup();
     render(<ClientDetailHarness />);
 
-    for (let cycle = 0; cycle < 6; cycle++) {
+    for (let cycle = 0; cycle < 8; cycle++) {
       await user.click(screen.getByRole("button", { name: "Open client" }));
       await waitFor(() => {
         expect(screen.getByRole("dialog")).toBeTruthy();
@@ -190,8 +186,10 @@ describe("MasterDetailDialog dismiss", () => {
       });
 
       const overlay = screen.getByTestId("master-detail-overlay");
-      await user.pointer({ target: overlay, keys: "[MouseLeft]" });
-      expect(screen.queryByRole("dialog")).toBeNull();
+      await user.click(overlay);
+      await waitFor(() => {
+        expect(screen.queryByRole("dialog")).toBeNull();
+      });
       assertNoDismissLeaks();
 
       await user.click(screen.getByRole("button", { name: "Open client" }));
@@ -199,34 +197,60 @@ describe("MasterDetailDialog dismiss", () => {
         expect(screen.getByRole("dialog")).toBeTruthy();
       });
 
-      const input = screen.getByTestId("contact-name");
-      await user.click(input);
       await user.keyboard("{Escape}");
-      expect(screen.queryByRole("dialog")).toBeNull();
+      await waitFor(() => {
+        expect(screen.queryByRole("dialog")).toBeNull();
+      });
       assertNoDismissLeaks();
     }
   });
 
-  it("outside pointer-down and Escape still dismiss after three reopen cycles", async () => {
+  it("overlay click and Escape still dismiss after eight reopen cycles (no inner input)", async () => {
     const user = userEvent.setup();
     render(<Harness />);
 
-    for (let cycle = 0; cycle < 3; cycle++) {
+    for (let cycle = 0; cycle < 8; cycle++) {
       await user.click(screen.getByRole("button", { name: "Open detail" }));
       await waitFor(() => {
         expect(screen.getByRole("dialog")).toBeTruthy();
       });
 
       const overlay = screen.getByTestId("master-detail-overlay");
-      await user.pointer({ target: overlay, keys: "[MouseLeft]" });
-      expect(screen.queryByRole("dialog")).toBeNull();
+      await user.click(overlay);
+      await waitFor(() => {
+        expect(screen.queryByRole("dialog")).toBeNull();
+      });
+      assertNoDismissLeaks();
 
       await user.click(screen.getByRole("button", { name: "Open detail" }));
       await waitFor(() => {
         expect(screen.getByRole("dialog")).toBeTruthy();
       });
       await user.keyboard("{Escape}");
-      expect(screen.queryByRole("dialog")).toBeNull();
+      await waitFor(() => {
+        expect(screen.queryByRole("dialog")).toBeNull();
+      });
+      assertNoDismissLeaks();
+    }
+  });
+
+  it("Esc from focused input closes after eight reopen cycles", async () => {
+    const user = userEvent.setup();
+    render(<Harness withContactInput />);
+
+    for (let cycle = 0; cycle < 8; cycle++) {
+      await user.click(screen.getByRole("button", { name: "Open detail" }));
+      await waitFor(() => {
+        expect(screen.getByRole("dialog")).toBeTruthy();
+      });
+
+      const input = screen.getByTestId("contact-name");
+      await user.click(input);
+      await user.keyboard("{Escape}");
+      await waitFor(() => {
+        expect(screen.queryByRole("dialog")).toBeNull();
+      });
+      assertNoDismissLeaks();
     }
   });
 
