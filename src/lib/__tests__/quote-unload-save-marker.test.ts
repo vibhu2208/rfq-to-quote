@@ -6,6 +6,7 @@ import {
   QUOTE_UNLOAD_SAVE_MARKER_KEY,
   QUOTE_UNLOAD_SAVE_MAX_AGE_MS,
   clearQuoteUnloadSaveMarker,
+  parseValidatedUnloadSavePayload,
   readQuoteUnloadSaveMarker,
   writeQuoteUnloadSaveMarker,
 } from "@/lib/quote-unload-save-marker";
@@ -40,6 +41,14 @@ describe("quote unload save marker", () => {
       })
     );
     expect(readQuoteUnloadSaveMarker("q1")).toBeNull();
+  });
+
+  it("parseValidatedUnloadSavePayload requires a lineItems array", () => {
+    expect(parseValidatedUnloadSavePayload('{"quoteName":"x"}')).toBeNull();
+    expect(
+      parseValidatedUnloadSavePayload('{"lineItems":[{"discountPercent":1}]}')
+    ).toEqual({ lineItems: [{ discountPercent: 1 }] });
+    expect(parseValidatedUnloadSavePayload("{")).toBeNull();
   });
 
   it("clear removes the marker", () => {

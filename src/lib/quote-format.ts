@@ -362,11 +362,31 @@ function contactSegmentDedupeKey(segment: string): string {
   return stripped.toLowerCase();
 }
 
+/**
+ * Collapse consecutive duplicate `|`-joined contact segments (digits-only key).
+ * Used as the last line of defense at render time.
+ */
+export function collapseDuplicateContactPipeSegments(line: string): string {
+  if (!line.trim()) return line;
+  const segments = line.split(/\s*\|\s*/).map((part) => part.trim()).filter(Boolean);
+  const seen = new Set<string>();
+  const unique: string[] = [];
+  for (const segment of segments) {
+    const digits = contactPhoneDigits(stripContactPhoneLabel(segment));
+    const key = digits.length >= 6 ? digits : segment.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    unique.push(segment);
+  }
+  return unique.join(" | ");
+}
+
 /** Dedupe `|`-joined footer contact segments (normalize digits; keep first occurrence). */
 export function dedupePipeSeparatedContactLine(line: string | null): string | null {
   if (!line?.trim()) return null;
-  const segments = line
-    .split("|")
+  const collapsed = collapseDuplicateContactPipeSegments(line);
+  const segments = collapsed
+    .split(/\s*\|\s*/)
     .map((part) => part.trim())
     .filter(Boolean);
   const seen = new Set<string>();

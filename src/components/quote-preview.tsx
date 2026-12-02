@@ -16,6 +16,7 @@ import {
   quoteBuyerContactParts,
   quoteLineDetails,
   quoteBankDetailsLines,
+  collapseDuplicateContactPipeSegments,
   formatQuoteContactFooterLine1,
   quoteContactFooterLines,
   quoteIntro,
@@ -592,7 +593,7 @@ export function QuotePreviewModal({
             ) : null}
             {contactFooterLine1 ? (
               <p className="mt-1 text-center" data-testid="quote-preview-contact-line1">
-                {contactFooterLine1}
+                {collapseDuplicateContactPipeSegments(contactFooterLine1)}
               </p>
             ) : null}
             {contactLines.line2 ? (

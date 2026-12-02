@@ -25,6 +25,7 @@ import {
   quoteLineDetails,
   formatTaxAnalysis,
   quoteBankDetailsLines,
+  collapseDuplicateContactPipeSegments,
   formatQuoteContactFooterLine1,
   quoteContactFooterLines,
   quoteIntro,
@@ -685,7 +686,9 @@ function QuoteDocument({ data }: { data: QuotePdfData }) {
           {bankLines.line1 ? <Text style={styles.footerLine}>{bankLines.line1}</Text> : null}
           {bankLines.line2 ? <Text style={styles.footerLine}>{bankLines.line2}</Text> : null}
           {contactFooterLine1 ? (
-            <Text style={styles.footerLine}>{contactFooterLine1}</Text>
+            <Text style={styles.footerLine}>
+              {collapseDuplicateContactPipeSegments(contactFooterLine1)}
+            </Text>
           ) : null}
           {contactLines.line2 ? (
             <Text style={styles.footerLine}>{contactLines.line2}</Text>
