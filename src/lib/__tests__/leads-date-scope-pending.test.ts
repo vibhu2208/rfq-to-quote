@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { leadsDateFilterPending } from "@/lib/leads/date-scope-pending";
+import {
+  leadsDateFilterPending,
+  leadsListDateScopeMatchesFilters,
+} from "@/lib/leads/date-scope-pending";
 
 describe("leadsDateFilterPending", () => {
   it("shows pending when chip scope differs from displayed data", () => {
@@ -16,5 +19,25 @@ describe("leadsDateFilterPending", () => {
 
   it("is pending immediately after click before displayed scope updates", () => {
     expect(leadsDateFilterPending("today||", "all||", "today||")).toBe(true);
+  });
+});
+
+describe("leadsListDateScopeMatchesFilters", () => {
+  it("matches when API filters reflect the active list request", () => {
+    expect(
+      leadsListDateScopeMatchesFilters(
+        { datePreset: "last7", dateFrom: "", dateTo: "" },
+        { datePreset: "last7", dateFrom: "", dateTo: "" }
+      )
+    ).toBe(true);
+  });
+
+  it("rejects stale list payload while filters already moved to a new chip", () => {
+    expect(
+      leadsListDateScopeMatchesFilters(
+        { datePreset: "all", dateFrom: "", dateTo: "" },
+        { datePreset: "last7", dateFrom: "", dateTo: "" }
+      )
+    ).toBe(false);
   });
 });

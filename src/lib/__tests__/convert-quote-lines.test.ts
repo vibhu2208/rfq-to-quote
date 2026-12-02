@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { dedupeConvertLinesByRfqLineId } from "@/lib/convert-quote-lines";
 
 /** Mirrors POST /api/rfqs/[id]/convert-quote body shaping — must keep unselected RFQ lines. */
 function linesForCreate(
@@ -14,6 +15,13 @@ function linesForCreate(
 }
 
 describe("convert-quote keeps unselected RFQ lines", () => {
+  it("dedupes duplicate rfqLineId payloads before create", () => {
+    const payload = dedupeConvertLinesByRfqLineId([
+      { productId: "hdmi", rfqLineId: 4 },
+      { productId: "hdmi", rfqLineId: 4 },
+    ]);
+    expect(payload).toHaveLength(1);
+  });
   it("marks customLine intent on workspace unselected rows", () => {
     const payload = linesForCreate([
       { productId: "p1", rfqLineId: 1 },

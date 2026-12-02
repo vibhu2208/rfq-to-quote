@@ -21,6 +21,17 @@ export function leadsDateScopeKeyFromFilters(
 /**
  * Show "…" on date chips/totals while the UI selection does not match the list data scope yet.
  */
+export function leadsListDateScopeMatchesFilters(
+  filters: Pick<LeadsListFilters, "datePreset" | "dateFrom" | "dateTo"> | undefined,
+  listFilters: Pick<LeadsListFilters, "datePreset" | "dateFrom" | "dateTo">
+): boolean {
+  if (!filters) return false;
+  return (
+    leadsDateScopeKeyFromFilters(filters) ===
+    leadsDateScopeKeyFromFilters(listFilters)
+  );
+}
+
 export function leadsDateFilterPending(
   pendingScope: string | null,
   displayedScope: string | null,

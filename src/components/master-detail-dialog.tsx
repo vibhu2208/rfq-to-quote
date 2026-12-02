@@ -86,6 +86,19 @@ export function MasterDetailDialog({
     return () => cancelAnimationFrame(frame);
   }, [open, loading, visible.length]);
 
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      if (masterDetailEscapeBlockedByNestedLayer(contentRef.current)) return;
+      if (loading) {
+        onClose();
+      }
+    };
+    document.addEventListener("keydown", onKeyDown, true);
+    return () => document.removeEventListener("keydown", onKeyDown, true);
+  }, [open, loading, onClose]);
+
   return (
     <Dialog
       open={open}

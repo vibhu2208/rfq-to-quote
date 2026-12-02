@@ -72,6 +72,7 @@ import { formatAttachmentSize } from "@/lib/quote-attachments";
 import { shouldKeepLeadsListPlaceholder, useLeadsList } from "@/hooks/use-leads-list";
 import {
   leadsDateFilterPending,
+  leadsListDateScopeMatchesFilters,
   leadsDateScopeKey,
   leadsDateScopeKeyFromFilters,
 } from "@/lib/leads/date-scope-pending";
@@ -619,22 +620,10 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
 
   const [dataDateScope, setDataDateScope] = useState(selectedDateScope);
   useEffect(() => {
-    if (!scopeDataPending && listData) {
-      setDataDateScope(
-        leadsDateScopeKeyFromFilters({
-          datePreset: listFilters.datePreset,
-          dateFrom: listFilters.dateFrom,
-          dateTo: listFilters.dateTo,
-        })
-      );
-    }
-  }, [
-    scopeDataPending,
-    listData,
-    listFilters.datePreset,
-    listFilters.dateFrom,
-    listFilters.dateTo,
-  ]);
+    if (scopeDataPending || !listData) return;
+    if (!leadsListDateScopeMatchesFilters(listData.filters, listFilters)) return;
+    setDataDateScope(leadsDateScopeKeyFromFilters(listData.filters));
+  }, [scopeDataPending, listData, listFilters]);
 
   const dateFilterPending = leadsDateFilterPending(
     pendingDateScope,
