@@ -1718,6 +1718,7 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
     }
     setDateRangeError("");
     if (from || to) {
+      setDateScopeLoading(true);
       setDateFrom(from);
       setDateTo(to);
       setDatePreset("custom");
@@ -1847,6 +1848,7 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
                       setShowCustomRange((v) => !v);
                       return;
                     }
+                    setDateScopeLoading(true);
                     setDatePreset(preset.value);
                     setShowCustomRange(false);
                   }}

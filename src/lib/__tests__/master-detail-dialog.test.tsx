@@ -208,6 +208,40 @@ describe("MasterDetailDialog panel layout", () => {
 });
 
 describe("MasterDetailDialog dismiss", () => {
+  it("closes on Escape while master data is still loading and contact input is focused", async () => {
+    const user = userEvent.setup();
+    function LoadingClientHarness() {
+      const [open, setOpen] = useState(false);
+      return (
+        <div>
+          <button type="button" onClick={() => setOpen(true)}>
+            Open loading client
+          </button>
+          {open ? (
+            <MasterDetailDialog
+              title="Client C-0003"
+              kind="client"
+              loading
+              data={{}}
+              onClose={() => setOpen(false)}
+            >
+              <p data-testid="client-related-work">Loading quotes and leads…</p>
+              <input data-testid="contact-name" aria-label="Contact name" />
+            </MasterDetailDialog>
+          ) : null}
+        </div>
+      );
+    }
+    render(<LoadingClientHarness />);
+    await user.click(screen.getByRole("button", { name: "Open loading client" }));
+    await user.click(screen.getByTestId("contact-name"));
+    await user.keyboard("{Escape}");
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+    assertNoDismissLeaks();
+  });
+
   it("closes on Escape after data loads, including when contact input is focused", async () => {
     const user = userEvent.setup();
     render(<Harness withContactInput />);

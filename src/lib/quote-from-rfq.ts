@@ -179,6 +179,7 @@ export type CreateQuoteTimings = {
   txLinesMs: number;
   txHeaderMs: number;
   txCostsMs: number;
+  txRefetchMs: number;
 };
 
 export async function markRfqQuoted(rfqId: string) {
@@ -856,14 +857,7 @@ export async function createQuoteFromRfq(
     const touchT0 = performance.now();
     await touchQuoteUpdatedAtSql(prisma, quoteId);
     costsMs = performance.now() - touchT0;
-
-    const refreshed = await prisma.quote.findUniqueOrThrow({
-      where: { id: quoteId },
-    });
-    quote = {
-      ...refreshed,
-      quoteNumber: refreshed.quoteNumber || allocatedNumber,
-    };
+    quote = { id: quoteId, quoteNumber: allocatedNumber };
   } else {
     const quoteId = updating.id;
     const headerT0 = performance.now();
@@ -881,14 +875,7 @@ export async function createQuoteFromRfq(
     await prisma.$transaction(batch);
     headerMs = performance.now() - headerT0;
     lineWriteMs = headerMs;
-
-    const refreshed = await prisma.quote.findUniqueOrThrow({
-      where: { id: quoteId },
-    });
-    quote = {
-      ...refreshed,
-      quoteNumber: refreshed.quoteNumber || allocatedNumber,
-    };
+    quote = { id: quoteId, quoteNumber: allocatedNumber };
   }
 
   const txDone = performance.now() - txT0;
@@ -897,6 +884,7 @@ export async function createQuoteFromRfq(
     opts.timings.txLinesMs = lineWriteMs;
     opts.timings.txHeaderMs = headerMs;
     opts.timings.txCostsMs = costsMs;
+    opts.timings.txRefetchMs = 0;
   }
 
   return quote;

@@ -75,7 +75,6 @@ export function MasterDetailDialog({
       setShowEmpty(false);
       return;
     }
-    if (loading) return;
     const root = contentRef.current;
     if (!root) return;
     const frame = requestAnimationFrame(() => {
@@ -103,6 +102,11 @@ export function MasterDetailDialog({
           onEscapeKeyDown={(event) => {
             if (masterDetailEscapeBlockedByNestedLayer(contentRef.current)) {
               event.preventDefault();
+              return;
+            }
+            if (loading) {
+              event.preventDefault();
+              onClose();
             }
           }}
         >

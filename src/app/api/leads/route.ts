@@ -5,6 +5,7 @@ import { requireSession } from "@/lib/api";
 import { prisma } from "@/lib/prisma";
 import { LEAD_STAGES } from "@/lib/leads/constants";
 import { findDuplicateLeads } from "@/lib/leads/duplicates";
+import { nextLeadNumber } from "@/lib/leads/numbers";
 import {
   buildLeadWhere,
   parseLeadFiltersFromSearchParams,
@@ -238,13 +239,19 @@ export async function POST(req: NextRequest) {
 
   const d = parsed.data;
 
+  let leadNumberForCreate: string | undefined;
   if (!d.skipDuplicateCheck && !d.force) {
     const dupeT0 = performance.now();
-    const dupes = await findDuplicateLeads({
-      email: d.customerEmail,
-      phone: d.customerPhone,
-    });
+    const [dupes, leadNumber] = await Promise.all([
+      findDuplicateLeads({
+        email: d.customerEmail,
+        phone: d.customerPhone,
+        take: 3,
+      }),
+      nextLeadNumber(),
+    ]);
     timings.duplicateMs = performance.now() - dupeT0;
+    leadNumberForCreate = leadNumber;
     if (dupes.length) {
       return NextResponse.json(
         {
@@ -273,6 +280,7 @@ export async function POST(req: NextRequest) {
   };
   const createT0 = performance.now();
   const created = await createRfqWithMessage({
+    ...(leadNumberForCreate ? { leadNumber: leadNumberForCreate } : {}),
     channel: d.channel,
     sourceRef: `${d.channel.toLowerCase()}-${Date.now()}`,
     subject: d.subject || `Lead: ${d.requirement.slice(0, 80)}`,

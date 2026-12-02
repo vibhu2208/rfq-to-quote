@@ -57,6 +57,8 @@ export type AttachmentMeta = {
 
 export type CreateRfqInput = {
   channel: RfqChannel;
+  /** Pre-allocated lead number (skips nextLeadNumber when set). */
+  leadNumber?: string;
   sourceRef?: string;
   subject?: string;
   rawText: string;
@@ -167,7 +169,8 @@ export async function createRfqWithMessage(input: CreateRfqInput) {
   }
 
   const leadNumberT0 = performance.now();
-  const leadNumber = await nextLeadNumber();
+  const leadNumber =
+    input.leadNumber?.trim() || (await nextLeadNumber());
   if (input.timingsSink) {
     input.timingsSink.leadNumberMs = performance.now() - leadNumberT0;
   }

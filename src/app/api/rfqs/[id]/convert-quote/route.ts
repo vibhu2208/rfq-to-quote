@@ -130,6 +130,7 @@ export async function POST(req: NextRequest, { params }: Params) {
       txLinesMs: 0,
       txHeaderMs: 0,
       txCostsMs: 0,
+      txRefetchMs: 0,
     };
     const t0 = performance.now();
     const quote = syncDraft
@@ -180,6 +181,7 @@ export async function POST(req: NextRequest, { params }: Params) {
         persist: persistMs,
         persistHdr: timings.txHeaderMs,
         persistCosts: timings.txCostsMs,
+        persistRefetch: timings.txRefetchMs,
         lines: timings.txLinesMs,
         total: totalMs,
       },
