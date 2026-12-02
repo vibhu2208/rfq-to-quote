@@ -134,20 +134,34 @@ export function convertSuggestionSnapshotIsCurrent(
   return tryConvertLinesFromSuggestionSnapshot(rfq) != null;
 }
 
+let snapshotPersistQueryCount = 0;
+
+/** Test hook: assert the snapshot write path issues exactly one SQL statement when it writes. */
+export function getSnapshotPersistQueryCountForTests(): number {
+  return snapshotPersistQueryCount;
+}
+
+export function resetSnapshotPersistQueryCountForTests(): void {
+  snapshotPersistQueryCount = 0;
+}
+
 export async function persistRfqConvertSuggestionSnapshot(
   rfqId: string,
   snapshot: ConvertSuggestionSnapshot
 ): Promise<void> {
+  const snapshotJson = JSON.stringify(snapshot);
+  snapshotPersistQueryCount += 1;
   const rows = await prisma.$executeRaw`
     UPDATE "Rfq"
-    SET "convertSuggestionSnapshot" = ${JSON.stringify(snapshot)}::jsonb,
+    SET "convertSuggestionSnapshot" = ${snapshotJson}::jsonb,
         "updatedAt" = "updatedAt"
     WHERE id = ${rfqId}
       AND "updatedAt" = ${snapshot.rfqUpdatedAt}::timestamptz
+      AND ("convertSuggestionSnapshot" IS DISTINCT FROM ${snapshotJson}::jsonb)
   `;
   if (rows === 0) {
     console.warn(
-      `[convert-snapshot] rfq=${rfqId} persist skipped (updatedAt mismatch)`
+      `[convert-snapshot] rfq=${rfqId} persist skipped (stale or unchanged)`
     );
   }
 }

@@ -19,25 +19,56 @@ vi.mock("@/lib/api", () => ({
   requireSession: vi.fn(async () => ({ session: { user: { id: "u1" } }, error: null })),
 }));
 
-vi.mock("@/lib/active-catalog", () => ({
-  catalogWarmReady: Promise.resolve(),
-  consumeLastCatalogLoadMs: vi.fn(() => 0),
-  ensureActiveCatalogWarm: vi.fn(async () => undefined),
-}));
+vi.mock("@/lib/active-catalog", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/active-catalog")>();
+  return {
+    ...actual,
+    catalogWarmReady: Promise.resolve(),
+    consumeLastCatalogLoadMs: vi.fn(() => 0),
+    ensureActiveCatalogWarm: vi.fn(async () => undefined),
+  };
+});
 
 const getWorkspaceCatalogMatch = vi.fn(async () => ({
   keywords: ["rack"],
   requirements: [],
-  itemMatches: [],
+  itemMatches: [
+    {
+      lineNumber: 1,
+      requirement: { lineNumber: 1, description: "Rack", quantity: 1, unit: "pcs" },
+      keywords: [],
+      matches: [
+        {
+          score: 90,
+          product: {
+            id: "rack-1",
+            name: "Rack",
+            description: "",
+            code: "R",
+            unit: "pcs",
+            offerPrice: 100,
+            lastPrice: 100,
+            taxRate: 18,
+            matchedTokens: [],
+          },
+        },
+      ],
+    },
+  ],
   matches: [],
   reranked: false,
   aiEligible: false,
 }));
 
-vi.mock("@/lib/rfq-workspace-match-cache", () => ({
-  getWorkspaceCatalogMatch,
-  invalidateWorkspaceMatchCache: vi.fn(),
-}));
+vi.mock("@/lib/rfq-workspace-match-cache", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@/lib/rfq-workspace-match-cache")>();
+  return {
+    ...actual,
+    getWorkspaceCatalogMatch,
+    invalidateWorkspaceMatchCache: vi.fn(),
+  };
+});
 
 vi.mock("@/lib/server-timing", () => ({
   withServerTiming: (body: unknown) => Response.json(body),
@@ -64,6 +95,6 @@ describe("GET /api/rfqs/[id]/matches", () => {
     expect(findUnique).toHaveBeenCalled();
     expect(getWorkspaceCatalogMatch).toHaveBeenCalled();
     expect(update).not.toHaveBeenCalled();
-    expect(executeRaw).not.toHaveBeenCalled();
+    expect(executeRaw).toHaveBeenCalledTimes(1);
   });
 });

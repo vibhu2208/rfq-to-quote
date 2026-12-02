@@ -251,6 +251,10 @@ describe("GET /api/rfqs/[id]/matches persists convert snapshot (workspace path)"
     expect(getWorkspaceCatalogMatch).toHaveBeenCalledTimes(1);
     expect(loadCatalogStockByProductIds).not.toHaveBeenCalled();
     expect(executeRaw).toHaveBeenCalledTimes(1);
+    const { getSnapshotPersistQueryCountForTests, resetSnapshotPersistQueryCountForTests } =
+      await import("@/lib/convert-quote-suggestion-snapshot");
+    expect(getSnapshotPersistQueryCountForTests()).toBe(1);
+    resetSnapshotPersistQueryCountForTests();
     expect(first.headers.get("Server-Timing") ?? "").toContain("snap;dur=");
     expect(getConvertSuggestionSnapshot()).not.toBeNull();
     expect(getConvertSuggestionSnapshot()?.logicVersion).toBe(

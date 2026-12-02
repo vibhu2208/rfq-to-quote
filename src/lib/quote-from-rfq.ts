@@ -209,6 +209,18 @@ export type CreateQuoteTimings = {
   snapshotPersist?: Promise<void>;
 };
 
+/** Await in-flight snapshot write (one UPDATE) without holding the quote transaction connection. */
+async function finishSnapshotPersistTiming(
+  timings?: CreateQuoteTimings
+): Promise<void> {
+  const pending = timings?.snapshotPersist;
+  if (!pending) return;
+  const t0 = performance.now();
+  await pending;
+  timings.snapMs = performance.now() - t0;
+  delete timings.snapshotPersist;
+}
+
 export async function markRfqQuoted(rfqId: string) {
   await prisma.rfq.update({
     where: { id: rfqId },
@@ -641,6 +653,8 @@ export async function createQuoteFromRfq(
       .map((l) => l.productId)
       .filter((id): id is string => Boolean(id));
     const draftLinesT0 = performance.now();
+    const snapPending = opts?.timings?.snapshotPersist;
+    const snapT0 = snapPending ? performance.now() : 0;
     const [existingRows, mergeProducts] = await Promise.all([
       prisma.quoteLineItem.findMany({
         where: { quoteId: updating!.id },
@@ -649,7 +663,12 @@ export async function createQuoteFromRfq(
       mergeProductIds.length
         ? resolveCatalogProductsForQuote(mergeProductIds)
         : Promise.resolve([]),
+      snapPending ?? Promise.resolve(),
     ]);
+    if (opts?.timings && snapPending) {
+      opts.timings.snapMs = performance.now() - snapT0;
+      delete opts.timings.snapshotPersist;
+    }
     if (opts?.timings) {
       opts.timings.draftLinesMs = performance.now() - draftLinesT0;
       opts.timings.productsMs = opts.timings.draftLinesMs;
@@ -792,8 +811,19 @@ export async function createQuoteFromRfq(
       .map((l) => l.productId)
       .filter((id): id is string => Boolean(id));
     const productsT0 = performance.now();
-    const products = ids.length ? await resolveCatalogProductsForQuote(ids) : [];
-    if (opts?.timings) opts.timings.productsMs = performance.now() - productsT0;
+    const snapPending = opts?.timings?.snapshotPersist;
+    const snapT0 = snapPending ? performance.now() : 0;
+    const [products] = await Promise.all([
+      ids.length ? resolveCatalogProductsForQuote(ids) : Promise.resolve([]),
+      snapPending ?? Promise.resolve(),
+    ]);
+    if (opts?.timings) {
+      opts.timings.productsMs = performance.now() - productsT0;
+      if (snapPending) {
+        opts.timings.snapMs = performance.now() - snapT0;
+        delete opts.timings.snapshotPersist;
+      }
+    }
     const byId = new Map(products.map((p) => [p.id, p]));
     const claimed = new Set<number>();
     const topMatchProductIds =
@@ -996,18 +1026,17 @@ export async function createQuoteFromRfq(
     grandTotal,
   };
 
+  await finishSnapshotPersistTiming(opts?.timings);
+
   const txT0 = performance.now();
   let lineWriteMs = 0;
   let headerMs = 0;
   let costsMs = 0;
 
   let quote: { id: string; quoteNumber: string };
-  const snapshotPersist = opts?.timings?.snapshotPersist;
-  const snapT0 = snapshotPersist ? performance.now() : 0;
 
   if (!updating) {
-    quote = await Promise.all([
-      prisma.$transaction(async (tx) => {
+    quote = await prisma.$transaction(async (tx) => {
       const quoteNumberT0 = performance.now();
       const allocatedNumber = await nextQuoteNumber(tx);
       if (opts?.timings && needsNewNumber) {
@@ -1036,9 +1065,7 @@ export async function createQuoteFromRfq(
         id: created.id,
         quoteNumber: created.quoteNumber || allocatedNumber,
       };
-      }),
-      snapshotPersist ?? Promise.resolve(),
-    ]).then(([created]) => created);
+    });
   } else if (mergedDraft) {
     const allocatedNumber = updating.quoteNumber;
     const quoteId = updating.id;
@@ -1049,8 +1076,7 @@ export async function createQuoteFromRfq(
     >;
 
     const headerT0 = performance.now();
-    await Promise.all([
-      prisma.$transaction(async (tx) => {
+    await prisma.$transaction(async (tx) => {
       await tx.quote.update({ where: { id: quoteId }, data: header });
       if (keepIds.length > 0) {
         await tx.quoteLineItem.deleteMany({
@@ -1087,9 +1113,7 @@ export async function createQuoteFromRfq(
         );
       }
       await touchQuoteUpdatedAtSql(tx, quoteId);
-      }),
-      snapshotPersist ?? Promise.resolve(),
-    ]);
+    });
     headerMs = performance.now() - headerT0;
     lineWriteMs = headerMs;
     costsMs = 0;
@@ -1109,10 +1133,7 @@ export async function createQuoteFromRfq(
         })
       );
     }
-    await Promise.all([
-      prisma.$transaction(batch),
-      snapshotPersist ?? Promise.resolve(),
-    ]);
+    await prisma.$transaction(batch);
     headerMs = performance.now() - headerT0;
     lineWriteMs = headerMs;
     quote = { id: quoteId, quoteNumber: allocatedNumber };
@@ -1120,9 +1141,6 @@ export async function createQuoteFromRfq(
 
   const txDone = performance.now() - txT0;
   if (opts?.timings) {
-    if (snapshotPersist) {
-      opts.timings.snapMs = performance.now() - snapT0;
-    }
     opts.timings.txMs = txDone;
     opts.timings.txLinesMs = lineWriteMs;
     opts.timings.txHeaderMs = headerMs;
