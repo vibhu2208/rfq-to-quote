@@ -6,6 +6,7 @@ import {
 } from "@/lib/accounting/money";
 import {
   MAX_QUOTE_LINE_QTY,
+  MAX_QUOTE_SELL_PRICE,
   quoteAmountBlockReason,
 } from "@/lib/quote-amount-limits";
 import { effectiveUnitPrice } from "@/lib/quote-discount";
@@ -32,10 +33,19 @@ export type QuoteLineSanitizeInput = {
   discountPercent?: number;
 };
 
-function clampQty(qty: number): number {
+function assertQty(qty: number, label: string): number {
   const n = Number(qty);
-  if (!Number.isFinite(n) || n < 0) return 1;
-  return Math.min(MAX_QUOTE_LINE_QTY, n);
+  if (!Number.isFinite(n) || n < 1) {
+    throw new QuoteLineValidationError(
+      `${label}: quantity must be at least 1.`
+    );
+  }
+  if (n > MAX_QUOTE_LINE_QTY) {
+    throw new QuoteLineValidationError(
+      `${label}: quantity exceeds the maximum of ${MAX_QUOTE_LINE_QTY.toLocaleString("en-IN")}.`
+    );
+  }
+  return n;
 }
 
 function clampTaxRate(rate: number): number {
@@ -52,8 +62,17 @@ export function sanitizeQuoteLinesForCreate(
   lines: QuoteLineSanitizeInput[]
 ): QuoteLineSanitizeInput[] {
   const sanitized = lines.map((line, index) => {
-    const qty = clampQty(line.qty);
-    const rawUnit = Math.max(0, Number(line.unitPrice) || 0);
+    const label = line.aliasName?.trim() || line.description?.trim() || `Line ${index + 1}`;
+    const qty = assertQty(line.qty, label);
+    const rawUnit = Number(line.unitPrice);
+    if (!Number.isFinite(rawUnit) || rawUnit < 0) {
+      throw new QuoteLineValidationError(`${label}: sell price cannot be negative.`);
+    }
+    if (rawUnit > MAX_QUOTE_SELL_PRICE) {
+      throw new QuoteLineValidationError(
+        `${label}: sell price exceeds the maximum of ₹${MAX_QUOTE_SELL_PRICE.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}.`
+      );
+    }
     if (rawUnit > MAX_QUOTE_UNIT_PRICE) {
       throw new QuoteLineValidationError(
         `Sell price is above the maximum allowed. Lower the price before saving.`

@@ -1,8 +1,11 @@
 import { MAX_QUOTE_MONEY, MAX_QUOTE_UNIT_PRICE, round2 } from "@/lib/accounting/money";
 import { effectiveUnitPrice } from "@/lib/quote-discount";
 
-/** Max quantity per line before line total overflows quote money columns. */
-export const MAX_QUOTE_LINE_QTY = 99_999_999;
+/** Max quantity per line (editor + API guard). */
+export const MAX_QUOTE_LINE_QTY = 1_000_000;
+
+/** Max sell/unit price per line in the quote editor (INR). */
+export const MAX_QUOTE_SELL_PRICE = 10_000_000;
 
 export type AmountLine = {
   name?: string;
@@ -35,6 +38,10 @@ export function quoteAmountBlockReason(input: {
     const qty = Math.max(0, Number(line.qty) || 0);
     if (qty > MAX_QUOTE_LINE_QTY) {
       return `${label} quantity exceeds the maximum of ${MAX_QUOTE_LINE_QTY.toLocaleString("en-IN")}. Lower the quantity.`;
+    }
+    if (Number.isFinite(line.unitPrice) && line.unitPrice > MAX_QUOTE_SELL_PRICE) {
+      const sellMax = moneyLabel(MAX_QUOTE_SELL_PRICE);
+      return `${label} sell price is above the maximum of ₹${sellMax}. Lower the price.`;
     }
     if (Number.isFinite(line.unitPrice) && line.unitPrice > MAX_QUOTE_UNIT_PRICE) {
       return `${label} sell price is above the maximum of ${unitMax}. The previous price was kept.`;

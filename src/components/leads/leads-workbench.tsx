@@ -654,8 +654,9 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
   );
 
   const load = useCallback(async () => {
-    await queryClient.invalidateQueries({ queryKey: leadsKeys.lists() });
+    await queryClient.invalidateQueries({ queryKey: leadsKeys.all });
     await refetch();
+    await queryClient.refetchQueries({ queryKey: leadsKeys.lists() });
   }, [queryClient, refetch]);
 
   async function pollInbox() {
@@ -2400,12 +2401,14 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
       <CaptureRequirementDrawer
         open={captureOpen}
         onClose={() => setCaptureOpen(false)}
-        onCreated={(id) => {
+        onCreated={async (id) => {
           setActionToast({
             title: "Requirement created",
             tone: "success",
           });
-          void load().then(() => setDrawerLeadId(id));
+          setPage(1);
+          await load();
+          setDrawerLeadId(id);
         }}
       />
 

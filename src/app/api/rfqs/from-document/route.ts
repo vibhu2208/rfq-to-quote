@@ -10,6 +10,7 @@ import {
   REDUCTO_MAX_BYTES,
 } from "@/lib/reducto";
 import { isQuoteSpreadsheet, parseQuoteSpreadsheet } from "@/lib/quote-csv";
+import { leadPhoneFieldError } from "@/lib/lead-phone";
 
 function formString(form: FormData, key: string): string {
   const v = form.get(key);
@@ -79,6 +80,10 @@ export async function POST(req: NextRequest) {
     let contactName = formString(form, "contactName");
     let email = formString(form, "email");
     let phone = formString(form, "phone");
+    const phoneError = leadPhoneFieldError(phone);
+    if (phoneError) {
+      return NextResponse.json({ error: phoneError }, { status: 400 });
+    }
     const partyId = formString(form, "partyId");
     const subject = formString(form, "subject");
     const notes = formString(form, "notes");
