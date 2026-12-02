@@ -1718,6 +1718,7 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
     setStage("");
     setPriority("");
     setAssignee("");
+    setPendingDateScope(leadsDateScopeKey("all", "", ""));
     setDatePreset("all");
     setDateFrom("");
     setDateTo("");
@@ -1874,6 +1875,12 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
                     }
                     const nextScope = leadsDateScopeKey(preset.value, "", "");
                     setPendingDateScope(nextScope);
+                    if (preset.value === "all") {
+                      setDateFrom("");
+                      setDateTo("");
+                      setDraftDateFrom("");
+                      setDraftDateTo("");
+                    }
                     setDatePreset(preset.value);
                     setShowCustomRange(false);
                   }}

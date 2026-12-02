@@ -69,10 +69,23 @@ export function MasterDetailDialog({
   const [showEmpty, setShowEmpty] = useState(false);
   const visible = groupMasterData(data, kind, showEmpty);
   const contentRef = useRef<HTMLDivElement>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
+  const dismiss = () => {
+    onCloseRef.current();
+  };
+
+  useEffect(() => {
+    return () => {
+      document.body.style.pointerEvents = "";
+    };
+  }, []);
 
   useEffect(() => {
     if (!open) {
       setShowEmpty(false);
+      document.body.style.pointerEvents = "";
       return;
     }
     const root = contentRef.current;
@@ -89,21 +102,21 @@ export function MasterDetailDialog({
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || event.defaultPrevented) return;
+      if (!masterDetailEscapeShouldClose(event.key, event)) return;
       if (masterDetailEscapeBlockedByNestedLayer(contentRef.current)) return;
-      if (loading) {
-        onClose();
-      }
+      event.preventDefault();
+      event.stopPropagation();
+      dismiss();
     };
     document.addEventListener("keydown", onKeyDown, true);
     return () => document.removeEventListener("keydown", onKeyDown, true);
-  }, [open, loading, onClose]);
+  }, [open]);
 
   return (
     <Dialog
       open={open}
       onOpenChange={(next) => {
-        if (!next) onClose();
+        if (!next) dismiss();
       }}
     >
       <DialogPortal>
@@ -117,9 +130,7 @@ export function MasterDetailDialog({
               event.preventDefault();
               return;
             }
-            if (loading) {
-              onClose();
-            }
+            dismiss();
           }}
         >
           <div className="flex items-start justify-between gap-3 border-b border-light-green/20 px-6 py-4">
