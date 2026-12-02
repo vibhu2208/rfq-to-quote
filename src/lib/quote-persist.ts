@@ -227,24 +227,6 @@ export function quotePatchTouchesLinesOrMoney(data: QuoteUpdateBody): boolean {
   );
 }
 
-/** True when the PATCH must load the current quote row before persisting (merge path). */
-export function quotePatchNeedsExistingFetch(patch: QuoteUpdateBody): boolean {
-  if (patch.lineItems === undefined) {
-    return true;
-  }
-  const hasClientTotals =
-    patch.subtotal !== undefined &&
-    patch.gstAmount !== undefined &&
-    patch.grandTotal !== undefined;
-  if (!hasClientTotals) {
-    return true;
-  }
-  if (patch.manualOverrides !== undefined) {
-    return true;
-  }
-  return false;
-}
-
 export async function patchQuoteScalarsOnly(id: string, data: QuoteUpdateBody) {
   const expectedVersion = data.expectedVersion ?? null;
   const expectedUpdatedAt = data.expectedUpdatedAt
@@ -619,49 +601,27 @@ export async function persistQuoteFullUpdate(
     data.quoteDate !== undefined ? parseQuoteDate(data.quoteDate) : undefined;
   const status = data.status ?? null;
 
-  const useClientMoneyTotals =
-    data.lineItems !== undefined &&
-    data.subtotal !== undefined &&
-    data.gstAmount !== undefined &&
-    data.grandTotal !== undefined &&
-  !quotePatchNeedsExistingFetch(data);
-
-  const calc = useClientMoneyTotals
-    ? {
-        subtotal: data.subtotal!,
-        gstAmount: data.gstAmount!,
-        grandTotal: data.grandTotal!,
-        cgstAmount: 0,
-        sgstAmount: 0,
-        igstAmount: 0,
-        deliveryCharge: data.deliveryCharge ?? 0,
-        discountAmount: data.discountAmount ?? 0,
-        otherTaxAmount: data.otherTaxAmount ?? 0,
-        lineTotals: lineItems.map(
-          (l) => Math.round(Number(l.qty) * Number(l.unitPrice) * 100) / 100
-        ),
-      }
-    : calculateQuoteTotals({
-        lines: lineItems.map((l) => ({
-          qty: l.qty,
-          unitPrice: l.unitPrice,
-          taxRate: l.taxRate,
-          discountPercent: l.discountPercent ?? 0,
-        })),
-        withGst: data.withGst ?? true,
-        buyerState: data.buyerState ?? "",
-        sellerState: company.sellerState,
-        gstMode: data.gstMode ?? "AUTO",
-        deliveryCharge: data.deliveryCharge ?? 0,
-        discountPercent: data.discountPercent ?? 0,
-        discountAmount: data.discountAmount ?? 0,
-        otherTaxAmount: data.otherTaxAmount ?? 0,
-        overrides,
-        previous: {
-          subtotal: overrides.subtotal ? data.subtotal : undefined,
-          gstAmount: overrides.gstAmount ? data.gstAmount : undefined,
-        },
-      });
+  const calc = calculateQuoteTotals({
+    lines: lineItems.map((l) => ({
+      qty: l.qty,
+      unitPrice: l.unitPrice,
+      taxRate: l.taxRate,
+      discountPercent: l.discountPercent ?? 0,
+    })),
+    withGst: data.withGst ?? true,
+    buyerState: data.buyerState ?? "",
+    sellerState: company.sellerState,
+    gstMode: data.gstMode ?? "AUTO",
+    deliveryCharge: data.deliveryCharge ?? 0,
+    discountPercent: data.discountPercent ?? 0,
+    discountAmount: data.discountAmount ?? 0,
+    otherTaxAmount: data.otherTaxAmount ?? 0,
+    overrides,
+    previous: {
+      subtotal: overrides.subtotal ? data.subtotal : undefined,
+      gstAmount: overrides.gstAmount ? data.gstAmount : undefined,
+    },
+  });
 
   const linesJson = JSON.stringify(
     lineItems.map((l, i) => ({
@@ -688,10 +648,6 @@ export async function persistQuoteFullUpdate(
 
   try {
     const expectedVersion = data.expectedVersion ?? null;
-    const expectedUpdatedAt = data.expectedUpdatedAt
-      ? new Date(data.expectedUpdatedAt)
-      : null;
-    const scaleGstFromSnap = useClientMoneyTotals;
     type QuotePatchRow = {
       id: string;
       quoteNumber: string;
@@ -705,116 +661,66 @@ export async function persistQuoteFullUpdate(
 
   const rows = touchLineItems
     ? await prisma.$queryRaw<QuotePatchRow[]>`
-        WITH snap AS (
-          SELECT
-            id,
-            version,
-            "updatedAt",
-            "gstAmount",
-            "cgstAmount",
-            "sgstAmount",
-            "igstAmount"
-          FROM "Quote"
-          WHERE id = ${id}
-        ),
-        upd AS (
-          UPDATE "Quote" q
+        WITH upd AS (
+          UPDATE "Quote"
           SET
-            "buyerName" = COALESCE(${data.buyerName}, q."buyerName"),
-            "buyerCompany" = COALESCE(${data.buyerCompany}, q."buyerCompany"),
-            "buyerEmail" = COALESCE(${data.buyerEmail}, q."buyerEmail"),
-            "buyerPhone" = COALESCE(${data.buyerPhone}, q."buyerPhone"),
-            "buyerState" = COALESCE(${data.buyerState}, q."buyerState"),
-            "buyerAddress" = COALESCE(${data.buyerAddress}, q."buyerAddress"),
-            "buyerGstin" = COALESCE(${data.buyerGstin?.trim().toUpperCase() ?? null}, q."buyerGstin"),
-            "withGst" = COALESCE(${data.withGst}, q."withGst"),
-            "showHsn" = COALESCE(${data.showHsn}, q."showHsn"),
-            "showUnit" = COALESCE(${data.showUnit}, q."showUnit"),
-            "gstMode" = COALESCE(${data.gstMode}, q."gstMode"),
+            "buyerName" = COALESCE(${data.buyerName}, "buyerName"),
+            "buyerCompany" = COALESCE(${data.buyerCompany}, "buyerCompany"),
+            "buyerEmail" = COALESCE(${data.buyerEmail}, "buyerEmail"),
+            "buyerPhone" = COALESCE(${data.buyerPhone}, "buyerPhone"),
+            "buyerState" = COALESCE(${data.buyerState}, "buyerState"),
+            "buyerAddress" = COALESCE(${data.buyerAddress}, "buyerAddress"),
+            "buyerGstin" = COALESCE(${data.buyerGstin?.trim().toUpperCase() ?? null}, "buyerGstin"),
+            "withGst" = COALESCE(${data.withGst}, "withGst"),
+            "showHsn" = COALESCE(${data.showHsn}, "showHsn"),
+            "gstMode" = COALESCE(${data.gstMode}, "gstMode"),
             "subtotal" = ${calc.subtotal},
             "gstAmount" = ${calc.gstAmount},
-            "cgstAmount" = CASE
-              WHEN ${scaleGstFromSnap} AND snap."gstAmount"::numeric > 0 THEN
-                ROUND(
-                  (snap."cgstAmount"::numeric / snap."gstAmount"::numeric) * ${calc.gstAmount}::numeric,
-                  2
-                )
-              ELSE ${calc.cgstAmount}::numeric
-            END,
-            "sgstAmount" = CASE
-              WHEN ${scaleGstFromSnap} AND snap."gstAmount"::numeric > 0 THEN
-                ROUND(
-                  (snap."sgstAmount"::numeric / snap."gstAmount"::numeric) * ${calc.gstAmount}::numeric,
-                  2
-                )
-              ELSE ${calc.sgstAmount}::numeric
-            END,
-            "igstAmount" = CASE
-              WHEN ${scaleGstFromSnap} AND snap."gstAmount"::numeric > 0 THEN
-                ROUND(
-                  (snap."igstAmount"::numeric / snap."gstAmount"::numeric) * ${calc.gstAmount}::numeric,
-                  2
-                )
-              ELSE ${calc.igstAmount}::numeric
-            END,
-            "otherTaxAmount" = CASE
-              WHEN ${scaleGstFromSnap} THEN COALESCE(${data.otherTaxAmount}, q."otherTaxAmount")
-              ELSE ${calc.otherTaxAmount}::numeric
-            END,
-            "otherTaxLabel" = COALESCE(${data.otherTaxLabel}, q."otherTaxLabel"),
-            "deliveryCharge" = CASE
-              WHEN ${scaleGstFromSnap} THEN COALESCE(${data.deliveryCharge}, q."deliveryCharge")
-              ELSE ${calc.deliveryCharge}::numeric
-            END,
-            "discountAmount" = CASE
-              WHEN ${scaleGstFromSnap} THEN COALESCE(${data.discountAmount}, q."discountAmount")
-              ELSE ${calc.discountAmount}::numeric
-            END,
-            "discountPercent" = COALESCE(${data.discountPercent}, q."discountPercent"),
+            "cgstAmount" = ${calc.cgstAmount},
+            "sgstAmount" = ${calc.sgstAmount},
+            "igstAmount" = ${calc.igstAmount},
+            "otherTaxAmount" = ${calc.otherTaxAmount},
+            "otherTaxLabel" = COALESCE(${data.otherTaxLabel}, "otherTaxLabel"),
+            "deliveryCharge" = ${calc.deliveryCharge},
+            "discountAmount" = ${calc.discountAmount},
+            "discountPercent" = COALESCE(${data.discountPercent}, "discountPercent"),
             "grandTotal" = ${calc.grandTotal},
-            "manualOverrides" = CASE
-              WHEN ${scaleGstFromSnap} THEN q."manualOverrides"
-              ELSE COALESCE(${JSON.stringify(overrides)}::jsonb, q."manualOverrides")
-            END,
-            "notes" = COALESCE(${data.notes}, q."notes"),
-            "quoteNumber" = COALESCE(NULLIF(${nextNumber}, ''), q."quoteNumber"),
-            "quoteName" = COALESCE(${data.quoteName}, q."quoteName"),
-            "introText" = COALESCE(${data.introText}, q."introText"),
-            "termsText" = COALESCE(${data.termsText}, q."termsText"),
-            "closingText" = COALESCE(${data.closingText}, q."closingText"),
-            "issuedAt" = COALESCE(${issuedAt}, q."issuedAt"),
+            "manualOverrides" = ${JSON.stringify(overrides)}::jsonb,
+            "notes" = COALESCE(${data.notes}, "notes"),
+            "quoteNumber" = COALESCE(NULLIF(${nextNumber}, ''), "quoteNumber"),
+            "quoteName" = COALESCE(${data.quoteName}, "quoteName"),
+            "introText" = COALESCE(${data.introText}, "introText"),
+            "termsText" = COALESCE(${data.termsText}, "termsText"),
+            "closingText" = COALESCE(${data.closingText}, "closingText"),
+            "issuedAt" = COALESCE(${issuedAt}, "issuedAt"),
             "status" = CASE
-              WHEN ${status}::text IS NULL THEN q."status"
+              WHEN ${status}::text IS NULL THEN "status"
               ELSE CAST(${status} AS "QuoteStatus")
             END,
             "sentAt" = CASE
-              WHEN ${status}::text = 'SENT' AND q."sentAt" IS NULL THEN NOW()
-              ELSE q."sentAt"
+              WHEN ${status}::text = 'SENT' AND "sentAt" IS NULL THEN NOW()
+              ELSE "sentAt"
             END,
-            "version" = q."version" + 1,
+            "version" = "version" + 1,
             "updatedAt" = NOW()
-          FROM snap
-          WHERE q.id = snap.id
-            AND (${expectedVersion}::int IS NULL OR snap.version = ${expectedVersion}::int)
+          WHERE id = ${id}
             AND (
-              ${expectedUpdatedAt}::timestamptz IS NULL
-              OR snap."updatedAt" = ${expectedUpdatedAt}::timestamptz
+              ${expectedVersion}::int IS NULL
+              OR "version" = ${expectedVersion}::int
             )
-          RETURNING q.id, q."quoteNumber", q.status::text AS status, q.version, q."updatedAt",
-            q."subtotal", q."gstAmount", q."grandTotal"
+          RETURNING id, "quoteNumber", status::text AS status, version, "updatedAt",
+            "subtotal", "gstAmount", "grandTotal"
         ),
         del AS (
           DELETE FROM "QuoteLineItem" li
           WHERE li."quoteId" IN (SELECT id FROM upd)
-            AND jsonb_array_length(${linesJson}::jsonb) > 0
-            AND NOT EXISTS (
-              SELECT 1
-              FROM jsonb_array_elements(${linesJson}::jsonb) AS e
-              WHERE (
-                NULLIF(btrim(e->>'id'), '') IS NOT NULL
-                AND NULLIF(btrim(e->>'id'), '') = li.id
+            AND (
+              jsonb_array_length(${linesJson}::jsonb) = 0
+              OR li.id NOT IN (
+                SELECT NULLIF(btrim(e->>'id'), '')
+                FROM jsonb_array_elements(${linesJson}::jsonb) AS e
+                WHERE NULLIF(btrim(e->>'id'), '') IS NOT NULL
               )
-              OR COALESCE((e->>'sortOrder')::int, -1) = li."sortOrder"
             )
           RETURNING id
         ),
@@ -826,17 +732,7 @@ export async function persistQuoteFullUpdate(
             "taxRate", "hsnCode", "customItem", "lineTotal", "sortOrder"
           )
           SELECT
-            COALESCE(
-              NULLIF(btrim(e->>'id'), ''),
-              (
-                SELECT li.id
-                FROM "QuoteLineItem" li
-                WHERE li."quoteId" = ${id}
-                  AND li."sortOrder" = COALESCE((e->>'sortOrder')::int, 0)
-                LIMIT 1
-              ),
-              replace(gen_random_uuid()::text, '-', '')
-            ),
+            COALESCE(NULLIF(e->>'id', ''), replace(gen_random_uuid()::text, '-', '')),
             (SELECT id FROM upd),
             NULLIF(e->>'productId', ''),
             COALESCE(e->>'description', ''),
@@ -881,103 +777,55 @@ export async function persistQuoteFullUpdate(
         SELECT id, "quoteNumber", status, version, "updatedAt", "subtotal", "gstAmount", "grandTotal" FROM upd
       `
     : await prisma.$queryRaw<QuotePatchRow[]>`
-        WITH snap AS (
-          SELECT
-            id,
-            version,
-            "updatedAt",
-            "gstAmount",
-            "cgstAmount",
-            "sgstAmount",
-            "igstAmount"
-          FROM "Quote"
-          WHERE id = ${id}
-        ),
-        upd AS (
-          UPDATE "Quote" q
+        WITH upd AS (
+          UPDATE "Quote"
           SET
-            "buyerName" = COALESCE(${data.buyerName}, q."buyerName"),
-            "buyerCompany" = COALESCE(${data.buyerCompany}, q."buyerCompany"),
-            "buyerEmail" = COALESCE(${data.buyerEmail}, q."buyerEmail"),
-            "buyerPhone" = COALESCE(${data.buyerPhone}, q."buyerPhone"),
-            "buyerState" = COALESCE(${data.buyerState}, q."buyerState"),
-            "buyerAddress" = COALESCE(${data.buyerAddress}, q."buyerAddress"),
-            "buyerGstin" = COALESCE(${data.buyerGstin?.trim().toUpperCase() ?? null}, q."buyerGstin"),
-            "withGst" = COALESCE(${data.withGst}, q."withGst"),
-            "showHsn" = COALESCE(${data.showHsn}, q."showHsn"),
-            "showUnit" = COALESCE(${data.showUnit}, q."showUnit"),
-            "gstMode" = COALESCE(${data.gstMode}, q."gstMode"),
+            "buyerName" = COALESCE(${data.buyerName}, "buyerName"),
+            "buyerCompany" = COALESCE(${data.buyerCompany}, "buyerCompany"),
+            "buyerEmail" = COALESCE(${data.buyerEmail}, "buyerEmail"),
+            "buyerPhone" = COALESCE(${data.buyerPhone}, "buyerPhone"),
+            "buyerState" = COALESCE(${data.buyerState}, "buyerState"),
+            "buyerAddress" = COALESCE(${data.buyerAddress}, "buyerAddress"),
+            "buyerGstin" = COALESCE(${data.buyerGstin?.trim().toUpperCase() ?? null}, "buyerGstin"),
+            "withGst" = COALESCE(${data.withGst}, "withGst"),
+            "showHsn" = COALESCE(${data.showHsn}, "showHsn"),
+            "gstMode" = COALESCE(${data.gstMode}, "gstMode"),
             "subtotal" = ${calc.subtotal},
             "gstAmount" = ${calc.gstAmount},
-            "cgstAmount" = CASE
-              WHEN ${scaleGstFromSnap} AND snap."gstAmount"::numeric > 0 THEN
-                ROUND(
-                  (snap."cgstAmount"::numeric / snap."gstAmount"::numeric) * ${calc.gstAmount}::numeric,
-                  2
-                )
-              ELSE ${calc.cgstAmount}::numeric
-            END,
-            "sgstAmount" = CASE
-              WHEN ${scaleGstFromSnap} AND snap."gstAmount"::numeric > 0 THEN
-                ROUND(
-                  (snap."sgstAmount"::numeric / snap."gstAmount"::numeric) * ${calc.gstAmount}::numeric,
-                  2
-                )
-              ELSE ${calc.sgstAmount}::numeric
-            END,
-            "igstAmount" = CASE
-              WHEN ${scaleGstFromSnap} AND snap."gstAmount"::numeric > 0 THEN
-                ROUND(
-                  (snap."igstAmount"::numeric / snap."gstAmount"::numeric) * ${calc.gstAmount}::numeric,
-                  2
-                )
-              ELSE ${calc.igstAmount}::numeric
-            END,
-            "otherTaxAmount" = CASE
-              WHEN ${scaleGstFromSnap} THEN COALESCE(${data.otherTaxAmount}, q."otherTaxAmount")
-              ELSE ${calc.otherTaxAmount}::numeric
-            END,
-            "otherTaxLabel" = COALESCE(${data.otherTaxLabel}, q."otherTaxLabel"),
-            "deliveryCharge" = CASE
-              WHEN ${scaleGstFromSnap} THEN COALESCE(${data.deliveryCharge}, q."deliveryCharge")
-              ELSE ${calc.deliveryCharge}::numeric
-            END,
-            "discountAmount" = CASE
-              WHEN ${scaleGstFromSnap} THEN COALESCE(${data.discountAmount}, q."discountAmount")
-              ELSE ${calc.discountAmount}::numeric
-            END,
-            "discountPercent" = COALESCE(${data.discountPercent}, q."discountPercent"),
+            "cgstAmount" = ${calc.cgstAmount},
+            "sgstAmount" = ${calc.sgstAmount},
+            "igstAmount" = ${calc.igstAmount},
+            "otherTaxAmount" = ${calc.otherTaxAmount},
+            "otherTaxLabel" = COALESCE(${data.otherTaxLabel}, "otherTaxLabel"),
+            "deliveryCharge" = ${calc.deliveryCharge},
+            "discountAmount" = ${calc.discountAmount},
+            "discountPercent" = COALESCE(${data.discountPercent}, "discountPercent"),
             "grandTotal" = ${calc.grandTotal},
-            "manualOverrides" = CASE
-              WHEN ${scaleGstFromSnap} THEN q."manualOverrides"
-              ELSE COALESCE(${JSON.stringify(overrides)}::jsonb, q."manualOverrides")
-            END,
-            "notes" = COALESCE(${data.notes}, q."notes"),
-            "quoteNumber" = COALESCE(NULLIF(${nextNumber}, ''), q."quoteNumber"),
-            "quoteName" = COALESCE(${data.quoteName}, q."quoteName"),
-            "introText" = COALESCE(${data.introText}, q."introText"),
-            "termsText" = COALESCE(${data.termsText}, q."termsText"),
-            "closingText" = COALESCE(${data.closingText}, q."closingText"),
-            "issuedAt" = COALESCE(${issuedAt}, q."issuedAt"),
+            "manualOverrides" = ${JSON.stringify(overrides)}::jsonb,
+            "notes" = COALESCE(${data.notes}, "notes"),
+            "quoteNumber" = COALESCE(NULLIF(${nextNumber}, ''), "quoteNumber"),
+            "quoteName" = COALESCE(${data.quoteName}, "quoteName"),
+            "introText" = COALESCE(${data.introText}, "introText"),
+            "termsText" = COALESCE(${data.termsText}, "termsText"),
+            "closingText" = COALESCE(${data.closingText}, "closingText"),
+            "issuedAt" = COALESCE(${issuedAt}, "issuedAt"),
             "status" = CASE
-              WHEN ${status}::text IS NULL THEN q."status"
+              WHEN ${status}::text IS NULL THEN "status"
               ELSE CAST(${status} AS "QuoteStatus")
             END,
             "sentAt" = CASE
-              WHEN ${status}::text = 'SENT' AND q."sentAt" IS NULL THEN NOW()
-              ELSE q."sentAt"
+              WHEN ${status}::text = 'SENT' AND "sentAt" IS NULL THEN NOW()
+              ELSE "sentAt"
             END,
-            "version" = q."version" + 1,
+            "version" = "version" + 1,
             "updatedAt" = NOW()
-          FROM snap
-          WHERE q.id = snap.id
-            AND (${expectedVersion}::int IS NULL OR snap.version = ${expectedVersion}::int)
+          WHERE id = ${id}
             AND (
-              ${expectedUpdatedAt}::timestamptz IS NULL
-              OR snap."updatedAt" = ${expectedUpdatedAt}::timestamptz
+              ${expectedVersion}::int IS NULL
+              OR "version" = ${expectedVersion}::int
             )
-          RETURNING q.id, q."quoteNumber", q.status::text AS status, q.version, q."updatedAt",
-            q."subtotal", q."gstAmount", q."grandTotal"
+          RETURNING id, "quoteNumber", status::text AS status, version, "updatedAt",
+            "subtotal", "gstAmount", "grandTotal"
         )
         SELECT id, "quoteNumber", status, version, "updatedAt", "subtotal", "gstAmount", "grandTotal" FROM upd
       `;

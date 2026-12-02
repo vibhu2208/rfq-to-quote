@@ -3,8 +3,6 @@ import { serverTimingHeader, type ServerTimingParts } from "@/lib/server-timing"
 export type QuotePatchTiming = {
   dbMs: number;
   totalMs: number;
-  /** Number of database round-trips (SQL statements) on the save path. */
-  rt: number;
   steps: Record<string, number>;
 };
 
@@ -12,7 +10,6 @@ export function createQuotePatchTimer() {
   const started = performance.now();
   let dbAccum = 0;
   let dbOpen: number | null = null;
-  let rt = 0;
   const steps: Record<string, number> = {};
 
   return {
@@ -28,9 +25,6 @@ export function createQuotePatchTimer() {
         dbOpen = null;
       }
     },
-    addRt(count = 1) {
-      rt += count;
-    },
     finish(): QuotePatchTiming {
       if (dbOpen != null) {
         dbAccum += performance.now() - dbOpen;
@@ -39,7 +33,6 @@ export function createQuotePatchTimer() {
       return {
         dbMs: Math.round(dbAccum),
         totalMs: Math.round(performance.now() - started),
-        rt,
         steps,
       };
     },
@@ -52,14 +45,13 @@ export function logQuotePatch(quoteId: string, timing: QuotePatchTiming) {
     .map(([k, ms]) => `${k}=${ms}`)
     .join(" ");
   console.info(
-    `[quote-patch] quote=${quoteId} db=${timing.dbMs}ms rt=${timing.rt} total=${timing.totalMs}ms${stepParts ? ` ${stepParts}` : ""}`
+    `[quote-patch] quote=${quoteId} db=${timing.dbMs}ms total=${timing.totalMs}ms${stepParts ? ` ${stepParts}` : ""}`
   );
 }
 
 export function quotePatchServerTiming(timing: QuotePatchTiming): ServerTimingParts {
   return {
     db: timing.dbMs,
-    rt: timing.rt,
     total: timing.totalMs,
   };
 }
