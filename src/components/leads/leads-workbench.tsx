@@ -498,6 +498,7 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
       desiredSearch: desired,
       lastWrittenSearch: urlSyncRef.current,
       pendingSearch: urlPendingRef.current,
+      externalNavigation: externalNavRef.current,
     });
 
     if (decision.type === "idle") {
@@ -527,7 +528,7 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
       const href = desired ? `${pathname}?${desired}` : pathname;
       router.push(href, { scroll: false });
     } else {
-      urlPendingRef.current = null;
+      urlPendingRef.current = desired;
       pushLeadsWorkbenchHistory(pathname, desired);
     }
   }, [
@@ -2565,14 +2566,52 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
       <CaptureRequirementDrawer
         open={captureOpen}
         onClose={() => setCaptureOpen(false)}
-        onCreated={async (id) => {
+        onCreated={async (lead) => {
           setActionToast({
             title: "Requirement created",
             tone: "success",
           });
           setPage(0);
-          await load();
-          setDrawerLeadId(id);
+          const base = listFiltersRef.current;
+          if (base) {
+            const listKey = leadsKeys.list({ ...base, skip: 0 });
+            queryClient.setQueryData<LeadsListResponse>(listKey, (old) => {
+              const stage = lead.leadStage || "NEW_LEAD";
+              if (!old) {
+                return {
+                  items: [lead],
+                  total: 1,
+                  stageCounts: { [stage]: 1 },
+                  intakeKindCounts: {
+                    REQUIREMENT: lead.intakeKind === "REQUIREMENT" ? 1 : 0,
+                    JUNK: lead.intakeKind === "JUNK" ? 1 : 0,
+                    SKIPPED: lead.intakeKind === "SKIPPED" ? 1 : 0,
+                  },
+                  filters: {
+                    datePreset: base.datePreset,
+                    dateFrom: base.dateFrom,
+                    dateTo: base.dateTo,
+                  },
+                };
+              }
+              const hadRow = old.items.some((r) => r.id === lead.id);
+              const items = [
+                lead,
+                ...old.items.filter((r) => r.id !== lead.id),
+              ].slice(0, base.take);
+              return {
+                ...old,
+                items,
+                total: hadRow ? old.total : old.total + 1,
+                stageCounts: {
+                  ...old.stageCounts,
+                  [stage]: (old.stageCounts[stage] ?? 0) + (hadRow ? 0 : 1),
+                },
+              };
+            });
+            void queryClient.invalidateQueries({ queryKey: leadsKeys.lists() });
+          }
+          setDrawerLeadId(lead.id);
         }}
       />
 

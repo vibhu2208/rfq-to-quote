@@ -284,6 +284,8 @@ export function decideLeadsUrlSync(input: {
   desiredSearch: string;
   lastWrittenSearch: string;
   pendingSearch: string | null;
+  /** True only for popstate / browser back-forward — not while our replace is still catching up. */
+  externalNavigation?: boolean;
 }): LeadsUrlSyncAction {
   const current = canonicalSearch(input.currentSearch);
   const desired = canonicalSearch(input.desiredSearch);
@@ -297,7 +299,12 @@ export function decideLeadsUrlSync(input: {
     return { type: "write" };
   }
 
-  if (pending == null && current !== lastWritten && desired === lastWritten) {
+  if (
+    input.externalNavigation &&
+    pending == null &&
+    current !== lastWritten &&
+    desired === lastWritten
+  ) {
     return { type: "apply-external" };
   }
 

@@ -173,6 +173,7 @@ export function QuoteRequirementSidebar({ context }: Props) {
       <div className="border-t border-light-green/20 px-3 py-2.5">
         <Link
           href={`/rfq/${context.rfqId}`}
+          prefetch={false}
           className="inline-flex h-8 w-full items-center justify-center gap-1.5 rounded-md border border-light-green/35 bg-white text-sm font-medium text-mid-green hover:bg-light-green/15"
         >
           <FileText className="h-3.5 w-3.5" strokeWidth={1.75} />
