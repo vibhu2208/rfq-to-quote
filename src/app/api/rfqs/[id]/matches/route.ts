@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { prisma } from "@/lib/prisma";
 import { requireSession } from "@/lib/api";
+import { loadRfqForWorkspaceMatch } from "@/lib/rfq-workspace-load";
 import {
   catalogWarmReady,
   consumeLastCatalogLoadMs,
@@ -34,21 +34,11 @@ export async function GET(req: NextRequest, { params }: Params) {
   const refresh = req.nextUrl.searchParams.get("refresh") === "1";
   if (refresh) invalidateWorkspaceMatchCache(id);
 
-  await ensureActiveCatalogWarm();
-
   const rfqStart = performance.now();
-  const rfq = await prisma.rfq.findUnique({
-    where: { id },
-    select: {
-      id: true,
-      updatedAt: true,
-      parsedCategory: true,
-      parsedSpecs: true,
-      subject: true,
-      rawText: true,
-      convertSuggestionSnapshot: true,
-    },
-  });
+  const [, rfq] = await Promise.all([
+    ensureActiveCatalogWarm(),
+    loadRfqForWorkspaceMatch(id),
+  ]);
   const rfqMs = performance.now() - rfqStart;
 
   if (!rfq) return NextResponse.json({ error: "Not found" }, { status: 404 });
@@ -62,30 +52,28 @@ export async function GET(req: NextRequest, { params }: Params) {
 
   const snapLines = buildSnapshotLinesFromHybridResult(rfq, hybrid);
   const snapWrite = persistRfqConvertSuggestionSnapshotIfNeeded(id, rfq, snapLines);
+  const payload = {
+    keywords,
+    parsedCategory: rfq.parsedCategory,
+    requirements,
+    itemMatches,
+    matches,
+    reranked,
+    aiEligible,
+  };
   const snapMs = await snapWrite;
   const totalMs = performance.now() - t0;
 
   console.info(
-    `[rfq-matches] rfq=${id} skipAi=${skipAi} rfq=${rfqMs.toFixed(0)}ms match=${matchMs.toFixed(0)}ms total=${totalMs.toFixed(0)}ms`
+    `[rfq-matches] rfq=${id} skipAi=${skipAi} rfq=${rfqMs.toFixed(0)}ms match=${matchMs.toFixed(0)}ms snap=${snapMs.toFixed(0)}ms total=${totalMs.toFixed(0)}ms`
   );
 
-  return withServerTiming(
-    {
-      keywords,
-      parsedCategory: rfq.parsedCategory,
-      requirements,
-      itemMatches,
-      matches,
-      reranked,
-      aiEligible,
-    },
-    {
-      rfq: rfqMs,
-      catalog: catalogMs,
-      match: matchMs,
-      snap: snapMs,
-      total: totalMs,
-      cached: catalogMs < 1 && matchMs < 15 ? 1 : 0,
-    }
-  );
+  return withServerTiming(payload, {
+    rfq: rfqMs,
+    catalog: catalogMs,
+    match: matchMs,
+    snap: snapMs,
+    total: totalMs,
+    cached: catalogMs < 1 && matchMs < 15 ? 1 : 0,
+  });
 }
