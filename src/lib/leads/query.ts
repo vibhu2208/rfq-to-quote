@@ -372,11 +372,45 @@ export type LeadsListResponse = {
   filters: LeadsListDateScopeFilters;
 };
 
+/** Stable list-cache key — always includes datePreset so a late “all” fetch cannot match a chip filter key. */
+export function serializeLeadsListFilters(filters: LeadsListFilters): string {
+  const preset =
+    typeof filters.presetQuery === "string"
+      ? filters.presetQuery
+      : filters.presetQuery
+        ? JSON.stringify(
+            Object.entries(filters.presetQuery).sort(([a], [b]) =>
+              a.localeCompare(b)
+            )
+          )
+        : "";
+  return JSON.stringify({
+    take: filters.take ?? LEADS_PAGE_SIZE,
+    skip: filters.skip ?? 0,
+    intakeKind: filters.intakeKind || "all",
+    q: filters.q || "",
+    stage: filters.stage || "",
+    priority: filters.priority || "",
+    channel: filters.channel || "",
+    assignedToUserId: filters.assignedToUserId || "",
+    category: filters.category || "",
+    datePreset: filters.datePreset || "all",
+    dateFrom: filters.dateFrom || "",
+    dateTo: filters.dateTo || "",
+    slaStatus: filters.slaStatus || "",
+    openRfq: Boolean(filters.openRfq),
+    sort: filters.sort || "created",
+    dir: filters.dir || "desc",
+    includeCounts: filters.includeCounts ?? true,
+    presetQuery: preset,
+  });
+}
+
 export const leadsKeys = {
   all: ["leads"] as const,
   lists: () => [...leadsKeys.all, "list"] as const,
   list: (filters: LeadsListFilters) =>
-    [...leadsKeys.lists(), filters] as const,
+    [...leadsKeys.lists(), serializeLeadsListFilters(filters)] as const,
   details: () => [...leadsKeys.all, "detail"] as const,
   detail: (id: string, view: "drawer" | "full" = "drawer") =>
     [...leadsKeys.details(), id, view] as const,

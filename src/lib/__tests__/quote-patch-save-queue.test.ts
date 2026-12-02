@@ -114,4 +114,61 @@ describe("QuotePatchSaveQueue", () => {
     ).toBe("10 days");
     expect(diffQuoteSavePayload(acknowledged, target)).toBeNull();
   });
+
+  it("keeps the latest value when the first response is slow", async () => {
+    let serverUpdatedAt = "2026-01-01T00:00:00.000Z";
+    let acknowledged = { buyerName: "Buyer", termsText: "base" };
+    let sentBaseline: Record<string, unknown> | null = { ...acknowledged };
+    let firstDelayMs = 40;
+    let currentTerms = "a";
+
+    const queue = new QuotePatchSaveQueue({
+      quoteId: () => "quote_1",
+      buildPayload: () => ({
+        ...acknowledged,
+        termsText: currentTerms,
+      }),
+      getAcknowledgedBaseline: () => acknowledged,
+      setAcknowledgedBaseline: (value) => {
+        acknowledged = value;
+      },
+      getSentBaseline: () => sentBaseline,
+      setSentBaseline: (value) => {
+        sentBaseline = value;
+      },
+      getUpdatedAt: () => serverUpdatedAt,
+      setUpdatedAt: (value) => {
+        serverUpdatedAt = value;
+      },
+      getLastReceivedUpdatedAt: () => serverUpdatedAt,
+      setLastReceivedUpdatedAt: (value) => {
+        serverUpdatedAt = value;
+      },
+      refetchUpdatedAt: async () => serverUpdatedAt,
+      patch: async (body) => {
+        const delay = firstDelayMs;
+        firstDelayMs = 0;
+        await new Promise((r) => setTimeout(r, delay));
+        if (typeof body.termsText === "string") {
+          acknowledged = { ...acknowledged, termsText: body.termsText };
+        }
+        serverUpdatedAt = new Date(Date.parse(serverUpdatedAt) + 1000).toISOString();
+        return { ok: true, updatedAt: serverUpdatedAt, saved: acknowledged };
+      },
+    });
+
+    currentTerms = "a";
+    const waits: Promise<boolean>[] = [queue.enqueue()];
+    await new Promise((r) => setTimeout(r, 5));
+    currentTerms = "ab";
+    waits.push(queue.enqueue());
+    currentTerms = "abc";
+    waits.push(queue.enqueue());
+    const results = await Promise.all(waits);
+    expect(results.every(Boolean)).toBe(true);
+    expect(acknowledged.termsText).toBe("abc");
+    expect(
+      diffQuoteSavePayload(acknowledged, { ...acknowledged, termsText: currentTerms })
+    ).toBeNull();
+  });
 });

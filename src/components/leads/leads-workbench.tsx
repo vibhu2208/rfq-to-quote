@@ -95,10 +95,13 @@ import type { LeadIntakeFilter } from "@/lib/leads/filters";
 import {
   LEADS_PAGE_SIZE,
   clampLeadsPageIndex,
+  buildLeadsWorkbenchSearchParams,
   kickLeadsWorkbenchListFetches,
   leadsAddressBarSearch,
   leadsWorkbenchInitialUrlState,
   listFiltersFromWorkbenchState,
+  replaceLeadsWorkbenchHistory,
+  serializeLeadsListFilters,
   writeLeadsWorkbenchUserUrl,
   fetchLeadListCounts,
   fetchLeadSavedViews,
@@ -221,6 +224,7 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
   }
   const initialUrl = initialUrlRef.current;
   const prevDrawerLeadIdRef = useRef(initialUrl.leadId);
+  const drawerOpenedViaHistoryPushRef = useRef(false);
   const [page, setPage] = useState(initialUrl.page);
   const tableViewActive = !pathname.startsWith("/leads/pipeline");
   const [intakeKind, setIntakeKind] = useState<LeadIntakeFilter>(
@@ -457,16 +461,22 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
       workbenchUrlSnapshot({ leadId, page: 0 }),
       presetQuery
     );
+    drawerOpenedViaHistoryPushRef.current = true;
     prevDrawerLeadIdRef.current = leadId;
     setDrawerLeadId(leadId);
   }
 
   function closeLeadDrawer() {
-    writeLeadsWorkbenchUserUrl(
-      pathname,
-      workbenchUrlSnapshot({ leadId: null }),
+    if (drawerOpenedViaHistoryPushRef.current) {
+      drawerOpenedViaHistoryPushRef.current = false;
+      window.history.back();
+      return;
+    }
+    const desired = buildLeadsWorkbenchSearchParams(
+      { ...workbenchUrlSnapshot({ leadId: null }), q: debouncedQ },
       presetQuery
-    );
+    ).toString();
+    replaceLeadsWorkbenchHistory(pathname, desired);
     prevDrawerLeadIdRef.current = null;
     setDrawerLeadId(null);
   }
@@ -563,11 +573,16 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
     [listFilters]
   );
 
+  const listFilterKey = serializeLeadsListFilters(listFilters);
   const { data: countsData, isFetching: countsFetching } = useQuery({
     queryKey: [...leadsKeys.list(listFilters), "stage-counts"],
     queryFn: ({ signal }) => fetchLeadListCounts(countsFilterKey, signal),
     placeholderData: (previousData, previousQuery) => {
-      const prevFilters = previousQuery?.queryKey?.[2] as
+      const prevKey = previousQuery?.queryKey?.[2];
+      if (typeof prevKey !== "string" || prevKey !== listFilterKey) {
+        return undefined;
+      }
+      const prevFilters = previousQuery?.meta?.filters as
         | LeadsListFilters
         | undefined;
       if (!shouldKeepLeadsListPlaceholder(prevFilters, listFilters)) {
@@ -575,6 +590,7 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
       }
       return previousData;
     },
+    meta: { filters: listFilters },
     staleTime: 30_000,
   });
 
@@ -589,9 +605,14 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
   const [dataDateScope, setDataDateScope] = useState(selectedDateScope);
   useEffect(() => {
     if (scopeDataPending || !listData) return;
+    const key = serializeLeadsListFilters(listFilters);
+    const cachedKey = queryClient
+      .getQueryCache()
+      .find({ queryKey: leadsKeys.list(listFilters) })?.queryKey?.[2];
+    if (typeof cachedKey === "string" && cachedKey !== key) return;
     if (!leadsListDateScopeMatchesFilters(listData.filters, listFilters)) return;
     setDataDateScope(leadsDateScopeKeyFromFilters(listData.filters));
-  }, [scopeDataPending, listData, listFilters]);
+  }, [scopeDataPending, listData, listFilters, queryClient]);
 
   const listMatchesSelectedDateScope = Boolean(
     listData && leadsListDateScopeMatchesFilters(listData.filters, listFilters)

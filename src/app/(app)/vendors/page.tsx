@@ -1171,7 +1171,7 @@ export default function VendorsPage() {
               </button>
               <button
                 type="submit"
-                disabled={saving || !formValid}
+                disabled={saving || !form.name.trim() || !formValid}
                 className="rounded-lg bg-mid-green px-4 py-2 text-sm font-medium text-background hover:bg-dark-secondary disabled:opacity-60"
               >
                 {saving ? "Saving…" : "Save vendor"}

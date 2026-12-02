@@ -3,6 +3,7 @@ import {
   kickLeadsWorkbenchListFetches,
   leadsKeys,
   listFiltersFromWorkbenchState,
+  serializeLeadsListFilters,
 } from "@/lib/leads/query";
 
 describe("kickLeadsWorkbenchListFetches", () => {
@@ -72,5 +73,7 @@ describe("kickLeadsWorkbenchListFetches", () => {
       dir: "desc",
     });
     expect(leadsKeys.list(all)).not.toEqual(leadsKeys.list(today));
+    expect(serializeLeadsListFilters(all)).toContain('"datePreset":"all"');
+    expect(serializeLeadsListFilters(today)).toContain('"datePreset":"today"');
   });
 });

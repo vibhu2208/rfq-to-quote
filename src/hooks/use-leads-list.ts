@@ -4,6 +4,7 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import {
   fetchLeadsList,
   leadsKeys,
+  serializeLeadsListFilters,
   type LeadsListFilters,
 } from "@/lib/leads/query";
 
@@ -30,11 +31,16 @@ export function shouldKeepLeadsListPlaceholder(
 }
 
 export function useLeadsList(filters: LeadsListFilters, enabled = true) {
+  const filterKey = serializeLeadsListFilters(filters);
   return useQuery({
     queryKey: leadsKeys.list(filters),
     queryFn: ({ signal }) => fetchLeadsList(filters, signal),
     placeholderData: (previousData, previousQuery) => {
-      const prevFilters = previousQuery?.queryKey?.[2] as
+      const prevKey = previousQuery?.queryKey?.[2];
+      if (typeof prevKey !== "string" || prevKey !== filterKey) {
+        return undefined;
+      }
+      const prevFilters = previousQuery?.meta?.filters as
         | LeadsListFilters
         | undefined;
       if (!shouldKeepLeadsListPlaceholder(prevFilters, filters)) {
@@ -42,6 +48,7 @@ export function useLeadsList(filters: LeadsListFilters, enabled = true) {
       }
       return keepPreviousData(previousData);
     },
+    meta: { filters },
     enabled,
   });
 }
