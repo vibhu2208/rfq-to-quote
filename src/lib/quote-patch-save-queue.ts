@@ -5,7 +5,7 @@ import {
   type QuotePatchAckContext,
 } from "@/lib/quote-save-patch";
 
-export const QUOTE_AUTOSAVE_DEBOUNCE_MS = 700;
+export const QUOTE_AUTOSAVE_DEBOUNCE_MS = 400;
 
 export type QuotePatchSaveResult =
   | { ok: true; updatedAt?: string; saved: Record<string, unknown> }
@@ -39,6 +39,8 @@ export class QuotePatchSaveQueue {
   private drainPromise: Promise<boolean> | null = null;
   private debounceTimer: ReturnType<typeof setTimeout> | null = null;
   private flushAfterInFlight = false;
+  /** Merges scalar keys; termsText always replaced with the latest composed terms. */
+  private pendingPatch: Record<string, unknown> | null = null;
   constructor(private readonly deps: QuotePatchSaveQueueDeps) {}
 
   get isInFlight(): boolean {
@@ -46,9 +48,11 @@ export class QuotePatchSaveQueue {
   }
 
   scheduleDebounced(ms = QUOTE_AUTOSAVE_DEBOUNCE_MS): void {
+    this.mergePendingPatch();
     if (this.inFlight) {
       this.flushAfterInFlight = true;
       this.cancelDebounce();
+      void this.enqueue();
       return;
     }
     if (this.debounceTimer != null) clearTimeout(this.debounceTimer);
@@ -85,10 +89,38 @@ export class QuotePatchSaveQueue {
     return this.drainPromise;
   }
 
+  private mergePendingPatch(): void {
+    const ack = this.deps.getAcknowledgedBaseline();
+    if (!ack) return;
+    const current = this.deps.buildPayload();
+    const patch = diffQuoteSavePayload(ack, current);
+    if (!patch || Object.keys(patch).length === 0) return;
+    if (!this.pendingPatch) {
+      this.pendingPatch = { ...patch };
+      return;
+    }
+    for (const key of Object.keys(patch)) {
+      if (key === "termsText") {
+        this.pendingPatch.termsText = patch.termsText;
+      } else {
+        this.pendingPatch[key] = patch[key];
+      }
+    }
+  }
+
+  private clearPendingIfAcked(acknowledged: Record<string, unknown>): void {
+    if (!this.pendingPatch) return;
+    const current = this.deps.buildPayload();
+    const stillDirty = diffQuoteSavePayload(acknowledged, current);
+    if (!stillDirty || Object.keys(stillDirty).length === 0) {
+      this.pendingPatch = null;
+    }
+  }
+
   private isDirty(): boolean {
     const ack = this.deps.getAcknowledgedBaseline();
     if (!ack) return false;
-  const current = this.deps.buildPayload();
+    const current = this.deps.buildPayload();
     const patch = diffQuoteSavePayload(ack, current);
     return patch != null && Object.keys(patch).length > 0;
   }
@@ -106,8 +138,13 @@ export class QuotePatchSaveQueue {
         if (!quoteId || !acknowledged) break;
 
         const current = this.deps.buildPayload();
+        this.mergePendingPatch();
         const patch = diffQuoteSavePayload(acknowledged, current);
         if (!patch || Object.keys(patch).length === 0) {
+          if (this.flushAfterInFlight) {
+            this.flushAfterInFlight = false;
+            continue;
+          }
           this.flushAfterInFlight = false;
           break;
         }
@@ -186,6 +223,7 @@ export class QuotePatchSaveQueue {
         serverSaved
       );
       this.deps.setAcknowledgedBaseline(nextAck);
+      this.clearPendingIfAcked(nextAck);
       return true;
     }
 
