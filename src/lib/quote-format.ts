@@ -355,6 +355,28 @@ function contactPhoneDigits(value: string): string {
   return value.replace(/\D/g, "");
 }
 
+/** Dedupe `|`-joined footer contact segments (normalize digits; keep first occurrence). */
+export function dedupePipeSeparatedContactLine(line: string | null): string | null {
+  if (!line?.trim()) return null;
+  const segments = line
+    .split("|")
+    .map((part) => part.trim())
+    .filter(Boolean);
+  const seen = new Set<string>();
+  const unique: string[] = [];
+  for (const segment of segments) {
+    const digits = contactPhoneDigits(segment);
+    const key =
+      digits.length >= 6
+        ? digits
+        : segment.replace(/^(?:PH|Mobile)\s*:\s*/i, "").toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    unique.push(segment);
+  }
+  return unique.length > 0 ? unique.join(" | ") : null;
+}
+
 /** Strip duplicated contact labels so company.phone can be stored as `PH: …`. */
 function stripContactPhoneLabel(value: string): string {
   return value.replace(/^(?:PH|Mobile)\s*:\s*/i, "").trim();
@@ -517,7 +539,9 @@ export function quoteContactFooterLines(company: {
   ].filter(Boolean);
 
   return {
-    line1: primary.length > 0 ? primary.join(" | ") : null,
+    line1: dedupePipeSeparatedContactLine(
+      primary.length > 0 ? primary.join(" | ") : null
+    ),
     line2: digital.length > 0 ? digital.join(" | ") : null,
   };
 }

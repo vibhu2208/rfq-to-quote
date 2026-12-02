@@ -262,6 +262,19 @@ describe("quote footer lines", () => {
       line2: null,
     });
   });
+
+  it("dedupes repeated PH in the final joined footer string (production duplication shape)", () => {
+    expect(
+      quoteContactFooterLines({
+        address: "Agra | PH: 0562-4004458 | PH: 0562-4004458",
+        phone: "PH: 0562-4004458",
+        mobile: "+91 9837066344",
+      })
+    ).toEqual({
+      line1: "Address: Agra | PH: 0562-4004458 | Mobile: +91 9837066344",
+      line2: null,
+    });
+  });
 });
 
 describe("quoteSellerHeader", () => {

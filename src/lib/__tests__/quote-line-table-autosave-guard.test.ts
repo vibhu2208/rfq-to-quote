@@ -7,7 +7,7 @@ import {
   quoteLineTableBlocksAutosave,
 } from "@/lib/quote-autosave-payload";
 import { diffQuoteSavePayload, buildQuoteHydrationBaseline } from "@/lib/quote-save-patch";
-import { QuotePatchSaveQueue } from "@/lib/quote-patch-save-queue";
+import { executeQuotePatch } from "@/lib/quote-patch-save-queue";
 
 describe("quoteLineTableBlocksAutosave", () => {
   afterEach(() => {
@@ -92,20 +92,6 @@ describe("quote autosave with draft readiness gaps", () => {
     let current = { ...acknowledged };
     let patchCalls = 0;
 
-    const queue = new QuotePatchSaveQueue({
-      quoteId: () => "quote_1",
-      buildPayload: () => current,
-      getAcknowledgedBaseline: () => acknowledged,
-      setAcknowledgedBaseline: (value) => {
-        acknowledged = value;
-      },
-      patch: async (body) => {
-        patchCalls += 1;
-        acknowledged = { ...acknowledged, ...body };
-        return { ok: true, saved: { ...acknowledged, ...body } };
-      },
-    });
-
     current = {
       ...current,
       lineItems: [
@@ -128,8 +114,16 @@ describe("quote autosave with draft readiness gaps", () => {
       )
     ).toBe(false);
 
-    queue.scheduleDebounced(50);
-    await queue.flushNow();
+    const first = await executeQuotePatch({
+      acknowledged,
+      current,
+      patch: async (body) => {
+        patchCalls += 1;
+        acknowledged = { ...acknowledged, ...body };
+        return { ok: true, saved: { ...acknowledged, ...body } };
+      },
+    });
+    expect(first.ok).toBe(true);
     expect(patchCalls).toBeGreaterThanOrEqual(1);
     expect(
       (acknowledged.lineItems as { discountPercent: number }[])[0].discountPercent
@@ -146,7 +140,16 @@ describe("quote autosave with draft readiness gaps", () => {
       subtotal: 167,
       grandTotal: 167,
     };
-    await queue.flushNow();
+    const second = await executeQuotePatch({
+      acknowledged,
+      current,
+      patch: async (body) => {
+        patchCalls += 1;
+        acknowledged = { ...acknowledged, ...body };
+        return { ok: true, saved: { ...acknowledged, ...body } };
+      },
+    });
+    expect(second.ok).toBe(true);
     expect(patchCalls).toBeGreaterThanOrEqual(1);
     expect(diffQuoteSavePayload(acknowledged, current)).toBeNull();
   });
