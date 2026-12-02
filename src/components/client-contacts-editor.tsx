@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useState } from "react";
+import { FormEvent, KeyboardEvent, useState } from "react";
 import { Plus, Star, Trash2 } from "lucide-react";
 
 export type ClientContact = {
@@ -19,6 +19,41 @@ const emptyDraft = () => ({
   phone: "",
   isPrimary: false,
 });
+
+const CONTACT_FIELD_AUTOCOMPLETE = "off";
+
+function isDraftDirty(
+  draft: ReturnType<typeof emptyDraft>,
+  contacts: ClientContact[]
+): boolean {
+  return (
+    Boolean(
+      draft.name.trim() ||
+        draft.designation.trim() ||
+        draft.email.trim() ||
+        draft.phone.trim()
+    ) ||
+    (draft.isPrimary && contacts.length > 0)
+  );
+}
+
+function clearDraftOnEscape(
+  event: KeyboardEvent,
+  opts: {
+    draft: ReturnType<typeof emptyDraft>;
+    contacts: ClientContact[];
+    setDraft: (next: ReturnType<typeof emptyDraft>) => void;
+    setShowForm: (open: boolean) => void;
+    setError: (msg: string) => void;
+  }
+) {
+  if (event.key !== "Escape") return;
+  if (!isDraftDirty(opts.draft, opts.contacts)) return;
+  event.stopPropagation();
+  opts.setDraft(emptyDraft());
+  opts.setError("");
+  if (opts.contacts.length > 0) opts.setShowForm(false);
+}
 
 export function ClientContactsEditor({
   partyId,
@@ -176,15 +211,30 @@ export function ClientContactsEditor({
       </div>
 
       {showForm ? (
-        <form onSubmit={addContact} className="mt-3 space-y-2 rounded-lg border border-light-green/30 bg-white/40 p-3">
+        <form
+          onSubmit={addContact}
+          autoComplete="off"
+          className="mt-3 space-y-2 rounded-lg border border-light-green/30 bg-white/40 p-3"
+        >
           <div className="grid gap-2 sm:grid-cols-2">
             <label className="block text-sm">
               <span className="mb-1 block text-xs text-mid-green">Name</span>
               <input
                 value={draft.name}
                 onChange={(e) => setDraft((d) => ({ ...d, name: e.target.value }))}
+                onKeyDown={(e) =>
+                  clearDraftOnEscape(e, {
+                    draft,
+                    contacts,
+                    setDraft,
+                    setShowForm,
+                    setError,
+                  })
+                }
                 className="w-full rounded-lg border border-light-green/40 bg-white/60 px-3 py-1.5 text-sm outline-none focus:border-mid-green"
                 placeholder="Contact name"
+                autoComplete={CONTACT_FIELD_AUTOCOMPLETE}
+                data-form-type="other"
                 autoFocus
               />
             </label>
@@ -193,8 +243,18 @@ export function ClientContactsEditor({
               <input
                 value={draft.designation}
                 onChange={(e) => setDraft((d) => ({ ...d, designation: e.target.value }))}
+                onKeyDown={(e) =>
+                  clearDraftOnEscape(e, {
+                    draft,
+                    contacts,
+                    setDraft,
+                    setShowForm,
+                    setError,
+                  })
+                }
                 className="w-full rounded-lg border border-light-green/40 bg-white/60 px-3 py-1.5 text-sm outline-none focus:border-mid-green"
                 placeholder="Optional"
+                autoComplete={CONTACT_FIELD_AUTOCOMPLETE}
               />
             </label>
             <label className="block text-sm">
@@ -203,15 +263,38 @@ export function ClientContactsEditor({
                 type="email"
                 value={draft.email}
                 onChange={(e) => setDraft((d) => ({ ...d, email: e.target.value }))}
+                onKeyDown={(e) =>
+                  clearDraftOnEscape(e, {
+                    draft,
+                    contacts,
+                    setDraft,
+                    setShowForm,
+                    setError,
+                  })
+                }
                 className="w-full rounded-lg border border-light-green/40 bg-white/60 px-3 py-1.5 text-sm outline-none focus:border-mid-green"
+                autoComplete={CONTACT_FIELD_AUTOCOMPLETE}
+                data-form-type="other"
               />
             </label>
             <label className="block text-sm">
               <span className="mb-1 block text-xs text-mid-green">Phone</span>
               <input
+                type="tel"
                 value={draft.phone}
                 onChange={(e) => setDraft((d) => ({ ...d, phone: e.target.value }))}
+                onKeyDown={(e) =>
+                  clearDraftOnEscape(e, {
+                    draft,
+                    contacts,
+                    setDraft,
+                    setShowForm,
+                    setError,
+                  })
+                }
                 className="w-full rounded-lg border border-light-green/40 bg-white/60 px-3 py-1.5 text-sm outline-none focus:border-mid-green"
+                autoComplete={CONTACT_FIELD_AUTOCOMPLETE}
+                inputMode="tel"
               />
             </label>
           </div>
