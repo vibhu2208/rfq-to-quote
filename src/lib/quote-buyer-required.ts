@@ -30,7 +30,11 @@ export function buyerRequiredMessage(gaps: string[]): string {
 }
 
 /** Throws BuyerRequiredError when company, address, or state is blank. */
-export function assertBuyerReadyForExport(buyer: BuyerRequiredFields): void {
+export function assertBuyerReadyForExport(
+  buyer: BuyerRequiredFields,
+  options?: { skipGate?: boolean }
+): void {
+  if (options?.skipGate) return;
   const gaps = buyerRequiredGaps(buyer);
   if (gaps.length > 0) throw new BuyerRequiredError(gaps);
 }

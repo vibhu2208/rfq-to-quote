@@ -28,7 +28,7 @@ export function QuotePdfPreviewModal({
     setLoading(true);
     setError("");
     setUrl(null);
-    fetchQuotePdfBlob(quoteId)
+    fetchQuotePdfBlob(quoteId, { preview: true })
       .then((blob) => {
         if (cancelled) return;
         const next = URL.createObjectURL(blob);

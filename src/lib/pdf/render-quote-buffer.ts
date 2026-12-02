@@ -17,6 +17,7 @@ import {
   QUOTE_FREIGHT_ROW_DESCRIPTION,
   freightTaxRateFromLines,
 } from "@/lib/quote-preview-display";
+import { filterPlaceholderQuoteLines } from "@/lib/quote-line-content";
 
 type QuoteForPdf = Quote & {
   lineItems: Array<
@@ -26,12 +27,20 @@ type QuoteForPdf = Quote & {
   >;
 };
 
+export type BuildQuotePdfOptions = {
+  /** List/modal preview — skip buyer send-readiness gate; download/print/send keep the gate. */
+  preview?: boolean;
+};
+
 /** Build the quote PDF buffer from a loaded Quote + line items. */
-export async function buildQuotePdfBuffer(quote: QuoteForPdf): Promise<{
+export async function buildQuotePdfBuffer(
+  quote: QuoteForPdf,
+  options?: BuildQuotePdfOptions
+): Promise<{
   buffer: Buffer;
   filename: string;
 }> {
-  assertBuyerReadyForExport(quote);
+  assertBuyerReadyForExport(quote, { skipGate: options?.preview });
 
   const company = getCompanyConfig();
   const withGst = quote.withGst;
@@ -83,7 +92,7 @@ export async function buildQuotePdfBuffer(quote: QuoteForPdf): Promise<{
       bankAccountType: company.bankAccountType,
     },
     lineItems: (() => {
-      const rows = quote.lineItems.map((li) => {
+      const rows = filterPlaceholderQuoteLines(quote.lineItems).map((li) => {
       const qty = decimalToNumber(li.qty);
       const listPrice = decimalToNumber(li.unitPrice);
       const discountPercent = decimalToNumber(li.discountPercent);

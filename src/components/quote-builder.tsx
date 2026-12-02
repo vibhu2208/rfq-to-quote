@@ -91,6 +91,7 @@ import {
   type ClientHit,
 } from "@/components/client-company-field";
 import { buyerRequiredGaps } from "@/lib/quote-buyer-required";
+import { filterPlaceholderQuoteLines } from "@/lib/quote-line-content";
 import {
   downloadQuotePdf,
   openPrintWindow,
@@ -500,7 +501,7 @@ function quoteSavePayload(
     subtotal: calc.subtotal,
     gstAmount: calc.gstAmount,
     grandTotal: calc.grandTotal,
-    lineItems: form.lineItems.map((l, i) => ({
+    lineItems: filterPlaceholderQuoteLines(form.lineItems).map((l, i) => ({
       productId: l.productId,
       description: l.description,
       aliasName: l.aliasName,
