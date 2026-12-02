@@ -11,28 +11,24 @@ import {
 import { decimalToNumber, nextQuoteNumber } from "@/lib/quotes";
 import { parseQuoteDate } from "@/lib/quote-format";
 import { persistQuoteLineVendorCosts } from "@/lib/quote-line-cost-persist";
+import { MAX_QUOTE_MONEY } from "@/lib/accounting/money";
 import {
-  MAX_QUOTE_MONEY,
-  MAX_QUOTE_UNIT_PRICE,
-} from "@/lib/accounting/money";
+  quoteLineCostPriceSchema,
+  quoteLineQtySchema,
+  quoteLineSellPriceSchema,
+} from "@/lib/quote-line-zod";
 
 const moneyAmount = z.coerce.number().nonnegative().max(MAX_QUOTE_MONEY);
-const unitPriceAmount = z.coerce
-  .number()
-  .nonnegative()
-  .max(MAX_QUOTE_UNIT_PRICE, {
-    message: `Sell/cost price must be at most ${MAX_QUOTE_UNIT_PRICE}`,
-  });
 
 const lineSchema = z.object({
   id: z.string().optional(),
   productId: z.string().nullable().optional(),
   description: z.string().default(""),
   aliasName: z.string().optional().default(""),
-  qty: z.coerce.number().nonnegative().max(1_000_000_000),
+  qty: quoteLineQtySchema,
   unit: z.string().default("nos"),
-  unitPrice: unitPriceAmount,
-  costPrice: unitPriceAmount.nullable().optional(),
+  unitPrice: quoteLineSellPriceSchema,
+  costPrice: quoteLineCostPriceSchema.nullable().optional(),
   costVendorName: z.string().optional().default(""),
   discountPercent: z.coerce.number().nonnegative().optional().default(0),
   warrantyQty: z.coerce.number().int().nonnegative().optional().default(0),

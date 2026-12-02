@@ -21,9 +21,9 @@ import {
 import { describeGstAuto } from "@/lib/tax";
 
 describe("quote amount limits", () => {
-  it("names the line whose extended amount cannot be saved", () => {
+  it("names the line whose sell price exceeds ten million", () => {
     const reason = quoteAmountBlockReason({
-      lines: [{ name: "Switch", qty: 2, unitPrice: 9_999_999_999_999 }],
+      lines: [{ name: "Switch", qty: 2, unitPrice: 10_000_001 }],
       grandTotal: 1,
     });
     expect(reason).toMatch(/Switch/);

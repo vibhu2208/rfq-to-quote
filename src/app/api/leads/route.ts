@@ -10,6 +10,7 @@ import {
   buildLeadWhere,
   parseLeadFiltersFromSearchParams,
 } from "@/lib/leads/filters";
+import { leadPhoneZodOptional } from "@/lib/lead-phone";
 import { createRfqWithMessage } from "@/lib/rfq";
 import {
   leadListOrderBy,
@@ -231,7 +232,7 @@ const createSchema = z.object({
   customerName: z.string().min(1),
   customerCompany: z.string().optional().default(""),
   customerEmail: z.string().optional().default(""),
-  customerPhone: z.string().optional().default(""),
+  customerPhone: leadPhoneZodOptional(),
   subject: z.string().optional().default(""),
   requirement: z.string().min(1),
   category: z.string().optional().default(""),
@@ -250,7 +251,12 @@ export async function POST(req: NextRequest) {
   const body = await req.json();
   const parsed = createSchema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
+    const flat = parsed.error.flatten();
+    const phoneMsg = flat.fieldErrors.customerPhone?.[0];
+    return NextResponse.json(
+      { error: phoneMsg ?? flat },
+      { status: 400 }
+    );
   }
 
   const d = parsed.data;

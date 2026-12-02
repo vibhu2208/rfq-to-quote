@@ -133,6 +133,7 @@ import {
 import { applyMarkupPercentToLines, lineMargin } from "@/lib/quote-markup";
 import {
   MAX_QUOTE_LINE_QTY,
+  MAX_QUOTE_SELL_PRICE,
   quoteAmountBlockReason,
 } from "@/lib/quote-amount-limits";
 import {
@@ -1439,15 +1440,49 @@ export function QuoteBuilder({
 
   function updateLine(idx: number, patch: Partial<LineItem>) {
     rememberLines();
+    const sellMaxLabel = MAX_QUOTE_SELL_PRICE.toLocaleString("en-IN", {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    });
+    if (patch.qty != null) {
+      const q = Number(patch.qty);
+      if (!Number.isFinite(q) || q < 1) {
+        toast("Quantity must be at least 1. The previous quantity was kept.", "error");
+      } else if (q > MAX_QUOTE_LINE_QTY) {
+        toast(
+          `Quantity exceeds the maximum of ${MAX_QUOTE_LINE_QTY.toLocaleString("en-IN")}. The previous quantity was kept.`,
+          "error"
+        );
+      }
+    }
+    if (patch.unitPrice != null) {
+      if (!Number.isFinite(patch.unitPrice)) {
+        // no-op; prior value kept below
+      } else if (patch.unitPrice < 0) {
+        toast("Price cannot be negative. The previous price was kept.", "error");
+      } else if (patch.unitPrice > MAX_QUOTE_SELL_PRICE) {
+        toast(
+          `Sell price cannot exceed ₹${sellMaxLabel}. The previous price was kept.`,
+          "error"
+        );
+      }
+    }
     setForm((f) => {
       const lineItems = f.lineItems.map((l, i) => {
         if (i !== idx) return l;
         const next = { ...l, ...patch };
+        if (patch.qty != null) {
+          const q = Number(patch.qty);
+          if (!Number.isFinite(q) || q < 1 || q > MAX_QUOTE_LINE_QTY) {
+            next.qty = l.qty;
+          }
+        }
         if (patch.unitPrice != null) {
           // Keep the previous price when the edit is negative or above the column max.
           if (
             !Number.isFinite(patch.unitPrice) ||
             patch.unitPrice < 0 ||
+            patch.unitPrice > MAX_QUOTE_SELL_PRICE ||
             patch.unitPrice > MAX_QUOTE_UNIT_PRICE
           ) {
             next.unitPrice = l.unitPrice;
@@ -3716,7 +3751,7 @@ export function QuoteBuilder({
                           <div data-line-field={`price-${idx}`}>
                           <CalcMoneyInput
                             value={line.unitPrice}
-                            max={MAX_QUOTE_UNIT_PRICE}
+                            max={MAX_QUOTE_SELL_PRICE}
                             onCommit={(unitPrice) => {
                               setNotice("");
                               updateLine(idx, { unitPrice });
@@ -4390,15 +4425,17 @@ function LineQtyInput({
           setText(String(value));
           return;
         }
+        if (next < 1) {
+          onReject("Quantity must be at least 1. The previous quantity was kept.");
+          setText(String(value));
+          return;
+        }
         if (next > MAX_QUOTE_LINE_QTY) {
           onReject(
             `Quantity exceeds the maximum of ${MAX_QUOTE_LINE_QTY.toLocaleString("en-IN")}. The previous quantity was kept.`
           );
           setText(String(value));
           return;
-        }
-        if (next === 0) {
-          onReject("Quantity is zero, so this line total becomes ₹0.");
         }
         onCommit(next);
       }}

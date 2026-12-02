@@ -17,13 +17,14 @@ import {
 } from "@/components/client-company-field";
 import { apiFetch, parseApiJson, userFacingFetchError } from "@/lib/fetch-error";
 import { stabilizeIntakeFile } from "@/lib/intake-file";
+import { leadPhoneFieldError } from "@/lib/lead-phone";
 
 type IntakeMode = "text" | "document";
 
 type Props = {
   open: boolean;
   onClose: () => void;
-  onCreated?: (leadId: string) => void;
+  onCreated?: (leadId: string) => void | Promise<void>;
 };
 
 const ACCEPT =
@@ -79,6 +80,7 @@ export function CaptureRequirementDrawer({ open, onClose, onCreated }: Props) {
   const [contactName, setContactName] = useState("");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
+  const [phoneError, setPhoneError] = useState("");
   const [partyId, setPartyId] = useState("");
   const [copied, setCopied] = useState(false);
   const [publicUrl, setPublicUrl] = useState("/request");
@@ -156,6 +158,14 @@ export function CaptureRequirementDrawer({ open, onClose, onCreated }: Props) {
     e.preventDefault();
     setLoading(true);
     setError("");
+    setPhoneError("");
+    const trimmedPhone = phone.trim();
+    const nextPhoneError = leadPhoneFieldError(trimmedPhone);
+    if (nextPhoneError) {
+      setPhoneError(nextPhoneError);
+      setLoading(false);
+      return;
+    }
 
     const formEl = e.currentTarget;
     const form = new FormData(formEl);
@@ -195,7 +205,7 @@ export function CaptureRequirementDrawer({ open, onClose, onCreated }: Props) {
           return;
         }
 
-        onCreated?.(data.id);
+        if (onCreated) await onCreated(data.id);
         onClose();
         return;
       }
@@ -215,7 +225,7 @@ export function CaptureRequirementDrawer({ open, onClose, onCreated }: Props) {
           customerName: contactName.trim() || company.trim() || "Unknown",
           customerCompany: company.trim(),
           customerEmail: email.trim(),
-          customerPhone: phone.trim(),
+          customerPhone: trimmedPhone,
           subject: subject || `Lead: ${productNeeded.slice(0, 80)}`,
           requirement,
           channel: "MANUAL",
@@ -245,7 +255,7 @@ export function CaptureRequirementDrawer({ open, onClose, onCreated }: Props) {
         return;
       }
 
-      onCreated?.(data.id);
+      if (onCreated) await onCreated(data.id);
       onClose();
     } catch (err) {
       setError(userFacingFetchError(err, "Could not capture requirement"));
@@ -415,9 +425,21 @@ export function CaptureRequirementDrawer({ open, onClose, onCreated }: Props) {
                 <input
                   name="phone"
                   value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
-                  className="mt-1 h-9 w-full rounded-lg bg-dark-secondary/[0.05] px-3 text-sm text-dark-primary outline-none focus:ring-1 focus:ring-mid-green/30"
+                  onChange={(e) => {
+                    setPhone(e.target.value);
+                    if (phoneError) setPhoneError("");
+                  }}
+                  onBlur={() => setPhoneError(leadPhoneFieldError(phone.trim()) || "")}
+                  aria-invalid={phoneError ? true : undefined}
+                  className={
+                    phoneError
+                      ? "mt-1 h-9 w-full rounded-lg border border-red-400/60 bg-dark-secondary/[0.05] px-3 text-sm text-dark-primary outline-none focus:ring-1 focus:ring-red-400/40"
+                      : "mt-1 h-9 w-full rounded-lg bg-dark-secondary/[0.05] px-3 text-sm text-dark-primary outline-none focus:ring-1 focus:ring-mid-green/30"
+                  }
                 />
+                {phoneError ? (
+                  <span className="mt-1 block text-[11px] text-red-600">{phoneError}</span>
+                ) : null}
               </label>
             </div>
 

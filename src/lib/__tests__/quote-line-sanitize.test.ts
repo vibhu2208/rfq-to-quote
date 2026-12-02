@@ -24,6 +24,24 @@ describe("sanitizeQuoteLinesForCreate", () => {
     expect(line.lineTotal).toBe(1666.67);
   });
 
+  it("rejects zero quantity", () => {
+    expect(() =>
+      sanitizeQuoteLinesForCreate([
+        {
+          productId: null,
+          description: "",
+          aliasName: "Zero",
+          qty: 0,
+          unit: "nos",
+          unitPrice: 100,
+          taxRate: 18,
+          lineTotal: 0,
+          sortOrder: 0,
+        },
+      ])
+    ).toThrow(/at least 1/i);
+  });
+
   it("rejects amounts that do not fit quote columns", () => {
     expect(() =>
       sanitizeQuoteLinesForCreate([
