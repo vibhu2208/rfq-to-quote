@@ -132,6 +132,138 @@ describe.runIf(hasDatabase)("PATCH /api/quotes/[id] with line items", () => {
     expect(updated.id).toBe(lineId);
   });
 
+  it("keeps tab A payment when tab B PATCHes validity with stale payment (no commercialFieldBases)", async () => {
+    const net30Base = composeCommercialTerms({
+      paymentTerms: "Net 30",
+      validity: "",
+      delivery: "",
+      extra: [],
+    });
+    await patchQuote({ termsText: net30Base, fieldBases: { termsText: termsBaseline } });
+    termsBaseline = net30Base;
+
+    const tabAPayment = composeCommercialTerms({
+      paymentTerms: "Net 271",
+      validity: "",
+      delivery: "",
+      extra: [],
+    });
+    const tabA = await patchQuote({
+      termsText: tabAPayment,
+      fieldBases: { termsText: net30Base },
+      commercialFieldBases: { paymentTerms: "Net 30" },
+    });
+    expect(tabA.status).toBe(200);
+
+    const staleValidityOnly = composeCommercialTerms({
+      paymentTerms: "Net 30",
+      validity: "271 days",
+      delivery: "",
+      extra: [],
+    });
+    const tabB = await patchQuote({
+      termsText: staleValidityOnly,
+      fieldBases: { termsText: net30Base },
+    });
+    expect(tabB.status).toBe(200);
+    const merged = parseCommercialTerms(tabB.json.termsText as string);
+    expect(merged.paymentTerms).toBe("Net 271");
+    expect(merged.validity).toBe("271 days");
+    termsBaseline = tabB.json.termsText as string;
+  });
+
+  it("keeps tab A validity when tab B PATCHes payment with stale validity", async () => {
+    const base = composeCommercialTerms({
+      paymentTerms: "Net 30",
+      validity: "14 days",
+      delivery: "",
+      extra: [],
+    });
+    await patchQuote({ termsText: base, fieldBases: { termsText: termsBaseline } });
+    termsBaseline = base;
+
+    const tabAValidity = composeCommercialTerms({
+      paymentTerms: "Net 30",
+      validity: "271 days",
+      delivery: "",
+      extra: [],
+    });
+    const tabA = await patchQuote({
+      termsText: tabAValidity,
+      fieldBases: { termsText: base },
+      commercialFieldBases: { validity: "14 days" },
+    });
+    expect(tabA.status).toBe(200);
+
+    const stalePayment = composeCommercialTerms({
+      paymentTerms: "Net 271",
+      validity: "14 days",
+      delivery: "",
+      extra: [],
+    });
+    const tabB = await patchQuote({
+      termsText: stalePayment,
+      fieldBases: { termsText: base },
+    });
+    expect(tabB.status).toBe(200);
+    const merged = parseCommercialTerms(tabB.json.termsText as string);
+    expect(merged.validity).toBe("271 days");
+    expect(merged.paymentTerms).toBe("Net 271");
+    termsBaseline = tabB.json.termsText as string;
+  });
+
+  it("terms edit in one tab and line qty in the other do not clobber each other", async () => {
+    const base = composeCommercialTerms({
+      paymentTerms: "Against Delivery",
+      validity: "",
+      delivery: "",
+      extra: [],
+    });
+    await patchQuote({ termsText: base, fieldBases: { termsText: termsBaseline } });
+
+    const tabAPayment = composeCommercialTerms({
+      paymentTerms: "Net 99",
+      validity: "",
+      delivery: "",
+      extra: [],
+    });
+    const pay = await patchQuote({
+      termsText: tabAPayment,
+      fieldBases: { termsText: base },
+      commercialFieldBases: { paymentTerms: "Against Delivery" },
+    });
+    expect(pay.status).toBe(200);
+
+    const row = await prisma.quoteLineItem.findFirstOrThrow({ where: { quoteId } });
+    const qtyPatch = await patchQuote({
+      lineItems: [
+        {
+          productId: row.productId,
+          description: row.description,
+          aliasName: row.aliasName,
+          qty: 9,
+          unit: row.unit,
+          unitPrice: Number(row.unitPrice),
+          taxRate: Number(row.taxRate),
+          sortOrder: row.sortOrder,
+        },
+      ],
+      subtotal: 900,
+      gstAmount: 162,
+      grandTotal: 1062,
+    });
+    expect(qtyPatch.status).toBe(200);
+
+    const quote = await prisma.quote.findUniqueOrThrow({
+      where: { id: quoteId },
+      select: { termsText: true },
+    });
+    expect(parseCommercialTerms(quote.termsText).paymentTerms).toBe("Net 99");
+    const line = await prisma.quoteLineItem.findFirstOrThrow({ where: { quoteId } });
+    expect(Number(line.qty)).toBe(9);
+    expect(line.id).toBe(lineId);
+  });
+
   it("PATCHes another scalar after a line update", async () => {
     const third = await patchQuote({
       introText: "Updated intro",
