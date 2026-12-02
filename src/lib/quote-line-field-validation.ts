@@ -40,6 +40,40 @@ export function resolveQuoteLineQtyInput(
 }
 
 /** Draft while typing — allow an optional leading minus and one decimal point. */
+/** Resolve a per-line discount % on blur — invalid values are not committed. */
+export function resolveQuoteLineDiscountInput(
+  raw: string,
+  prior: number
+): FieldCommitResult {
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return { ok: true, value: 0 };
+  }
+  if (/[a-z]/i.test(trimmed)) {
+    return { ok: false, message: "Discount must be a number" };
+  }
+  const next = Number(trimmed);
+  if (!Number.isFinite(next)) {
+    return { ok: false, message: "Discount must be a number" };
+  }
+  if (next < 0) {
+    return { ok: false, message: "Discount cannot be negative" };
+  }
+  if (next > 100) {
+    return { ok: false, message: "Discount cannot exceed 100%" };
+  }
+  if (next === prior) return { ok: true, value: prior };
+  return { ok: true, value: next };
+}
+
+/** Draft while typing — digits and at most one decimal point. */
+export function sanitizeQuoteLineDiscountDraft(raw: string): string | null {
+  if (/[^\d.]/.test(raw)) return null;
+  const dots = (raw.match(/\./g) || []).length;
+  if (dots > 1) return null;
+  return raw;
+}
+
 export function sanitizeQuoteLineQtyDraft(raw: string): string | null {
   if (/[^\d.\-]/.test(raw)) return null;
   const cleaned = raw;

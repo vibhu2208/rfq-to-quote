@@ -104,7 +104,9 @@ import { QuoteCalculator } from "@/components/quote-calculator";
 import { CalcMoneyInput } from "@/components/calc-money-input";
 import {
   QUOTE_LINE_ZERO_PRICE_WARNING,
+  resolveQuoteLineDiscountInput,
   resolveQuoteLineQtyInput,
+  sanitizeQuoteLineDiscountDraft,
   sanitizeQuoteLineQtyDraft,
 } from "@/lib/quote-line-field-validation";
 import { useToast } from "@/components/app-toast";
@@ -496,6 +498,46 @@ function quoteFormStateForSave(
   };
 }
 
+function lineItemsWithFocusedInput(
+  lineItems: QuoteFormState["lineItems"]
+): QuoteFormState["lineItems"] {
+  const root = document.getElementById("quote-line-table");
+  const active = document.activeElement;
+  if (!root || !(active instanceof HTMLElement) || !root.contains(active)) {
+    return lineItems;
+  }
+  const fieldId = active.getAttribute("data-line-field");
+  if (!fieldId) return lineItems;
+  const dash = fieldId.lastIndexOf("-");
+  if (dash < 0) return lineItems;
+  const field = fieldId.slice(0, dash);
+  const lineIdx = Number(fieldId.slice(dash + 1));
+  if (!Number.isFinite(lineIdx)) return lineItems;
+
+  return lineItems.map((line, idx) => {
+    if (idx !== lineIdx) return line;
+    const next = { ...line };
+    if (!(active instanceof HTMLInputElement)) return next;
+    if (field === "qty") {
+      const result = resolveQuoteLineQtyInput(active.value, line.qty);
+      if (result.ok) next.qty = result.value;
+    } else if (field === "disc") {
+      const result = resolveQuoteLineDiscountInput(
+        active.value,
+        line.discountPercent ?? 0
+      );
+      if (result.ok) next.discountPercent = result.value;
+    }
+    return next;
+  });
+}
+
+function quoteLineTableHasInvalidInputs(): boolean {
+  const root = document.getElementById("quote-line-table");
+  if (!root) return false;
+  return root.querySelector('[aria-invalid="true"]') != null;
+}
+
 function commercialTermsWithFocusedInput(
   base: CommercialTerms,
   rootId: string
@@ -522,9 +564,10 @@ function dirtySavePayload(
     commercial,
     "quote-commercial"
   );
+  const linesLive = lineItemsWithFocusedInput(form.lineItems);
   return buildQuoteHydrationBaseline(
     quoteSavePayload(
-      quoteFormStateForSave(form, commercialLive),
+      quoteFormStateForSave({ ...form, lineItems: linesLive }, commercialLive),
       calc
     ) as Record<string, unknown>
   );
@@ -1333,16 +1376,12 @@ export function QuoteBuilder({
   if (!patchQueueRef.current) {
     patchQueueRef.current = new QuotePatchSaveQueue({
       quoteId: () => formRef.current.id || undefined,
-      buildPayload: () => {
-        const commercial =
-          reconciledCommercialRef.current ?? commercialRef.current;
-        return buildQuoteHydrationBaseline(
-          quoteSavePayload(
-            quoteFormStateForSave(formRef.current, commercial),
-            calcRef.current
-          ) as Record<string, unknown>
-        );
-      },
+      buildPayload: () =>
+        dirtySavePayload(
+          formRef.current,
+          reconciledCommercialRef.current ?? commercialRef.current,
+          calcRef.current
+        ),
       getAcknowledgedBaseline: () => lastAcknowledgedPayloadRef.current,
       setAcknowledgedBaseline: (value) => {
         lastAcknowledgedPayloadRef.current = value;
@@ -1794,6 +1833,10 @@ export function QuoteBuilder({
     }
     saveGenerationRef.current += 1;
     if (conflictHoldRef.current) return;
+    if (quoteLineTableHasInvalidInputs()) {
+      patchQueueRef.current?.cancelDebounce();
+      return;
+    }
     if (savePayloadJson === lastSavedJsonRef.current) {
       patchQueueRef.current?.cancelDebounce();
       return;
@@ -1821,6 +1864,7 @@ export function QuoteBuilder({
       return json !== lastSavedJsonRef.current;
     };
     const sendKeepalivePatch = () => {
+      if (quoteLineTableHasInvalidInputs()) return;
       const id = formRef.current.id;
       const ack = lastAcknowledgedPayloadRef.current;
       if (!id || !ack) return;
@@ -1867,9 +1911,14 @@ export function QuoteBuilder({
     const onBeforeUnload = (e: BeforeUnloadEvent) => {
       const dirty = isDirty();
       if (!dirty && !savingRef.current && !patchInFlightRef.current) return;
-      if (dirty && formRef.current.id) sendKeepalivePatch();
-      e.preventDefault();
-      e.returnValue = "";
+      if (formRef.current.id && !quoteLineTableHasInvalidInputs()) {
+        sendKeepalivePatch();
+        return;
+      }
+      if (dirty || savingRef.current || patchInFlightRef.current) {
+        e.preventDefault();
+        e.returnValue = "";
+      }
     };
     document.addEventListener("visibilitychange", onVisibility);
     window.addEventListener("pagehide", onPageHide);
@@ -1928,14 +1977,18 @@ export function QuoteBuilder({
           next.costPrice = clampQuoteUnitPrice(patch.costPrice);
         }
         if (patch.discountPercent != null) {
-          next.discountPercent = clampDiscountPercent(patch.discountPercent);
+          const p = Number(patch.discountPercent);
+          if (!Number.isFinite(p) || p < 0 || p > 100) {
+            next.discountPercent = l.discountPercent;
+          } else {
+            next.discountPercent = p;
+          }
         }
         return next;
       });
       // Line Disc% and whole-quote discount are mutually exclusive.
       const touchedLineDiscount =
-        patch.discountPercent != null &&
-        clampDiscountPercent(patch.discountPercent) > 0;
+        patch.discountPercent != null && Number(patch.discountPercent) > 0;
       return {
         ...f,
         lineItems,
@@ -4246,32 +4299,14 @@ export function QuoteBuilder({
                           ) : null}
                         </td>
                         <td className="px-1.5 py-1.5 align-top">
-                          <input
-                            type="number"
-                            min={0}
-                            max={100}
-                            step="0.01"
-                            value={
-                              clampDiscountPercent(line.discountPercent ?? 0) > 0
-                                ? line.discountPercent ?? 0
-                                : ""
+                          <LineDiscountInput
+                            value={line.discountPercent ?? 0}
+                            onCommit={(discountPercent) =>
+                              updateLine(idx, { discountPercent })
                             }
-                            onChange={(e) => {
-                              const raw = e.target.value;
-                              if (raw.trim() === "") {
-                                updateLine(idx, { discountPercent: 0 });
-                                return;
-                              }
-                              const next = Number(raw);
-                              if (!Number.isFinite(next)) return;
-                              updateLine(idx, {
-                                discountPercent: clampDiscountPercent(next),
-                              });
-                            }}
                             className={numInput}
-                            title="Per-product discount % (editable)"
-                            aria-label={`Discount percent, line ${idx + 1}`}
-                            placeholder="0"
+                            ariaLabel={`Discount percent, line ${idx + 1}`}
+                            fieldId={`disc-${idx}`}
                           />
                         </td>
                         <td className="w-[6.5rem] px-1 py-1.5 align-top">
@@ -4795,6 +4830,77 @@ export function QuoteBuilder({
           }}
         />
       </div>
+    </div>
+  );
+}
+
+function LineDiscountInput({
+  value,
+  onCommit,
+  className,
+  ariaLabel,
+  fieldId,
+}: {
+  value: number;
+  onCommit: (discountPercent: number) => void;
+  className?: string;
+  ariaLabel: string;
+  fieldId: string;
+}) {
+  const [focused, setFocused] = useState(false);
+  const [text, setText] = useState(() =>
+    value > 0 ? String(value) : ""
+  );
+  const [syncedValue, setSyncedValue] = useState(value);
+  const [inlineError, setInlineError] = useState("");
+  if (!focused && value !== syncedValue) {
+    setSyncedValue(value);
+    setText(value > 0 ? String(value) : "");
+  }
+
+  return (
+    <div className="min-w-0">
+      <input
+        data-line-field={fieldId}
+        type="text"
+        inputMode="decimal"
+        aria-label={ariaLabel}
+        aria-invalid={inlineError ? true : undefined}
+        className={className}
+        value={focused ? text : value > 0 ? String(value) : ""}
+        placeholder="0"
+        title="Per-product discount % (editable)"
+        onFocus={() => {
+          setFocused(true);
+          setInlineError("");
+          setText(value > 0 ? String(value) : "");
+        }}
+        onChange={(e) => {
+          const raw = e.target.value;
+          if (/[a-z]/i.test(raw)) {
+            setInlineError("Discount must be a number");
+            return;
+          }
+          const nextDraft = sanitizeQuoteLineDiscountDraft(raw);
+          if (nextDraft === null) return;
+          setInlineError("");
+          setText(nextDraft);
+        }}
+        onBlur={() => {
+          setFocused(false);
+          const result = resolveQuoteLineDiscountInput(text, value);
+          if (!result.ok) {
+            setInlineError(result.message);
+            setText(value > 0 ? String(value) : "");
+            return;
+          }
+          setInlineError("");
+          if (result.value !== value) onCommit(result.value);
+        }}
+      />
+      {inlineError ? (
+        <p className="mt-0.5 text-[10px] leading-snug text-red-700">{inlineError}</p>
+      ) : null}
     </div>
   );
 }

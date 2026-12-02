@@ -343,6 +343,60 @@ export function reconcileCommercialTermsFromPatchAck(
   return changed ? next : null;
 }
 
+type QuoteLinePayload = {
+  sortOrder?: number;
+  id?: string;
+  discountPercent?: number;
+  qty?: number;
+  unitPrice?: number;
+};
+
+function lineSortKey(line: QuoteLinePayload, index: number): number {
+  return line.sortOrder ?? index;
+}
+
+/**
+ * Merge server line rows into editor state without dropping in-flight per-line edits.
+ * When local still matches what we sent, accept the server row (other tab / merge).
+ * When local diverged from sent, keep the editor value.
+ */
+export function reconcileLineItemsFromPatchAck(
+  localLines: QuoteLinePayload[],
+  sentLines: QuoteLinePayload[],
+  serverLines: QuoteLinePayload[]
+): QuoteLinePayload[] | null {
+  if (serverLines.length === 0) return null;
+  const sentByOrder = new Map<number, QuoteLinePayload>();
+  sentLines.forEach((line, i) => sentByOrder.set(lineSortKey(line, i), line));
+  let changed = false;
+  const next = localLines.map((local, i) => {
+    const key = lineSortKey(local, i);
+    const sent = sentByOrder.get(key);
+    const server =
+      serverLines.find((l, j) => lineSortKey(l, j) === key) ?? serverLines[i];
+    if (!sent || !server) return local;
+
+    const merged = { ...local };
+    const fields: Array<keyof Pick<QuoteLinePayload, "discountPercent" | "qty" | "unitPrice">> = [
+      "discountPercent",
+      "qty",
+      "unitPrice",
+    ];
+    for (const field of fields) {
+      const localVal = local[field];
+      const sentVal = sent[field];
+      const serverVal = server[field];
+      if (localVal === serverVal) continue;
+      if (localVal !== sentVal) continue;
+      if (sentVal === serverVal) continue;
+      // Server row regressed versus the in-flight PATCH — keep the editor value.
+      continue;
+    }
+    return merged;
+  });
+  return changed ? next : null;
+}
+
 /** Apply server-merged scalar fields from a PATCH ack (excluding termsText). */
 export function reconcileScalarsFromPatchAck(
   localPayload: Record<string, unknown>,
@@ -352,7 +406,7 @@ export function reconcileScalarsFromPatchAck(
   if (!serverSaved) return null;
   const patch: Record<string, unknown> = {};
   for (const key of Object.keys(sent)) {
-    if (key === "termsText") continue;
+    if (key === "termsText" || key === "lineItems") continue;
     if (!(key in serverSaved)) continue;
     const serverVal = serverSaved[key];
     const sentVal = sent[key];

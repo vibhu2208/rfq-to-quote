@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  resolveQuoteLineDiscountInput,
   resolveQuoteLineQtyInput,
+  sanitizeQuoteLineDiscountDraft,
   sanitizeQuoteLineQtyDraft,
 } from "@/lib/quote-line-field-validation";
 import { quoteLineQtySchema, quoteLineSellPriceSchema } from "@/lib/quote-line-zod";
@@ -19,6 +21,34 @@ describe("resolveQuoteLineQtyInput", () => {
 
   it("accepts a valid quantity", () => {
     expect(resolveQuoteLineQtyInput("5", 2)).toEqual({ ok: true, value: 5 });
+  });
+});
+
+describe("resolveQuoteLineDiscountInput", () => {
+  it("rejects negative and over-100 discounts", () => {
+    expect(resolveQuoteLineDiscountInput("-1", 0)).toEqual({
+      ok: false,
+      message: "Discount cannot be negative",
+    });
+    expect(resolveQuoteLineDiscountInput("150", 0)).toEqual({
+      ok: false,
+      message: "Discount cannot exceed 100%",
+    });
+  });
+
+  it("accepts a valid discount and empty as zero", () => {
+    expect(resolveQuoteLineDiscountInput("", 5)).toEqual({ ok: true, value: 0 });
+    expect(resolveQuoteLineDiscountInput("12.5", 0)).toEqual({
+      ok: true,
+      value: 12.5,
+    });
+  });
+});
+
+describe("sanitizeQuoteLineDiscountDraft", () => {
+  it("allows decimals while typing", () => {
+    expect(sanitizeQuoteLineDiscountDraft("12.")).toBe("12.");
+    expect(sanitizeQuoteLineDiscountDraft("12a")).toBeNull();
   });
 });
 

@@ -15,6 +15,8 @@ import {
   mergeQuotePatchAcknowledgement,
   mergeQuotePatchBaseline,
   reconcileCommercialTermsFromPatchAck,
+  reconcileLineItemsFromPatchAck,
+  reconcileScalarsFromPatchAck,
   resolveCommercialFieldBasesForTermsPatch,
   shouldIgnoreStaleQuoteSave,
 } from "@/lib/quote-save-patch";
@@ -269,6 +271,34 @@ describe("quote autosave partial patch", () => {
     expect(strayPaymentPatch).toEqual({
       termsText: termsPayload("Net 30", "291 days", "7 working days").termsText,
     });
+  });
+
+  it("does not overwrite an in-flight line discount when the server omits it", () => {
+    const localLines = [
+      { sortOrder: 0, qty: 1, unitPrice: 100, discountPercent: 10 },
+    ];
+    const sentLines = [{ sortOrder: 0, qty: 1, unitPrice: 100, discountPercent: 10 }];
+    const serverLines = [{ sortOrder: 0, qty: 1, unitPrice: 100, discountPercent: 0 }];
+    expect(
+      reconcileLineItemsFromPatchAck(localLines, sentLines, serverLines)
+    ).toBeNull();
+    const ack = mergeQuotePatchAcknowledgement(
+      { buyerName: "Buyer", lineItems: localLines },
+      { lineItems: sentLines },
+      { buyerName: "Buyer", lineItems: localLines },
+      { lineItems: serverLines }
+    );
+    const editor = { buyerName: "Buyer", lineItems: localLines };
+    expect(
+      (ack.lineItems as { discountPercent: number }[])[0].discountPercent
+    ).toBe(0);
+    expect(diffQuoteSavePayload(ack, editor)).toEqual({ lineItems: localLines });
+    const scalar = reconcileScalarsFromPatchAck(
+      editor,
+      { lineItems: sentLines },
+      { lineItems: serverLines }
+    );
+    expect(scalar).toBeNull();
   });
 
   it("remains dirty versus ack when server ack lacks a term field still in the editor", () => {
