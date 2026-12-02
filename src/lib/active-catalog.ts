@@ -38,7 +38,10 @@ type CatalogCacheStore = {
   cached: CachedCatalog | null;
   loadInFlight: Promise<CachedCatalog> | null;
   warmPromise: Promise<void> | null;
+  /** Postgres load ms during the most recent catalog refresh (reset after consume). */
   lastCatalogLoadMs: number;
+  /** Ms this request waited for catalog (incl. boot warm), not boot-only load attribution. */
+  lastRequestCatalogWaitMs: number;
 };
 
 const CATALOG_CACHE_KEY = "__quoteflowCatalogCache";
@@ -53,6 +56,7 @@ function catalogStore(): CatalogCacheStore {
       loadInFlight: null,
       warmPromise: null,
       lastCatalogLoadMs: 0,
+      lastRequestCatalogWaitMs: 0,
     };
   }
   return g[CATALOG_CACHE_KEY];
@@ -63,6 +67,14 @@ export function consumeLastCatalogLoadMs(): number {
   const store = catalogStore();
   const ms = store.lastCatalogLoadMs;
   store.lastCatalogLoadMs = 0;
+  return ms;
+}
+
+/** Ms the current request waited to obtain the in-memory catalog (0 when already warm). */
+export function consumeRequestCatalogWaitMs(): number {
+  const store = catalogStore();
+  const ms = store.lastRequestCatalogWaitMs;
+  store.lastRequestCatalogWaitMs = 0;
   return ms;
 }
 
@@ -112,6 +124,7 @@ async function refreshActiveCatalog(fingerprint: string): Promise<CachedCatalog>
 export async function loadActiveCatalogForMatch(): Promise<Product[]> {
   const store = catalogStore();
   if (store.cached) {
+    store.lastCatalogLoadMs = 0;
     return store.cached.products;
   }
 
@@ -150,6 +163,7 @@ function ensureActiveCatalogWarmBody(): Promise<void> {
   const warmStart = performance.now();
   store.warmPromise = loadActiveCatalogForMatch()
     .then((products) => {
+      store.lastCatalogLoadMs = 0;
       console.info(
         `[catalog-warm] complete products=${products.length} ms=${(performance.now() - warmStart).toFixed(0)}`
       );
@@ -176,17 +190,50 @@ export async function getCatalogProductsForWorkspaceMatch(): Promise<{
   products: Product[];
   matchContext: CatalogMatchContext | null;
 }> {
+  const store = catalogStore();
+  const waitStart = performance.now();
   const warm = peekActiveCatalogProducts();
   if (warm) {
+    store.lastCatalogLoadMs = 0;
+    store.lastRequestCatalogWaitMs = performance.now() - waitStart;
     return { products: warm, matchContext: getActiveCatalogMatchContext() };
   }
   await ensureActiveCatalogWarm();
   const afterWarm = peekActiveCatalogProducts();
   if (afterWarm) {
+    store.lastRequestCatalogWaitMs = performance.now() - waitStart;
     return { products: afterWarm, matchContext: getActiveCatalogMatchContext() };
   }
   const products = await loadActiveCatalogForMatch();
+  store.lastRequestCatalogWaitMs = performance.now() - waitStart;
   return { products, matchContext: getActiveCatalogMatchContext() };
+}
+
+/** Boot-only: exercise match retrieval so tokenizers / inverted index are hot before first convert. */
+export async function warmCatalogMatchRetrieval(): Promise<void> {
+  const products = peekActiveCatalogProducts();
+  const matchContext = getActiveCatalogMatchContext();
+  if (!products?.length || !matchContext) return;
+  const { retrieveCatalogMatchPhase } = await import("@/lib/hybrid-catalog-match");
+  const sample = products.slice(0, Math.min(products.length, 64));
+  retrieveCatalogMatchPhase(
+    sample,
+    {
+      parsedSpecs: {
+        items: [
+          {
+            lineNumber: 1,
+            description: sample[0]?.name?.slice(0, 80) || "patch cable",
+            quantity: 1,
+            unit: "nos",
+          },
+        ],
+      },
+      subject: "warm",
+      rawText: "",
+    },
+    matchContext
+  );
 }
 
 /** Non-blocking warm for cold Render instances / after deploy. */

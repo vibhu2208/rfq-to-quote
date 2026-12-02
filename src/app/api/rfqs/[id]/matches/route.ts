@@ -4,6 +4,7 @@ import { loadRfqForWorkspaceMatch } from "@/lib/rfq-workspace-load";
 import {
   catalogWarmReady,
   consumeLastCatalogLoadMs,
+  consumeRequestCatalogWaitMs,
   ensureActiveCatalogWarm,
 } from "@/lib/active-catalog";
 
@@ -83,7 +84,7 @@ export async function GET(req: NextRequest, { params }: Params) {
 
   const { keywords, requirements, itemMatches, matches, reranked, aiEligible } =
     hybrid;
-  const catalogMs = consumeLastCatalogLoadMs();
+  const catalogMs = consumeRequestCatalogWaitMs() + consumeLastCatalogLoadMs();
   const totalMs = performance.now() - t0;
 
   console.info(

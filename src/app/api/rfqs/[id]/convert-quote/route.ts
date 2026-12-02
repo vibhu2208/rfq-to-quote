@@ -170,6 +170,10 @@ export async function POST(req: NextRequest, { params }: Params) {
     const totalMs = performance.now() - requestT0;
     const persistMs = timings.txMs || workMs;
 
+    console.info(
+      `[convert-quote] rfq=${id} src=${timings.convertSrc ?? "none"} auth=${authMs.toFixed(0)}ms rfq=${timings.rfqMs.toFixed(0)}ms match=${timings.matchMs.toFixed(0)}ms catalog=${timings.catalogLoadMs.toFixed(0)}ms stock=${timings.stockMs.toFixed(0)}ms products=${timings.productsMs.toFixed(0)}ms quoteNum=${timings.quoteNumberMs.toFixed(0)}ms persist=${persistMs.toFixed(0)}ms total=${totalMs.toFixed(0)}ms`
+    );
+
     after(async () => {
       invalidateQuoteListCaches();
       await runDeferredConvertSnapshotPersist(timings).catch((err) => {
