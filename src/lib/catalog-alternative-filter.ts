@@ -104,13 +104,19 @@ export function alternativeProductTypesConflict(
   return false;
 }
 
-export function extractRfqChannelCount(text: string): number | null {
+function parseStatedChannelCount(text: string): number | null {
   const t = normalizeConstraintText(text);
-  const glued = t.match(/\b(\d{1,3})ch\b/);
-  if (glued) return Number(glued[1]);
+  const gluedCh = t.match(/\b(\d{1,3})ch\b/);
+  if (gluedCh) return Number(gluedCh[1]);
+  const gluedChannel = t.match(/\b(\d{1,3})channels?\b/);
+  if (gluedChannel) return Number(gluedChannel[1]);
   const spaced = t.match(/\b(\d{1,3})\s*(?:ch|channel|channels)\b/);
   if (spaced) return Number(spaced[1]);
   return null;
+}
+
+export function extractRfqChannelCount(text: string): number | null {
+  return parseStatedChannelCount(text);
 }
 
 /** Port count including expressions like "4+2" (PoE switches). */
@@ -122,11 +128,21 @@ export function extractStatedPortCount(text: string): number | null {
 }
 
 export function extractStatedChannelCount(text: string): number | null {
-  const fromCh = extractRfqChannelCount(text);
-  if (fromCh != null) return fromCh;
-  const t = normalizeConstraintText(text);
-  const m = t.match(/\b(\d{1,3})\s*channel\b/);
-  return m ? Number(m[1]) : null;
+  return parseStatedChannelCount(text);
+}
+
+/** True when the alternative names the same product-type bucket as the RFQ line. */
+export function alternativeSharesRfqProductType(
+  requirementText: string,
+  productText: string
+): boolean {
+  const rfqTypes = extractAlternativeProductTypes(requirementText);
+  if (rfqTypes.size === 0) return false;
+  const productTypes = extractAlternativeProductTypes(productText);
+  for (const reqType of rfqTypes) {
+    if (productTypes.has(reqType)) return true;
+  }
+  return false;
 }
 
 export function alternativeNumericSpecConflicts(
@@ -159,13 +175,11 @@ export function alternativeNumericSpecConflicts(
   return false;
 }
 
-const MIN_ALT_SCORE_RATIO = 0.5;
-
 export function shouldDropCatalogAlternative(
   requirementText: string,
   productText: string,
-  score: number,
-  topScore: number
+  _score?: number,
+  _topScore?: number
 ): boolean {
   const rfqTypes = extractAlternativeProductTypes(requirementText);
   const hasNumericAnchor =
@@ -177,13 +191,6 @@ export function shouldDropCatalogAlternative(
   if (
     (rfqTypes.size > 0 || hasNumericAnchor) &&
     alternativeNumericSpecConflicts(requirementText, productText)
-  ) {
-    return true;
-  }
-  if (
-    (rfqTypes.size > 0 || hasNumericAnchor) &&
-    topScore > 0 &&
-    score < topScore * MIN_ALT_SCORE_RATIO
   ) {
     return true;
   }
