@@ -74,6 +74,8 @@ export const quoteUpdateSchema = z.object({
     .record(z.string(), z.union([z.boolean(), z.number()]))
     .optional(),
   expectedVersion: z.number().int().positive().optional(),
+  /** ISO timestamp; must match Quote.updatedAt when provided (optimistic concurrency). */
+  expectedUpdatedAt: z.string().min(1).optional(),
   subtotal: moneyAmount.optional(),
   gstAmount: moneyAmount.optional(),
   grandTotal: moneyAmount.optional(),
@@ -123,6 +125,9 @@ export function quotePatchTouchesLinesOrMoney(data: QuoteUpdateBody): boolean {
 
 export async function patchQuoteScalarsOnly(id: string, data: QuoteUpdateBody) {
   const expectedVersion = data.expectedVersion ?? null;
+  const expectedUpdatedAt = data.expectedUpdatedAt
+  ? new Date(data.expectedUpdatedAt)
+    : null;
   const patch: Record<string, unknown> = { updatedAt: new Date() };
   for (const key of scalarPatchKeys) {
     const value = data[key as keyof QuoteUpdateBody];
@@ -133,12 +138,19 @@ export async function patchQuoteScalarsOnly(id: string, data: QuoteUpdateBody) {
         patch.issuedAt = parseQuoteDate(value);
       } else if (key === "status") {
         patch.status = value;
-        if (value === "SENT") {
-          patch.sentAt = new Date();
-        }
       } else {
         patch[key] = value;
       }
+    }
+  }
+
+  if (data.status === "SENT" && !patch.sentAt) {
+    const prior = await prisma.quote.findUnique({
+      where: { id },
+      select: { sentAt: true },
+    });
+    if (prior && !prior.sentAt) {
+      patch.sentAt = new Date();
     }
   }
 
@@ -146,6 +158,7 @@ export async function patchQuoteScalarsOnly(id: string, data: QuoteUpdateBody) {
     where: {
       id,
       ...(expectedVersion != null ? { version: expectedVersion } : {}),
+      ...(expectedUpdatedAt != null ? { updatedAt: expectedUpdatedAt } : {}),
     },
     data: {
       ...patch,
@@ -156,28 +169,37 @@ export async function patchQuoteScalarsOnly(id: string, data: QuoteUpdateBody) {
   if (updated.count === 0) {
     const existing = await prisma.quote.findUnique({
       where: { id },
-      select: { version: true },
+      select: { version: true, updatedAt: true },
     });
-    if (
-      existing &&
-      data.expectedVersion != null &&
-      existing.version !== data.expectedVersion
-    ) {
-      return NextResponse.json(
-        {
-          error:
-            "This quote was saved in another tab. Reload before saving so that version is not overwritten.",
-          code: "conflict",
-        },
-        { status: 409 }
-      );
+    if (existing) {
+      const versionMismatch =
+        data.expectedVersion != null && existing.version !== data.expectedVersion;
+      const updatedAtMismatch =
+        expectedUpdatedAt != null &&
+        existing.updatedAt.getTime() !== expectedUpdatedAt.getTime();
+      if (versionMismatch || updatedAtMismatch) {
+        return NextResponse.json(
+          {
+            error:
+              "This quote was saved in another tab. Reload before saving so that version is not overwritten.",
+            code: "conflict",
+          },
+          { status: 409 }
+        );
+      }
     }
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
 
   const quote = await prisma.quote.findUniqueOrThrow({
     where: { id },
-    select: { id: true, quoteNumber: true, status: true, version: true },
+    select: {
+      id: true,
+      quoteNumber: true,
+      status: true,
+      version: true,
+      updatedAt: true,
+    },
   });
 
   if (data.status) {

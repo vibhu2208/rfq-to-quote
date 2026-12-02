@@ -156,6 +156,7 @@ import {
 } from "@/lib/quote-commercial";
 import {
   diffQuoteSavePayload,
+  mergeQuotePatchBaseline,
   shouldIgnoreStaleQuoteSave,
 } from "@/lib/quote-save-patch";
 import { gstModeMismatchWarning } from "@/lib/quote-gst-guard";
@@ -342,6 +343,8 @@ export type QuoteFormState = {
   status: "DRAFT" | "SENT";
   /** Server version used to detect a save from another tab. */
   version?: number;
+  /** ISO timestamp from server; used for optimistic concurrency on PATCH. */
+  serverUpdatedAt?: string;
   manualOverrides: ManualOverrides;
   lineItems: LineItem[];
   // override values
@@ -565,6 +568,7 @@ export function QuoteBuilder({
   const formRef = useRef(form);
   formRef.current = form;
   const versionRef = useRef<number | undefined>(initial?.version);
+  const updatedAtRef = useRef<string | undefined>(initial?.serverUpdatedAt);
   const linePriceBasisRef = useRef<Record<string, number>>(
     Object.fromEntries(
       (initial || emptyQuote()).lineItems.map((line) => [line.key, line.unitPrice])
@@ -1245,7 +1249,8 @@ export function QuoteBuilder({
 
   const calcRef = useRef(calc);
   const lastSavedJsonRef = useRef<string | null>(null);
-  const lastSavedPayloadRef = useRef<Record<string, unknown> | null>(null);
+  const lastAcknowledgedPayloadRef = useRef<Record<string, unknown> | null>(null);
+  const lastSentBaselineRef = useRef<Record<string, unknown> | null>(null);
   const saveGenerationRef = useRef(0);
   const hydratedSaveRef = useRef(false);
   const saveChainRef = useRef(Promise.resolve(true));
@@ -1289,9 +1294,10 @@ export function QuoteBuilder({
             !forceSaveRef.current &&
             typeof versionRef.current === "number";
           const generationAtRequest = saveGenerationRef.current;
+          const diffBaseline = lastSentBaselineRef.current ?? lastAcknowledgedPayloadRef.current;
           const partialBody =
-            isEdit && !status && lastSavedPayloadRef.current
-              ? diffQuoteSavePayload(lastSavedPayloadRef.current, payload)
+            isEdit && !status && diffBaseline
+              ? diffQuoteSavePayload(diffBaseline, payload as Record<string, unknown>)
               : null;
           const usePatch =
             isEdit && !status && partialBody != null && Object.keys(partialBody).length > 0;
@@ -1299,6 +1305,14 @@ export function QuoteBuilder({
           const bodyPayload = usePatch
             ? partialBody
             : payload;
+          if (usePatch && diffBaseline) {
+            lastSentBaselineRef.current = mergeQuotePatchBaseline(
+              diffBaseline,
+              partialBody
+            );
+          } else if (!usePatch && isEdit) {
+            lastSentBaselineRef.current = payload as Record<string, unknown>;
+          }
           const res = await fetch(
             isEdit ? `/api/quotes/${snapshot.id}` : "/api/quotes",
             {
@@ -1307,6 +1321,9 @@ export function QuoteBuilder({
               body: JSON.stringify({
                 ...bodyPayload,
                 ...(sendVersion ? { expectedVersion: versionRef.current } : {}),
+                ...(usePatch && updatedAtRef.current
+                  ? { expectedUpdatedAt: updatedAtRef.current }
+                  : {}),
               }),
             }
           );
@@ -1332,13 +1349,21 @@ export function QuoteBuilder({
           }
 
           const saved = await res.json();
+          if (typeof saved.version === "number") {
+            versionRef.current = saved.version;
+          }
+          if (typeof saved.updatedAt === "string") {
+            updatedAtRef.current = saved.updatedAt;
+          }
           const staleResponse = shouldIgnoreStaleQuoteSave(
             generationAtRequest,
             saveGenerationRef.current
           );
           if (!staleResponse) {
             lastSavedJsonRef.current = json;
-            lastSavedPayloadRef.current = payload as Record<string, unknown>;
+            const acknowledged = payload as Record<string, unknown>;
+            lastAcknowledgedPayloadRef.current = acknowledged;
+            lastSentBaselineRef.current = acknowledged;
           }
           setMsg("");
           setSaveError("");
@@ -1349,14 +1374,14 @@ export function QuoteBuilder({
             const nextStatus: QuoteFormState["status"] =
               saved.status === "SENT" ? "SENT" : formRef.current.status;
             const nextVersion =
-              typeof saved.version === "number" ? saved.version : versionRef.current;
-            if (typeof nextVersion === "number") versionRef.current = nextVersion;
+              typeof saved.version === "number" ? saved.version : formRef.current.version;
             const next: QuoteFormState = {
               ...formRef.current,
               id: saved.id || formRef.current.id,
               quoteNumber: saved.quoteNumber || formRef.current.quoteNumber,
               status: nextStatus,
               version: nextVersion,
+              serverUpdatedAt: saved.updatedAt || formRef.current.serverUpdatedAt,
             };
             formRef.current = next;
             if (
@@ -1417,10 +1442,9 @@ export function QuoteBuilder({
       // does not autosave, but later edits (including reverting to this value
       // after a different save) compare only against lastSavedJsonRef.
       lastSavedJsonRef.current = savePayloadJson;
-      lastSavedPayloadRef.current = quoteSavePayload(
-        form,
-        calc
-      ) as Record<string, unknown>;
+      const baseline = quoteSavePayload(form, calc) as Record<string, unknown>;
+      lastAcknowledgedPayloadRef.current = baseline;
+      lastSentBaselineRef.current = baseline;
       hydratedSaveRef.current = true;
       return;
     }
@@ -2694,8 +2718,13 @@ export function QuoteBuilder({
           <button
             type="button"
             onClick={() => {
-              setPreviewSection(null);
-              setPreviewOpen(true);
+              void (async () => {
+                if (hasPendingSave || savingRef.current) {
+                  await saveQuote();
+                }
+                setPreviewSection(null);
+                setPreviewOpen(true);
+              })();
             }}
             className="inline-flex h-8 items-center gap-1.5 rounded-md bg-mid-green px-2.5 text-sm font-medium text-background hover:bg-dark-secondary"
             title="Preview quote"

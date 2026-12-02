@@ -239,31 +239,32 @@ export async function POST(req: NextRequest) {
 
   const d = parsed.data;
 
+  const skipDuplicate = d.skipDuplicateCheck || d.force;
   let leadNumberForCreate: string | undefined;
-  if (!d.skipDuplicateCheck && !d.force) {
-    const dupeT0 = performance.now();
-    const [dupes, leadNumber] = await Promise.all([
-      findDuplicateLeads({
-        email: d.customerEmail,
-        phone: d.customerPhone,
-        take: 3,
-      }),
-      nextLeadNumber(),
-    ]);
-    timings.duplicateMs = performance.now() - dupeT0;
-    leadNumberForCreate = leadNumber;
-    if (dupes.length) {
-      return NextResponse.json(
-        {
-          error: "Possible duplicate lead",
-          duplicate: dupes[0],
-          duplicates: dupes,
-        },
-        { status: 409 }
-      );
-    }
-  } else if (d.skipDuplicateCheck || d.force) {
-    timings.duplicateMs = 0;
+  const dupeT0 = performance.now();
+  const [dupes, leadNumber] = await Promise.all([
+    skipDuplicate
+      ? Promise.resolve(
+          [] as Awaited<ReturnType<typeof findDuplicateLeads>>
+        )
+      : findDuplicateLeads({
+          email: d.customerEmail,
+          phone: d.customerPhone,
+          take: 3,
+        }),
+    nextLeadNumber(),
+  ]);
+  timings.duplicateMs = skipDuplicate ? 0 : performance.now() - dupeT0;
+  leadNumberForCreate = leadNumber;
+  if (!skipDuplicate && dupes.length) {
+    return NextResponse.json(
+      {
+        error: "Possible duplicate lead",
+        duplicate: dupes[0],
+        duplicates: dupes,
+      },
+      { status: 409 }
+    );
   }
 
   const shouldAutoParse = Boolean(

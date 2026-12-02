@@ -54,6 +54,20 @@ export function diffQuoteSavePayload(
   return Object.keys(patch).length > 0 ? patch : null;
 }
 
+/** Merge a partial PATCH body into a persisted-payload baseline (at send time). */
+export function mergeQuotePatchBaseline(
+  baseline: Record<string, unknown>,
+  patch: Record<string, unknown>
+): Record<string, unknown> {
+  const merged: Record<string, unknown> = { ...baseline };
+  for (const key of Object.keys(patch)) {
+    if ((QUOTE_PATCH_KEYS as readonly string[]).includes(key)) {
+      merged[key] = patch[key];
+    }
+  }
+  return merged;
+}
+
 /**
  * Returns true when an in-flight save response must not overwrite newer local editor state.
  */
