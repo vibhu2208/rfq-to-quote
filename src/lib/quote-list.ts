@@ -247,6 +247,25 @@ function compareQuoteListRows(
   return cmp * sign;
 }
 
+/** Client reorder is valid only when every matching row is already on the client (one page). */
+export function quoteListShouldClientSort(total: number, loadedCount: number): boolean {
+  return total > 0 && total <= loadedCount;
+}
+
+export function replaceQuoteListUrl(href: string): void {
+  if (typeof window === "undefined") return;
+  window.history.replaceState(window.history.state, "", href);
+}
+
+/** Stable cache key for list count/value — filters only, not sort or page. */
+export function quoteListFilterStatsKey(f: QuoteListFilters): string {
+  const { sort, dir, page, ...rest } = f;
+  void sort;
+  void dir;
+  void page;
+  return JSON.stringify(rest);
+}
+
 /** Client-side sort for the current page rows (optimistic UI before the server list returns). */
 export function sortQuoteListRows<T extends QuoteListRowSortable>(
   rows: T[],
