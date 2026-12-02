@@ -177,6 +177,21 @@ export type LeadsUrlSyncAction =
  * A stale router.replace must not be adopted as Back/Forward — that dropped the
  * last typed search character (the bar kept the previous query forever).
  */
+/** Query string from the address bar (not Next RSC searchParams after shallow updates). */
+export function leadsAddressBarSearch(): string {
+  if (typeof window === "undefined") return "";
+  const raw = window.location.search;
+  return raw.startsWith("?") ? raw.slice(1) : raw;
+}
+
+export function replaceLeadsWorkbenchHistory(
+  pathname: string,
+  desiredSearch: string
+): void {
+  const href = desiredSearch ? `${pathname}?${desiredSearch}` : pathname;
+  window.history.replaceState(window.history.state, "", href);
+}
+
 export function decideLeadsUrlSync(input: {
   currentSearch: string;
   desiredSearch: string;

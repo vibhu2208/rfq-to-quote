@@ -97,6 +97,8 @@ import {
   buildLeadsWorkbenchSearchParams,
   clampLeadsPageIndex,
   decideLeadsUrlSync,
+  leadsAddressBarSearch,
+  replaceLeadsWorkbenchHistory,
   fetchLeadListCounts,
   fetchLeadSavedViews,
   fetchLeadUsers,
@@ -440,12 +442,17 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
   }, []);
 
   useEffect(() => {
-    const current = searchParams.toString();
+    const current = leadsAddressBarSearch() || searchParams.toString();
     if (externalNavRef.current) {
       externalNavRef.current = false;
       urlPendingRef.current = null;
-      applyUrlState(parseLeadsWorkbenchSearchParams(searchParams, presetQuery));
-      urlSyncRef.current = current;
+      applyUrlState(
+        parseLeadsWorkbenchSearchParams(
+          new URLSearchParams(leadsAddressBarSearch() || searchParams.toString()),
+          presetQuery
+        )
+      );
+      urlSyncRef.current = leadsAddressBarSearch() || searchParams.toString();
       return;
     }
 
@@ -486,8 +493,13 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
     }
     if (decision.type === "apply-external") {
       urlPendingRef.current = null;
-      applyUrlState(parseLeadsWorkbenchSearchParams(searchParams, presetQuery));
-      urlSyncRef.current = current;
+      applyUrlState(
+        parseLeadsWorkbenchSearchParams(
+          new URLSearchParams(leadsAddressBarSearch() || searchParams.toString()),
+          presetQuery
+        )
+      );
+      urlSyncRef.current = leadsAddressBarSearch() || searchParams.toString();
       return;
     }
 
@@ -495,12 +507,13 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
       Boolean(drawerLeadId) && !prevDrawerLeadIdRef.current;
     prevDrawerLeadIdRef.current = drawerLeadId;
     urlSyncRef.current = desired;
-    urlPendingRef.current = desired;
-    const href = desired ? `${pathname}?${desired}` : pathname;
     if (openingDrawer) {
+      urlPendingRef.current = desired;
+      const href = desired ? `${pathname}?${desired}` : pathname;
       router.push(href, { scroll: false });
     } else {
-      router.replace(href, { scroll: false });
+      urlPendingRef.current = null;
+      replaceLeadsWorkbenchHistory(pathname, desired);
     }
   }, [
     intakeKind,

@@ -25,31 +25,31 @@ export function quoteNumberSuffix(quoteNumber: string): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
-/** Index-friendly: range on quoteNumber, no MAX scan over CAST(RIGHT(...)). */
-async function maxQuoteSuffixForPrefix(
+/** Single-row counter — must run inside the persist transaction when `tx` is passed. */
+async function allocateQuoteNumberFromCounter(
   client: QuoteNumberClient,
-  prefix: string
-): Promise<number | null> {
-  const upper = quoteNumberYearUpperBound(prefix);
-  const rows = await client.$queryRaw<{ quoteNumber: string }[]>`
-    SELECT "quoteNumber"
-    FROM "Quote"
-    WHERE "quoteNumber" >= ${prefix} AND "quoteNumber" < ${upper}
-    ORDER BY "quoteNumber" DESC
-    LIMIT 1
+  year: number
+): Promise<string> {
+  const prefix = `Q-${year}-`;
+  const rows = await client.$queryRaw<{ lastValue: number }[]>`
+    INSERT INTO "QuoteNumberCounter" ("year", "lastValue")
+    VALUES (${year}, 1)
+    ON CONFLICT ("year") DO UPDATE
+    SET "lastValue" = "QuoteNumberCounter"."lastValue" + 1
+    RETURNING "lastValue"
   `;
-  if (!rows[0]?.quoteNumber) return null;
-  return quoteNumberSuffix(rows[0].quoteNumber);
+  const seq = rows[0]?.lastValue ?? 1;
+  return formatNextQuoteNumber(prefix, seq - 1);
 }
 
 export async function nextQuoteNumber(
   tx?: Prisma.TransactionClient
 ): Promise<string> {
   const year = new Date().getFullYear();
-  const prefix = `Q-${year}-`;
-  const client = tx ?? prisma;
-  const maxSuffix = await maxQuoteSuffixForPrefix(client, prefix);
-  return formatNextQuoteNumber(prefix, maxSuffix);
+  if (tx) {
+    return allocateQuoteNumberFromCounter(tx, year);
+  }
+  return prisma.$transaction((inner) => allocateQuoteNumberFromCounter(inner, year));
 }
 
 export function decimalToNumber(v: unknown): number {

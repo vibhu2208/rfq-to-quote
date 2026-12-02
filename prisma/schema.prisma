@@ -455,6 +455,12 @@ model RfqMessage {
   @@index([createdAt])
 }
 
+/// Per-calendar-year sequence for O(1) quote numbers (seeded from existing Quote rows).
+model QuoteNumberCounter {
+  year      Int @id
+  lastValue Int
+}
+
 model Quote {
   id          String      @id @default(cuid())
   quoteNumber String      @unique

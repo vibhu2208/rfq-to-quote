@@ -36,6 +36,8 @@ import {
 } from "@/components/rfq-product-picker";
 import { extractRfqItems, parseQuantityFromDescription } from "@/lib/rfq-items";
 import { collectRfqWorkspaceProductIds } from "@/lib/rfq-inventory-ids";
+import { buildRfqProductSelectionsPayload } from "@/lib/rfq-product-selections-payload";
+import { rfqConvertQuoteClickable } from "@/lib/rfq-convert-gate";
 import { productKeyForLine } from "@/lib/vendor-match";
 import { LEAD_STAGE_LABELS } from "@/lib/leads/constants";
 import { formatLeadCompactTimestamp } from "@/components/leads/leads-workbench-helpers";
@@ -3713,53 +3715,15 @@ export default function RfqDetailPage() {
     }
     if (!selectionDirtyRef.current) return;
 
-    const lineSelectionPayload: Record<string, string> = {};
-    for (const [line, productId] of Object.entries(lineSelection)) {
-      lineSelectionPayload[String(line)] = productId;
-    }
-
-    const lineVendorPayload: Record<string, string> = {};
-    for (const [line, vendorId] of Object.entries(lineVendorSelection)) {
-      lineVendorPayload[String(line)] = vendorId;
-    }
-
-    const extras: NonNullable<ProductSelections["extras"]> = [];
-    for (const [lineStr, matchesForLine] of Object.entries(extraMatchesByLine)) {
-      const lineNumber = Number(lineStr);
-      for (const m of matchesForLine) {
-        extras.push({ lineNumber, product: m.product });
-      }
-    }
-    for (const m of matches) {
-      if (m.matchedTokens.includes("picked") || m.matchedTokens.includes("saved")) {
-        const already = extras.some((e) => e.product.id === m.product.id && e.lineNumber == null);
-        const inLine = extras.some((e) => e.product.id === m.product.id);
-        if (!already && !inLine) {
-          extras.push({ product: m.product });
-        }
-      }
-    }
-
-    const selectionSourcePayload: Record<string, LineSelectionSource> = {};
-    for (const [line, src] of Object.entries(selectionSource)) {
-      if (lineSelectionPayload[String(line)]) {
-        selectionSourcePayload[String(line)] = src;
-      }
-    }
-
-    const payload: ProductSelections = {
-      lineSelection: lineSelectionPayload,
-      selectionSource: selectionSourcePayload,
-      lineVendorSelection: lineVendorPayload,
-      selectedIds: [...selected],
-      extras,
-      addedLines: addedLines.map((line) => ({
-        lineNumber: line.lineNumber,
-        description: line.description.slice(0, 300),
-        quantity: line.quantity,
-        unit: line.unit,
-      })),
-    };
+    const payload = buildRfqProductSelectionsPayload({
+      lineSelection,
+      selectionSource,
+      lineVendorSelection,
+      selectedIds: selected,
+      extraMatchesByLine,
+      matches,
+      addedLines,
+    });
 
     const timeout = setTimeout(() => {
       void fetch(`/api/rfqs/${id}`, {
@@ -3993,11 +3957,38 @@ export default function RfqDetailPage() {
     return rows;
   }
 
+  async function flushPendingProductSelectionsIfDirty(): Promise<void> {
+    if (!selectionsHydrated.current || !id || !selectionDirtyRef.current) return;
+    const payload = buildRfqProductSelectionsPayload({
+      lineSelection,
+      selectionSource,
+      lineVendorSelection,
+      selectedIds: selected,
+      extraMatchesByLine,
+      matches,
+      addedLines,
+    });
+    const res = await fetch(`/api/rfqs/${id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ productSelections: payload }),
+    });
+    if (!res.ok) return;
+    const updated = await res.json();
+    selectionDirtyRef.current = false;
+    setRfq((prev) =>
+      prev
+        ? { ...prev, productSelections: updated.productSelections ?? payload }
+        : prev
+    );
+  }
+
   async function convertToQuote(opts?: { forceNew?: boolean; confirmSync?: boolean }) {
     setBusy("quote");
     setError("");
 
     try {
+      await flushPendingProductSelectionsIfDirty();
       const lines = workspaceQuoteLines();
       const syncDraft = Boolean(draftQuote) && !opts?.forceNew;
       const payload =
@@ -4066,20 +4057,6 @@ export default function RfqDetailPage() {
         setError(CONVERT_QUOTE_FAILED_MESSAGE);
         return;
       }
-      const seedIds = data.editorSeed?.productIds?.length
-        ? data.editorSeed.productIds
-        : workspaceQuoteLines()
-            .map((line) => line.productId)
-            .filter((pid): pid is string => Boolean(pid));
-      const stockKey = stableSortedProductIdsKey(seedIds);
-      if (stockKey) {
-        void queryClient.prefetchQuery({
-          queryKey: rfqKeys.inventoryBalances(stockKey),
-          queryFn: () => fetchInventoryBalancesMap(stockKey),
-          staleTime: 120_000,
-        });
-      }
-      router.prefetch(`/quotes/${data.id}`);
       router.push(`/quotes/${data.id}`);
       setBusy("");
     } catch (err) {
@@ -4773,15 +4750,26 @@ export default function RfqDetailPage() {
     parsedRequirements,
     itemMatches
   );
-  const quoteCreateReady = !matchesLoading && selectionsSettled;
+  const quoteConvertClickable = rfqConvertQuoteClickable({
+    loading,
+    hasRfq: Boolean(rfq),
+    busy,
+  });
   const showCoverageWarning =
-    quoteCreateReady &&
+    !matchesLoading &&
+    selectionsSettled &&
     (uncoveredRequirements.length > 0 || missingFromProductsPanel.length > 0);
-  const quoteCreateBlockedReason = matchesLoading
-    ? "Loading matches…"
-    : !selectionsSettled
-      ? "Loading selections…"
-      : "";
+  const quoteCreateBlockedReason = loading
+    ? "Loading RFQ…"
+    : !rfq
+      ? "RFQ not loaded"
+      : busy && busy !== "quote"
+        ? "Please wait…"
+        : matchesLoading
+          ? "Matches still loading — convert uses current workspace picks"
+          : !selectionsSettled
+            ? "Selections still settling"
+            : "";
 
   return (
     <div className="w-full space-y-4">
@@ -4855,7 +4843,7 @@ export default function RfqDetailPage() {
             <button
               type="button"
               onClick={() => void convertToQuote()}
-              disabled={!!busy || !quoteCreateReady}
+              disabled={!quoteConvertClickable}
               title={
                 quoteCreateBlockedReason ||
                 `Refresh draft ${draftQuote.quoteNumber} from current matches`
@@ -4864,9 +4852,7 @@ export default function RfqDetailPage() {
             >
               {busy === "quote"
                 ? "Updating…"
-                : quoteCreateBlockedReason
-                  ? quoteCreateBlockedReason
-                  : quoteProductCount > 0
+                : quoteProductCount > 0
                     ? `Update draft · ${quoteProductCount} lines`
                     : "Update draft"}
             </button>
@@ -4874,7 +4860,7 @@ export default function RfqDetailPage() {
             <button
               type="button"
               onClick={() => void convertToQuote()}
-              disabled={!!busy || !quoteCreateReady}
+              disabled={!quoteConvertClickable}
               title={
                 quoteCreateBlockedReason ||
                 "Create a quotation from the selected matches"
@@ -4883,9 +4869,7 @@ export default function RfqDetailPage() {
             >
               {busy === "quote"
                 ? "Creating…"
-                : quoteCreateBlockedReason
-                  ? quoteCreateBlockedReason
-                  : quoteProductCount > 0
+                : quoteProductCount > 0
                     ? `New quote · ${quoteProductCount} lines`
                     : "New quote"}
             </button>
@@ -4894,14 +4878,14 @@ export default function RfqDetailPage() {
             <button
               type="button"
               onClick={() => void convertToQuote({ forceNew: true })}
-              disabled={!!busy || !quoteCreateReady}
+              disabled={!quoteConvertClickable}
               title={
                 quoteCreateBlockedReason ||
                 "Create a separate quote instead of updating the draft"
               }
               className="inline-flex h-8 items-center rounded-full bg-dark-secondary/[0.05] px-2.5 text-xs font-medium text-mid-green transition hover:bg-light-green/20 disabled:opacity-60"
             >
-              {quoteCreateBlockedReason || "New quote"}
+              New quote
             </button>
           ) : null}
           <button
