@@ -1,17 +1,23 @@
-import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-
-function normalizePhone(phone: string) {
-  return phone.replace(/\D/g, "");
-}
-
-function normalizeEmail(email: string) {
-  return email.trim().toLowerCase();
-}
+import {
+  normalizeLeadEmailNorm,
+  normalizeLeadPhoneNorm,
+} from "@/lib/leads/contact-norm";
 
 function normalizeCompany(company: string) {
   return company.trim().toLowerCase().replace(/\s+/g, " ");
 }
+
+const duplicateSelect = {
+  id: true,
+  leadNumber: true,
+  customerName: true,
+  customerCompany: true,
+  customerEmail: true,
+  customerPhone: true,
+  leadStage: true,
+  createdAt: true,
+} as const;
 
 export async function findDuplicateLeads(input: {
   email?: string;
@@ -20,47 +26,54 @@ export async function findDuplicateLeads(input: {
   excludeId?: string;
   take?: number;
 }) {
-  const or: Prisma.RfqWhereInput[] = [];
+  const emailNorm = normalizeLeadEmailNorm(input.email);
+  const phoneNorm = normalizeLeadPhoneNorm(input.phone);
+  const take = input.take ?? 10;
+  const baseWhere = {
+    archivedAt: null,
+    ...(input.excludeId ? { id: { not: input.excludeId } } : {}),
+  };
 
-  if (input.email?.trim()) {
-    or.push({
-      customerEmail: { equals: normalizeEmail(input.email), mode: "insensitive" },
-    });
+  const indexed =
+    emailNorm || phoneNorm
+      ? await Promise.all([
+          phoneNorm
+            ? prisma.rfq.findFirst({
+                where: { ...baseWhere, customerPhoneNorm: phoneNorm },
+                orderBy: { createdAt: "desc" },
+                select: duplicateSelect,
+              })
+            : Promise.resolve(null),
+          emailNorm
+            ? prisma.rfq.findFirst({
+                where: { ...baseWhere, customerEmailNorm: emailNorm },
+                orderBy: { createdAt: "desc" },
+                select: duplicateSelect,
+              })
+            : Promise.resolve(null),
+        ])
+      : [null, null];
+
+  const byId = new Map<string, (typeof indexed)[number] & object>();
+  for (const row of indexed) {
+    if (row) byId.set(row.id, row);
   }
 
-  const phoneDigits = input.phone ? normalizePhone(input.phone) : "";
-  if (phoneDigits.length >= 7) {
-    or.push({ customerPhone: { contains: phoneDigits.slice(-10) } });
+  if (!input.company?.trim()) {
+    return [...byId.values()].slice(0, take);
   }
 
-  if (input.company?.trim()) {
-    or.push({
-      customerCompany: {
-        equals: normalizeCompany(input.company),
-        mode: "insensitive",
-      },
-    });
-  }
-
-  if (!or.length) return [];
-
-  return prisma.rfq.findMany({
+  const companyNorm = normalizeCompany(input.company);
+  const companyHits = await prisma.rfq.findMany({
     where: {
-      archivedAt: null,
-      ...(input.excludeId ? { id: { not: input.excludeId } } : {}),
-      OR: or,
+      ...baseWhere,
+      customerCompany: { equals: companyNorm, mode: "insensitive" },
+      ...(byId.size ? { id: { notIn: [...byId.keys()] } } : {}),
     },
-    take: input.take ?? 10,
+    take: Math.max(0, take - byId.size),
     orderBy: { createdAt: "desc" },
-    select: {
-      id: true,
-      leadNumber: true,
-      customerName: true,
-      customerCompany: true,
-      customerEmail: true,
-      customerPhone: true,
-      leadStage: true,
-      createdAt: true,
-    },
+    select: duplicateSelect,
   });
+  for (const row of companyHits) byId.set(row.id, row);
+  return [...byId.values()].slice(0, take);
 }

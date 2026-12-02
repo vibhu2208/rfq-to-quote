@@ -8,6 +8,7 @@ import { listLeadActivities } from "@/lib/leads/activity";
 import { normalizeStoredCustomerIdentity } from "@/lib/email-text";
 import { resolveCustomerIdentityFromEmail } from "@/lib/ai/extract-signature-identity";
 import { revalidateDashboardStats } from "@/lib/dashboard/stats-cache";
+import { leadContactNormPatch } from "@/lib/leads/contact-norm";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -375,6 +376,10 @@ export async function PATCH(req: NextRequest, { params }: Params) {
         : {}),
       ...(d.customerEmail !== undefined ? { customerEmail: d.customerEmail } : {}),
       ...(d.customerPhone !== undefined ? { customerPhone: d.customerPhone } : {}),
+      ...leadContactNormPatch({
+        customerEmail: d.customerEmail,
+        customerPhone: d.customerPhone,
+      }),
       ...(d.subject !== undefined ? { subject: d.subject } : {}),
       ...(d.rawText !== undefined ? { rawText: d.rawText } : {}),
       ...(d.category !== undefined ? { category: d.category } : {}),

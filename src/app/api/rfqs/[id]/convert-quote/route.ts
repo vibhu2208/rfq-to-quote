@@ -4,6 +4,7 @@ import { requireSession } from "@/lib/api";
 import {
   createQuoteFromRfq,
   logQuoteGeneratedActivity,
+  markRfqQuoted,
   previewSyncDraftQuoteFromRfq,
   QuoteLineValidationError,
   syncDraftQuoteFromRfq,
@@ -124,6 +125,8 @@ export async function POST(req: NextRequest, { params }: Params) {
       totalsMs: 0,
       txMs: 0,
       txLinesMs: 0,
+      txHeaderMs: 0,
+      txCostsMs: 0,
     };
     const t0 = performance.now();
     const quote = syncDraft
@@ -132,13 +135,14 @@ export async function POST(req: NextRequest, { params }: Params) {
     const totalMs = performance.now() - t0;
     const persistMs = timings.txMs || totalMs;
 
-    after(() =>
+    after(() => {
+      void markRfqQuoted(id).catch(() => {});
       void logQuoteGeneratedActivity({
         rfqId: id,
         quoteId: quote.id,
         quoteNumber: quote.quoteNumber,
-      }).catch(() => {})
-    );
+      }).catch(() => {});
+    });
 
     const lineProductIds = [
       ...new Set(
@@ -168,6 +172,8 @@ export async function POST(req: NextRequest, { params }: Params) {
         quoteNum: timings.quoteNumberMs,
         totals: timings.totalsMs,
         persist: persistMs,
+        persistHdr: timings.txHeaderMs,
+        persistCosts: timings.txCostsMs,
         lines: timings.txLinesMs,
         total: totalMs,
       },

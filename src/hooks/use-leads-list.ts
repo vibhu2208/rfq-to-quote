@@ -7,16 +7,37 @@ import {
   type LeadsListFilters,
 } from "@/lib/leads/query";
 
+function dateScopeKey(f: LeadsListFilters) {
+  return `${f.datePreset || "all"}|${f.dateFrom || ""}|${f.dateTo || ""}`;
+}
+
+/** Exported for unit tests — avoid stale totals when the date chip changes. */
+export function shouldKeepLeadsListPlaceholder(
+  prev: LeadsListFilters | undefined,
+  next: LeadsListFilters
+) {
+  if (!prev) return false;
+  if (dateScopeKey(prev) !== dateScopeKey(next)) return false;
+  if (prev.sort !== next.sort || prev.dir !== next.dir) return false;
+  if (
+    prev.intakeKind !== next.intakeKind ||
+    prev.stage !== next.stage ||
+    prev.q !== next.q
+  ) {
+    return false;
+  }
+  return true;
+}
+
 export function useLeadsList(filters: LeadsListFilters, enabled = true) {
   return useQuery({
     queryKey: leadsKeys.list(filters),
-    queryFn: () => fetchLeadsList(filters),
+    queryFn: ({ signal }) => fetchLeadsList(filters, signal),
     placeholderData: (previousData, previousQuery) => {
-      const prevFilters = previousQuery?.queryKey?.[2] as LeadsListFilters | undefined;
-      if (
-        prevFilters &&
-        (prevFilters.sort !== filters.sort || prevFilters.dir !== filters.dir)
-      ) {
+      const prevFilters = previousQuery?.queryKey?.[2] as
+        | LeadsListFilters
+        | undefined;
+      if (!shouldKeepLeadsListPlaceholder(prevFilters, filters)) {
         return undefined;
       }
       return keepPreviousData(previousData);

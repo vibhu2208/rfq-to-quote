@@ -1,3 +1,4 @@
+import type { Prisma } from "@prisma/client";
 import { resolveCatalogProductsForQuote } from "@/lib/active-catalog";
 import { prisma } from "@/lib/prisma";
 import { nextQuoteNumber, decimalToNumber } from "@/lib/quotes";
@@ -15,7 +16,8 @@ import {
   quoteLinePresentation,
   requirementForProduct,
 } from "@/lib/quote-line-alias";
-import { persistQuoteLineVendorCosts } from "@/lib/quote-line-cost-persist";
+import { bulkUpdateQuoteLineItems } from "@/lib/quote-line-bulk-update";
+import { touchQuoteUpdatedAtSql } from "@/lib/quote-touch";
 import {
   QuoteLineValidationError,
   sanitizeQuoteLinesForCreate,
@@ -169,7 +171,57 @@ export type CreateQuoteTimings = {
   totalsMs: number;
   txMs: number;
   txLinesMs: number;
+  txHeaderMs: number;
+  txCostsMs: number;
 };
+
+export async function markRfqQuoted(rfqId: string) {
+  await prisma.rfq.update({
+    where: { id: rfqId },
+    data: { status: "QUOTED" },
+  });
+}
+
+function quoteLineCreateRows(
+  quoteId: string,
+  lines: Array<{
+    productId: string | null;
+    description: string;
+    aliasName: string;
+    qty: number;
+    unit: string;
+    unitPrice: number;
+    costPrice?: number | null;
+    costVendorName?: string;
+    taxRate: number;
+    lineTotal: number;
+    sortOrder: number;
+    rfqLineId?: number | null;
+    discountPercent?: number;
+    customItem?: boolean;
+  }>
+) {
+  return lines.map((line) => ({
+    quoteId,
+    productId: line.productId,
+    description: line.description,
+    aliasName: line.aliasName,
+    qty: line.qty,
+    unit: line.unit,
+    unitPrice: line.unitPrice,
+    taxRate: line.taxRate,
+    lineTotal: line.lineTotal,
+    sortOrder: line.sortOrder,
+    rfqLineId: line.rfqLineId ?? null,
+    discountPercent: line.discountPercent ?? 0,
+    customItem: Boolean(line.customItem ?? !line.productId),
+    costPrice:
+      line.costPrice != null && Number.isFinite(line.costPrice) && line.costPrice > 0
+        ? line.costPrice
+        : null,
+    costVendorName: line.costVendorName?.trim() || "",
+  }));
+}
 
 export async function createQuoteFromRfq(
   input: CreateQuoteFromRfqInput,
@@ -684,165 +736,157 @@ export async function createQuoteFromRfq(
   const grandTotal = round2(subtotal + gstAmount);
   if (opts?.timings) opts.timings.totalsMs = performance.now() - totalsT0;
 
+  const header = {
+    buyerName: rfq.customerName,
+    buyerCompany: rfq.customerCompany,
+    buyerEmail: rfq.customerEmail,
+    buyerPhone: rfq.customerPhone,
+    buyerGstin: input.buyerGstin || updating?.buyerGstin || "",
+    buyerAddress: input.buyerAddress || updating?.buyerAddress || "",
+    buyerState: input.buyerState || updating?.buyerState || "",
+    withGst: true,
+    subtotal,
+    gstAmount,
+    cgstAmount,
+    sgstAmount,
+    grandTotal,
+  };
+
   const txT0 = performance.now();
   let lineWriteMs = 0;
-  const quote = await prisma.$transaction(
-    async (tx) => {
-      const quoteNumberT0 = performance.now();
-      const allocatedNumber = needsNewNumber
-        ? await nextQuoteNumber(tx)
-        : updating!.quoteNumber;
-      if (opts?.timings && needsNewNumber) {
-        opts.timings.quoteNumberMs = performance.now() - quoteNumberT0;
-      }
-      const header = {
-        buyerName: rfq.customerName,
-        buyerCompany: rfq.customerCompany,
-        buyerEmail: rfq.customerEmail,
-        buyerPhone: rfq.customerPhone,
-        buyerGstin: input.buyerGstin || updating?.buyerGstin || "",
-        buyerAddress: input.buyerAddress || updating?.buyerAddress || "",
-        buyerState: input.buyerState || updating?.buyerState || "",
-        withGst: true,
-        subtotal,
-        gstAmount,
-        cgstAmount,
-        sgstAmount,
-        grandTotal,
-      };
+  let headerMs = 0;
+  let costsMs = 0;
 
-      const created = updating
-        ? await tx.quote.update({
-            where: { id: updating.id },
-            data: header,
-          })
-        : await tx.quote.create({
-            data: {
-              quoteNumber: allocatedNumber,
-              status: "DRAFT",
-              rfqId: rfq.id,
-              notes: "",
-              ...header,
-            },
-          });
+  const quoteNumberT0 = performance.now();
+  const allocatedNumber = needsNewNumber
+    ? await nextQuoteNumber()
+    : updating!.quoteNumber;
+  if (opts?.timings && needsNewNumber) {
+    opts.timings.quoteNumberMs = performance.now() - quoteNumberT0;
+  }
 
-      if (mergedDraft) {
-        const linesT0 = performance.now();
-        const keepIds = lines.map((line) => line.id).filter(Boolean) as string[];
-        if (keepIds.length > 0) {
-          await tx.quoteLineItem.deleteMany({
-            where: { quoteId: updating!.id, id: { notIn: keepIds } },
-          });
-        } else {
-          await tx.quoteLineItem.deleteMany({ where: { quoteId: updating!.id } });
-        }
-        const toCreate = lines.filter((line) => !line.id);
-        const toUpdate = lines.filter((line) => line.id);
-        if (toCreate.length > 0) {
-          await tx.quoteLineItem.createMany({
-            data: toCreate.map((line) => ({
-              quoteId: created.id,
-              productId: line.productId,
-              description: line.description,
-              aliasName: line.aliasName,
-              qty: line.qty,
-              unit: line.unit,
-              unitPrice: line.unitPrice,
-              taxRate: line.taxRate,
-              lineTotal: line.lineTotal,
-              sortOrder: line.sortOrder,
-              rfqLineId: line.rfqLineId ?? null,
-              discountPercent: line.discountPercent ?? 0,
-              customItem: Boolean(line.customItem),
-            })),
-          });
-        }
-        await Promise.all(
-          toUpdate.map((line) =>
-            tx.quoteLineItem.update({
-              where: { id: line.id! },
-              data: {
-                productId: line.productId,
-                description: line.description,
-                aliasName: line.aliasName,
-                qty: line.qty,
-                unit: line.unit,
-                unitPrice: line.unitPrice,
-                taxRate: line.taxRate,
-                lineTotal: line.lineTotal,
-                sortOrder: line.sortOrder,
-                rfqLineId: line.rfqLineId ?? null,
-                discountPercent: line.discountPercent ?? 0,
-                customItem: Boolean(line.customItem),
+  let quote: { id: string; quoteNumber: string };
+
+  if (!updating) {
+    const headerT0 = performance.now();
+    const created = await prisma.quote.create({
+      data: {
+        quoteNumber: allocatedNumber,
+        status: "DRAFT",
+        rfqId: rfq.id,
+        notes: "",
+        ...header,
+        ...(lines.length > 0
+          ? {
+              lineItems: {
+                createMany: { data: quoteLineCreateRows("", lines).map((row) => {
+                  const { quoteId: _q, ...rest } = row;
+                  return rest;
+                }) },
               },
-            })
-          )
-        );
-        lineWriteMs = performance.now() - linesT0;
-      } else if (updating) {
-        const linesT0 = performance.now();
-        await tx.quoteLineItem.deleteMany({ where: { quoteId: updating.id } });
-        if (lines.length > 0) {
-          await tx.quoteLineItem.createMany({
-            data: lines.map((line) => ({
-              quoteId: created.id,
-              productId: line.productId,
-              description: line.description,
-              aliasName: line.aliasName,
-              qty: line.qty,
-              unit: line.unit,
-              unitPrice: line.unitPrice,
-              taxRate: line.taxRate,
-              lineTotal: line.lineTotal,
-              sortOrder: line.sortOrder,
-              rfqLineId: line.rfqLineId ?? null,
-              customItem: Boolean(line.customItem ?? !line.productId),
-            })),
-          });
-        }
-        lineWriteMs = performance.now() - linesT0;
-      } else if (lines.length > 0) {
-        const linesT0 = performance.now();
-        await tx.quoteLineItem.createMany({
-          data: lines.map((line) => ({
-            quoteId: created.id,
-            productId: line.productId,
-            description: line.description,
-            aliasName: line.aliasName,
-            qty: line.qty,
-            unit: line.unit,
-            unitPrice: line.unitPrice,
-            taxRate: line.taxRate,
-            lineTotal: line.lineTotal,
-            sortOrder: line.sortOrder,
-            rfqLineId: line.rfqLineId ?? null,
-            customItem: Boolean(line.customItem ?? !line.productId),
-          })),
-        });
-        lineWriteMs = performance.now() - linesT0;
-      }
+            }
+          : {}),
+      },
+    });
+    headerMs = performance.now() - headerT0;
+    lineWriteMs = headerMs;
+    quote = { ...created, quoteNumber: created.quoteNumber || allocatedNumber };
+  } else if (mergedDraft) {
+    const quoteId = updating.id;
+    const keepIds = lines.map((line) => line.id).filter(Boolean) as string[];
+    const toCreate = lines.filter((line) => !line.id);
+    const toUpdate = lines.filter((line) => line.id) as Array<
+      LineCreate & { id: string }
+    >;
 
-      const rfqQuoted = tx.rfq.update({
-        where: { id: rfq.id },
-        data: { status: "QUOTED" },
-      });
-      if (lines.length > 0) {
-        await Promise.all([
-          persistQuoteLineVendorCosts(tx, created.id, lines),
-          rfqQuoted,
-        ]);
-      } else {
-        await rfqQuoted;
-      }
+    const headerT0 = performance.now();
+    const batch: Prisma.PrismaPromise<unknown>[] = [
+      prisma.quote.update({ where: { id: quoteId }, data: header }),
+      keepIds.length > 0
+        ? prisma.quoteLineItem.deleteMany({
+            where: { quoteId, id: { notIn: keepIds } },
+          })
+        : prisma.quoteLineItem.deleteMany({ where: { quoteId } }),
+    ];
+    if (toCreate.length > 0) {
+      batch.push(
+        prisma.quoteLineItem.createMany({
+          data: quoteLineCreateRows(quoteId, toCreate),
+        })
+      );
+    }
+    await prisma.$transaction(batch);
+    headerMs = performance.now() - headerT0;
 
-      return { ...created, quoteNumber: created.quoteNumber || allocatedNumber };
-    },
-    { maxWait: 10_000, timeout: 20_000 }
-  );
+    if (toUpdate.length > 0) {
+      const linesT0 = performance.now();
+      await bulkUpdateQuoteLineItems(
+        prisma,
+        toUpdate.map((line) => ({
+          id: line.id,
+          productId: line.productId,
+          description: line.description,
+          aliasName: line.aliasName,
+          qty: line.qty,
+          unit: line.unit,
+          unitPrice: line.unitPrice,
+          taxRate: line.taxRate,
+          lineTotal: line.lineTotal,
+          sortOrder: line.sortOrder,
+          rfqLineId: line.rfqLineId ?? null,
+          discountPercent: line.discountPercent ?? 0,
+          customItem: Boolean(line.customItem),
+          costPrice: line.costPrice,
+          costVendorName: line.costVendorName,
+        }))
+      );
+      lineWriteMs = performance.now() - linesT0;
+    }
+
+    const touchT0 = performance.now();
+    await touchQuoteUpdatedAtSql(prisma, quoteId);
+    costsMs = performance.now() - touchT0;
+
+    const refreshed = await prisma.quote.findUniqueOrThrow({
+      where: { id: quoteId },
+    });
+    quote = {
+      ...refreshed,
+      quoteNumber: refreshed.quoteNumber || allocatedNumber,
+    };
+  } else {
+    const quoteId = updating.id;
+    const headerT0 = performance.now();
+    const batch: Prisma.PrismaPromise<unknown>[] = [
+      prisma.quote.update({ where: { id: quoteId }, data: header }),
+      prisma.quoteLineItem.deleteMany({ where: { quoteId } }),
+    ];
+    if (lines.length > 0) {
+      batch.push(
+        prisma.quoteLineItem.createMany({
+          data: quoteLineCreateRows(quoteId, lines),
+        })
+      );
+    }
+    await prisma.$transaction(batch);
+    headerMs = performance.now() - headerT0;
+    lineWriteMs = headerMs;
+
+    const refreshed = await prisma.quote.findUniqueOrThrow({
+      where: { id: quoteId },
+    });
+    quote = {
+      ...refreshed,
+      quoteNumber: refreshed.quoteNumber || allocatedNumber,
+    };
+  }
+
   const txDone = performance.now() - txT0;
   if (opts?.timings) {
     opts.timings.txMs = txDone;
     opts.timings.txLinesMs = lineWriteMs;
+    opts.timings.txHeaderMs = headerMs;
+    opts.timings.txCostsMs = costsMs;
   }
 
   return quote;

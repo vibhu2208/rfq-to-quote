@@ -242,6 +242,10 @@ model Rfq {
   customerName         String     @default("")
   customerPhone        String     @default("")
   customerEmail        String     @default("")
+  /// Last 10 digits for indexed duplicate lookup
+  customerPhoneNorm    String     @default("")
+  /// Lowercased email for indexed duplicate lookup
+  customerEmailNorm    String     @default("")
   customerCompany      String     @default("")
   status               RfqStatus  @default(NEW)
   parsedCategory       String?
@@ -307,6 +311,8 @@ model Rfq {
   @@index([archivedAt])
   @@index([customerEmail])
   @@index([customerPhone])
+  @@index([customerPhoneNorm])
+  @@index([customerEmailNorm])
   @@index([intakeKind])
 }
 
