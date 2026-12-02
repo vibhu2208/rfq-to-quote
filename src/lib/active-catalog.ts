@@ -34,62 +34,85 @@ type CachedCatalog = {
   matchContext: CatalogMatchContext;
 };
 
-let cached: CachedCatalog | null = null;
-let loadInFlight: Promise<CachedCatalog> | null = null;
-let warmPromise: Promise<void> | null = null;
-let lastCatalogLoadMs = 0;
+type CatalogCacheStore = {
+  cached: CachedCatalog | null;
+  loadInFlight: Promise<CachedCatalog> | null;
+  warmPromise: Promise<void> | null;
+  lastCatalogLoadMs: number;
+};
+
+const CATALOG_CACHE_KEY = "__quoteflowCatalogCache";
+
+function catalogStore(): CatalogCacheStore {
+  const g = globalThis as typeof globalThis & {
+    [CATALOG_CACHE_KEY]?: CatalogCacheStore;
+  };
+  if (!g[CATALOG_CACHE_KEY]) {
+    g[CATALOG_CACHE_KEY] = {
+      cached: null,
+      loadInFlight: null,
+      warmPromise: null,
+      lastCatalogLoadMs: 0,
+    };
+  }
+  return g[CATALOG_CACHE_KEY];
+}
 
 /** Milliseconds spent loading the catalog from Postgres on the last refresh (0 when served from cache). */
 export function consumeLastCatalogLoadMs(): number {
-  const ms = lastCatalogLoadMs;
-  lastCatalogLoadMs = 0;
+  const store = catalogStore();
+  const ms = store.lastCatalogLoadMs;
+  store.lastCatalogLoadMs = 0;
   return ms;
 }
 
 /** Last active-catalog fingerprint after {@link loadActiveCatalogForMatch}. */
 export function activeCatalogFingerprint(): string {
-  return cached?.fingerprint ?? "unknown";
+  return catalogStore().cached?.fingerprint ?? "unknown";
 }
 
 /** In-memory active catalog after warm — no Postgres round trip. */
 export function peekActiveCatalogProducts(): Product[] | null {
-  return cached?.products ?? null;
+  return catalogStore().cached?.products ?? null;
 }
 
 /** Pre-built match index — reuse instead of rebuilding on every /matches request. */
 export function getActiveCatalogMatchContext(): CatalogMatchContext | null {
-  return cached?.matchContext ?? null;
+  return catalogStore().cached?.matchContext ?? null;
 }
 
 export function invalidateActiveCatalogCache(): void {
-  cached = null;
-  loadInFlight = null;
+  const store = catalogStore();
+  store.cached = null;
+  store.loadInFlight = null;
 }
 
 async function refreshActiveCatalog(fingerprint: string): Promise<CachedCatalog> {
+  const store = catalogStore();
   const loadStart = performance.now();
   const products = await prisma.product.findMany({
     where: { active: true },
     select: CATALOG_MATCH_SELECT,
   });
-  lastCatalogLoadMs = performance.now() - loadStart;
+  store.lastCatalogLoadMs = performance.now() - loadStart;
   const cast = products as Product[];
   const entry: CachedCatalog = {
     fingerprint,
     products: cast,
     matchContext: buildCatalogMatchContext(cast),
   };
-  cached = entry;
+  store.cached = entry;
   console.info(
-    `[catalog-cache] refreshed products=${cast.length} load=${lastCatalogLoadMs.toFixed(0)}ms`
+    `[catalog-cache] refreshed products=${cast.length} load=${store.lastCatalogLoadMs.toFixed(0)}ms`
   );
   return entry;
 }
 
 /** Reuse the active catalog across RFQ match/quote requests until products change. */
 export async function loadActiveCatalogForMatch(): Promise<Product[]> {
-  if (cached) {
-    return cached.products;
+  const store = catalogStore();
+  if (store.cached) {
+    return store.cached.products;
   }
 
   const agg = await prisma.product.aggregate({
@@ -99,18 +122,18 @@ export async function loadActiveCatalogForMatch(): Promise<Product[]> {
   });
   const fingerprint = `${agg._count._all}:${agg._max.updatedAt?.toISOString() ?? "none"}`;
 
-  if (loadInFlight) {
-    const entry = await loadInFlight;
+  if (store.loadInFlight) {
+    const entry = await store.loadInFlight;
     if (entry.fingerprint === fingerprint) return entry.products;
   }
 
   const refresh = refreshActiveCatalog(fingerprint);
-  loadInFlight = refresh;
+  store.loadInFlight = refresh;
   try {
     const entry = await refresh;
     return entry.products;
   } finally {
-    if (loadInFlight === refresh) loadInFlight = null;
+    if (store.loadInFlight === refresh) store.loadInFlight = null;
   }
 }
 
@@ -121,17 +144,23 @@ export const catalogWarmReady: Promise<void> = (() => {
 })();
 
 function ensureActiveCatalogWarmBody(): Promise<void> {
-  if (cached) return Promise.resolve();
-  if (warmPromise) return warmPromise;
-  warmPromise = loadActiveCatalogForMatch()
-    .then(() => undefined)
+  const store = catalogStore();
+  if (store.cached) return Promise.resolve();
+  if (store.warmPromise) return store.warmPromise;
+  const warmStart = performance.now();
+  store.warmPromise = loadActiveCatalogForMatch()
+    .then((products) => {
+      console.info(
+        `[catalog-warm] complete products=${products.length} ms=${(performance.now() - warmStart).toFixed(0)}`
+      );
+    })
     .catch((err) => {
       console.warn("[catalog-warm] failed", err);
     })
     .finally(() => {
-      warmPromise = null;
+      store.warmPromise = null;
     });
-  return warmPromise;
+  return store.warmPromise;
 }
 
 /** Shared boot warm — first caller awaits the same in-flight load. */
@@ -189,10 +218,11 @@ export async function loadCatalogProductsForMatchSnapshot(
   const unique = collectSnapshotCatalogProductIds(snapshot);
   if (unique.length === 0) return null;
 
-  if (cached) {
-    const { found, missing } = resolveIdsFromCatalog(cached.products, unique);
+  const store = catalogStore();
+  if (store.cached) {
+    const { found, missing } = resolveIdsFromCatalog(store.cached.products, unique);
     if (missing.length === 0) {
-      lastCatalogLoadMs = 0;
+      store.lastCatalogLoadMs = 0;
       return found;
     }
   }
@@ -202,7 +232,7 @@ export async function loadCatalogProductsForMatchSnapshot(
     where: { id: { in: unique }, active: true },
     select: CATALOG_MATCH_SELECT,
   });
-  lastCatalogLoadMs = performance.now() - loadStart;
+  store.lastCatalogLoadMs = performance.now() - loadStart;
   return products as Product[];
 }
 
@@ -211,8 +241,8 @@ export async function resolveCatalogProductsForQuote(ids: string[]): Promise<Pro
   const unique = [...new Set(ids.filter(Boolean))];
   if (unique.length === 0) return [];
 
-  if (cached) {
-    const { found, missing } = resolveIdsFromCatalog(cached.products, unique);
+  if (catalogStore().cached) {
+    const { found, missing } = resolveIdsFromCatalog(catalogStore().cached!.products, unique);
     if (missing.length === 0) return found;
 
     const catalog = await loadActiveCatalogForMatch();

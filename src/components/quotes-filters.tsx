@@ -13,13 +13,19 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ChevronDown, Plus, Search, Sparkles, Upload, X } from "lucide-react";
 import {
+  parseQuoteListFilters,
   quoteListExportHref,
   quoteListHasFilters,
   quoteListQuery,
   QUOTE_LIST_STATUSES,
-  shouldSyncDebouncedQuoteFilterFromUrl,
   type QuoteListFilters,
 } from "@/lib/quote-list";
+import {
+  QUOTE_TEXT_FILTER_DEBOUNCE_MS,
+  quoteListHrefForTextFilters,
+  resolveQuoteListUrlEcho,
+  type PendingQuoteListNav,
+} from "@/lib/quote-list-debounced-nav";
 import { DateRangePicker } from "@/components/date-range-picker";
 import { stabilizeIntakeFile } from "@/lib/intake-file";
 import { apiFetch, parseApiJson, userFacingFetchError } from "@/lib/fetch-error";
@@ -269,71 +275,106 @@ export function QuotesFilters({
   });
 
   const snapshotRef = useRef({ filters, dates, q, client, minAmount, maxAmount });
+  const filtersRef = useRef(filters);
   const qInputRef = useRef<HTMLInputElement>(null);
   const clientInputRef = useRef<HTMLInputElement>(null);
   const minInputRef = useRef<HTMLInputElement>(null);
   const maxInputRef = useRef<HTMLInputElement>(null);
-  const debouncePendingRef = useRef(false);
-  const lastPushedRef = useRef({
-    q: filters.q,
-    client: filters.client,
-    min: filters.min,
-    max: filters.max,
-  });
-  const pendingUrlPushRef = useRef<{
-    q: string | null;
-    client: string | null;
-    min: string | null;
-    max: string | null;
-  }>({ q: null, client: null, min: null, max: null });
+  const textRef = useRef({ q, client, min: minAmount, max: maxAmount });
+  const navGenerationRef = useRef(0);
+  const pendingNavRef = useRef<PendingQuoteListNav | null>(null);
+  const debounceTimerRef = useRef<number | null>(null);
+
   useLayoutEffect(() => {
     snapshotRef.current = { filters, dates, q, client, minAmount, maxAmount };
+    filtersRef.current = filters;
+    textRef.current = { q, client, min: minAmount, max: maxAmount };
   });
 
   useEffect(() => {
     setDates({ from: filters.from, to: filters.to });
   }, [filters.from, filters.to]);
 
-  useEffect(() => {
-    const pending = pendingUrlPushRef.current;
-    if (pending.q !== null && filters.q === pending.q) pending.q = null;
-    if (pending.client !== null && filters.client === pending.client) pending.client = null;
-    if (pending.min !== null && filters.min === pending.min) pending.min = null;
-    if (pending.max !== null && filters.max === pending.max) pending.max = null;
-  }, [filters.q, filters.client, filters.min, filters.max]);
+  function clearTextFilterDebounce() {
+    if (debounceTimerRef.current !== null) {
+      window.clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
+    }
+  }
+
+  function commitTextFiltersToUrl() {
+    const generation = navGenerationRef.current;
+    const href = quoteListHrefForTextFilters(filtersRef.current, textRef.current);
+    pendingNavRef.current = { generation, href };
+    startTransition(() => {
+      router.replace(href);
+    });
+  }
+
+  function scheduleTextFilterCommit() {
+    clearTextFilterDebounce();
+    debounceTimerRef.current = window.setTimeout(() => {
+      debounceTimerRef.current = null;
+      commitTextFiltersToUrl();
+    }, QUOTE_TEXT_FILTER_DEBOUNCE_MS);
+  }
+
+  function onTextFilterEdit() {
+    navGenerationRef.current += 1;
+    scheduleTextFilterCommit();
+  }
 
   useEffect(() => {
-    const pending = debouncePendingRef.current;
-    const sync = (
-      urlValue: string,
-      localValue: string,
-      key: keyof typeof lastPushedRef.current,
-      isFocused: boolean
-    ) => {
-      const awaitingUrlCatchUp = pendingUrlPushRef.current[key] !== null;
+    const echo = resolveQuoteListUrlEcho(
+      filters,
+      textRef.current,
+      pendingNavRef.current,
+      navGenerationRef.current
+    );
+    if (echo === "ack_own") {
       if (
-        !shouldSyncDebouncedQuoteFilterFromUrl({
-          urlValue,
-          localValue,
-          lastPushedValue: lastPushedRef.current[key],
-          isFocused,
-          debouncePending: pending,
-          awaitingUrlCatchUp,
-        })
+        pendingNavRef.current &&
+        pendingNavRef.current.generation === navGenerationRef.current
       ) {
-        return;
+        pendingNavRef.current = null;
       }
-      lastPushedRef.current[key] = urlValue;
-      if (key === "q") setQ(urlValue);
-      else if (key === "client") setClient(urlValue);
-      else if (key === "min") setMinAmount(urlValue);
-      else setMaxAmount(urlValue);
+      return;
+    }
+    if (echo === "stale_recommit") {
+      commitTextFiltersToUrl();
+      return;
+    }
+    if (debounceTimerRef.current !== null) return;
+    const intendedHref = quoteListHrefForTextFilters(filters, textRef.current);
+    if (intendedHref !== quoteListQuery(filters) && pendingNavRef.current !== null) {
+      commitTextFiltersToUrl();
+      return;
+    }
+    if (document.activeElement === qInputRef.current) return;
+    if (document.activeElement === clientInputRef.current) return;
+    if (document.activeElement === minInputRef.current) return;
+    if (document.activeElement === maxInputRef.current) return;
+    setQ(filters.q);
+    setClient(filters.client);
+    setMinAmount(filters.min);
+    setMaxAmount(filters.max);
+  }, [filters.q, filters.client, filters.min, filters.max, filters]);
+
+  useEffect(() => {
+    const onPopState = () => {
+      clearTextFilterDebounce();
+      const params = Object.fromEntries(new URLSearchParams(window.location.search));
+      const parsed = parseQuoteListFilters(params);
+      navGenerationRef.current += 1;
+      pendingNavRef.current = null;
+      setQ(parsed.q);
+      setClient(parsed.client);
+      setMinAmount(parsed.min);
+      setMaxAmount(parsed.max);
     };
-    sync(filters.q, q, "q", document.activeElement === qInputRef.current);
-    sync(filters.client, client, "client", document.activeElement === clientInputRef.current);
-    sync(filters.min, minAmount, "min", document.activeElement === minInputRef.current);
-    sync(filters.max, maxAmount, "max", document.activeElement === maxInputRef.current);
-  }, [filters.q, filters.client, filters.min, filters.max, q, client, minAmount, maxAmount]);
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, []);
 
   function navigate(next: Partial<QuoteListFilters>) {
     const base = snapshotRef.current;
@@ -361,47 +402,13 @@ export function QuotesFilters({
       minAmount: merged.min,
       maxAmount: merged.max,
     };
-    lastPushedRef.current = {
-      q: merged.q,
-      client: merged.client,
-      min: merged.min,
-      max: merged.max,
-    };
-    pendingUrlPushRef.current = {
-      q: merged.q,
-      client: merged.client,
-      min: merged.min,
-      max: merged.max,
-    };
+    const href = quoteListQuery(merged);
+    navGenerationRef.current += 1;
+    pendingNavRef.current = { generation: navGenerationRef.current, href };
     startTransition(() => {
-      router.push(quoteListQuery(merged));
+      router.replace(href);
     });
   }
-
-  useEffect(() => {
-    if (
-      q === filters.q &&
-      client === filters.client &&
-      minAmount === filters.min &&
-      maxAmount === filters.max
-    ) {
-      debouncePendingRef.current = false;
-      return;
-    }
-    debouncePendingRef.current = true;
-    const t = window.setTimeout(() => {
-      debouncePendingRef.current = false;
-      const latest = snapshotRef.current;
-      navigate({
-        q: latest.q,
-        client: latest.client,
-        min: latest.minAmount,
-        max: latest.maxAmount,
-      });
-    }, 300);
-    return () => window.clearTimeout(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- debounce text filters only
-  }, [q, client, minAmount, maxAmount]);
 
   function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -442,7 +449,12 @@ export function QuotesFilters({
             name="q"
             value={q}
             autoComplete="off"
-            onChange={(e) => setQ(e.target.value)}
+            onChange={(e) => {
+              const value = e.target.value;
+              setQ(value);
+              textRef.current = { ...textRef.current, q: value };
+              onTextFilterEdit();
+            }}
             placeholder="Search name, number, client, product…"
             aria-label="Search quotes"
             className="h-9 w-full rounded-full border-0 bg-dark-secondary/[0.05] pl-9 pr-3 text-sm outline-none placeholder:text-mid-green/60 focus:bg-white focus:ring-1 focus:ring-mid-green/30"
@@ -455,7 +467,12 @@ export function QuotesFilters({
           name="client"
           value={client}
           autoComplete="off"
-          onChange={(e) => setClient(e.target.value)}
+          onChange={(e) => {
+            const value = e.target.value;
+            setClient(value);
+            textRef.current = { ...textRef.current, client: value };
+            onTextFilterEdit();
+          }}
           placeholder="Client"
           aria-label="Filter by client"
           className={`${fieldClass} w-[8.5rem]`}
@@ -467,7 +484,12 @@ export function QuotesFilters({
           name="min"
           value={minAmount}
           autoComplete="off"
-          onChange={(e) => setMinAmount(e.target.value)}
+          onChange={(e) => {
+            const value = e.target.value;
+            setMinAmount(value);
+            textRef.current = { ...textRef.current, min: value };
+            onTextFilterEdit();
+          }}
           placeholder="Min ₹"
           aria-label="Minimum total"
           className={`${fieldClass} w-[5.75rem]`}
@@ -478,7 +500,12 @@ export function QuotesFilters({
           name="max"
           value={maxAmount}
           autoComplete="off"
-          onChange={(e) => setMaxAmount(e.target.value)}
+          onChange={(e) => {
+            const value = e.target.value;
+            setMaxAmount(value);
+            textRef.current = { ...textRef.current, max: value };
+            onTextFilterEdit();
+          }}
           placeholder="Max ₹"
           aria-label="Maximum total"
           className={`${fieldClass} w-[5.75rem]`}
