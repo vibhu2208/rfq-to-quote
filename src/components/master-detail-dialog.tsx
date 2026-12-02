@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { X } from "lucide-react";
 import { groupMasterData } from "@/lib/master-data";
 import {
@@ -35,21 +35,6 @@ export function masterDetailEscapeShouldClose(
   return key === "Escape";
 }
 
-/** Clears a stale Radix `react-remove-scroll` / DismissableLayer body lock after close. */
-export function masterDetailReleasePointerEventsLock(doc: Document = document) {
-  if (doc.body.style.pointerEvents === "none") {
-    doc.body.style.pointerEvents = "";
-  }
-}
-
-/** Let Esc close nested Radix selects/popovers before dismissing the panel. */
-export function masterDetailEscapeBlockedByNestedLayer(root: ParentNode | null): boolean {
-  if (!root) return false;
-  return !!root.querySelector(
-    '[data-radix-select-content][data-state="open"], [data-radix-popover-content][data-state="open"]'
-  );
-}
-
 export function MasterDetailDialog({
   title,
   subtitle,
@@ -59,7 +44,7 @@ export function MasterDetailDialog({
   data,
   actions,
   children,
-  open,
+  open = true,
   onClose,
 }: {
   title: string;
@@ -70,43 +55,11 @@ export function MasterDetailDialog({
   data: unknown;
   actions?: ReactNode;
   children?: ReactNode;
-  open: boolean;
+  open?: boolean;
   onClose: () => void;
 }) {
   const [showEmpty, setShowEmpty] = useState(false);
   const visible = groupMasterData(data, kind, showEmpty);
-  const contentRef = useRef<HTMLDivElement>(null);
-  const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
-
-  const requestClose = () => {
-    onCloseRef.current();
-  };
-
-  useEffect(() => {
-    if (!open) {
-      setShowEmpty(false);
-      masterDetailReleasePointerEventsLock();
-      return;
-    }
-    const closeFromEscape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
-      if (masterDetailEscapeBlockedByNestedLayer(contentRef.current)) return;
-      event.preventDefault();
-      event.stopPropagation();
-      requestClose();
-    };
-    document.addEventListener("keydown", closeFromEscape, true);
-    return () => document.removeEventListener("keydown", closeFromEscape, true);
-  }, [open]);
-
-  const closeFromEscape = (event: KeyboardEvent) => {
-    if (event.key !== "Escape") return;
-    if (masterDetailEscapeBlockedByNestedLayer(contentRef.current)) return;
-    event.preventDefault();
-    event.stopPropagation();
-    requestClose();
-  };
 
   return (
     <Dialog
@@ -115,20 +68,9 @@ export function MasterDetailDialog({
         if (!next) onClose();
       }}
     >
-      {open ? (
-        <DialogPortal>
-        <DialogOverlay
-          data-testid="master-detail-overlay"
-          onPointerDown={(event) => {
-            if (contentRef.current?.contains(event.target as Node)) return;
-            requestClose();
-          }}
-        />
-        <DialogContent
-          ref={contentRef}
-          aria-describedby={undefined}
-          onEscapeKeyDown={closeFromEscape}
-        >
+      <DialogPortal>
+        <DialogOverlay data-testid="master-detail-overlay" />
+        <DialogContent aria-describedby={undefined}>
           <div className="flex items-start justify-between gap-3 border-b border-light-green/20 px-6 py-4">
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
@@ -200,8 +142,7 @@ export function MasterDetailDialog({
             </div>
           </div>
         </DialogContent>
-        </DialogPortal>
-      ) : null}
+      </DialogPortal>
     </Dialog>
   );
 }

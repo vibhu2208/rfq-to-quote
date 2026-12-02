@@ -473,49 +473,39 @@ export default function ClientsPage() {
         </div>
       ) : null}
 
-      <MasterDetailDialog
-        open={detail !== null}
-        kind="client"
-        title={
-          detail
-            ? partyClientDisplay({
-                legalName: detail.legalName,
-                tradeName: detail.tradeName,
-                gstinLegalName: detail.gstinLegalName,
-                code: detail.code,
-                sourceClientId: detail.sourceClientId,
-              }).primary
-            : ""
-        }
-        subtitle={
-          detail
-            ? (() => {
-                const display = partyClientDisplay({
-                  legalName: detail.legalName,
-                  tradeName: detail.tradeName,
-                  gstinLegalName: detail.gstinLegalName,
-                  code: detail.code,
-                  sourceClientId: detail.sourceClientId,
-                });
-                const gstLine = detail.gstin || display.secondary;
-                return [detail.sourceClientId || detail.code, gstLine]
-                  .filter(Boolean)
-                  .join(" · ");
-              })()
-            : undefined
-        }
-        badge={detail?.clientTypeName ?? null}
-        loading={detailLoading}
-        data={
-          detail
-            ? hasMasterFields(detail.masterData)
+      {detail ? (
+        <MasterDetailDialog
+          kind="client"
+          title={(() => {
+            const display = partyClientDisplay({
+              legalName: detail.legalName,
+              tradeName: detail.tradeName,
+              gstinLegalName: detail.gstinLegalName,
+              code: detail.code,
+              sourceClientId: detail.sourceClientId,
+            });
+            return display.primary;
+          })()}
+          subtitle={(() => {
+            const display = partyClientDisplay({
+              legalName: detail.legalName,
+              tradeName: detail.tradeName,
+              gstinLegalName: detail.gstinLegalName,
+              code: detail.code,
+              sourceClientId: detail.sourceClientId,
+            });
+            const gstLine = detail.gstin || display.secondary;
+            return [detail.sourceClientId || detail.code, gstLine].filter(Boolean).join(" · ");
+          })()}
+          badge={detail.clientTypeName}
+          loading={detailLoading}
+          data={
+            hasMasterFields(detail.masterData)
               ? normalizeClientMasterForDisplay(detail.masterData, detail)
               : clientMasterFallback(detail)
-            : {}
-        }
-        onClose={() => setDetail(null)}
-        actions={
-          detail ? (
+          }
+          onClose={() => setDetail(null)}
+          actions={
             <button
               type="button"
               onClick={() => openGstLookup(detail)}
@@ -524,26 +514,25 @@ export default function ClientsPage() {
               <RefreshCw className="h-3.5 w-3.5" strokeWidth={1.5} />
               {detail.gstin ? "GST lookup" : "Find GSTIN"}
             </button>
-          ) : undefined
-        }
-      >
-        {detail ? (
-          <>
-            <ClientRelatedWork partyId={detail.id} legalName={detail.legalName} />
-            <ClientContactsEditor
-              partyId={detail.id}
-              contacts={detail.contacts || []}
-              onChange={(contacts) => {
-                const activeId = detail.id;
-                setDetail((d) => (d ? { ...d, contacts } : d));
-                setClients((list) =>
-                  list.map((c) => (c.id === activeId ? { ...c, contacts } : c))
-                );
-              }}
-            />
-          </>
-        ) : null}
-      </MasterDetailDialog>
+          }
+        >
+          <ClientRelatedWork
+            key={detail.id}
+            partyId={detail.id}
+            legalName={detail.legalName}
+          />
+          <ClientContactsEditor
+            partyId={detail.id}
+            contacts={detail.contacts || []}
+            onChange={(contacts) => {
+              setDetail((d) => (d ? { ...d, contacts } : d));
+              setClients((list) =>
+                list.map((c) => (c.id === detail.id ? { ...c, contacts } : c))
+              );
+            }}
+          />
+        </MasterDetailDialog>
+      ) : null}
 
       {modalOpen ? (
         <ClientOnboardDialog
