@@ -267,8 +267,8 @@ export async function POST(req: NextRequest) {
       return n;
     })(),
   ]);
-  const overlapMs = performance.now() - overlapT0;
-  timings.duplicateMs = skipDuplicate ? 0 : overlapMs;
+  timings.duplicateMs = skipDuplicate ? 0 : duplicateMs;
+  void overlapT0;
   leadNumberForCreate = leadNumber;
   if (!skipDuplicate && dupes.length) {
     return NextResponse.json(
@@ -307,7 +307,9 @@ export async function POST(req: NextRequest) {
     autoParse: false,
     deferSideEffects: true,
     skipSourceRefDedupe: true,
-    returnSelect: leadCreateResponseSelect,
+    returnSelect: d.assignedToUserId
+      ? leadCreateResponseSelect
+      : { ...leadCreateResponseSelect, assignedTo: undefined },
     timingsSink: createBreakdown,
     category: d.category,
     priority: d.priority,

@@ -208,6 +208,21 @@ describe("MasterDetailDialog panel layout", () => {
 });
 
 describe("MasterDetailDialog dismiss", () => {
+  it("closes on Escape while loading via document capture when dialog layer misses keydown", async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+    await user.click(screen.getByRole("button", { name: "Open detail" }));
+    await waitFor(() => {
+      expect(screen.getByRole("dialog")).toBeTruthy();
+    });
+    document.body.style.pointerEvents = "none";
+    await user.keyboard("{Escape}");
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+    assertNoDismissLeaks();
+  });
+
   it("closes on Escape while master data is still loading and contact input is focused", async () => {
     const user = userEvent.setup();
     function LoadingClientHarness() {

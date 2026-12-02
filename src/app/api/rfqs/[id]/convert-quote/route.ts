@@ -7,8 +7,8 @@ import {
   markRfqQuoted,
   previewSyncDraftQuoteFromRfq,
   QuoteLineValidationError,
-  syncDraftQuoteFromRfq,
 } from "@/lib/quote-from-rfq";
+import { dedupeConvertLinesByRfqLineId } from "@/lib/convert-quote-lines";
 import { withServerTiming } from "@/lib/server-timing";
 import { Prisma } from "@prisma/client";
 
@@ -45,7 +45,9 @@ const bodySchema = z.object({
  * Otherwise falls back to a single text line from parsed specs.
  */
 export async function POST(req: NextRequest, { params }: Params) {
+  const authT0 = performance.now();
   const { error } = await requireSession();
+  const authMs = performance.now() - authT0;
   if (error) return error;
 
   const { id } = await params;
@@ -73,17 +75,19 @@ export async function POST(req: NextRequest, { params }: Params) {
       quantities = parsed.data.quantities || {};
       syncDraft = Boolean(parsed.data.syncDraft);
       preview = Boolean(parsed.data.preview);
-      lines = (parsed.data.lines || []).map((line) => ({
-        productId: line.productId?.trim() || null,
-        rfqLineId: line.rfqLineId,
-        qty: line.qty && line.qty > 0 ? line.qty : 1,
-        unitPrice: line.unitPrice,
-        costPrice: line.costPrice,
-        costVendorName: line.costVendorName?.trim() || undefined,
-        aliasName: line.aliasName?.trim() || undefined,
-        unit: line.unit?.trim() || undefined,
-        customLine: Boolean(line.customLine),
-      }));
+      lines = dedupeConvertLinesByRfqLineId(
+        (parsed.data.lines || []).map((line) => ({
+          productId: line.productId?.trim() || null,
+          rfqLineId: line.rfqLineId,
+          qty: line.qty && line.qty > 0 ? line.qty : 1,
+          unitPrice: line.unitPrice,
+          costPrice: line.costPrice,
+          costVendorName: line.costVendorName?.trim() || undefined,
+          aliasName: line.aliasName?.trim() || undefined,
+          unit: line.unit?.trim() || undefined,
+          customLine: Boolean(line.customLine),
+        }))
+      );
     }
   } catch {
     // empty body ok
@@ -119,6 +123,8 @@ export async function POST(req: NextRequest, { params }: Params) {
 
     const timings = {
       rfqMs: 0,
+      rfqFetchMs: 0,
+      rfqDraftMs: 0,
       matchMs: 0,
       catalogLoadMs: 0,
       stockMs: 0,
@@ -133,9 +139,10 @@ export async function POST(req: NextRequest, { params }: Params) {
       txRefetchMs: 0,
     };
     const t0 = performance.now();
-    const quote = syncDraft
-      ? await syncDraftQuoteFromRfq(createInput)
-      : await createQuoteFromRfq(createInput, { timings });
+    const quote = await createQuoteFromRfq(
+      syncDraft ? { ...createInput, syncDraft: true } : createInput,
+      { timings }
+    );
     const totalMs = performance.now() - t0;
     const persistMs = timings.txMs || totalMs;
 
@@ -170,7 +177,10 @@ export async function POST(req: NextRequest, { params }: Params) {
           : undefined,
       },
       {
+        auth: authMs,
         rfq: timings.rfqMs,
+        rfqFetch: timings.rfqFetchMs,
+        rfqDraft: timings.rfqDraftMs,
         match: timings.matchMs,
         catalog: timings.catalogLoadMs,
         stock: timings.stockMs,

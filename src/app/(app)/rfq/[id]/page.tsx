@@ -3979,9 +3979,6 @@ export default function RfqDetailPage() {
       for (const item of itemMatches) {
         pushLine(item.lineNumber, item.requirement, lineSelection[item.lineNumber]);
       }
-      for (const added of addedLines) {
-        pushLine(added.lineNumber, added, lineSelection[added.lineNumber]);
-      }
     } else {
       for (const pid of selected) {
         rows.push({ productId: pid, qty: 1 });
