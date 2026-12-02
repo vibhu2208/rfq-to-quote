@@ -3,11 +3,7 @@ import { prisma } from "@/lib/prisma";
 import type { HybridCatalogMatchResult } from "@/lib/hybrid-catalog-match";
 import type { QuoteFromRfqLine } from "@/lib/quote-from-rfq";
 import { CATALOG_MATCH_LOGIC_VERSION } from "@/lib/rfq-workspace-match-cache";
-import { loadCatalogStockByProductIds } from "@/lib/inventory-stock-lookup";
-import {
-  buildAutoMatchQuoteLinesFromHybrid,
-  collectStockProductIdsFromItemMatches,
-} from "@/lib/convert-quote-match-lines";
+import { buildAutoMatchQuoteLinesFromHybrid } from "@/lib/convert-quote-match-lines";
 
 export const CONVERT_SUGGESTION_SNAPSHOT_VERSION = 1;
 
@@ -156,34 +152,44 @@ export async function persistRfqConvertSuggestionSnapshot(
   }
 }
 
-async function buildSnapshotLinesFromHybrid(
+/** Pure snapshot lines from an in-hand hybrid match (no DB / stock / re-match). */
+export function buildSnapshotLinesFromHybridResult(
   rfq: RfqSnapshotCarrier,
   hybrid: HybridCatalogMatchResult
-): Promise<QuoteFromRfqLine[]> {
-  const stockIds = collectStockProductIdsFromItemMatches(hybrid.itemMatches);
-  const stockByProduct = await loadCatalogStockByProductIds(stockIds);
-  const stockLookup = (productId: string) => stockByProduct.get(productId);
+): QuoteFromRfqLine[] {
   return buildAutoMatchQuoteLinesFromHybrid(hybrid.itemMatches, hybrid.matches, {
     productSelections: null,
-    stockLookup,
     subject: rfq.subject ?? "",
     parsedSpecs: rfq.parsedSpecs,
   });
 }
 
-/** After /matches or hybrid drawer convert — store lines without touching productSelections. */
-export async function refreshRfqConvertSuggestionSnapshot(
+/** One cheap UPDATE when the stored snapshot is stale or missing. Returns write duration (ms). */
+export async function persistRfqConvertSuggestionSnapshotIfNeeded(
   rfqId: string,
   rfq: RfqSnapshotCarrier,
-  hybrid: HybridCatalogMatchResult
-): Promise<void> {
-  if (convertSuggestionSnapshotIsCurrent(rfq)) return;
+  lines: QuoteFromRfqLine[]
+): Promise<number> {
+  const t0 = performance.now();
+  if (convertSuggestionSnapshotIsCurrent(rfq)) {
+    return performance.now() - t0;
+  }
+  if (lines.length === 0) return performance.now() - t0;
   try {
-    const lines = await buildSnapshotLinesFromHybrid(rfq, hybrid);
-    if (lines.length === 0) return;
     const snapshot = buildConvertSuggestionSnapshot(rfq.updatedAt, lines);
     await persistRfqConvertSuggestionSnapshot(rfqId, snapshot);
   } catch (err) {
     console.error(`[convert-snapshot] rfq=${rfqId} persist failed`, err);
   }
+  return performance.now() - t0;
+}
+
+/** After /matches — store lines without touching productSelections. */
+export async function refreshRfqConvertSuggestionSnapshot(
+  rfqId: string,
+  rfq: RfqSnapshotCarrier,
+  hybrid: HybridCatalogMatchResult
+): Promise<number> {
+  const lines = buildSnapshotLinesFromHybridResult(rfq, hybrid);
+  return persistRfqConvertSuggestionSnapshotIfNeeded(rfqId, rfq, lines);
 }
