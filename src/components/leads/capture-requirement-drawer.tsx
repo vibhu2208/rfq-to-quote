@@ -123,6 +123,11 @@ export function CaptureRequirementDrawer({ open, onClose, onCreated }: Props) {
   const [contactName, setContactName] = useState("");
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
+  const [subject, setSubject] = useState("");
+  const [productNeeded, setProductNeeded] = useState("");
+  const [quantity, setQuantity] = useState("");
+  const [lineNotes, setLineNotes] = useState("");
+  const [documentNotes, setDocumentNotes] = useState("");
   const [phoneError, setPhoneError] = useState("");
   const [partyId, setPartyId] = useState("");
   const [copied, setCopied] = useState(false);
@@ -136,6 +141,27 @@ export function CaptureRequirementDrawer({ open, onClose, onCreated }: Props) {
   useEffect(() => {
     if (typeof window === "undefined") return;
     setPublicUrl(`${window.location.origin}/request`);
+  }, []);
+
+  const resetDraft = useCallback(() => {
+    setCompany("");
+    setContactName("");
+    setEmail("");
+    setPhone("");
+    setPhoneError("");
+    setPartyId("");
+    setSubject("");
+    setProductNeeded("");
+    setQuantity("");
+    setLineNotes("");
+    setDocumentNotes("");
+    setFile(null);
+    setMode("text");
+    setError("");
+    setDuplicateMatches([]);
+    setForceCreate(false);
+    forceCreateRef.current = false;
+    if (fileInputRef.current) fileInputRef.current.value = "";
   }, []);
 
   useEffect(() => {
@@ -265,9 +291,6 @@ export function CaptureRequirementDrawer({ open, onClose, onCreated }: Props) {
       return;
     }
 
-    const formEl = e.currentTarget;
-    const form = new FormData(formEl);
-
     try {
       if (mode === "document") {
         if (!file) {
@@ -283,7 +306,7 @@ export function CaptureRequirementDrawer({ open, onClose, onCreated }: Props) {
         body.append("email", email);
         body.append("phone", phone);
         body.append("partyId", partyId);
-        body.append("notes", String(form.get("notes") || ""));
+        body.append("notes", documentNotes.trim());
 
         const res = await apiFetch("/api/rfqs/from-document", {
           method: "POST",
@@ -305,15 +328,20 @@ export function CaptureRequirementDrawer({ open, onClose, onCreated }: Props) {
 
         const created = leadRowFromCreatePayload(data as Record<string, unknown>);
         if (onCreated && created) await onCreated(created);
+        resetDraft();
         onClose();
         return;
       }
 
-      const productNeeded = String(form.get("productNeeded") || "").trim();
-      const quantity = String(form.get("quantity") || "").trim();
-      const notes = String(form.get("notes") || "").trim();
-      const subject = String(form.get("subject") || "").trim();
-      const requirement = [productNeeded, quantity ? `Qty: ${quantity}` : "", notes]
+      const trimmedProduct = productNeeded.trim();
+      const trimmedQty = quantity.trim();
+      const trimmedNotes = lineNotes.trim();
+      const trimmedSubject = subject.trim();
+      const requirement = [
+        trimmedProduct,
+        trimmedQty ? `Qty: ${trimmedQty}` : "",
+        trimmedNotes,
+      ]
         .filter(Boolean)
         .join("\n");
 
@@ -325,7 +353,7 @@ export function CaptureRequirementDrawer({ open, onClose, onCreated }: Props) {
           customerCompany: company.trim(),
           customerEmail: email.trim(),
           customerPhone: trimmedPhone,
-          subject: subject || `Lead: ${productNeeded.slice(0, 80)}`,
+          subject: trimmedSubject || `Lead: ${trimmedProduct.slice(0, 80)}`,
           requirement,
           channel: "MANUAL",
           force,
@@ -379,6 +407,7 @@ export function CaptureRequirementDrawer({ open, onClose, onCreated }: Props) {
       setForceCreate(false);
       const created = leadRowFromCreatePayload(data as Record<string, unknown>);
       if (onCreated && created) await onCreated(created);
+      resetDraft();
       onClose();
     } catch (err) {
       setError(userFacingFetchError(err, "Could not capture requirement"));
@@ -434,14 +463,23 @@ export function CaptureRequirementDrawer({ open, onClose, onCreated }: Props) {
               Capture here, or share the public form with buyers.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-full p-1.5 text-mid-green hover:bg-dark-secondary/10"
-            aria-label="Close"
-          >
-            <X className="h-4 w-4" />
-          </button>
+          <div className="flex shrink-0 items-center gap-1">
+            <button
+              type="button"
+              onClick={() => resetDraft()}
+              className="rounded-full px-2 py-1.5 text-[11px] font-medium text-mid-green hover:bg-dark-secondary/10"
+            >
+              Clear
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-full p-1.5 text-mid-green hover:bg-dark-secondary/10"
+              aria-label="Close"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
         </div>
 
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4">
@@ -693,6 +731,8 @@ export function CaptureRequirementDrawer({ open, onClose, onCreated }: Props) {
                   <textarea
                     name="notes"
                     rows={2}
+                    value={documentNotes}
+                    onChange={(e) => setDocumentNotes(e.target.value)}
                     className="mt-1 w-full rounded-lg bg-dark-secondary/[0.05] px-3 py-2 text-sm text-dark-primary outline-none focus:ring-1 focus:ring-mid-green/30"
                   />
                 </label>
@@ -703,6 +743,8 @@ export function CaptureRequirementDrawer({ open, onClose, onCreated }: Props) {
                   Subject (optional)
                   <input
                     name="subject"
+                    value={subject}
+                    onChange={(e) => setSubject(e.target.value)}
                     className="mt-1 h-9 w-full rounded-lg bg-dark-secondary/[0.05] px-3 text-sm text-dark-primary outline-none focus:ring-1 focus:ring-mid-green/30"
                     placeholder="Short label"
                   />
@@ -713,6 +755,8 @@ export function CaptureRequirementDrawer({ open, onClose, onCreated }: Props) {
                     name="productNeeded"
                     required
                     rows={4}
+                    value={productNeeded}
+                    onChange={(e) => setProductNeeded(e.target.value)}
                     className="mt-1 w-full rounded-lg bg-dark-secondary/[0.05] px-3 py-2 text-sm text-dark-primary outline-none focus:ring-1 focus:ring-mid-green/30"
                     placeholder="Specs, brand, grade, size, delivery…"
                   />
@@ -721,7 +765,9 @@ export function CaptureRequirementDrawer({ open, onClose, onCreated }: Props) {
                   Quantity
                   <input
                     name="quantity"
-                    className="mt-1 h-9 w-full rounded-lg bg-dark-secondary/[0.05] px-3 text-sm text-dark-primary outline-none focus:ring-1 focus:ring-mid-green/30"
+                    value={quantity}
+                    onChange={(e) => setQuantity(e.target.value)}
+                    className="mt-1 h-9 w-full rounded-lg bg-dark-secondary/[0.05] px-3 py-2 text-sm text-dark-primary outline-none focus:ring-1 focus:ring-mid-green/30"
                     placeholder="e.g. 500 pcs"
                   />
                 </label>
@@ -730,6 +776,8 @@ export function CaptureRequirementDrawer({ open, onClose, onCreated }: Props) {
                   <textarea
                     name="notes"
                     rows={2}
+                    value={lineNotes}
+                    onChange={(e) => setLineNotes(e.target.value)}
                     className="mt-1 w-full rounded-lg bg-dark-secondary/[0.05] px-3 py-2 text-sm text-dark-primary outline-none focus:ring-1 focus:ring-mid-green/30"
                     placeholder="Deadline, budget, site constraints…"
                   />
