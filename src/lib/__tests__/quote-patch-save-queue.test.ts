@@ -102,6 +102,52 @@ describe("QuotePatchSaveQueue", () => {
     expect(acknowledged.termsText).toBe("abc");
   });
 
+  it("runs three sequential PATCHes when baselines advance from responses", async () => {
+    let acknowledged = {
+      buyerName: "Buyer",
+      termsText: "t0",
+      introText: "",
+    };
+    let current = { ...acknowledged };
+    let patchCalls = 0;
+
+    const queue = new QuotePatchSaveQueue({
+      quoteId: () => "quote_1",
+      buildPayload: () => current,
+      getAcknowledgedBaseline: () => acknowledged,
+      setAcknowledgedBaseline: (value) => {
+        acknowledged = value;
+      },
+      patch: async (body, fieldBases) => {
+        patchCalls += 1;
+        if (patchCalls === 1) {
+          expect(fieldBases).toEqual({ termsText: "t0" });
+        }
+        const saved: Record<string, unknown> = { ...acknowledged };
+        for (const key of Object.keys(body)) {
+          saved[key] = body[key];
+        }
+        return { ok: true, updatedAt: new Date().toISOString(), saved };
+      },
+    });
+
+    current = { ...current, termsText: "t1" };
+    const ok1 = await queue.flushNow();
+    expect(ok1).toBe(true);
+
+    current = { ...current, introText: "intro 1" };
+    const ok2 = await queue.flushNow();
+    expect(ok2).toBe(true);
+
+    current = { ...current, termsText: "t2" };
+    const ok3 = await queue.flushNow();
+    expect(ok3).toBe(true);
+    expect(patchCalls).toBe(3);
+    expect(acknowledged.termsText).toBe("t2");
+    expect(acknowledged.introText).toBe("intro 1");
+    expect(diffQuoteSavePayload(acknowledged, current)).toBeNull();
+  });
+
   it("sends fieldBases with each PATCH", async () => {
     let acknowledged = { buyerName: "Acme", termsText: "old" };
     let current = { ...acknowledged, termsText: "new" };

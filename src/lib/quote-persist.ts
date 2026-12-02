@@ -23,6 +23,7 @@ import {
 } from "@/lib/quote-line-zod";
 import { MAX_QUOTE_MONEY } from "@/lib/accounting/money";
 import { detectQuoteFieldConflicts } from "@/lib/quote-save-patch";
+import { formatQuoteInstant } from "@/lib/quote-format";
 
 const moneyAmount = z.coerce.number().nonnegative().max(MAX_QUOTE_MONEY);
 
@@ -109,6 +110,64 @@ const scalarPatchKeys = [
   "status",
 ] as const;
 
+type QuoteScalarRow = {
+  buyerName: string;
+  buyerCompany: string;
+  buyerEmail: string;
+  buyerPhone: string;
+  buyerState: string;
+  buyerAddress: string;
+  buyerGstin: string;
+  withGst: boolean;
+  showHsn: boolean;
+  showUnit: boolean;
+  gstMode: string;
+  notes: string;
+  quoteNumber: string;
+  quoteName: string;
+  introText: string;
+  termsText: string;
+  closingText: string;
+  issuedAt: Date | null;
+  status: string;
+};
+
+function quoteScalarRowToPatchExisting(row: QuoteScalarRow & { updatedAt?: Date }) {
+  return {
+    buyerName: row.buyerName,
+    buyerCompany: row.buyerCompany,
+    buyerEmail: row.buyerEmail,
+    buyerPhone: row.buyerPhone,
+    buyerState: row.buyerState,
+    buyerAddress: row.buyerAddress,
+    buyerGstin: row.buyerGstin,
+    withGst: row.withGst,
+    showHsn: row.showHsn,
+    showUnit: row.showUnit,
+    gstMode: row.gstMode,
+    notes: row.notes,
+    quoteNumber: row.quoteNumber,
+    quoteName: row.quoteName,
+    introText: row.introText,
+    termsText: row.termsText,
+    closingText: row.closingText,
+    quoteDate: row.issuedAt
+      ? formatQuoteInstant(row.issuedAt, "yyyy-MM-dd")
+      : "",
+    status: row.status,
+  };
+}
+
+function quoteScalarClientField(
+  key: (typeof scalarPatchKeys)[number],
+  row: QuoteScalarRow
+): unknown {
+  if (key === "quoteDate") {
+    return row.issuedAt ? formatQuoteInstant(row.issuedAt, "yyyy-MM-dd") : "";
+  }
+  return row[key];
+}
+
 export function quotePatchTouchesLinesOrMoney(data: QuoteUpdateBody): boolean {
   if (data.lineItems !== undefined) return true;
   return (
@@ -174,10 +233,8 @@ export async function patchQuoteScalarsOnly(id: string, data: QuoteUpdateBody) {
       return NextResponse.json({ error: "Not found" }, { status: 404 });
     }
 
-    const existing: Record<string, unknown> = {
-      ...existingRow,
-      quoteDate: existingRow.issuedAt?.toISOString?.() ?? "",
-    };
+    const existing: Record<string, unknown> =
+      quoteScalarRowToPatchExisting(existingRow);
 
     const conflicts = detectQuoteFieldConflicts(
       existing,
@@ -302,8 +359,38 @@ export async function patchQuoteScalarsOnly(id: string, data: QuoteUpdateBody) {
       status: true,
       version: true,
       updatedAt: true,
+      buyerName: true,
+      buyerCompany: true,
+      buyerEmail: true,
+      buyerPhone: true,
+      buyerState: true,
+      buyerAddress: true,
+      buyerGstin: true,
+      withGst: true,
+      showHsn: true,
+      showUnit: true,
+      gstMode: true,
+      notes: true,
+      quoteName: true,
+      introText: true,
+      termsText: true,
+      closingText: true,
+      issuedAt: true,
     },
   });
+
+  const responseBody: Record<string, unknown> = {
+    id: quote.id,
+    quoteNumber: quote.quoteNumber,
+    status: quote.status,
+    version: quote.version,
+    updatedAt: quote.updatedAt.toISOString(),
+  };
+  for (const key of scalarPatchKeys) {
+    if (scalarPatch[key] !== undefined) {
+      responseBody[key] = quoteScalarClientField(key, quote);
+    }
+  }
 
   if (data.status) {
     try {
@@ -324,7 +411,7 @@ export async function patchQuoteScalarsOnly(id: string, data: QuoteUpdateBody) {
   }
 
   revalidateDashboardStats();
-  return NextResponse.json(quote);
+  return NextResponse.json(responseBody);
 }
 
 export async function persistQuoteFullUpdate(id: string, data: QuoteUpdateBody) {
