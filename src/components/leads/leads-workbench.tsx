@@ -1803,18 +1803,19 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
         category: "",
         slaStatus: "",
         openRfq: false,
+        q: "",
       }),
       presetQuery
     );
     setPendingDateScope(nextScope);
     kickLeadsWorkbenchListFetches(
       queryClient,
-      leadsListFiltersForDateChange({ datePreset: "all", page: 0 }),
+      { ...leadsListFiltersForDateChange({ datePreset: "all", page: 0 }), q: "" },
       isListFilterKeyCurrent
     );
+    setQ("");
     setChannel("");
     setCategory("");
-    setStage("");
     setPriority("");
     setAssignee("");
     setDatePreset("all");

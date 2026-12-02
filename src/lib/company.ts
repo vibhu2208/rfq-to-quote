@@ -49,6 +49,7 @@ export function getCompanyConfig() {
     bankIfsc: process.env.COMPANY_BANK_IFSC || "",
     bankAccount: process.env.COMPANY_BANK_ACCOUNT || "",
     bankAccountType: process.env.COMPANY_BANK_ACCOUNT_TYPE || "",
+    logoUrl: process.env.COMPANY_LOGO_URL?.trim() || "",
     sellerState,
     sellerStateCode,
   };

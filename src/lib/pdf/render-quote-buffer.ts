@@ -90,6 +90,7 @@ export async function buildQuotePdfBuffer(
       bankIfsc: company.bankIfsc,
       bankAccount: company.bankAccount,
       bankAccountType: company.bankAccountType,
+      logoUrl: company.logoUrl,
     },
     lineItems: (() => {
       const rows = filterPlaceholderQuoteLines(quote.lineItems).map((li) => {

@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { format, formatDistanceToNowStrict } from "date-fns";
+import { shouldShowLeadRequirementSubject } from "@/lib/lead-requirement-display";
 import { ChevronDown, X } from "lucide-react";
 import { DateTimePicker } from "@/components/ui/date-time-picker";
 import { useLeadDetail } from "@/hooks/use-lead-detail";
@@ -1263,7 +1264,7 @@ export function LeadDetailDrawer({
                     </a>
                   ) : null}
                 </div>
-                {lead.subject ? (
+                {shouldShowLeadRequirementSubject(lead.subject, lead.rawText) ? (
                   <p className="mt-2 text-sm font-medium text-dark-primary">
                     {lead.subject}
                   </p>
