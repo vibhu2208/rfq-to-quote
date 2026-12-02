@@ -509,17 +509,18 @@ function commercialTermsWithFocusedInput(
 function dirtySavePayload(
   form: QuoteFormState,
   commercial: CommercialTerms,
-  calc: ReturnType<typeof calculateQuoteTotals>,
-  fallbackPayment?: string
+  calc: ReturnType<typeof calculateQuoteTotals>
 ): Record<string, unknown> {
   const commercialLive = commercialTermsWithFocusedInput(
     commercial,
     "quote-commercial"
   );
-  return quoteSavePayload(
-    quoteFormStateForSave(form, commercialLive),
-    calc
-  ) as Record<string, unknown>;
+  return buildQuoteHydrationBaseline(
+    quoteSavePayload(
+      quoteFormStateForSave(form, commercialLive),
+      calc
+    ) as Record<string, unknown>
+  );
 }
 
 function quoteSavePayload(
@@ -1437,7 +1438,10 @@ export function QuoteBuilder({
           }
 
           const payload = quoteSavePayload(snapshot, calcRef.current, status);
-          const json = JSON.stringify(payload);
+          const hydrated = buildQuoteHydrationBaseline(
+            payload as Record<string, unknown>
+          );
+          const json = JSON.stringify(hydrated);
           if (snapshot.id && json === lastSavedJsonRef.current && !status) {
             setMsg("");
             setSaveError("");
@@ -1454,7 +1458,7 @@ export function QuoteBuilder({
           const ackBaseline = lastAcknowledgedPayloadRef.current;
           const partialBody =
             isEdit && !status && ackBaseline
-              ? diffQuoteSavePayload(ackBaseline, payload as Record<string, unknown>)
+              ? diffQuoteSavePayload(ackBaseline, hydrated)
               : null;
           const usePatch =
             isEdit && !status && partialBody != null && Object.keys(partialBody).length > 0;
@@ -1512,10 +1516,12 @@ export function QuoteBuilder({
               }
             }
             const latest = JSON.stringify(
-              quoteSavePayload(
-                quoteFormStateForSave(formRef.current, commercialRef.current),
-                calcRef.current,
-                status
+              buildQuoteHydrationBaseline(
+                quoteSavePayload(
+                  quoteFormStateForSave(formRef.current, commercialRef.current),
+                  calcRef.current,
+                  status
+                ) as Record<string, unknown>
               )
             );
             if (latest === lastSavedJsonRef.current) return true;
@@ -1569,8 +1575,7 @@ export function QuoteBuilder({
           );
           if (!staleResponse) {
             lastSavedJsonRef.current = json;
-            const acknowledged = payload as Record<string, unknown>;
-            lastAcknowledgedPayloadRef.current = acknowledged;
+            lastAcknowledgedPayloadRef.current = hydrated;
           }
           setMsg("");
           setSaveError("");
@@ -1612,10 +1617,12 @@ export function QuoteBuilder({
           }
 
           const latest = JSON.stringify(
-            quoteSavePayload(
-              quoteFormStateForSave(formRef.current, commercialRef.current),
-              calcRef.current,
-              status
+            buildQuoteHydrationBaseline(
+              quoteSavePayload(
+                quoteFormStateForSave(formRef.current, commercialRef.current),
+                calcRef.current,
+                status
+              ) as Record<string, unknown>
             )
           );
           if (latest === lastSavedJsonRef.current) return true;
@@ -1694,8 +1701,7 @@ export function QuoteBuilder({
         dirtySavePayload(
           formRef.current,
           commercialRef.current,
-          calcRef.current,
-          company.paymentTerms
+          calcRef.current
         )
       );
       return json !== lastSavedJsonRef.current;
@@ -1707,8 +1713,7 @@ export function QuoteBuilder({
       const payload = dirtySavePayload(
         formRef.current,
         commercialRef.current,
-        calcRef.current,
-        company.paymentTerms
+        calcRef.current
       );
       const patch = diffQuoteSavePayload(ack, payload);
       if (!patch || Object.keys(patch).length === 0) return;

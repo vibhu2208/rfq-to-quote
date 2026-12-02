@@ -233,6 +233,29 @@ export function detectCommercialFieldConflicts(
   return conflicts;
 }
 
+/** Prefer client bases; otherwise derive from acked termsText + patch body. */
+export function resolveCommercialFieldBasesForTermsPatch(
+  patchTermsText: string,
+  options: {
+    commercialFieldBases?: CommercialFieldBases;
+    ackTermsText?: string | null;
+    fallbackPayment?: string;
+  }
+): CommercialFieldBases | undefined {
+  const explicit = options.commercialFieldBases;
+  if (explicit && Object.keys(explicit).length > 0) {
+    return explicit;
+  }
+  if (typeof options.ackTermsText !== "string") {
+    return undefined;
+  }
+  return buildCommercialFieldBases(
+    options.ackTermsText,
+    patchTermsText,
+    options.fallbackPayment
+  );
+}
+
 export function buildQuotePatchEnvelope(
   acknowledged: Record<string, unknown>,
   patch: Record<string, unknown>,
@@ -244,11 +267,13 @@ export function buildQuotePatchEnvelope(
   const fieldBases = buildQuoteFieldBases(acknowledged, patch);
   const commercialFieldBases =
     typeof patch.termsText === "string"
-      ? buildCommercialFieldBases(
-          acknowledged.termsText as string | undefined,
-          patch.termsText,
-          fallbackPayment
-        )
+      ? resolveCommercialFieldBasesForTermsPatch(patch.termsText, {
+          ackTermsText:
+            (typeof fieldBases.termsText === "string"
+              ? fieldBases.termsText
+              : acknowledged.termsText) as string | undefined,
+          fallbackPayment,
+        })
       : undefined;
   return { fieldBases, commercialFieldBases };
 }
@@ -270,7 +295,7 @@ export function mergeQuotePatchAcknowledgement(
       serverSaved && key in serverSaved ? serverSaved[key] : sent[key];
     next = mergeQuotePatchBaseline(next, { [key]: persisted });
   }
-  return next;
+  return buildQuoteHydrationBaseline(next);
 }
 
 export function detectQuoteFieldConflicts(

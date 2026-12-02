@@ -13,6 +13,7 @@ import {
   mergeCommercialTermsSubfields,
   mergeQuotePatchAcknowledgement,
   mergeQuotePatchBaseline,
+  resolveCommercialFieldBasesForTermsPatch,
   shouldIgnoreStaleQuoteSave,
 } from "@/lib/quote-save-patch";
 
@@ -120,7 +121,7 @@ describe("quote autosave partial patch", () => {
       termsText: "ab",
     });
     expect(next.termsText).toBe("ab");
-    expect(next.introText).toBe("");
+    expect(next.introText).toBeNull();
   });
 
   it("treats null and empty string as equal for conflict checks", () => {
@@ -200,6 +201,16 @@ describe("quote autosave partial patch", () => {
     expect(env.fieldBases).toEqual({ termsText: ack.termsText });
     expect(env.commercialFieldBases).toEqual({ validity: "" });
     expect(env.commercialFieldBases).not.toHaveProperty("paymentTerms");
+  });
+
+  it("derives commercialFieldBases from field base when client omitted envelope sub-keys", () => {
+    const ack = termsPayload("Net 30", "", "").termsText;
+    const staleTabB = termsPayload("Net 30", "271 days", "").termsText;
+    const derived = resolveCommercialFieldBasesForTermsPatch(staleTabB, {
+      ackTermsText: ack,
+    });
+    expect(derived).toEqual({ validity: "" });
+    expect(derived).not.toHaveProperty("paymentTerms");
   });
 
   it("builds commercialFieldBases only for changed sub-keys", () => {

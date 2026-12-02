@@ -26,6 +26,7 @@ import {
   detectCommercialFieldConflicts,
   detectQuoteFieldConflicts,
   mergeCommercialTermsSubfields,
+  resolveCommercialFieldBasesForTermsPatch,
   type CommercialFieldBases,
 } from "@/lib/quote-save-patch";
 import { formatQuoteInstant } from "@/lib/quote-format";
@@ -222,9 +223,10 @@ export async function patchQuoteScalarsOnly(id: string, data: QuoteUpdateBody) {
     ? new Date(data.expectedUpdatedAt)
     : null;
   const fieldBases = data.fieldBases;
-  const commercialFieldBases = data.commercialFieldBases as
+  let commercialFieldBases = data.commercialFieldBases as
     | CommercialFieldBases
     | undefined;
+  const fallbackPayment = getCompanyConfig().paymentTerms;
   const scalarPatch: Record<string, unknown> = {};
   for (const key of scalarPatchKeys) {
     const value = data[key as keyof QuoteUpdateBody];
@@ -273,6 +275,19 @@ export async function patchQuoteScalarsOnly(id: string, data: QuoteUpdateBody) {
     const patchForConflict = { ...scalarPatch };
     const basesForConflict = fieldBases ? { ...fieldBases } : {};
     const termsSubConflicts: string[] = [];
+    if (typeof scalarPatch.termsText === "string") {
+      commercialFieldBases = resolveCommercialFieldBasesForTermsPatch(
+        scalarPatch.termsText,
+        {
+          commercialFieldBases,
+          ackTermsText:
+            typeof fieldBases?.termsText === "string"
+              ? fieldBases.termsText
+              : String(existing.termsText ?? ""),
+          fallbackPayment,
+        }
+      );
+    }
     if (
       typeof scalarPatch.termsText === "string" &&
       commercialFieldBases &&
@@ -281,7 +296,8 @@ export async function patchQuoteScalarsOnly(id: string, data: QuoteUpdateBody) {
       const subConflicts = detectCommercialFieldConflicts(
         String(existing.termsText ?? ""),
         scalarPatch.termsText,
-        commercialFieldBases
+        commercialFieldBases,
+        fallbackPayment
       );
       if (subConflicts.length > 0) {
         termsSubConflicts.push(
@@ -291,7 +307,8 @@ export async function patchQuoteScalarsOnly(id: string, data: QuoteUpdateBody) {
         scalarPatch.termsText = mergeCommercialTermsSubfields(
           String(existing.termsText ?? ""),
           scalarPatch.termsText,
-          commercialFieldBases
+          commercialFieldBases,
+          fallbackPayment
         );
       }
       delete patchForConflict.termsText;
@@ -746,6 +763,40 @@ export async function mergeQuotePatchWithExisting(
   });
   if (!existing) return null;
 
+  const fallbackPayment = getCompanyConfig().paymentTerms;
+  let mergedTermsText = patch.termsText;
+  if (typeof patch.termsText === "string") {
+    const commercialFieldBases = resolveCommercialFieldBasesForTermsPatch(
+      patch.termsText,
+      {
+        commercialFieldBases: patch.commercialFieldBases as
+          | CommercialFieldBases
+          | undefined,
+        ackTermsText:
+          typeof patch.fieldBases?.termsText === "string"
+            ? (patch.fieldBases.termsText as string)
+            : existing.termsText,
+        fallbackPayment,
+      }
+    );
+    if (commercialFieldBases && Object.keys(commercialFieldBases).length > 0) {
+      const conflicts = detectCommercialFieldConflicts(
+        existing.termsText,
+        patch.termsText,
+        commercialFieldBases,
+        fallbackPayment
+      );
+      if (conflicts.length === 0) {
+        mergedTermsText = mergeCommercialTermsSubfields(
+          existing.termsText,
+          patch.termsText,
+          commercialFieldBases,
+          fallbackPayment
+        );
+      }
+    }
+  }
+
   const merged: QuoteUpdateBody = {
     buyerName: patch.buyerName ?? existing.buyerName,
     buyerCompany: patch.buyerCompany ?? existing.buyerCompany,
@@ -771,7 +822,7 @@ export async function mergeQuotePatchWithExisting(
     quoteNumber: patch.quoteNumber ?? existing.quoteNumber,
     quoteName: patch.quoteName ?? existing.quoteName ?? "",
     introText: patch.introText ?? existing.introText ?? "",
-    termsText: patch.termsText ?? existing.termsText ?? "",
+    termsText: mergedTermsText ?? existing.termsText ?? "",
     closingText: patch.closingText ?? existing.closingText ?? "",
     quoteDate: patch.quoteDate,
     status: patch.status,
