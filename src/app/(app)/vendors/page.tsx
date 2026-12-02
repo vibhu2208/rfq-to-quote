@@ -302,8 +302,9 @@ export default function VendorsPage() {
   const [debouncedQ, setDebouncedQ] = useState(() =>
     (searchParams.get("q") || "").trim()
   );
-  const [activeFilter, setActiveFilter] = useState(
-    () => searchParams.get("active") || "all"
+  const activeFromUrl = useMemo(
+    () => searchParams.get("active") || "all",
+    [searchParams]
   );
   const pageFromUrl = useMemo(
     () => parseVendorsPageParam(searchParams.get("page")),
@@ -323,6 +324,11 @@ export default function VendorsPage() {
   const abortRef = useRef<AbortController | null>(null);
   const hasRowsRef = useRef(false);
   const debouncedQRef = useRef(debouncedQ);
+  const searchParamsRef = useRef(searchParams);
+
+  useEffect(() => {
+    searchParamsRef.current = searchParams;
+  }, [searchParams]);
 
   useEffect(() => {
     debouncedQRef.current = debouncedQ;
@@ -341,8 +347,8 @@ export default function VendorsPage() {
   );
 
   useEffect(() => {
-    // Invalidate as soon as the box changes — don't wait for debounce, or a
-    // late unfiltered response can repaint over newer search results.
+    // Only the search box should invalidate in-flight fetches. Tying this effect to
+    // `searchParams` (e.g. active filter / pager) aborted loads without starting a new one.
     requestIdRef.current += 1;
     abortRef.current?.abort();
     setFiltering(true);
@@ -352,7 +358,7 @@ export default function VendorsPage() {
       setDebouncedQ(next);
       debouncedQRef.current = next;
       if (shouldResetVendorsPageOnSearch(previous, next)) {
-        const params = new URLSearchParams(searchParams.toString());
+        const params = new URLSearchParams(searchParamsRef.current.toString());
         if (next) params.set("q", next);
         else params.delete("q");
         params.delete("page");
@@ -360,7 +366,7 @@ export default function VendorsPage() {
       }
     }, 300);
     return () => clearTimeout(timeout);
-  }, [q, router, searchParams]);
+  }, [q, router]);
 
   const load = useCallback(async () => {
     const requestId = ++requestIdRef.current;
@@ -375,7 +381,7 @@ export default function VendorsPage() {
       pageSize: String(PAGE_SIZE),
     });
     if (debouncedQ) params.set("q", debouncedQ);
-    if (activeFilter !== "all") params.set("active", activeFilter);
+    if (activeFromUrl !== "all") params.set("active", activeFromUrl);
     try {
       const response = await fetch(`/api/vendors?${params}`, {
         signal: ac.signal,
@@ -403,13 +409,18 @@ export default function VendorsPage() {
     } catch (err) {
       if (ac.signal.aborted) return;
       if (err instanceof DOMException && err.name === "AbortError") return;
+      if (requestId === requestIdRef.current) {
+        hasRowsRef.current = false;
+        setVendors([]);
+        setTotal(0);
+      }
     } finally {
       if (requestId === requestIdRef.current) {
         setLoading(false);
         setFiltering(false);
       }
     }
-  }, [activeFilter, debouncedQ, pageFromUrl]);
+  }, [activeFromUrl, debouncedQ, pageFromUrl]);
 
   useEffect(() => {
     void load();
@@ -684,10 +695,9 @@ export default function VendorsPage() {
           />
         </div>
         <select
-          value={activeFilter}
+          value={activeFromUrl}
           onChange={(event) => {
             setFiltering(true);
-            setActiveFilter(event.target.value);
             replaceListUrl({
               active: event.target.value === "all" ? null : event.target.value,
               page: null,

@@ -10,6 +10,7 @@ import {
   parseLeadFiltersFromSearchParams,
 } from "@/lib/leads/filters";
 import { leadPhoneZodOptional } from "@/lib/lead-phone";
+import { revalidateDashboardStats } from "@/lib/dashboard/stats-cache";
 import { createRfqWithMessage, parseAndUpdateRfq } from "@/lib/rfq";
 import { withServerTiming } from "@/lib/server-timing";
 import {
@@ -306,8 +307,22 @@ export async function POST(req: NextRequest) {
     customerEmail: d.customerEmail,
     customerPhone: d.customerPhone,
     autoParse: false,
+    deferSideEffects: true,
+    category: d.category,
+    priority: d.priority,
+    referralSource: d.referralSource,
+    expectedValue: d.expectedValue ?? null,
+    expectedClosureAt: d.expectedClosureAt
+      ? new Date(d.expectedClosureAt)
+      : null,
+    assignedToUserId: d.assignedToUserId || null,
+  });
+  const created = await prisma.rfq.findUniqueOrThrow({
+    where: { id: rfq.id },
+    select: leadListSelect,
   });
   timings.createMs = performance.now() - createT0;
+  timings.patchMs = 0;
 
   if (shouldAutoParse) {
     after(() =>
@@ -320,25 +335,10 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const patchT0 = performance.now();
-  const updated = await prisma.rfq.update({
-    where: { id: rfq.id },
-    data: {
-      category: d.category,
-      priority: d.priority,
-      referralSource: d.referralSource,
-      expectedValue: d.expectedValue ?? null,
-      expectedClosureAt: d.expectedClosureAt
-        ? new Date(d.expectedClosureAt)
-        : null,
-      assignedToUserId: d.assignedToUserId || null,
-    },
-    select: leadListSelect,
-  });
-  timings.patchMs = performance.now() - patchT0;
+  revalidateDashboardStats();
   timings.totalMs = performance.now() - t0;
 
-  return withServerTiming(slimListItem(updated), {
+  return withServerTiming(slimListItem(created), {
     auth: timings.authMs,
     body: timings.parseBodyMs,
     duplicate: timings.duplicateMs,

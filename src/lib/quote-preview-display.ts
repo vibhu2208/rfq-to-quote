@@ -23,7 +23,29 @@ export function quotePreviewQtyTotal(
 ): number {
   return lines
     .filter((line) => !isQuoteFreightDisplayLine(line))
-    .reduce((sum, line) => sum + line.qty, 0);
+    .reduce((sum, line) => {
+      const q = Number(line.qty);
+      return Number.isFinite(q) ? sum + q : sum;
+    }, 0);
+}
+
+/** Total-row qty cell — never a placeholder; blank when there is no valid sum. */
+export function formatQuotePreviewTotalQty(total: number): string {
+  if (!Number.isFinite(total) || total <= 0) return "";
+  return Number.isInteger(total) ? String(total) : String(round2(total));
+}
+
+export function quotePreviewQtyByUnit(
+  lines: Array<{ key?: string; description?: string; unit?: string; qty: number }>
+): Map<string, number> {
+  const qtyByUnit = new Map<string, number>();
+  for (const line of lines.filter((row) => !isQuoteFreightDisplayLine(row))) {
+    const unit = (line.unit || "pcs").trim().toLowerCase() || "pcs";
+    const q = Number(line.qty);
+    if (!Number.isFinite(q)) continue;
+    qtyByUnit.set(unit, (qtyByUnit.get(unit) || 0) + q);
+  }
+  return qtyByUnit;
 }
 
 export type QuotePreviewDisplayLine = {

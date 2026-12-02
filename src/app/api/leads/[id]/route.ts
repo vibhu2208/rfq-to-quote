@@ -7,6 +7,7 @@ import { logLeadActivity } from "@/lib/leads/activity";
 import { listLeadActivities } from "@/lib/leads/activity";
 import { normalizeStoredCustomerIdentity } from "@/lib/email-text";
 import { resolveCustomerIdentityFromEmail } from "@/lib/ai/extract-signature-identity";
+import { revalidateDashboardStats } from "@/lib/dashboard/stats-cache";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -415,6 +416,7 @@ export async function PATCH(req: NextRequest, { params }: Params) {
     });
   }
 
+  revalidateDashboardStats();
   return NextResponse.json(updated);
 }
 
@@ -438,5 +440,6 @@ export async function DELETE(_req: NextRequest, { params }: Params) {
     actorId: session?.user?.id,
   });
 
+  revalidateDashboardStats();
   return NextResponse.json(updated);
 }

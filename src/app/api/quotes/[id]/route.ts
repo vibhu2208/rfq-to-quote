@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { requireSession } from "@/lib/api";
+import { revalidateDashboardStats } from "@/lib/dashboard/stats-cache";
 import { getCompanyConfig } from "@/lib/company";
 import {
   calculateQuoteTotals,
@@ -428,6 +429,7 @@ export async function PUT(req: NextRequest, { params }: Params) {
       );
     }
 
+    revalidateDashboardStats();
     return NextResponse.json(quote);
   } catch (e) {
     const message = e instanceof Error ? e.message : "";

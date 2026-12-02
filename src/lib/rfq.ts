@@ -1,6 +1,7 @@
 import {
   Prisma,
   type LeadIntakeKind,
+  type LeadPriority,
   type RfqChannel,
   type RfqStatus,
 } from "@prisma/client";
@@ -67,6 +68,14 @@ export type CreateRfqInput = {
   /** Junk/skipped mail kept for review; defaults to REQUIREMENT */
   intakeKind?: LeadIntakeKind;
   junkReason?: string;
+  category?: string;
+  priority?: LeadPriority;
+  referralSource?: string;
+  expectedValue?: number | null;
+  expectedClosureAt?: Date | null;
+  assignedToUserId?: string | null;
+  /** When true, activity log and assignment rules run in after() (manual lead create). */
+  deferSideEffects?: boolean;
 };
 
 function marketplaceFromEmail(from: string): boolean {
@@ -103,6 +112,8 @@ export async function createRfqWithMessage(input: CreateRfqInput) {
   const now = new Date();
   const junkReason = (input.junkReason || "").trim();
 
+  const priority = input.priority ?? (isJunk ? "LOW" : "MEDIUM");
+
   const rfq = await prisma.rfq.create({
     data: {
       channel: input.channel,
@@ -117,7 +128,12 @@ export async function createRfqWithMessage(input: CreateRfqInput) {
       status: isJunk ? "CLOSED" : "NEW",
       leadNumber,
       leadStage: isJunk ? "DISQUALIFIED" : "NEW_LEAD",
-      priority: isJunk ? "LOW" : "MEDIUM",
+      priority,
+      category: input.category ?? "",
+      referralSource: input.referralSource ?? "",
+      expectedValue: input.expectedValue ?? null,
+      expectedClosureAt: input.expectedClosureAt ?? null,
+      assignedToUserId: input.assignedToUserId ?? null,
       intakeKind,
       junkReason,
       disqualifyReason: isJunk
@@ -153,21 +169,36 @@ export async function createRfqWithMessage(input: CreateRfqInput) {
     include: { messages: true },
   });
 
-  await logLeadActivity({
-    rfqId: rfq.id,
-    type: isJunk ? "OTHER" : "LEAD_CREATED",
-    title: isJunk
-      ? `${intakeKind === "JUNK" ? "Junk" : "Skipped"} mail stored for review`
-      : `Lead ${leadNumber} created`,
-    body: input.subject || input.rawText.slice(0, 200),
-    meta: { channel: input.channel, intakeKind, junkReason },
-  });
+  const logCreate = () =>
+    logLeadActivity({
+      rfqId: rfq.id,
+      type: isJunk ? "OTHER" : "LEAD_CREATED",
+      title: isJunk
+        ? `${intakeKind === "JUNK" ? "Junk" : "Skipped"} mail stored for review`
+        : `Lead ${leadNumber} created`,
+      body: input.subject || input.rawText.slice(0, 200),
+      meta: { channel: input.channel, intakeKind, junkReason },
+    });
 
-  if (!isJunk) {
-    try {
-      await applyAssignmentRules({ rfqId: rfq.id });
-    } catch {
-      // Assignment rules are best-effort on intake
+  const runAssignmentRules = () =>
+    applyAssignmentRules({ rfqId: rfq.id }).catch(() => undefined);
+
+  if (input.deferSideEffects) {
+    const { after } = await import("next/server");
+    after(() => {
+      void logCreate();
+      if (!isJunk && !input.assignedToUserId) {
+        void runAssignmentRules();
+      }
+    });
+  } else {
+    await logCreate();
+    if (!isJunk && !input.assignedToUserId) {
+      try {
+        await applyAssignmentRules({ rfqId: rfq.id });
+      } catch {
+        // Assignment rules are best-effort on intake
+      }
     }
   }
 
