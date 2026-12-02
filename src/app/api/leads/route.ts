@@ -203,6 +203,8 @@ const createSchema = z.object({
   referralSource: z.string().optional().default(""),
   assignedToUserId: z.string().optional().nullable(),
   skipDuplicateCheck: z.boolean().optional().default(false),
+  /** When true, create even if phone/email matches an existing lead. */
+  force: z.boolean().optional().default(false),
 });
 
 export async function POST(req: NextRequest) {
@@ -236,20 +238,25 @@ export async function POST(req: NextRequest) {
 
   const d = parsed.data;
 
-  if (!d.skipDuplicateCheck) {
+  if (!d.skipDuplicateCheck && !d.force) {
     const dupeT0 = performance.now();
     const dupes = await findDuplicateLeads({
       email: d.customerEmail,
       phone: d.customerPhone,
-      company: d.customerCompany,
     });
     timings.duplicateMs = performance.now() - dupeT0;
     if (dupes.length) {
       return NextResponse.json(
-        { error: "Possible duplicates found", duplicates: dupes },
+        {
+          error: "Possible duplicate lead",
+          duplicate: dupes[0],
+          duplicates: dupes,
+        },
         { status: 409 }
       );
     }
+  } else if (d.skipDuplicateCheck || d.force) {
+    timings.duplicateMs = 0;
   }
 
   const shouldAutoParse = Boolean(

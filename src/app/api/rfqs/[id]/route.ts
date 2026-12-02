@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { requireSession } from "@/lib/api";
+import { leadContactNormPatch } from "@/lib/leads/contact-norm";
 import { normalizeStoredRfqCategories } from "@/lib/categories";
 import { normalizeStoredCustomerIdentity } from "@/lib/email-text";
 
@@ -185,7 +186,13 @@ export async function PATCH(req: NextRequest, { params }: Params) {
     if (Object.keys(rest).length > 0) {
       await prisma.rfq.update({
         where: { id },
-        data: rest,
+        data: {
+          ...rest,
+          ...leadContactNormPatch({
+            customerEmail: rest.customerEmail,
+            customerPhone: rest.customerPhone,
+          }),
+        },
       });
     }
 

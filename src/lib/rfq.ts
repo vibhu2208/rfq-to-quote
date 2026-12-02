@@ -14,6 +14,7 @@ import { resolveProductCategory } from "@/lib/categories";
 import { normalizeParsedItemCategories } from "@/lib/categories";
 import { applyAssignmentRules } from "@/lib/leads/assignment";
 import { logLeadActivity } from "@/lib/leads/activity";
+import { leadContactNormFields } from "@/lib/leads/contact-norm";
 import { DEFAULT_SLA_HOURS } from "@/lib/leads/constants";
 import { nextLeadNumber } from "@/lib/leads/numbers";
 import { addHours } from "@/lib/leads/stage";
@@ -184,6 +185,10 @@ export async function createRfqWithMessage(input: CreateRfqInput) {
     customerName: input.customerName || "",
     customerPhone: input.customerPhone || "",
     customerEmail: input.customerEmail || "",
+    ...leadContactNormFields({
+      customerPhone: input.customerPhone,
+      customerEmail: input.customerEmail,
+    }),
     customerCompany: input.customerCompany || "",
     status: (isJunk ? "CLOSED" : "NEW") as RfqStatus,
     leadNumber,

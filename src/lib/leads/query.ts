@@ -278,7 +278,8 @@ export function buildLeadsSearchParams(filters: LeadsListFilters) {
 }
 
 export async function fetchLeadListCounts(
-  filters: Omit<LeadsListFilters, "includeCounts" | "take" | "skip">
+  filters: Omit<LeadsListFilters, "includeCounts" | "take" | "skip">,
+  signal?: AbortSignal
 ): Promise<Pick<LeadsListResponse, "stageCounts" | "intakeKindCounts">> {
   const params = buildLeadsSearchParams({
     ...filters,
@@ -287,7 +288,7 @@ export async function fetchLeadListCounts(
     includeCounts: true,
   });
   params.set("countsOnly", "1");
-  const res = await fetch(`/api/leads?${params}`);
+  const res = await fetch(`/api/leads?${params}`, { signal });
   if (!res.ok) {
     return {
       stageCounts: {},
@@ -306,10 +307,11 @@ export async function fetchLeadListCounts(
 }
 
 export async function fetchLeadsList(
-  filters: LeadsListFilters
+  filters: LeadsListFilters,
+  signal?: AbortSignal
 ): Promise<LeadsListResponse> {
   const params = buildLeadsSearchParams(filters);
-  const res = await fetch(`/api/leads?${params}`);
+  const res = await fetch(`/api/leads?${params}`, { signal });
   if (!res.ok) {
     const data = await res.json().catch(() => ({}));
     throw new Error(

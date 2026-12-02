@@ -68,6 +68,7 @@ function fileFromClipboard(e: ClipboardEvent): File | null {
 
 export function CaptureRequirementDrawer({ open, onClose, onCreated }: Props) {
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const formRef = useRef<HTMLFormElement>(null);
   const pasteZoneRef = useRef<HTMLDivElement>(null);
   const dragDepthRef = useRef(0);
   const [mode, setMode] = useState<IntakeMode>("text");
@@ -84,6 +85,13 @@ export function CaptureRequirementDrawer({ open, onClose, onCreated }: Props) {
   const [partyId, setPartyId] = useState("");
   const [copied, setCopied] = useState(false);
   const [publicUrl, setPublicUrl] = useState("/request");
+  const [duplicateLead, setDuplicateLead] = useState<{
+    id: string;
+    leadNumber: string;
+    customerName: string;
+  } | null>(null);
+  const [forceCreate, setForceCreate] = useState(false);
+  const forceCreateRef = useRef(false);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -94,6 +102,9 @@ export function CaptureRequirementDrawer({ open, onClose, onCreated }: Props) {
     if (!open) return;
     setError("");
     setLoading(false);
+    setDuplicateLead(null);
+    setForceCreate(false);
+    forceCreateRef.current = false;
   }, [open]);
 
   function applyClient(client: ClientHit | null) {
@@ -159,6 +170,8 @@ export function CaptureRequirementDrawer({ open, onClose, onCreated }: Props) {
     setLoading(true);
     setError("");
     setPhoneError("");
+    const force = forceCreate || forceCreateRef.current;
+    if (!force) setDuplicateLead(null);
     const trimmedPhone = phone.trim();
     const nextPhoneError = leadPhoneFieldError(trimmedPhone);
     if (nextPhoneError) {
@@ -229,13 +242,25 @@ export function CaptureRequirementDrawer({ open, onClose, onCreated }: Props) {
           subject: subject || `Lead: ${productNeeded.slice(0, 80)}`,
           requirement,
           channel: "MANUAL",
-          skipDuplicateCheck: true,
+          force,
         }),
       });
       const data = await parseApiJson<{
         id?: string;
         error?: string | { fieldErrors?: Record<string, string[]> };
+        duplicate?: {
+          id: string;
+          leadNumber: string;
+          customerName: string;
+        };
       }>(res, "Could not capture requirement");
+
+      if (res.status === 409 && data.duplicate) {
+        setDuplicateLead(data.duplicate);
+        setForceCreate(false);
+        forceCreateRef.current = false;
+        return;
+      }
 
       if (!res.ok || !data.id) {
         const msg =
@@ -255,6 +280,8 @@ export function CaptureRequirementDrawer({ open, onClose, onCreated }: Props) {
         return;
       }
 
+      forceCreateRef.current = false;
+      setForceCreate(false);
       if (onCreated) await onCreated(data.id);
       onClose();
     } catch (err) {
@@ -381,7 +408,7 @@ export function CaptureRequirementDrawer({ open, onClose, onCreated }: Props) {
             </button>
           </div>
 
-          <form onSubmit={onSubmit} className="space-y-3">
+          <form ref={formRef} onSubmit={onSubmit} className="space-y-3">
             <label className="block text-xs text-mid-green">
               Company
               <div className="mt-1">
@@ -614,6 +641,41 @@ export function CaptureRequirementDrawer({ open, onClose, onCreated }: Props) {
               </>
             )}
 
+            {duplicateLead ? (
+              <div className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-2 text-xs text-amber-950">
+                <p>
+                  Possible duplicate:{" "}
+                  <Link
+                    href={`/leads?leadId=${encodeURIComponent(duplicateLead.id)}`}
+                    className="font-semibold underline"
+                  >
+                    {duplicateLead.leadNumber}
+                  </Link>{" "}
+                  ({duplicateLead.customerName})
+                </p>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <Link
+                    href={`/leads?leadId=${encodeURIComponent(duplicateLead.id)}`}
+                    className="inline-flex h-8 items-center rounded-full bg-white px-3 font-medium text-dark-primary ring-1 ring-dark-primary/15"
+                  >
+                    Open lead
+                  </Link>
+                  <button
+                    type="button"
+                    disabled={loading}
+                    onClick={() => {
+                      setForceCreate(true);
+                      forceCreateRef.current = true;
+                      formRef.current?.requestSubmit();
+                    }}
+                    className="inline-flex h-8 items-center rounded-full bg-dark-primary px-3 font-medium text-background disabled:opacity-60"
+                  >
+                    Create anyway
+                  </button>
+                </div>
+              </div>
+            ) : null}
+
             {error ? (
               <p className="rounded-lg bg-amber-50 px-2.5 py-2 text-xs text-amber-900">
                 {error}
@@ -622,7 +684,7 @@ export function CaptureRequirementDrawer({ open, onClose, onCreated }: Props) {
 
             <button
               type="submit"
-              disabled={loading}
+              disabled={loading || Boolean(duplicateLead && !forceCreate)}
               className="h-10 w-full rounded-full bg-dark-primary text-sm font-medium text-background hover:bg-dark-secondary disabled:opacity-60"
             >
               {loading
@@ -631,7 +693,9 @@ export function CaptureRequirementDrawer({ open, onClose, onCreated }: Props) {
                   : "Creating…"
                 : mode === "document"
                   ? "Extract & create"
-                  : "Create requirement"}
+                  : forceCreate
+                    ? "Creating…"
+                    : "Create requirement"}
             </button>
           </form>
         </div>
