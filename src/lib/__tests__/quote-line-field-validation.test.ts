@@ -50,6 +50,11 @@ describe("sanitizeQuoteLineDiscountDraft", () => {
     expect(sanitizeQuoteLineDiscountDraft("12.")).toBe("12.");
     expect(sanitizeQuoteLineDiscountDraft("12a")).toBeNull();
   });
+
+  it("allows a leading minus while typing", () => {
+    expect(sanitizeQuoteLineDiscountDraft("-")).toBe("-");
+    expect(sanitizeQuoteLineDiscountDraft("-5")).toBe("-5");
+  });
 });
 
 describe("sanitizeQuoteLineQtyDraft", () => {

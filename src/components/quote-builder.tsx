@@ -173,6 +173,11 @@ import {
   reconcileScalarsFromPatchAck,
   shouldIgnoreStaleQuoteSave,
 } from "@/lib/quote-save-patch";
+import {
+  commercialTermsWithFocusedInput,
+  lineItemsWithFocusedInput,
+  liveQuoteTotalsFromLines,
+} from "@/lib/quote-autosave-payload";
 import { gstModeMismatchWarning } from "@/lib/quote-gst-guard";
 import {
   grossLineSubtotal,
@@ -498,77 +503,28 @@ function quoteFormStateForSave(
   };
 }
 
-function lineItemsWithFocusedInput(
-  lineItems: QuoteFormState["lineItems"]
-): QuoteFormState["lineItems"] {
-  const root = document.getElementById("quote-line-table");
-  const active = document.activeElement;
-  if (!root || !(active instanceof HTMLElement) || !root.contains(active)) {
-    return lineItems;
-  }
-  const fieldId = active.getAttribute("data-line-field");
-  if (!fieldId) return lineItems;
-  const dash = fieldId.lastIndexOf("-");
-  if (dash < 0) return lineItems;
-  const field = fieldId.slice(0, dash);
-  const lineIdx = Number(fieldId.slice(dash + 1));
-  if (!Number.isFinite(lineIdx)) return lineItems;
-
-  return lineItems.map((line, idx) => {
-    if (idx !== lineIdx) return line;
-    const next = { ...line };
-    if (!(active instanceof HTMLInputElement)) return next;
-    if (field === "qty") {
-      const result = resolveQuoteLineQtyInput(active.value, line.qty);
-      if (result.ok) next.qty = result.value;
-    } else if (field === "disc") {
-      const result = resolveQuoteLineDiscountInput(
-        active.value,
-        line.discountPercent ?? 0
-      );
-      if (result.ok) next.discountPercent = result.value;
-    }
-    return next;
-  });
-}
-
 function quoteLineTableHasInvalidInputs(): boolean {
   const root = document.getElementById("quote-line-table");
   if (!root) return false;
   return root.querySelector('[aria-invalid="true"]') != null;
 }
 
-function commercialTermsWithFocusedInput(
-  base: CommercialTerms,
-  rootId: string
-): CommercialTerms {
-  const live = { ...base };
-  const root = document.getElementById(rootId);
-  const el = document.activeElement;
-  if (root && el instanceof HTMLInputElement && root.contains(el)) {
-    const inputs = [...root.querySelectorAll("input")];
-    const idx = inputs.indexOf(el);
-    if (idx === 0) live.paymentTerms = el.value;
-    else if (idx === 1) live.validity = el.value;
-    else if (idx === 2) live.delivery = el.value;
-  }
-  return live;
-}
-
 function dirtySavePayload(
   form: QuoteFormState,
   commercial: CommercialTerms,
-  calc: ReturnType<typeof calculateQuoteTotals>
+  sellerState: string
 ): Record<string, unknown> {
   const commercialLive = commercialTermsWithFocusedInput(
     commercial,
     "quote-commercial"
   );
   const linesLive = lineItemsWithFocusedInput(form.lineItems);
+  const formLive = { ...form, lineItems: linesLive };
+  const calcLive = liveQuoteTotalsFromLines(formLive, sellerState);
   return buildQuoteHydrationBaseline(
     quoteSavePayload(
-      quoteFormStateForSave({ ...form, lineItems: linesLive }, commercialLive),
-      calc
+      quoteFormStateForSave(formLive, commercialLive),
+      calcLive
     ) as Record<string, unknown>
   );
 }
@@ -1308,32 +1264,10 @@ export function QuoteBuilder({
     }
   }
 
-  const calc = useMemo(() => {
-    return calculateQuoteTotals({
-      lines: form.lineItems.map((l) => ({
-        qty: l.qty,
-        unitPrice: l.unitPrice,
-        taxRate: l.taxRate,
-        discountPercent: l.discountPercent ?? 0,
-      })),
-      withGst: form.withGst,
-      buyerState: form.buyerState,
-      sellerState,
-      gstMode: form.gstMode,
-      deliveryCharge: form.deliveryCharge,
-      discountPercent: form.discountPercent,
-      discountAmount: form.discountAmount,
-      otherTaxAmount: form.otherTaxAmount,
-      overrides: stripAdjustmentAmountOverrides({
-        ...form.manualOverrides,
-        gstAmount: false,
-      }),
-      previous: {
-        subtotal: form.manualOverrides.subtotal ? form.subtotal : undefined,
-        gstAmount: form.manualOverrides.gstAmount ? form.gstAmount : undefined,
-      },
-    });
-  }, [form, sellerState]);
+  const calc = useMemo(
+    () => liveQuoteTotalsFromLines(form, sellerState),
+    [form, sellerState]
+  );
 
   const commercial = useMemo(
     () =>
@@ -1380,7 +1314,7 @@ export function QuoteBuilder({
         dirtySavePayload(
           formRef.current,
           reconciledCommercialRef.current ?? commercialRef.current,
-          calcRef.current
+          sellerState
         ),
       getAcknowledgedBaseline: () => lastAcknowledgedPayloadRef.current,
       setAcknowledgedBaseline: (value) => {
@@ -1858,7 +1792,7 @@ export function QuoteBuilder({
         dirtySavePayload(
           formRef.current,
           commercialRef.current,
-          calcRef.current
+          sellerState
         )
       );
       return json !== lastSavedJsonRef.current;
@@ -1871,7 +1805,7 @@ export function QuoteBuilder({
       const payload = dirtySavePayload(
         formRef.current,
         commercialRef.current,
-        calcRef.current
+        sellerState
       );
       const patch = diffQuoteSavePayload(ack, payload);
       if (!patch || Object.keys(patch).length === 0) return;
@@ -1901,24 +1835,36 @@ export function QuoteBuilder({
     };
     const onVisibility = () => {
       if (document.visibilityState !== "hidden") return;
-      if (isDirty() && formRef.current.id) sendKeepalivePatch();
-      else flush();
-    };
-    const onPageHide = () => {
-      if (isDirty() && formRef.current.id) sendKeepalivePatch();
-      else flush();
-    };
-    const onBeforeUnload = (e: BeforeUnloadEvent) => {
-      const dirty = isDirty();
-      if (!dirty && !savingRef.current && !patchInFlightRef.current) return;
-      if (formRef.current.id && !quoteLineTableHasInvalidInputs()) {
+      if (
+        formRef.current.id &&
+        isDirty() &&
+        !quoteLineTableHasInvalidInputs()
+      ) {
         sendKeepalivePatch();
         return;
       }
-      if (dirty || savingRef.current || patchInFlightRef.current) {
-        e.preventDefault();
-        e.returnValue = "";
+      flush();
+    };
+    const onPageHide = () => {
+      if (formRef.current.id && isDirty() && !quoteLineTableHasInvalidInputs()) {
+        sendKeepalivePatch();
+        return;
       }
+      flush();
+    };
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      const pending =
+        patchQueueRef.current?.hasPendingWork() ??
+        (savingRef.current || patchInFlightRef.current);
+      const dirty = isDirty() || pending;
+      if (!dirty) return;
+      if (formRef.current.id && !quoteLineTableHasInvalidInputs()) {
+        sendKeepalivePatch();
+      } else if (!formRef.current.id) {
+        void patchQueueRef.current?.flushNow();
+      }
+      e.preventDefault();
+      e.returnValue = "";
     };
     document.addEventListener("visibilitychange", onVisibility);
     window.addEventListener("pagehide", onPageHide);
@@ -1928,7 +1874,7 @@ export function QuoteBuilder({
       window.removeEventListener("pagehide", onPageHide);
       window.removeEventListener("beforeunload", onBeforeUnload);
     };
-  }, [saveQuote, company.paymentTerms]);
+  }, [saveQuote, company.paymentTerms, sellerState]);
 
   function rememberLines() {
     const snap = formRef.current.lineItems.map((line) => ({ ...line }));
@@ -1986,17 +1932,34 @@ export function QuoteBuilder({
         }
         return next;
       });
+      const touchesLinePricing =
+        patch.qty != null ||
+        patch.unitPrice != null ||
+        patch.discountPercent != null;
       // Line Disc% and whole-quote discount are mutually exclusive.
       const touchedLineDiscount =
         patch.discountPercent != null && Number(patch.discountPercent) > 0;
+      let manualOverrides = f.manualOverrides;
+      if (touchesLinePricing) {
+        manualOverrides = {
+          ...manualOverrides,
+          subtotal: false,
+          gstAmount: false,
+          grandTotal: false,
+        };
+      }
+      if (touchedLineDiscount && f.discountPercent > 0) {
+        manualOverrides = { ...manualOverrides, discountAmount: false };
+      }
       return {
         ...f,
         lineItems,
-        ...(touchedLineDiscount && f.discountPercent > 0
+        ...(touchesLinePricing || (touchedLineDiscount && f.discountPercent > 0)
           ? {
-              discountPercent: 0,
-              discountAmount: 0,
-              manualOverrides: { ...f.manualOverrides, discountAmount: false },
+              manualOverrides,
+              ...(touchedLineDiscount && f.discountPercent > 0
+                ? { discountPercent: 0, discountAmount: 0 }
+                : null),
             }
           : null),
       };
@@ -4301,9 +4264,12 @@ export function QuoteBuilder({
                         <td className="px-1.5 py-1.5 align-top">
                           <LineDiscountInput
                             value={line.discountPercent ?? 0}
-                            onCommit={(discountPercent) =>
-                              updateLine(idx, { discountPercent })
-                            }
+                            onCommit={(discountPercent) => {
+                              updateLine(idx, { discountPercent });
+                              if (formRef.current.id) {
+                                void patchQueueRef.current?.flushNow();
+                              }
+                            }}
                             className={numInput}
                             ariaLabel={`Discount percent, line ${idx + 1}`}
                             fieldId={`disc-${idx}`}

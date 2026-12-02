@@ -66,12 +66,17 @@ export function resolveQuoteLineDiscountInput(
   return { ok: true, value: next };
 }
 
-/** Draft while typing — digits and at most one decimal point. */
+/** Draft while typing — optional leading minus, digits, and at most one decimal point. */
 export function sanitizeQuoteLineDiscountDraft(raw: string): string | null {
-  if (/[^\d.]/.test(raw)) return null;
-  const dots = (raw.match(/\./g) || []).length;
+  if (/[^\d.\-]/.test(raw)) return null;
+  const cleaned = raw;
+  const minusCount = (cleaned.match(/-/g) || []).length;
+  if (minusCount > 1) return null;
+  if (minusCount === 1 && !cleaned.startsWith("-")) return null;
+  const body = cleaned.startsWith("-") ? cleaned.slice(1) : cleaned;
+  const dots = (body.match(/\./g) || []).length;
   if (dots > 1) return null;
-  return raw;
+  return cleaned;
 }
 
 export function sanitizeQuoteLineQtyDraft(raw: string): string | null {

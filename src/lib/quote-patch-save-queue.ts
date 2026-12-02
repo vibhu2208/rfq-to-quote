@@ -39,16 +39,31 @@ export class QuotePatchSaveQueue {
   private drainPromise: Promise<boolean> | null = null;
   private debounceTimer: ReturnType<typeof setTimeout> | null = null;
   private flushAfterInFlight = false;
-  /** Merges scalar keys; termsText always replaced with the latest composed terms. */
-  private pendingPatch: Record<string, unknown> | null = null;
+  /** Editor changed since the last successful ack (debounce pending, in-flight, or unsent diff). */
+  private dirtySinceLastAck = false;
   constructor(private readonly deps: QuotePatchSaveQueueDeps) {}
 
   get isInFlight(): boolean {
     return this.inFlight != null;
   }
 
+  get isDebouncing(): boolean {
+    return this.debounceTimer != null;
+  }
+
+  /** True when there are unsaved edits, a scheduled flush, or a PATCH in flight. */
+  hasPendingWork(): boolean {
+    return (
+      this.dirtySinceLastAck ||
+      this.isDebouncing ||
+      this.isInFlight ||
+      this.flushAfterInFlight ||
+      this.isDirty()
+    );
+  }
+
   scheduleDebounced(ms = QUOTE_AUTOSAVE_DEBOUNCE_MS): void {
-    this.mergePendingPatch();
+    if (this.isDirty()) this.dirtySinceLastAck = true;
     if (this.inFlight) {
       this.flushAfterInFlight = true;
       this.cancelDebounce();
@@ -71,6 +86,7 @@ export class QuotePatchSaveQueue {
 
   /** Flush immediately (blur, preview, navigation). */
   flushNow(): Promise<boolean> {
+    if (this.isDirty()) this.dirtySinceLastAck = true;
     this.cancelDebounce();
     return this.enqueue();
   }
@@ -89,31 +105,11 @@ export class QuotePatchSaveQueue {
     return this.drainPromise;
   }
 
-  private mergePendingPatch(): void {
-    const ack = this.deps.getAcknowledgedBaseline();
-    if (!ack) return;
-    const current = this.deps.buildPayload();
-    const patch = diffQuoteSavePayload(ack, current);
-    if (!patch || Object.keys(patch).length === 0) return;
-    if (!this.pendingPatch) {
-      this.pendingPatch = { ...patch };
-      return;
-    }
-    for (const key of Object.keys(patch)) {
-      if (key === "termsText") {
-        this.pendingPatch.termsText = patch.termsText;
-      } else {
-        this.pendingPatch[key] = patch[key];
-      }
-    }
-  }
-
-  private clearPendingIfAcked(acknowledged: Record<string, unknown>): void {
-    if (!this.pendingPatch) return;
+  private markCleanIfSynced(acknowledged: Record<string, unknown>): void {
     const current = this.deps.buildPayload();
     const stillDirty = diffQuoteSavePayload(acknowledged, current);
     if (!stillDirty || Object.keys(stillDirty).length === 0) {
-      this.pendingPatch = null;
+      this.dirtySinceLastAck = false;
     }
   }
 
@@ -137,9 +133,7 @@ export class QuotePatchSaveQueue {
         const acknowledged = this.deps.getAcknowledgedBaseline();
         if (!quoteId || !acknowledged) break;
 
-        const current = this.deps.buildPayload();
-        this.mergePendingPatch();
-        const patch = diffQuoteSavePayload(acknowledged, current);
+        const patch = diffQuoteSavePayload(acknowledged, this.deps.buildPayload());
         if (!patch || Object.keys(patch).length === 0) {
           if (this.flushAfterInFlight) {
             this.flushAfterInFlight = false;
@@ -223,7 +217,7 @@ export class QuotePatchSaveQueue {
         serverSaved
       );
       this.deps.setAcknowledgedBaseline(nextAck);
-      this.clearPendingIfAcked(nextAck);
+      this.markCleanIfSynced(nextAck);
       return true;
     }
 
