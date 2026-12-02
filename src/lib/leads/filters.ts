@@ -14,6 +14,7 @@ import {
   subMonths,
 } from "date-fns";
 import type { DatePreset } from "@/lib/leads/constants";
+import { LEAD_STAGES } from "@/lib/leads/constants";
 
 export type LeadIntakeFilter = LeadIntakeKind | "all" | "review";
 
@@ -126,7 +127,9 @@ export function buildLeadWhere(filters: LeadFilters): Prisma.RfqWhereInput {
     and.push({ intakeKind: filters.intakeKind });
   }
 
-  const stages = asArray(filters.stage);
+  const stages = asArray(filters.stage)?.filter((stage): stage is LeadStage =>
+    LEAD_STAGES.includes(stage as LeadStage)
+  );
   if (stages?.length) and.push({ leadStage: { in: stages } });
 
   const priorities = asArray(filters.priority);
@@ -278,11 +281,16 @@ export function parseLeadFiltersFromSearchParams(
       ? intakeRaw
       : undefined;
 
+  const stageRaw = multi("stage");
+  const stage = stageRaw?.filter((value): value is LeadStage =>
+    LEAD_STAGES.includes(value as LeadStage)
+  );
+
   return {
     q: params.get("q") || undefined,
     leadNumber: params.get("leadNumber") || undefined,
     channel: multi("channel") as LeadFilters["channel"],
-    stage: multi("stage") as LeadFilters["stage"],
+    stage: stage?.length ? stage : undefined,
     priority: multi("priority") as LeadFilters["priority"],
     intakeKind,
     assignedToUserId: params.get("assignedToUserId") || undefined,

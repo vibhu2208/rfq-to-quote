@@ -179,6 +179,7 @@ import {
   lineItemsWithFocusedInput,
   liveQuoteTotalsFromLines,
   quoteLineTableBlocksAutosave,
+  lineItemsHsnForAutosave,
 } from "@/lib/quote-autosave-payload";
 import { gstModeMismatchWarning } from "@/lib/quote-gst-guard";
 import {
@@ -515,13 +516,20 @@ function quoteLineTableHasInvalidInputs(
 function dirtySavePayload(
   form: QuoteFormState,
   commercial: CommercialTerms,
-  sellerState: string
+  sellerState: string,
+  acknowledged?: Record<string, unknown> | null
 ): Record<string, unknown> {
   const commercialLive = commercialTermsWithFocusedInput(
     commercial,
     "quote-commercial"
   );
-  const linesLive = lineItemsWithFocusedInput(form.lineItems);
+  const ackLines = Array.isArray(acknowledged?.lineItems)
+    ? (acknowledged.lineItems as Array<{ hsnCode?: string | null }>)
+    : undefined;
+  const linesLive = lineItemsHsnForAutosave(
+    lineItemsWithFocusedInput(form.lineItems),
+    ackLines
+  );
   const formLive = { ...form, lineItems: linesLive };
   const calcLive = liveQuoteTotalsFromLines(formLive, sellerState);
   return buildQuoteHydrationBaseline(
@@ -1318,7 +1326,8 @@ export function QuoteBuilder({
         dirtySavePayload(
           formRef.current,
           reconciledCommercialRef.current ?? commercialRef.current,
-          sellerState
+          sellerState,
+          lastAcknowledgedPayloadRef.current
         ),
       getAcknowledgedBaseline: () => lastAcknowledgedPayloadRef.current,
       setAcknowledgedBaseline: (value) => {
@@ -1350,7 +1359,8 @@ export function QuoteBuilder({
           dirtySavePayload(
             formRef.current,
             reconciledCommercialRef.current ?? commercialRef.current,
-            sellerState
+            sellerState,
+            lastAcknowledgedPayloadRef.current
           )
         );
         setConflict(true);
@@ -1813,21 +1823,21 @@ export function QuoteBuilder({
         dirtySavePayload(
           formRef.current,
           commercialRef.current,
-          sellerState
+          sellerState,
+          lastAcknowledgedPayloadRef.current
         )
       );
       return json !== lastSavedJsonRef.current;
     };
     const sendKeepalivePatch = () => {
-      if (quoteLineTableHasInvalidInputs(formRef.current.lineItems, formRef.current.showHsn))
-        return;
       const id = formRef.current.id;
       const ack = lastAcknowledgedPayloadRef.current;
       if (!id || !ack) return;
       const payload = dirtySavePayload(
         formRef.current,
         commercialRef.current,
-        sellerState
+        sellerState,
+        ack
       );
       const patch = diffQuoteSavePayload(ack, payload);
       if (!patch || Object.keys(patch).length === 0) return;
@@ -1857,28 +1867,14 @@ export function QuoteBuilder({
     };
     const onVisibility = () => {
       if (document.visibilityState !== "hidden") return;
-      if (
-        formRef.current.id &&
-        isDirty() &&
-        !quoteLineTableHasInvalidInputs(
-          formRef.current.lineItems,
-          formRef.current.showHsn
-        )
-      ) {
+      if (formRef.current.id && isDirty()) {
         sendKeepalivePatch();
         return;
       }
       flush();
     };
     const onPageHide = () => {
-      if (
-        formRef.current.id &&
-        isDirty() &&
-        !quoteLineTableHasInvalidInputs(
-          formRef.current.lineItems,
-          formRef.current.showHsn
-        )
-      ) {
+      if (formRef.current.id && isDirty()) {
         sendKeepalivePatch();
         return;
       }
@@ -1890,13 +1886,7 @@ export function QuoteBuilder({
         (savingRef.current || patchInFlightRef.current);
       const dirty = isDirty() || pending;
       if (!dirty) return;
-      if (
-        formRef.current.id &&
-        !quoteLineTableHasInvalidInputs(
-          formRef.current.lineItems,
-          formRef.current.showHsn
-        )
-      ) {
+      if (formRef.current.id) {
         sendKeepalivePatch();
       } else if (!formRef.current.id) {
         void patchQueueRef.current?.flushNow();

@@ -356,22 +356,40 @@ function contactPhoneDigits(value: string): string {
 }
 
 function dedupeContactPhones(
-  phone?: string | null,
-  mobile?: string | null
+  entries: Array<{ label: "PH" | "Mobile"; raw?: string | null }>
 ): Array<{ label: "PH" | "Mobile"; value: string }> {
   const out: Array<{ label: "PH" | "Mobile"; value: string }> = [];
   const seen = new Set<string>();
-  const push = (label: "PH" | "Mobile", raw?: string | null) => {
+  for (const { label, raw } of entries) {
     const value = raw?.trim() || "";
-    if (!value) return;
+    if (!value) continue;
     const key = contactPhoneDigits(value) || value.toLowerCase();
-    if (seen.has(key)) return;
+    if (seen.has(key)) continue;
     seen.add(key);
     out.push({ label, value });
-  };
-  push("PH", phone);
-  push("Mobile", mobile);
+  }
   return out;
+}
+
+function peelAllPhFromAddress(raw: string): {
+  remainder: string;
+  phones: string[];
+} {
+  let remainder = raw.trim();
+  const phones: string[] = [];
+  for (;;) {
+    const match = remainder.match(/(?:^|\|\s*)PH:\s*([^|]+)/i);
+    if (!match?.[1]) break;
+    const value = match[1].trim();
+    if (value) phones.push(value);
+    remainder = remainder
+      .replace(match[0], " ")
+      .replace(/\s*\|\s*\|\s*/g, " | ")
+      .replace(/^\s*\|\s*|\s*\|\s*$/g, "")
+      .replace(/\s{2,}/g, " ")
+      .trim();
+  }
+  return { remainder, phones };
 }
 
 export const DEFAULT_QUOTE_TAGLINE = "ENABLING IT   |   ISO 9001:2015";
@@ -463,18 +481,25 @@ export function quoteContactFooterLines(company: {
   address = fromWeb.remainder;
   if (!website && fromWeb.value) website = fromWeb.value;
 
-  const fromPh = peelContactField(address, /(?:^|\|\s*)PH:\s*([^|]+)/i);
-  address = fromPh.remainder;
-  const peeledPhone = fromPh.value;
+  const peeledPh = peelAllPhFromAddress(address);
+  address = peeledPh.remainder;
 
   if (/^Address:\s*/i.test(address)) {
     address = address.replace(/^Address:\s*/i, "").trim();
   }
 
-  const phoneParts = dedupeContactPhones(
-    company.phone?.trim() || peeledPhone,
-    company.mobile
-  ).map(
+  const phoneEntries: Array<{ label: "PH" | "Mobile"; raw?: string | null }> =
+    [];
+  for (const peeled of peeledPh.phones) {
+    phoneEntries.push({ label: "PH", raw: peeled });
+  }
+  if (company.phone?.trim()) {
+    phoneEntries.push({ label: "PH", raw: company.phone });
+  }
+  if (company.mobile?.trim()) {
+    phoneEntries.push({ label: "Mobile", raw: company.mobile });
+  }
+  const phoneParts = dedupeContactPhones(phoneEntries).map(
     ({ label, value }) => `${label}: ${value}`
   );
   const primary = [

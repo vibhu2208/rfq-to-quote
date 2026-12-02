@@ -6,7 +6,7 @@ import {
   buildQuoteHydrationBaseline,
   diffQuoteSavePayload,
 } from "@/lib/quote-save-patch";
-import { hsnFieldError } from "@/lib/hsn";
+import { hsnFieldError, sanitizeHsnInput } from "@/lib/hsn";
 import {
   quoteLineDiscountDraftError,
   resolveQuoteLineDiscountInput,
@@ -137,19 +137,41 @@ export function composeTermsFromCommercial(commercial: CommercialTerms): string 
   return composeCommercialTerms(commercial);
 }
 
-/** True when autosave must wait (invalid HSN on a line, or invalid draft on the focused line input). */
+/** HSN on a line for PATCH payloads — blank is valid; malformed non-empty values are omitted. */
+export function hsnCodeForAutosavePayload(
+  value: string | null | undefined,
+  acknowledged?: string | null
+): string {
+  const raw = value || "";
+  const digits = sanitizeHsnInput(raw);
+  if (!digits) return "";
+  if (!hsnFieldError(raw)) return digits;
+  const ackDigits = sanitizeHsnInput(acknowledged || "");
+  if (ackDigits && !hsnFieldError(acknowledged || "")) return ackDigits;
+  return "";
+}
+
+export function lineItemsHsnForAutosave<T extends { hsnCode?: string | null }>(
+  lineItems: T[],
+  acknowledged?: Array<{ hsnCode?: string | null }>
+): T[] {
+  return lineItems.map((line, index) => {
+    const nextHsn = hsnCodeForAutosavePayload(
+      line.hsnCode,
+      acknowledged?.[index]?.hsnCode
+    );
+    const current = sanitizeHsnInput(line.hsnCode || "");
+    if (nextHsn === current) return line;
+    return { ...line, hsnCode: nextHsn };
+  });
+}
+
+/** True when autosave must wait for an invalid qty/discount draft on the focused line input only. */
 export function quoteLineTableBlocksAutosave(
-  lineItems: { hsnCode?: string }[],
+  _lineItems: { hsnCode?: string }[],
   options?: { showHsn?: boolean; rootId?: string }
 ): boolean {
-  const showHsn = options?.showHsn ?? true;
   const rootId = options?.rootId ?? "quote-line-table";
-  if (showHsn) {
-    for (const line of lineItems) {
-      const err = hsnFieldError(line.hsnCode || "");
-      if (err) return true;
-    }
-  }
   if (typeof document === "undefined") return false;
   const root = document.getElementById(rootId);
   const active = document.activeElement;
@@ -157,9 +179,9 @@ export function quoteLineTableBlocksAutosave(
     return false;
   }
   if (active.getAttribute("aria-invalid") !== "true") return false;
-  if (!(active instanceof HTMLInputElement)) return true;
+  if (!(active instanceof HTMLInputElement)) return false;
   const fieldId = active.getAttribute("data-line-field");
-  if (!fieldId) return true;
+  if (!fieldId) return false;
   if (fieldId.startsWith("disc-")) {
     return quoteLineDiscountDraftError(active.value) != null;
   }
@@ -170,7 +192,7 @@ export function quoteLineTableBlocksAutosave(
     const next = Number(trimmed);
     if (!Number.isFinite(next) || next <= 0) return true;
   }
-  return true;
+  return false;
 }
 
 export { buildQuoteHydrationBaseline };
