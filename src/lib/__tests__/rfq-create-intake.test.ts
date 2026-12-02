@@ -84,6 +84,25 @@ describe("createRfqWithMessage intake side effects", () => {
     expect(nextLeadNumber).toHaveBeenCalled();
   });
 
+  it("skips nextLeadNumber when leadNumber is pre-allocated", async () => {
+    await createRfqWithMessage({
+      channel: "MANUAL",
+      leadNumber: "L-2026-00999",
+      rawText: "Need panels",
+      customerName: "Buyer",
+      autoParse: false,
+      skipSourceRefDedupe: true,
+      returnSelect: { id: true, leadNumber: true },
+    });
+
+    expect(nextLeadNumber).not.toHaveBeenCalled();
+    expect(prismaMock.rfq.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ leadNumber: "L-2026-00999" }),
+      })
+    );
+  });
+
   it("defers activity and assignment when deferSideEffects is set", async () => {
     await createRfqWithMessage({
       channel: "MANUAL",

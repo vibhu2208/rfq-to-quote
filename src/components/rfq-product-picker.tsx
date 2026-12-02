@@ -151,8 +151,14 @@ function SearchResultRow({
           required={requiredQty}
         />
       </div>
-      <div className="text-right text-sm font-semibold tabular-nums text-dark-primary">
-        <Money value={product.lastPrice ?? product.offerPrice} />
+      <div className="text-right text-sm tabular-nums text-dark-primary">
+        {(product.lastPrice ?? product.offerPrice) > 0 ? (
+          <span className="font-semibold">
+            <Money value={product.lastPrice ?? product.offerPrice} />
+          </span>
+        ) : (
+          <span className="text-xs font-medium text-mid-green">No catalog price</span>
+        )}
       </div>
     </button>
   );

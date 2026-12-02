@@ -18,6 +18,7 @@ import {
   runRfqIntakeSideEffects,
 } from "@/lib/rfq";
 import { withServerTiming } from "@/lib/server-timing";
+import { leadCreateResponseSelect } from "@/lib/leads/create-response-select";
 import { leadListSelect } from "@/lib/leads/list-select";
 import {
   leadListOrderBy,
@@ -241,20 +242,33 @@ export async function POST(req: NextRequest) {
 
   const skipDuplicate = d.skipDuplicateCheck || d.force;
   let leadNumberForCreate: string | undefined;
-  const dupeT0 = performance.now();
+  let duplicateMs = 0;
+  let leadNumberAllocMs = 0;
+  const overlapT0 = performance.now();
   const [dupes, leadNumber] = await Promise.all([
-    skipDuplicate
+  skipDuplicate
       ? Promise.resolve(
           [] as Awaited<ReturnType<typeof findDuplicateLeads>>
         )
-      : findDuplicateLeads({
-          email: d.customerEmail,
-          phone: d.customerPhone,
-          take: 3,
-        }),
-    nextLeadNumber(),
+      : (async () => {
+          const t0 = performance.now();
+          const rows = await findDuplicateLeads({
+            email: d.customerEmail,
+            phone: d.customerPhone,
+            take: 3,
+          });
+          duplicateMs = performance.now() - t0;
+          return rows;
+        })(),
+    (async () => {
+      const t0 = performance.now();
+      const n = await nextLeadNumber();
+      leadNumberAllocMs = performance.now() - t0;
+      return n;
+    })(),
   ]);
-  timings.duplicateMs = skipDuplicate ? 0 : performance.now() - dupeT0;
+  const overlapMs = performance.now() - overlapT0;
+  timings.duplicateMs = skipDuplicate ? 0 : overlapMs;
   leadNumberForCreate = leadNumber;
   if (!skipDuplicate && dupes.length) {
     return NextResponse.json(
@@ -293,7 +307,7 @@ export async function POST(req: NextRequest) {
     autoParse: false,
     deferSideEffects: true,
     skipSourceRefDedupe: true,
-    returnSelect: leadListSelect,
+    returnSelect: leadCreateResponseSelect,
     timingsSink: createBreakdown,
     category: d.category,
     priority: d.priority,
@@ -339,13 +353,15 @@ export async function POST(req: NextRequest) {
   revalidateDashboardStats();
   timings.totalMs = performance.now() - t0;
 
-  return withServerTiming(slimListItem(created), {
+  return withServerTiming(
+    slimListItem({ ...created, quotes: [], activities: [] }),
+    {
     auth: timings.authMs,
     body: timings.parseBodyMs,
     duplicate: timings.duplicateMs,
     create: timings.createMs,
     createSrcRef: createBreakdown.sourceRefMs,
-    createLeadNo: createBreakdown.leadNumberMs,
+    createLeadNo: leadNumberAllocMs,
     createWrite: createBreakdown.writeMs,
     createActivity: createBreakdown.activityMs,
     createAssign: createBreakdown.assignMs,
@@ -353,5 +369,7 @@ export async function POST(req: NextRequest) {
     patch: timings.patchMs,
     parse: 0,
     total: timings.totalMs,
-  }, { status: 201 });
+  },
+    { status: 201 }
+  );
 }

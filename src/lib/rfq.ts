@@ -168,11 +168,17 @@ export async function createRfqWithMessage(input: CreateRfqInput) {
     input.timingsSink.sourceRefMs = performance.now() - sourceRefT0;
   }
 
-  const leadNumberT0 = performance.now();
-  const leadNumber =
-    input.leadNumber?.trim() || (await nextLeadNumber());
+  const leadNumberPreset = input.leadNumber?.trim();
+  let leadNumber = leadNumberPreset || "";
   if (input.timingsSink) {
-    input.timingsSink.leadNumberMs = performance.now() - leadNumberT0;
+    input.timingsSink.leadNumberMs = 0;
+  }
+  if (!leadNumber) {
+    const leadNumberT0 = performance.now();
+    leadNumber = await nextLeadNumber();
+    if (input.timingsSink) {
+      input.timingsSink.leadNumberMs = performance.now() - leadNumberT0;
+    }
   }
   const now = new Date();
   const junkReason = (input.junkReason || "").trim();
