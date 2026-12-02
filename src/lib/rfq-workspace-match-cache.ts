@@ -169,10 +169,27 @@ export function setWorkspaceWeightedMatchForTest(
   rfqUpdatedAt: Date,
   result: HybridCatalogMatchResult
 ): void {
+  rememberWorkspaceWeightedCatalogMatch(rfqId, { updatedAt: rfqUpdatedAt }, result);
+}
+
+/** Remember weighted match in-process (e.g. after DB snapshot /matches fast path). */
+export function rememberWorkspaceWeightedCatalogMatch(
+  rfqId: string,
+  rfq: Pick<Rfq, "updatedAt">,
+  result: HybridCatalogMatchResult
+): void {
   const catalogFingerprint = activeCatalogFingerprint();
-  const updatedAt = rfqStamp({ updatedAt: rfqUpdatedAt });
+  const updatedAt = rfqStamp(rfq);
   const entry = getCatalogEntry(rfqId, updatedAt, catalogFingerprint);
   entry.weighted = result;
+  if (result.requirements.length > 0) {
+    entry.retrieval = {
+      keywords: result.keywords,
+      requirements: result.requirements,
+      retrieved: result.itemMatches,
+      aiEligible: result.aiEligible,
+    };
+  }
 }
 
 /** Invalidate cached matches after RFQ parse / spec edits. */

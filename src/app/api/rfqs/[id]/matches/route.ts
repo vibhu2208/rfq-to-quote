@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from "next/server";
+import { after, NextRequest, NextResponse } from "next/server";
 import { requireSession } from "@/lib/api";
 import { loadRfqForWorkspaceMatch } from "@/lib/rfq-workspace-load";
 import {
@@ -11,12 +11,15 @@ void catalogWarmReady;
 import {
   getWorkspaceCatalogMatch,
   invalidateWorkspaceMatchCache,
+  rememberWorkspaceWeightedCatalogMatch,
 } from "@/lib/rfq-workspace-match-cache";
 import { withServerTiming } from "@/lib/server-timing";
 import {
   buildSnapshotLinesFromHybridResult,
+  convertSuggestionSnapshotIsCurrent,
   persistRfqConvertSuggestionSnapshotIfNeeded,
 } from "@/lib/convert-quote-suggestion-snapshot";
+import { tryHybridCatalogMatchFromSuggestionSnapshot } from "@/lib/rfq-matches-from-snapshot";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -43,37 +46,66 @@ export async function GET(req: NextRequest, { params }: Params) {
 
   if (!rfq) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
-  const matchStart = performance.now();
-  const hybrid = await getWorkspaceCatalogMatch(id, rfq, { skipAi });
+  let hybrid;
+  let matchMs = 0;
+  let snapMs = 0;
+  let matchSrc: string | undefined;
+  let cached = 0;
+
+  if (skipAi && !refresh && convertSuggestionSnapshotIsCurrent(rfq)) {
+    const fromSnapshot = tryHybridCatalogMatchFromSuggestionSnapshot(rfq);
+    if (fromSnapshot) {
+      hybrid = fromSnapshot;
+      rememberWorkspaceWeightedCatalogMatch(id, rfq, fromSnapshot);
+      matchSrc = "snapshot";
+      cached = 1;
+    }
+  }
+
+  if (!hybrid) {
+    const matchStart = performance.now();
+    hybrid = await getWorkspaceCatalogMatch(id, rfq, { skipAi });
+    matchMs = performance.now() - matchStart;
+
+    const snapLines = buildSnapshotLinesFromHybridResult(rfq, hybrid);
+    if (!convertSuggestionSnapshotIsCurrent(rfq)) {
+      after(() => {
+        void persistRfqConvertSuggestionSnapshotIfNeeded(id, rfq, snapLines).catch(
+          (err) => {
+            console.error(`[rfq-matches] deferred snapshot failed rfq=${id}`, err);
+          }
+        );
+      });
+    }
+  }
+
   const { keywords, requirements, itemMatches, matches, reranked, aiEligible } =
     hybrid;
-  const matchMs = performance.now() - matchStart;
   const catalogMs = consumeLastCatalogLoadMs();
-
-  const snapLines = buildSnapshotLinesFromHybridResult(rfq, hybrid);
-  const snapWrite = persistRfqConvertSuggestionSnapshotIfNeeded(id, rfq, snapLines);
-  const payload = {
-    keywords,
-    parsedCategory: rfq.parsedCategory,
-    requirements,
-    itemMatches,
-    matches,
-    reranked,
-    aiEligible,
-  };
-  const snapMs = await snapWrite;
   const totalMs = performance.now() - t0;
 
   console.info(
-    `[rfq-matches] rfq=${id} skipAi=${skipAi} rfq=${rfqMs.toFixed(0)}ms match=${matchMs.toFixed(0)}ms snap=${snapMs.toFixed(0)}ms total=${totalMs.toFixed(0)}ms`
+    `[rfq-matches] rfq=${id} skipAi=${skipAi} src=${matchSrc ?? "hybrid"} rfq=${rfqMs.toFixed(0)}ms match=${matchMs.toFixed(0)}ms snap=${snapMs.toFixed(0)}ms total=${totalMs.toFixed(0)}ms cached=${cached}`
   );
 
-  return withServerTiming(payload, {
-    rfq: rfqMs,
-    catalog: catalogMs,
-    match: matchMs,
-    snap: snapMs,
-    total: totalMs,
-    cached: catalogMs < 1 && matchMs < 15 ? 1 : 0,
-  });
+  return withServerTiming(
+    {
+      keywords,
+      parsedCategory: rfq.parsedCategory,
+      requirements,
+      itemMatches,
+      matches,
+      reranked,
+      aiEligible,
+    },
+    {
+      rfq: rfqMs,
+      catalog: catalogMs,
+      match: matchMs,
+      snap: snapMs,
+      total: totalMs,
+      cached,
+      ...(matchSrc ? { src: { dur: 0, desc: matchSrc } } : {}),
+    }
+  );
 }

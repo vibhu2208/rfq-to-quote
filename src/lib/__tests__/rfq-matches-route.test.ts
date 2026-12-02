@@ -1,6 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
+vi.mock("next/server", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("next/server")>();
+  return {
+    ...actual,
+    after: async (fn: () => unknown) => {
+      await fn();
+    },
+  };
+});
+
 const findUnique = vi.fn();
 const update = vi.fn();
 const executeRaw = vi.fn();
