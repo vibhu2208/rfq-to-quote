@@ -184,10 +184,20 @@ export function leadsAddressBarSearch(): string {
   return raw.startsWith("?") ? raw.slice(1) : raw;
 }
 
+/** Client: address bar only. SSR fallback for hydration reads. */
+export function leadsWorkbenchCurrentSearch(searchParamsFallback = ""): string {
+  if (typeof window === "undefined") return searchParamsFallback;
+  return leadsAddressBarSearch();
+}
+
 export function pushLeadsWorkbenchHistory(
   pathname: string,
   desiredSearch: string
 ): void {
+  if (typeof window === "undefined") return;
+  const next = canonicalSearch(desiredSearch);
+  const current = canonicalSearch(leadsAddressBarSearch());
+  if (current === next) return;
   const href = desiredSearch ? `${pathname}?${desiredSearch}` : pathname;
   window.history.pushState(window.history.state, "", href);
 }
@@ -295,7 +305,10 @@ export function decideLeadsUrlSync(input: {
 
   if (current === desired) return { type: "idle" };
 
-  if (pending != null && current !== pending) {
+  if (pending != null) {
+    if (current === pending) {
+      return desired === pending ? { type: "idle" } : { type: "write" };
+    }
     return { type: "write" };
   }
 
