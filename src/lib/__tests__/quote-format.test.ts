@@ -11,6 +11,7 @@ import {
   quoteGstSplitFromAmounts,
   quoteBankDetailsLines,
   quoteContactFooterLines,
+  dedupePipeSeparatedContactLine,
   quoteSellerHeader,
   quoteShowHsn,
   quoteShowUnit,
@@ -287,6 +288,43 @@ describe("quote footer lines", () => {
       line1: "Address: Agra | PH: 0562-4004458 | Mobile: +91 9837066344",
       line2: null,
     });
+  });
+});
+
+describe("dedupePipeSeparatedContactLine", () => {
+  const duplicatePhones =
+    "PH: 0562-4004458 | PH: 0562-4004458 | Mobile: +91 9837066344";
+  const expected = "PH: 0562-4004458 | Mobile: +91 9837066344";
+
+  it("dedupes a raw pipe-separated contact line", () => {
+    expect(dedupePipeSeparatedContactLine(duplicatePhones)).toBe(expected);
+  });
+
+  it("dedupes when the duplicated string is stored only in company.phone", () => {
+    expect(
+      quoteContactFooterLines({
+        address: "",
+        phone: duplicatePhones,
+      }).line1
+    ).toBe(expected);
+  });
+
+  it("dedupes when the duplicated string is embedded in address", () => {
+    expect(
+      quoteContactFooterLines({
+        address: duplicatePhones,
+        phone: "",
+        mobile: "",
+      }).line1
+    ).toBe(expected);
+  });
+
+  it("dedupes when phone uses bare digits matching PH label", () => {
+    expect(
+      dedupePipeSeparatedContactLine(
+        "PH: 0562-4004458 | 0562-4004458 | Mobile: +91 9837066344"
+      )
+    ).toBe(expected);
   });
 });
 

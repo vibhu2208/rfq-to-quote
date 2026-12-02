@@ -355,6 +355,13 @@ function contactPhoneDigits(value: string): string {
   return value.replace(/\D/g, "");
 }
 
+function contactSegmentDedupeKey(segment: string): string {
+  const stripped = stripContactPhoneLabel(segment);
+  const digits = contactPhoneDigits(stripped);
+  if (digits.length >= 6) return `tel:${digits}`;
+  return stripped.toLowerCase();
+}
+
 /** Dedupe `|`-joined footer contact segments (normalize digits; keep first occurrence). */
 export function dedupePipeSeparatedContactLine(line: string | null): string | null {
   if (!line?.trim()) return null;
@@ -365,11 +372,7 @@ export function dedupePipeSeparatedContactLine(line: string | null): string | nu
   const seen = new Set<string>();
   const unique: string[] = [];
   for (const segment of segments) {
-    const digits = contactPhoneDigits(segment);
-    const key =
-      digits.length >= 6
-        ? digits
-        : segment.replace(/^(?:PH|Mobile)\s*:\s*/i, "").toLowerCase();
+    const key = contactSegmentDedupeKey(segment);
     if (seen.has(key)) continue;
     seen.add(key);
     unique.push(segment);
@@ -535,6 +538,17 @@ export function quoteContactFooterLines(company: {
   const peeledPh = peelAllPhFromAddress(address);
   address = peeledPh.remainder;
 
+  const mobilesFromAddress: string[] = [];
+  for (;;) {
+    const peeledMobile = peelContactField(
+      address,
+      /(?:^|\|\s*)Mobile:\s*([^|]+)/i
+    );
+    if (!peeledMobile.value) break;
+    mobilesFromAddress.push(peeledMobile.value);
+    address = peeledMobile.remainder;
+  }
+
   if (/^Address:\s*/i.test(address)) {
     address = address.replace(/^Address:\s*/i, "").trim();
   }
@@ -543,6 +557,9 @@ export function quoteContactFooterLines(company: {
     [];
   for (const peeled of peeledPh.phones) {
     phoneEntries.push({ label: "PH", raw: peeled });
+  }
+  for (const mobile of mobilesFromAddress) {
+    phoneEntries.push({ label: "Mobile", raw: mobile });
   }
   appendContactPhoneEntries(phoneEntries, "PH", company.phone);
   appendContactPhoneEntries(phoneEntries, "Mobile", company.mobile);
