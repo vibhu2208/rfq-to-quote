@@ -36,6 +36,7 @@ export type QuoteRowActionQuote = {
   id: string;
   quoteNumber: string;
   quoteName?: string | null;
+  updatedAt?: string;
   buyerEmail: string;
   buyerPhone: string;
   buyerCompany?: string | null;
@@ -311,6 +312,7 @@ export function QuoteRowActions({
           quoteId={quote.id}
           quoteNumber={quote.quoteNumber}
           quoteName={quote.quoteName}
+          quoteUpdatedAt={quote.updatedAt}
           open={previewOpen}
           onClose={() => setPreviewOpen(false)}
         />

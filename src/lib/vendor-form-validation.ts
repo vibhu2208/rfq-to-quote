@@ -61,6 +61,26 @@ export function vendorFormIsValid(form: VendorFormLike): boolean {
   return Object.keys(vendorFormFieldErrors(form)).length === 0;
 }
 
+/** When POC rows exist, exactly one must be primary — do not clear the last primary via checkbox. */
+export function applyVendorContactPrimaryChange<
+  T extends { isPrimary: boolean },
+>(contacts: T[], index: number, checked: boolean): T[] {
+  if (contacts.length === 0) return contacts;
+  if (checked) {
+    return contacts.map((row, rowIndex) => ({
+      ...row,
+      isPrimary: rowIndex === index,
+    }));
+  }
+  if (contacts[index]?.isPrimary && contacts.filter((c) => c.isPrimary).length <= 1) {
+    return contacts;
+  }
+  return contacts.map((row, rowIndex) => ({
+    ...row,
+    isPrimary: rowIndex === index ? false : row.isPrimary,
+  }));
+}
+
 /** Keep the first primary POC when loading or saving; default to index 0 if none marked. */
 export function normalizeVendorContactPrimaries<
   T extends { isPrimary: boolean },
