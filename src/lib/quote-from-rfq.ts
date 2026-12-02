@@ -21,7 +21,8 @@ import {
   collectStockProductIdsFromItemMatches,
 } from "@/lib/convert-quote-match-lines";
 import {
-  refreshRfqConvertSuggestionSnapshot,
+  buildSnapshotLinesFromHybridResult,
+  persistRfqConvertSuggestionSnapshotIfNeeded,
   tryConvertLinesFromSuggestionSnapshot,
 } from "@/lib/convert-quote-suggestion-snapshot";
 import { ensureActiveCatalogWarm } from "@/lib/active-catalog";
@@ -203,6 +204,9 @@ export type CreateQuoteTimings = {
   txCostsMs: number;
   txRefetchMs: number;
   convertSrc?: ConvertMatchSource;
+  snapMs?: number;
+  /** Filled when drawer hybrid match should backfill convertSuggestionSnapshot in parallel with quote persist. */
+  snapshotPersist?: Promise<void>;
 };
 
 export async function markRfqQuoted(rfqId: string) {
@@ -998,9 +1002,12 @@ export async function createQuoteFromRfq(
   let costsMs = 0;
 
   let quote: { id: string; quoteNumber: string };
+  const snapshotPersist = opts?.timings?.snapshotPersist;
+  const snapT0 = snapshotPersist ? performance.now() : 0;
 
   if (!updating) {
-    quote = await prisma.$transaction(async (tx) => {
+    quote = await Promise.all([
+      prisma.$transaction(async (tx) => {
       const quoteNumberT0 = performance.now();
       const allocatedNumber = await nextQuoteNumber(tx);
       if (opts?.timings && needsNewNumber) {
@@ -1029,7 +1036,9 @@ export async function createQuoteFromRfq(
         id: created.id,
         quoteNumber: created.quoteNumber || allocatedNumber,
       };
-    });
+      }),
+      snapshotPersist ?? Promise.resolve(),
+    ]).then(([created]) => created);
   } else if (mergedDraft) {
     const allocatedNumber = updating.quoteNumber;
     const quoteId = updating.id;
@@ -1040,7 +1049,8 @@ export async function createQuoteFromRfq(
     >;
 
     const headerT0 = performance.now();
-    await prisma.$transaction(async (tx) => {
+    await Promise.all([
+      prisma.$transaction(async (tx) => {
       await tx.quote.update({ where: { id: quoteId }, data: header });
       if (keepIds.length > 0) {
         await tx.quoteLineItem.deleteMany({
@@ -1077,7 +1087,9 @@ export async function createQuoteFromRfq(
         );
       }
       await touchQuoteUpdatedAtSql(tx, quoteId);
-    });
+      }),
+      snapshotPersist ?? Promise.resolve(),
+    ]);
     headerMs = performance.now() - headerT0;
     lineWriteMs = headerMs;
     costsMs = 0;
@@ -1097,7 +1109,10 @@ export async function createQuoteFromRfq(
         })
       );
     }
-    await prisma.$transaction(batch);
+    await Promise.all([
+      prisma.$transaction(batch),
+      snapshotPersist ?? Promise.resolve(),
+    ]);
     headerMs = performance.now() - headerT0;
     lineWriteMs = headerMs;
     quote = { id: quoteId, quoteNumber: allocatedNumber };
@@ -1105,6 +1120,9 @@ export async function createQuoteFromRfq(
 
   const txDone = performance.now() - txT0;
   if (opts?.timings) {
+    if (snapshotPersist) {
+      opts.timings.snapMs = performance.now() - snapT0;
+    }
     opts.timings.txMs = txDone;
     opts.timings.txLinesMs = lineWriteMs;
     opts.timings.txHeaderMs = headerMs;
@@ -1141,7 +1159,10 @@ export async function autoMatchQuoteLines(
       productSelections?: unknown;
       convertSuggestionSnapshot?: unknown;
     };
-    timings?: Pick<CreateQuoteTimings, "catalogLoadMs" | "stockMs" | "convertSrc">;
+    timings?: Pick<
+      CreateQuoteTimings,
+      "catalogLoadMs" | "stockMs" | "convertSrc" | "snapMs" | "snapshotPersist"
+    >;
   }
 ): Promise<QuoteFromRfqLine[]> {
   const rfq =
@@ -1189,7 +1210,14 @@ export async function autoMatchQuoteLines(
           parsedSpecs: rfq.parsedSpecs,
         }
       );
-      await refreshRfqConvertSuggestionSnapshot(rfqId, rfq, peeked);
+      if (opts?.timings) {
+        const snapLines = buildSnapshotLinesFromHybridResult(rfq, peeked);
+        opts.timings.snapshotPersist = persistRfqConvertSuggestionSnapshotIfNeeded(
+          rfqId,
+          rfq,
+          snapLines
+        ).then(() => undefined);
+      }
       return cachedLines;
     }
 
@@ -1236,8 +1264,13 @@ export async function autoMatchQuoteLines(
     }
   );
 
-  if (!partial && !storedSelections) {
-    await refreshRfqConvertSuggestionSnapshot(rfqId, rfq, hybrid);
+  if (!partial && !storedSelections && opts?.timings) {
+    const snapLines = buildSnapshotLinesFromHybridResult(rfq, hybrid);
+    opts.timings.snapshotPersist = persistRfqConvertSuggestionSnapshotIfNeeded(
+      rfqId,
+      rfq,
+      snapLines
+    ).then(() => undefined);
   }
 
   return lines;

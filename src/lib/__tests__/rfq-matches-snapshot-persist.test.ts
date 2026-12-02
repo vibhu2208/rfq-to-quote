@@ -158,8 +158,12 @@ vi.mock("@/lib/rfq-workspace-match-cache", async (importOriginal) => {
   };
 });
 
-vi.mock("@/lib/inventory-stock-lookup", () => ({
+const { loadCatalogStockByProductIds } = vi.hoisted(() => ({
   loadCatalogStockByProductIds: vi.fn(async () => new Map<string, number>()),
+}));
+
+vi.mock("@/lib/inventory-stock-lookup", () => ({
+  loadCatalogStockByProductIds,
 }));
 
 vi.mock("@/lib/server-timing", async (importOriginal) => {
@@ -245,7 +249,9 @@ describe("GET /api/rfqs/[id]/matches persists convert snapshot (workspace path)"
     });
     expect(first.status).toBe(200);
     expect(getWorkspaceCatalogMatch).toHaveBeenCalledTimes(1);
+    expect(loadCatalogStockByProductIds).not.toHaveBeenCalled();
     expect(executeRaw).toHaveBeenCalledTimes(1);
+    expect(first.headers.get("Server-Timing") ?? "").toContain("snap;dur=");
     expect(getConvertSuggestionSnapshot()).not.toBeNull();
     expect(getConvertSuggestionSnapshot()?.logicVersion).toBe(
       CATALOG_MATCH_LOGIC_VERSION
@@ -259,6 +265,7 @@ describe("GET /api/rfqs/[id]/matches persists convert snapshot (workspace path)"
     });
     expect(second.status).toBe(200);
     expect(getWorkspaceCatalogMatch).toHaveBeenCalledTimes(2);
+    expect(loadCatalogStockByProductIds).not.toHaveBeenCalled();
     expect(executeRaw).toHaveBeenCalledTimes(1);
 
     findUnique.mockImplementation(async () => rfqRowForConvert());
@@ -276,5 +283,43 @@ describe("GET /api/rfqs/[id]/matches persists convert snapshot (workspace path)"
     const timing = convertRes.headers.get("Server-Timing") ?? "";
     expect(timing).toContain('src;dur=0;desc="snapshot"');
     expect(timing).toContain("match;dur=0");
+  });
+
+  it("cold hybrid convert runs matcher once and reports snap timing", async () => {
+    setConvertSuggestionSnapshot(null);
+    findUnique.mockImplementation(async () => ({
+      id: RFQ_ID,
+      updatedAt,
+      customerName: "Buyer",
+      customerCompany: "Co",
+      customerEmail: "",
+      customerPhone: "",
+      parsedCategory: "NETWORKING",
+      parsedSpecs: {
+        items: [{ lineNumber: 1, description: "9U rack", quantity: 1, unit: "pcs" }],
+      },
+      subject: "Rack RFQ",
+      rawText: "9U rack",
+      productSelections: null,
+      convertSuggestionSnapshot: null,
+      party: null,
+    }));
+
+    getWorkspaceCatalogMatchSkipAi.mockImplementation(async () => hybridResult);
+
+    const { POST } = await import("@/app/api/rfqs/[id]/convert-quote/route");
+    const convertRes = await POST(
+      new NextRequest(`http://localhost/api/rfqs/${RFQ_ID}/convert-quote`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+      }),
+      { params: Promise.resolve({ id: RFQ_ID }) }
+    );
+    expect(convertRes.status).toBe(201);
+    expect(getWorkspaceCatalogMatchSkipAi).toHaveBeenCalledTimes(1);
+    expect(getWorkspaceCatalogMatch).not.toHaveBeenCalled();
+    const timing = convertRes.headers.get("Server-Timing") ?? "";
+    expect(timing).toContain("snap;dur=");
+    expect(timing).toMatch(/src;dur=\d+;desc="hybrid"/);
   });
 });

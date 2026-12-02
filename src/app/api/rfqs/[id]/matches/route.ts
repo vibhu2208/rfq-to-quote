@@ -13,7 +13,10 @@ import {
   invalidateWorkspaceMatchCache,
 } from "@/lib/rfq-workspace-match-cache";
 import { withServerTiming } from "@/lib/server-timing";
-import { refreshRfqConvertSuggestionSnapshot } from "@/lib/convert-quote-suggestion-snapshot";
+import {
+  buildSnapshotLinesFromHybridResult,
+  persistRfqConvertSuggestionSnapshotIfNeeded,
+} from "@/lib/convert-quote-suggestion-snapshot";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -55,9 +58,11 @@ export async function GET(req: NextRequest, { params }: Params) {
   const { keywords, requirements, itemMatches, matches, reranked, aiEligible } =
     hybrid;
   const matchMs = performance.now() - matchStart;
-
-  await refreshRfqConvertSuggestionSnapshot(id, rfq, hybrid);
   const catalogMs = consumeLastCatalogLoadMs();
+
+  const snapLines = buildSnapshotLinesFromHybridResult(rfq, hybrid);
+  const snapWrite = persistRfqConvertSuggestionSnapshotIfNeeded(id, rfq, snapLines);
+  const snapMs = await snapWrite;
   const totalMs = performance.now() - t0;
 
   console.info(
@@ -78,6 +83,7 @@ export async function GET(req: NextRequest, { params }: Params) {
       rfq: rfqMs,
       catalog: catalogMs,
       match: matchMs,
+      snap: snapMs,
       total: totalMs,
       cached: catalogMs < 1 && matchMs < 15 ? 1 : 0,
     }
