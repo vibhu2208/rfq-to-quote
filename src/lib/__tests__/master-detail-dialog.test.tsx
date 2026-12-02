@@ -8,6 +8,7 @@ import userEvent from "@testing-library/user-event";
 import {
   MASTER_DETAIL_PANEL_MAX_REM,
   MasterDetailDialog,
+  masterDetailEscapeBlockedByNestedLayer,
   masterDetailEscapeShouldClose,
   masterDetailPanelHorizontalBounds,
 } from "@/components/master-detail-dialog";
@@ -66,7 +67,11 @@ function Harness({
           {withContactInput ? (
             <label>
               Contact name
-              <input data-testid="contact-name" placeholder="Contact name" />
+              <input
+                data-testid="contact-name"
+                placeholder="Contact name"
+                autoComplete="off"
+              />
             </label>
           ) : null}
           {loaded ? (
@@ -131,10 +136,57 @@ function ClientDetailHarness() {
             <input
               data-testid="contact-name"
               placeholder="Contact name"
+              autoComplete="off"
               className="mt-1 w-full rounded border px-2 py-1"
             />
           </label>
         </MasterDetailDialog>
+      ) : null}
+    </div>
+  );
+}
+
+function ProductDetailHarness() {
+  const [open, setOpen] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [loaded, setLoaded] = useState(false);
+
+  useEffect(() => {
+    if (!open) {
+      setLoading(true);
+      setLoaded(false);
+      return;
+    }
+    const loadTimer = setTimeout(() => {
+      setLoading(false);
+      setLoaded(true);
+    }, 0);
+    return () => clearTimeout(loadTimer);
+  }, [open]);
+
+  return (
+    <div>
+      <button type="button" onClick={() => setOpen(true)}>
+        Open product
+      </button>
+      {open ? (
+        <MasterDetailDialog
+          kind="product"
+          title="Widget"
+          loading={loading}
+          data={
+            loaded
+              ? {
+                  ProductID: "P-1",
+                  ProductName: "Widget",
+                  HSN: "1234",
+                  MRP: "100",
+                  Unit: "nos",
+                }
+              : {}
+          }
+          onClose={() => setOpen(false)}
+        />
       ) : null}
     </div>
   );
@@ -234,6 +286,26 @@ describe("MasterDetailDialog dismiss", () => {
     }
   });
 
+  it("product detail: Escape dismisses after async master load across eight cycles", async () => {
+    const user = userEvent.setup();
+    render(<ProductDetailHarness />);
+
+    for (let cycle = 0; cycle < 8; cycle++) {
+      await user.click(screen.getByRole("button", { name: "Open product" }));
+      await waitFor(() => {
+        expect(screen.getByRole("dialog")).toBeTruthy();
+      });
+      await waitFor(() => {
+        expect(screen.getByText("HSN")).toBeTruthy();
+      });
+      await user.keyboard("{Escape}");
+      await waitFor(() => {
+        expect(screen.queryByRole("dialog")).toBeNull();
+      });
+      assertNoDismissLeaks();
+    }
+  });
+
   it("Esc from focused input closes after eight reopen cycles", async () => {
     const user = userEvent.setup();
     render(<Harness withContactInput />);
@@ -280,5 +352,15 @@ describe("MasterDetailDialog Escape helper", () => {
     expect(masterDetailEscapeShouldClose("Escape")).toBe(true);
     expect(masterDetailEscapeShouldClose("Enter")).toBe(false);
     expect(masterDetailEscapeShouldClose("Escape", { defaultPrevented: true })).toBe(false);
+  });
+
+  it("detects open nested Radix layers inside the panel", () => {
+    const root = document.createElement("div");
+    expect(masterDetailEscapeBlockedByNestedLayer(root)).toBe(false);
+    const layer = document.createElement("div");
+    layer.setAttribute("data-radix-select-content", "");
+    layer.setAttribute("data-state", "open");
+    root.appendChild(layer);
+    expect(masterDetailEscapeBlockedByNestedLayer(root)).toBe(true);
   });
 });
