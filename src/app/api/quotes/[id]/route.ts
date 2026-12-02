@@ -7,6 +7,7 @@ import {
   mergeQuotePatchWithExisting,
   patchQuoteScalarsOnly,
   persistQuoteFullUpdate,
+  quotePatchNeedsExistingFetch,
   quotePatchTouchesLinesOrMoney,
   quoteUpdateSchema,
 } from "@/lib/quote-persist";
@@ -161,21 +162,27 @@ export async function PATCH(req: NextRequest, { params }: Params) {
   if (!quotePatchTouchesLinesOrMoney(patch)) {
     timer.startDb();
     response = await patchQuoteScalarsOnly(id, patch);
+    timer.addRt(patch.fieldBases != null && Object.keys(patch.fieldBases).length > 0 ? 2 : 1);
     timer.endDb();
     timer.mark("scalar");
   } else {
     timer.startDb();
-    const merged = await mergeQuotePatchWithExisting(id, patch);
-    timer.endDb();
-    timer.mark("merge");
-    if (!merged) {
-      return NextResponse.json({ error: "Not found" }, { status: 404 });
+    let body = patch;
+    if (quotePatchNeedsExistingFetch(patch)) {
+      timer.addRt(1);
+      const merged = await mergeQuotePatchWithExisting(id, patch);
+      if (!merged) {
+        timer.endDb();
+        return NextResponse.json({ error: "Not found" }, { status: 404 });
+      }
+      body = merged;
+      timer.mark("merge");
     }
-    timer.startDb();
-    response = await persistQuoteFullUpdate(id, merged, {
+    response = await persistQuoteFullUpdate(id, body, {
       touchLineItems: patch.lineItems !== undefined,
       responsePatch: patch,
     });
+    timer.addRt(1);
     timer.endDb();
     timer.mark("persist");
   }
