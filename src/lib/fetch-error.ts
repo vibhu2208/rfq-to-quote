@@ -24,6 +24,22 @@ export function userFacingParseError(message: string | null | undefined): string
   return raw;
 }
 
+export const CONVERT_QUOTE_FAILED_MESSAGE =
+  "Could not create quote. Please try again.";
+
+/** Hide raw Prisma / server failures from convert-quote UI copy. */
+export function userFacingConvertQuoteError(apiError: string | undefined): string {
+  const raw = String(apiError || "").trim();
+  if (!raw) return CONVERT_QUOTE_FAILED_MESSAGE;
+  if (
+    /invalid `prisma|prisma\.\w+\(|unknown field/i.test(raw) ||
+    raw.length > 200
+  ) {
+    return CONVERT_QUOTE_FAILED_MESSAGE;
+  }
+  return raw;
+}
+
 /** Turn a thrown fetch/network error into copy the form can show. */
 export function userFacingFetchError(err: unknown, fallback: string): string {
   const message = err instanceof Error ? err.message : "";

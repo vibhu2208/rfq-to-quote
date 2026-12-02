@@ -23,6 +23,10 @@ import {
   followUpCompletedTimelineTitle,
   followUpScheduledTimelineTitle,
 } from "@/lib/leads/follow-up-timeline";
+import {
+  CONVERT_QUOTE_FAILED_MESSAGE,
+  userFacingConvertQuoteError,
+} from "@/lib/fetch-error";
 
 type LeadDetail = {
   id: string;
@@ -350,25 +354,17 @@ export default function LeadDetailPage() {
         error?: string;
       };
       if (!res.ok) {
-        window.alert(
-          typeof data.error === "string" && data.error.trim()
-            ? data.error
-            : "Could not create quote"
-        );
+        window.alert(userFacingConvertQuoteError(data.error));
         return;
       }
       if (data.id) {
         router.push(`/quotes/${data.id}`);
         return;
       }
-      window.alert("Could not create quote");
+      window.alert(CONVERT_QUOTE_FAILED_MESSAGE);
       await load();
-    } catch (err) {
-      window.alert(
-        err instanceof Error && err.message.trim()
-          ? err.message
-          : "Could not create quote"
-      );
+    } catch {
+      window.alert(CONVERT_QUOTE_FAILED_MESSAGE);
     } finally {
       setSaving(false);
     }

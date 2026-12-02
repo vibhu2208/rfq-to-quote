@@ -47,7 +47,13 @@ import {
   vendorsWithPriceForLine,
 } from "@/lib/vendor-line-price";
 import type { CatalogRequirementInput } from "@/lib/catalog-product-draft";
-import { parseApiJson, userFacingFetchError, userFacingParseError } from "@/lib/fetch-error";
+import {
+  CONVERT_QUOTE_FAILED_MESSAGE,
+  parseApiJson,
+  userFacingConvertQuoteError,
+  userFacingFetchError,
+  userFacingParseError,
+} from "@/lib/fetch-error";
 import {
   displayCatalogComparator,
   listingRelevantToQuery,
@@ -4051,17 +4057,13 @@ export default function RfqDetailPage() {
         id?: string;
         error?: string;
         editorSeed?: { productIds?: string[] };
-      }>(res, "Could not create quote");
+      }>(res, CONVERT_QUOTE_FAILED_MESSAGE);
       if (!res.ok) {
-        setError(
-          typeof data.error === "string" && data.error.trim()
-            ? data.error
-            : "Could not create quote"
-        );
+        setError(userFacingConvertQuoteError(data.error));
         return;
       }
       if (!data.id) {
-        setError("Could not create quote");
+        setError(CONVERT_QUOTE_FAILED_MESSAGE);
         return;
       }
       const seedIds = data.editorSeed?.productIds?.length
@@ -4081,7 +4083,7 @@ export default function RfqDetailPage() {
       router.push(`/quotes/${data.id}`);
       setBusy("");
     } catch (err) {
-      setError(userFacingFetchError(err, "Could not create quote"));
+      setError(userFacingFetchError(err, CONVERT_QUOTE_FAILED_MESSAGE));
       setBusy("");
     }
   }

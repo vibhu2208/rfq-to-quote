@@ -21,6 +21,10 @@ import {
   formatLeadCompactTimestamp,
 } from "@/components/leads/leads-workbench-helpers";
 import { validateFutureDateTime } from "@/lib/datetime/future-datetime";
+import {
+  CONVERT_QUOTE_FAILED_MESSAGE,
+  userFacingConvertQuoteError,
+} from "@/lib/fetch-error";
 import { useFutureDateTimeField } from "@/lib/datetime/use-future-datetime-field";
 import { parseLocalDateTimeValue } from "@/components/ui/date-time-picker";
 import {
@@ -588,15 +592,11 @@ export function LeadDetailDrawer({
         error?: string;
       };
       if (!res.ok) {
-        window.alert(
-          typeof data.error === "string" && data.error.trim()
-            ? data.error
-            : "Could not create quote"
-        );
+        window.alert(userFacingConvertQuoteError(data.error));
         return;
       }
       if (!data.id) {
-        window.alert("Could not create quote");
+        window.alert(CONVERT_QUOTE_FAILED_MESSAGE);
         await load();
         return;
       }
@@ -605,12 +605,8 @@ export function LeadDetailDrawer({
       // after this push, which looks like a silent no-op.
       onChanged?.();
       router.push(`/quotes/${data.id}`);
-    } catch (err) {
-      window.alert(
-        err instanceof Error && err.message.trim()
-          ? err.message
-          : "Could not create quote"
-      );
+    } catch {
+      window.alert(CONVERT_QUOTE_FAILED_MESSAGE);
     } finally {
       setSaving(false);
     }
