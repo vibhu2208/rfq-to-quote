@@ -67,6 +67,10 @@ import {
 } from "@/components/ui/date-time-picker";
 import { buildReminderCopy } from "@/lib/leads/reminder-copy";
 import { validateFutureDateTime } from "@/lib/datetime/future-datetime";
+import {
+  CONVERT_QUOTE_FAILED_MESSAGE,
+  userFacingConvertQuoteError,
+} from "@/lib/fetch-error";
 import { useFutureDateTimeField } from "@/lib/datetime/use-future-datetime-field";
 import { formatAttachmentSize } from "@/lib/quote-attachments";
 import { shouldKeepLeadsListPlaceholder, useLeadsList } from "@/hooks/use-leads-list";
@@ -916,11 +920,7 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
         error?: string;
       };
       if (!res.ok || !data.id) {
-        window.alert(
-          typeof data.error === "string" && data.error.trim()
-            ? data.error
-            : "Could not create quote"
-        );
+        window.alert(userFacingConvertQuoteError(data.error));
         return;
       }
       setActionToast({
@@ -930,12 +930,8 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
       // Do not clear drawerLeadId before push — URL sync would
       // router.replace(/leads) and race away from the quote page.
       router.push(`/quotes/${data.id}`);
-    } catch (err) {
-      window.alert(
-        err instanceof Error && err.message.trim()
-          ? err.message
-          : "Could not create quote"
-      );
+    } catch {
+      window.alert(CONVERT_QUOTE_FAILED_MESSAGE);
     } finally {
       setCreatingQuoteId(null);
     }

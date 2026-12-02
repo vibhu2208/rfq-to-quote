@@ -1,5 +1,23 @@
 import { describe, expect, it } from "vitest";
-import { parseApiJson, userFacingFetchError, userFacingParseError } from "@/lib/fetch-error";
+import {
+  CONVERT_QUOTE_FAILED_MESSAGE,
+  parseApiJson,
+  userFacingConvertQuoteError,
+  userFacingFetchError,
+  userFacingParseError,
+} from "@/lib/fetch-error";
+
+describe("userFacingConvertQuoteError", () => {
+  it("masks raw Prisma validation errors", () => {
+    const raw =
+      "Invalid `prisma.rfq.findUnique()` invocation … Unknown field `billingAddress`";
+    expect(userFacingConvertQuoteError(raw)).toBe(CONVERT_QUOTE_FAILED_MESSAGE);
+  });
+
+  it("keeps short validation messages from the API", () => {
+    expect(userFacingConvertQuoteError("RFQ not found")).toBe("RFQ not found");
+  });
+});
 
 describe("userFacingFetchError", () => {
   it("maps Failed to fetch to a retry message without blaming the internet", () => {

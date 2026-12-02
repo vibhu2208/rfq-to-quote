@@ -216,14 +216,22 @@ export async function POST(req: NextRequest, { params }: Params) {
       );
     }
     const message = e instanceof Error ? e.message : "Failed to create quote";
-    const status = message === "RFQ not found" ? 404 : 500;
-    const friendly =
-      /numeric field overflow|22003|P22003/i.test(message)
-        ? "A line amount is too large to save. Lower quantity or sell price on the oversized line."
-        : message;
+    if (message === "RFQ not found") {
+      return NextResponse.json({ error: "Not found" }, { status: 404 });
+    }
+    if (/numeric field overflow|22003|P22003/i.test(message)) {
+      return NextResponse.json(
+        {
+          error:
+            "A line amount is too large to save. Lower quantity or sell price on the oversized line.",
+        },
+        { status: 400 }
+      );
+    }
+    console.error("[convert-quote] failed", e);
     return NextResponse.json(
-      { error: status === 404 ? "Not found" : friendly },
-      { status }
+      { error: "Could not create quote. Please try again." },
+      { status: 500 }
     );
   }
 }

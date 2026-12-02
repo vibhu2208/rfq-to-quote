@@ -33,6 +33,7 @@ import {
   type DraftMergeChange,
 } from "@/lib/quote-draft-merge";
 import { dedupeConvertLinesByRfqLineId } from "@/lib/convert-quote-lines";
+import { partyBillingSnapshot } from "@/lib/accounting/parties";
 
 export type QuoteFromRfqLine = {
   productId: string | null;
@@ -271,19 +272,34 @@ const DRAFT_QUOTE_FOR_CONVERT_SELECT = {
   buyerState: true,
 } as const;
 
-const PARTY_FOR_CONVERT_SELECT = {
+/** Exported for compile-time checks against Prisma.PartySelect. */
+export const PARTY_FOR_CONVERT_SELECT = {
   id: true,
   legalName: true,
   tradeName: true,
   gstin: true,
-  billingAddress: {
+  placeOfSupplyCode: true,
+  email: true,
+  phone: true,
+  addresses: {
+    where: { type: "BILLING" as const },
+    orderBy: { isDefault: "desc" as const },
+    take: 1,
     select: {
-      state: true,
+      type: true,
       addressLine1: true,
+      addressLine2: true,
       city: true,
+      state: true,
+      stateCode: true,
+      postalCode: true,
     },
   },
-} as const;
+} satisfies Prisma.PartySelect;
+
+export type PartyForConvertSelect = Prisma.PartyGetPayload<{
+  select: typeof PARTY_FOR_CONVERT_SELECT;
+}>;
 
 /** One round-trip: RFQ fields, linked client (party), and optional newest draft quote. */
 async function loadRfqWithDraftForConvert(
@@ -312,15 +328,7 @@ async function loadRfqWithDraftForConvert(
     },
   });
   if (!row) return null;
-  type RowParty = {
-    gstin: string | null;
-    billingAddress: {
-      state: string;
-      addressLine1: string;
-      city: string;
-    } | null;
-  } | null;
-  const party = row.party as RowParty;
+  const party = row.party;
   const quoteRows = "quotes" in row ? row.quotes : undefined;
   const updating = needDraft ? quoteRows?.[0] ?? null : null;
   const { quotes: _quotes, party: _party, ...rfq } = row;
@@ -848,6 +856,8 @@ export async function createQuoteFromRfq(
   const grandTotal = round2(subtotal + gstAmount);
   if (opts?.timings) opts.timings.totalsMs = performance.now() - totalsT0;
 
+  const partyBilling = party ? partyBillingSnapshot(party).address : null;
+
   const header = {
     buyerName: rfq.customerName,
     buyerCompany: rfq.customerCompany,
@@ -861,12 +871,12 @@ export async function createQuoteFromRfq(
     buyerAddress:
       input.buyerAddress ||
       updating?.buyerAddress ||
-      party?.billingAddress?.addressLine1?.trim() ||
+      partyBilling?.line1?.trim() ||
       "",
     buyerState:
       input.buyerState ||
       updating?.buyerState ||
-      party?.billingAddress?.state?.trim() ||
+      partyBilling?.state?.trim() ||
       "",
     withGst: true,
     subtotal,
