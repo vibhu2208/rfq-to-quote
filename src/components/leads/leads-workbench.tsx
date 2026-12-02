@@ -1830,6 +1830,7 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
     );
     setQ("");
     setDebouncedQ("");
+    setStage("");
     setChannel("");
     setCategory("");
     setPriority("");
