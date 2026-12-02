@@ -4,6 +4,8 @@ import {
   PRODUCT_CATEGORIES,
   UNCATEGORIZED_CATEGORY,
 } from "@/lib/categories";
+import { vendorPhoneFieldError } from "@/lib/lead-phone";
+import { vendorEmailFieldError } from "@/lib/vendor-form-validation";
 
 export const E164_PATTERN = /^\+[1-9]\d{7,14}$/;
 
@@ -61,6 +63,41 @@ export const vendorInputSchema = z
         });
       }
     }
+    const vendorPhoneErr = vendorPhoneFieldError(vendor.phone);
+    if (vendorPhoneErr) {
+      context.addIssue({
+        code: "custom",
+        path: ["phone"],
+        message: vendorPhoneErr,
+      });
+    }
+    const vendorEmailErr = vendorEmailFieldError(vendor.email);
+    if (vendorEmailErr) {
+      context.addIssue({
+        code: "custom",
+        path: ["email"],
+        message: vendorEmailErr,
+      });
+    }
+    vendor.contacts.forEach((contact, index) => {
+      if (!contact.name && !contact.email && !contact.phone) return;
+      const phoneErr = vendorPhoneFieldError(contact.phone);
+      if (phoneErr) {
+        context.addIssue({
+          code: "custom",
+          path: ["contacts", index, "phone"],
+          message: phoneErr,
+        });
+      }
+      const emailErr = vendorEmailFieldError(contact.email);
+      if (emailErr) {
+        context.addIssue({
+          code: "custom",
+          path: ["contacts", index, "email"],
+          message: emailErr,
+        });
+      }
+    });
   });
 
 export type VendorInput = z.infer<typeof vendorInputSchema>;

@@ -22,6 +22,11 @@ import {
 import { useRouter, useSearchParams } from "next/navigation";
 import { Pencil, Plus, RefreshCw, Search, Upload, X } from "lucide-react";
 import { PRODUCT_CATEGORIES } from "@/lib/categories";
+import {
+  normalizeVendorContactPrimaries,
+  vendorFormFieldErrors,
+  vendorFormIsValid,
+} from "@/lib/vendor-form-validation";
 
 type VendorCategory = {
   id?: string;
@@ -322,6 +327,9 @@ export default function VendorsPage() {
   const [, startTransition] = useTransition();
   const requestIdRef = useRef(0);
   const abortRef = useRef<AbortController | null>(null);
+
+  const fieldErrors = useMemo(() => vendorFormFieldErrors(form), [form]);
+  const formValid = vendorFormIsValid(form);
   const hasRowsRef = useRef(false);
   const debouncedQRef = useRef(debouncedQ);
   const searchParamsRef = useRef(searchParams);
@@ -485,16 +493,18 @@ export default function VendorsPage() {
           : [emptyCategory()],
       contacts:
         vendor.contacts?.length > 0
-          ? vendor.contacts.map((contact) => ({
-              name: contact.name,
-              email: contact.email,
-              phone: contact.phone,
-              role: contact.role || "",
-              isPrimary: contact.isPrimary,
-              vendorCategoryId: contact.vendorCategoryId || null,
-              category: contact.category || "",
-              subcategory: contact.subcategory || "",
-            }))
+          ? normalizeVendorContactPrimaries(
+              vendor.contacts.map((contact) => ({
+                name: contact.name,
+                email: contact.email,
+                phone: contact.phone,
+                role: contact.role || "",
+                isPrimary: contact.isPrimary,
+                vendorCategoryId: contact.vendorCategoryId || null,
+                category: contact.category || "",
+                subcategory: contact.subcategory || "",
+              }))
+            )
           : [
               {
                 name: vendor.name,
@@ -530,16 +540,18 @@ export default function VendorsPage() {
             : [emptyCategory()],
         contacts:
           full.contacts?.length > 0
-            ? full.contacts.map((contact) => ({
-                name: contact.name,
-                email: contact.email,
-                phone: contact.phone,
-                role: contact.role,
-                isPrimary: contact.isPrimary,
-                vendorCategoryId: contact.vendorCategoryId || null,
-                category: contact.category || "",
-                subcategory: contact.subcategory || "",
-              }))
+            ? normalizeVendorContactPrimaries(
+                full.contacts.map((contact) => ({
+                  name: contact.name,
+                  email: contact.email,
+                  phone: contact.phone,
+                  role: contact.role,
+                  isPrimary: contact.isPrimary,
+                  vendorCategoryId: contact.vendorCategoryId || null,
+                  category: contact.category || "",
+                  subcategory: contact.subcategory || "",
+                }))
+              )
             : [emptyContact()],
       });
     } catch {
@@ -581,14 +593,12 @@ export default function VendorsPage() {
         subcategory: (contact.subcategory || "").trim(),
       }))
       .filter((contact) => contact.name || contact.email || contact.phone);
-    const primaryIndex = contacts.findIndex((contact) => contact.isPrimary);
     const normalizedContacts =
-      contacts.length === 0
-        ? []
-        : contacts.map((contact, index) => ({
-            ...contact,
-            isPrimary: primaryIndex >= 0 ? index === primaryIndex : index === 0,
-          }));
+      contacts.length === 0 ? [] : normalizeVendorContactPrimaries(contacts);
+    if (!vendorFormIsValid({ ...form, contacts: normalizedContacts })) {
+      setSaving(false);
+      return;
+    }
     const payload = {
       ...form,
       name: form.name.trim(),
@@ -797,7 +807,6 @@ export default function VendorsPage() {
               <label className="text-sm sm:col-span-2">
                 <span className="mb-1 block text-mid-green">Name *</span>
                 <input
-                  required
                   value={form.name}
                   onChange={(event) =>
                     setForm((current) => ({
@@ -805,8 +814,18 @@ export default function VendorsPage() {
                       name: event.target.value,
                     }))
                   }
-                  className="w-full rounded-lg border border-light-green/40 bg-white/60 px-3 py-2 outline-none focus:border-mid-green"
+                  aria-invalid={fieldErrors.name ? true : undefined}
+                  className={`w-full rounded-lg border bg-white/60 px-3 py-2 outline-none focus:border-mid-green ${
+                    fieldErrors.name
+                      ? "border-red-400"
+                      : "border-light-green/40"
+                  }`}
                 />
+                {fieldErrors.name ? (
+                  <span className="mt-1 block text-[11px] text-red-600">
+                    {fieldErrors.name}
+                  </span>
+                ) : null}
               </label>
               <label className="text-sm">
                 <span className="mb-1 block text-mid-green">Phone</span>
@@ -819,13 +838,22 @@ export default function VendorsPage() {
                     }))
                   }
                   placeholder="+919876543210"
-                  className="w-full rounded-lg border border-light-green/40 bg-white/60 px-3 py-2 outline-none focus:border-mid-green"
+                  aria-invalid={fieldErrors.phone ? true : undefined}
+                  className={`w-full rounded-lg border bg-white/60 px-3 py-2 outline-none focus:border-mid-green ${
+                    fieldErrors.phone
+                      ? "border-red-400"
+                      : "border-light-green/40"
+                  }`}
                 />
+                {fieldErrors.phone ? (
+                  <span className="mt-1 block text-[11px] text-red-600">
+                    {fieldErrors.phone}
+                  </span>
+                ) : null}
               </label>
               <label className="text-sm">
                 <span className="mb-1 block text-mid-green">Email</span>
                 <input
-                  type="email"
                   value={form.email}
                   onChange={(event) =>
                     setForm((current) => ({
@@ -833,8 +861,18 @@ export default function VendorsPage() {
                       email: event.target.value,
                     }))
                   }
-                  className="w-full rounded-lg border border-light-green/40 bg-white/60 px-3 py-2 outline-none focus:border-mid-green"
+                  aria-invalid={fieldErrors.email ? true : undefined}
+                  className={`w-full rounded-lg border bg-white/60 px-3 py-2 outline-none focus:border-mid-green ${
+                    fieldErrors.email
+                      ? "border-red-400"
+                      : "border-light-green/40"
+                  }`}
                 />
+                {fieldErrors.email ? (
+                  <span className="mt-1 block text-[11px] text-red-600">
+                    {fieldErrors.email}
+                  </span>
+                ) : null}
               </label>
               <label className="text-sm">
                 <span className="mb-1 block text-mid-green">Preferred channel</span>
@@ -924,22 +962,45 @@ export default function VendorsPage() {
                       className="rounded-lg border border-light-green/40 bg-background px-2 py-2 text-sm"
                     />
                     <input
-                      type="email"
                       value={contact.email}
                       onChange={(event) =>
                         updateContact(index, { email: event.target.value })
                       }
                       placeholder="Email"
-                      className="rounded-lg border border-light-green/40 bg-background px-2 py-2 text-sm"
+                      aria-invalid={
+                        fieldErrors[`contacts.${index}.email`] ? true : undefined
+                      }
+                      className={`rounded-lg border bg-background px-2 py-2 text-sm ${
+                        fieldErrors[`contacts.${index}.email`]
+                          ? "border-red-400"
+                          : "border-light-green/40"
+                      }`}
                     />
+                    {fieldErrors[`contacts.${index}.email`] ? (
+                      <span className="text-[11px] text-red-600 sm:col-span-2">
+                        {fieldErrors[`contacts.${index}.email`]}
+                      </span>
+                    ) : null}
                     <input
                       value={contact.phone}
                       onChange={(event) =>
                         updateContact(index, { phone: event.target.value })
                       }
                       placeholder="WhatsApp / phone (+91…)"
-                      className="rounded-lg border border-light-green/40 bg-background px-2 py-2 text-sm"
+                      aria-invalid={
+                        fieldErrors[`contacts.${index}.phone`] ? true : undefined
+                      }
+                      className={`rounded-lg border bg-background px-2 py-2 text-sm ${
+                        fieldErrors[`contacts.${index}.phone`]
+                          ? "border-red-400"
+                          : "border-light-green/40"
+                      }`}
                     />
+                    {fieldErrors[`contacts.${index}.phone`] ? (
+                      <span className="text-[11px] text-red-600 sm:col-span-2">
+                        {fieldErrors[`contacts.${index}.phone`]}
+                      </span>
+                    ) : null}
                     <label className="flex items-center gap-2 text-xs text-mid-green">
                       <input
                         type="checkbox"
@@ -1108,7 +1169,7 @@ export default function VendorsPage() {
               </button>
               <button
                 type="submit"
-                disabled={saving}
+                disabled={saving || !formValid}
                 className="rounded-lg bg-mid-green px-4 py-2 text-sm font-medium text-background hover:bg-dark-secondary disabled:opacity-60"
               >
                 {saving ? "Saving…" : "Save vendor"}

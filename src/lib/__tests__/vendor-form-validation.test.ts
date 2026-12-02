@@ -1,0 +1,59 @@
+import { describe, expect, it } from "vitest";
+import {
+  normalizeVendorContactPrimaries,
+  vendorFormFieldErrors,
+  vendorFormIsValid,
+} from "@/lib/vendor-form-validation";
+
+describe("vendorFormFieldErrors", () => {
+  const base = {
+    name: "Acme Supplies",
+    email: "",
+    phone: "",
+    contacts: [],
+  };
+
+  it("requires vendor name", () => {
+    expect(vendorFormFieldErrors({ ...base, name: "   " }).name).toMatch(
+      /required/i
+    );
+    expect(vendorFormIsValid({ ...base, name: "" })).toBe(false);
+  });
+
+  it("rejects invalid vendor email and phone", () => {
+    const errors = vendorFormFieldErrors({
+      ...base,
+      email: "a@",
+      phone: "12ab",
+    });
+    expect(errors.email).toBeTruthy();
+    expect(errors.phone).toMatch(/digits/i);
+  });
+
+  it("validates POC rows when filled", () => {
+    const errors = vendorFormFieldErrors({
+      ...base,
+      contacts: [{ name: "Bob", email: "bad@", phone: "12", role: "" }],
+    });
+    expect(errors["contacts.0.email"]).toBeTruthy();
+    expect(errors["contacts.0.phone"]).toBeTruthy();
+  });
+});
+
+describe("normalizeVendorContactPrimaries", () => {
+  it("keeps only the first primary flag", () => {
+    const rows = normalizeVendorContactPrimaries([
+      { name: "a", isPrimary: true },
+      { name: "b", isPrimary: true },
+    ]);
+    expect(rows.map((r) => r.isPrimary)).toEqual([true, false]);
+  });
+
+  it("defaults to index 0 when none marked primary", () => {
+    const rows = normalizeVendorContactPrimaries([
+      { name: "a", isPrimary: false },
+      { name: "b", isPrimary: false },
+    ]);
+    expect(rows.map((r) => r.isPrimary)).toEqual([true, false]);
+  });
+});

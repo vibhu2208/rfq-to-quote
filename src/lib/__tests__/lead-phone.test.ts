@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { leadPhoneFieldError } from "@/lib/lead-phone";
+import { leadPhoneFieldError, vendorPhoneFieldError } from "@/lib/lead-phone";
 import { quoteLineQtySchema, quoteLineSellPriceSchema } from "@/lib/quote-line-zod";
 
 describe("leadPhoneFieldError", () => {
@@ -21,6 +21,13 @@ describe("leadPhoneFieldError", () => {
   it("rejects too few or too many digits", () => {
     expect(leadPhoneFieldError("123456")).toMatch(/7–15/);
     expect(leadPhoneFieldError("+1 234 567 890 1234 56")).toMatch(/7–15/);
+  });
+});
+
+describe("vendorPhoneFieldError", () => {
+  it("requires 10–15 digits", () => {
+    expect(vendorPhoneFieldError("123456789")).toMatch(/10–15/);
+    expect(vendorPhoneFieldError("+919876543210")).toBeNull();
   });
 });
 

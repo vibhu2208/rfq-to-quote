@@ -4,6 +4,7 @@ import {
   resolveVendorCategoryId,
   type VendorInput,
 } from "@/lib/vendor-schema";
+import { normalizeVendorContactPrimaries } from "@/lib/vendor-form-validation";
 import { classifyVendorLedgerHead } from "@/lib/vendor-ledger-head";
 
 const vendorInclude = {
@@ -19,16 +20,17 @@ function contactRows(
   contacts: VendorInput["contacts"],
   categories: Array<{ id: string; category: string; subcategory: string }>
 ) {
-  return contacts
-    .filter((contact) => contact.name || contact.email || contact.phone)
-    .map((contact, index) => ({
-      name: contact.name,
-      email: contact.email,
-      phone: contact.phone,
-      role: contact.role,
-      isPrimary: contact.isPrimary || index === 0,
-      vendorCategoryId: resolveVendorCategoryId(contact, categories),
-    }));
+  const rows = contacts.filter(
+    (contact) => contact.name || contact.email || contact.phone
+  );
+  return normalizeVendorContactPrimaries(rows).map((contact) => ({
+    name: contact.name,
+    email: contact.email,
+    phone: contact.phone,
+    role: contact.role,
+    isPrimary: contact.isPrimary,
+    vendorCategoryId: resolveVendorCategoryId(contact, categories),
+  }));
 }
 
 export async function createVendorWithRelations(data: VendorInput) {
