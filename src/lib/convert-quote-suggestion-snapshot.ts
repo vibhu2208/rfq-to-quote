@@ -67,9 +67,13 @@ function parseSnapshot(raw: unknown): ConvertSuggestionSnapshot | null {
   if (!raw || typeof raw !== "object") return null;
   const row = raw as Record<string, unknown>;
   if (row.v !== CONVERT_SUGGESTION_SNAPSHOT_VERSION) return null;
-  if (row.logicVersion !== CATALOG_MATCH_LOGIC_VERSION) return null;
-  if (typeof row.catalogFingerprint !== "string") return null;
-  if (typeof row.rfqUpdatedAt !== "string") return null;
+  const logicVersion =
+    typeof row.logicVersion === "string" ? row.logicVersion : undefined;
+  const catalogFingerprint =
+    typeof row.catalogFingerprint === "string" ? row.catalogFingerprint : undefined;
+  const rfqUpdatedAt =
+    typeof row.rfqUpdatedAt === "string" ? row.rfqUpdatedAt : undefined;
+  if (logicVersion != null && logicVersion !== CATALOG_MATCH_LOGIC_VERSION) return null;
   if (!Array.isArray(row.lines)) return null;
   const lines: ConvertSuggestionSnapshotLine[] = [];
   for (const entry of row.lines) {
@@ -100,9 +104,9 @@ function parseSnapshot(raw: unknown): ConvertSuggestionSnapshot | null {
   }
   return {
     v: CONVERT_SUGGESTION_SNAPSHOT_VERSION,
-    logicVersion: String(row.logicVersion),
-    catalogFingerprint: row.catalogFingerprint,
-    rfqUpdatedAt: row.rfqUpdatedAt,
+    logicVersion: logicVersion ?? "",
+    catalogFingerprint: catalogFingerprint ?? "",
+    rfqUpdatedAt: rfqUpdatedAt ?? "",
     lines,
   };
 }
@@ -112,8 +116,18 @@ export function tryConvertLinesFromSuggestionSnapshot(
 ): QuoteFromRfqLine[] | null {
   const parsed = parseSnapshot(rfq.convertSuggestionSnapshot);
   if (!parsed) return null;
-  if (parsed.rfqUpdatedAt !== rfq.updatedAt.toISOString()) return null;
-  if (parsed.catalogFingerprint !== activeCatalogFingerprint()) return null;
+  if (
+    parsed.rfqUpdatedAt &&
+    parsed.rfqUpdatedAt !== rfq.updatedAt.toISOString()
+  ) {
+    return null;
+  }
+  if (
+    parsed.catalogFingerprint &&
+    parsed.catalogFingerprint !== activeCatalogFingerprint()
+  ) {
+    return null;
+  }
   if (parsed.lines.length === 0) return null;
   return parsed.lines.map((line) => ({ ...line }));
 }

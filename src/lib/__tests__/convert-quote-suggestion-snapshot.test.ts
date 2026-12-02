@@ -55,6 +55,47 @@ describe("convert suggestion snapshot", () => {
     ]);
   });
 
+  it("accepts legacy v1 snapshot with only lines (no metadata)", () => {
+    const legacy = {
+      v: 1,
+      lines: [
+        {
+          qty: 1,
+          unit: "pcs",
+          aliasName: "8CH HD DVR",
+          productId: "cmvtojoa80025m3igdjoffh1q",
+          rfqLineId: 1,
+          unitPrice: 4500,
+        },
+        {
+          qty: 2,
+          unit: "pcs",
+          aliasName: "2MP Dome Camera",
+          productId: "cam-2mp",
+          rfqLineId: 2,
+          unitPrice: 1100,
+        },
+      ],
+    };
+    const lines = tryConvertLinesFromSuggestionSnapshot({
+      updatedAt,
+      convertSuggestionSnapshot: legacy,
+    });
+    expect(lines).toEqual([
+      expect.objectContaining({
+        rfqLineId: 1,
+        productId: "cmvtojoa80025m3igdjoffh1q",
+        unitPrice: 4500,
+      }),
+      expect.objectContaining({
+        rfqLineId: 2,
+        productId: "cam-2mp",
+        qty: 2,
+        unitPrice: 1100,
+      }),
+    ]);
+  });
+
   it("rejects snapshot when rfq updatedAt changed", () => {
     const snapshot = buildConvertSuggestionSnapshot(updatedAt, [
       { productId: "p-1", rfqLineId: 1, qty: 1, unitPrice: 10 },
