@@ -360,10 +360,7 @@ export async function createQuoteFromRfq(
   const rfqFetchMs = rfqLoadMs;
   const rfqDraftMs = 0;
 
-  const needsNewNumberEarly = !updating?.quoteNumber;
-  const quoteNumberPromise = needsNewNumberEarly
-    ? nextQuoteNumber()
-    : Promise.resolve(updating!.quoteNumber);
+  const needsNewNumber = !updating?.quoteNumber;
 
   const matchT0 = performance.now();
   const matchPromise =
@@ -391,8 +388,6 @@ export async function createQuoteFromRfq(
   const requirementItems = extractRfqItems(specs, rawText || undefined);
   const defaultQty =
     typeof specs?.quantity === "number" && specs.quantity > 0 ? specs.quantity : 1;
-
-  const needsNewNumber = needsNewNumberEarly;
 
   type LineCreate = {
     productId: string | null;
@@ -891,39 +886,43 @@ export async function createQuoteFromRfq(
   let headerMs = 0;
   let costsMs = 0;
 
-  const quoteNumberT0 = performance.now();
-  const allocatedNumber = await quoteNumberPromise;
-  if (opts?.timings && needsNewNumber) {
-    opts.timings.quoteNumberMs = performance.now() - quoteNumberT0;
-  }
-
   let quote: { id: string; quoteNumber: string };
 
   if (!updating) {
-    const headerT0 = performance.now();
-    const created = await prisma.quote.create({
-      data: {
-        quoteNumber: allocatedNumber,
-        status: "DRAFT",
-        rfqId: rfq.id,
-        notes: "",
-        ...header,
-        ...(lines.length > 0
-          ? {
-              lineItems: {
-                createMany: { data: quoteLineCreateRows("", lines).map((row) => {
-                  const { quoteId: _q, ...rest } = row;
-                  return rest;
-                }) },
-              },
-            }
-          : {}),
-      },
+    quote = await prisma.$transaction(async (tx) => {
+      const quoteNumberT0 = performance.now();
+      const allocatedNumber = await nextQuoteNumber(tx);
+      if (opts?.timings && needsNewNumber) {
+        opts.timings.quoteNumberMs = performance.now() - quoteNumberT0;
+      }
+
+      const headerT0 = performance.now();
+      const created = await tx.quote.create({
+        data: {
+          quoteNumber: allocatedNumber,
+          status: "DRAFT",
+          rfqId: rfq.id,
+          notes: "",
+          ...header,
+        },
+      });
+      headerMs = performance.now() - headerT0;
+
+      if (lines.length > 0) {
+        const linesT0 = performance.now();
+        await tx.quoteLineItem.createMany({
+          data: quoteLineCreateRows(created.id, lines),
+        });
+        lineWriteMs = performance.now() - linesT0;
+      }
+
+      return {
+        id: created.id,
+        quoteNumber: created.quoteNumber || allocatedNumber,
+      };
     });
-    headerMs = performance.now() - headerT0;
-    lineWriteMs = headerMs;
-    quote = { ...created, quoteNumber: created.quoteNumber || allocatedNumber };
   } else if (mergedDraft) {
+    const allocatedNumber = updating.quoteNumber;
     const quoteId = updating.id;
     const keepIds = lines.map((line) => line.id).filter(Boolean) as string[];
     const toCreate = lines.filter((line) => !line.id);
@@ -980,6 +979,7 @@ export async function createQuoteFromRfq(
     costsMs = performance.now() - touchT0;
     quote = { id: quoteId, quoteNumber: allocatedNumber };
   } else {
+    const allocatedNumber = updating.quoteNumber;
     const quoteId = updating.id;
     const headerT0 = performance.now();
     const batch: Prisma.PrismaPromise<unknown>[] = [

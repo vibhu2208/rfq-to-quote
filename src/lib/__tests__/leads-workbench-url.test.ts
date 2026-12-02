@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   buildLeadsWorkbenchSearchParams,
+  canonicalSearch,
   decideLeadsUrlSync,
   defaultWorkbenchIntakeKind,
   parseLeadsWorkbenchSearchParams,
@@ -84,6 +85,19 @@ describe("leads workbench URL state", () => {
     });
     expect(params.get("openRfq")).toBe("1");
     expect(parseLeadsWorkbenchSearchParams(params).openRfq).toBe(true);
+  });
+});
+
+describe("shallow date chip URL updates", () => {
+  it("treats address-bar query as in sync after replaceState without pending router nav", () => {
+    const desired = canonicalSearch("datePreset=today");
+    const decision = decideLeadsUrlSync({
+      currentSearch: desired,
+      desiredSearch: desired,
+      lastWrittenSearch: "",
+      pendingSearch: null,
+    });
+    expect(decision.type).toBe("idle");
   });
 });
 
