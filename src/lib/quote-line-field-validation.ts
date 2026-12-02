@@ -66,6 +66,18 @@ export function resolveQuoteLineDiscountInput(
   return { ok: true, value: next };
 }
 
+/** Inline validation while typing (does not require blur). */
+export function quoteLineDiscountDraftError(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (/[a-z]/i.test(trimmed)) return "Discount must be a number";
+  const next = Number(trimmed);
+  if (!Number.isFinite(next)) return "Discount must be a number";
+  if (next < 0) return "Discount cannot be negative";
+  if (next > 100) return "Discount cannot exceed 100%";
+  return null;
+}
+
 /** Draft while typing — optional leading minus, digits, and at most one decimal point. */
 export function sanitizeQuoteLineDiscountDraft(raw: string): string | null {
   if (/[^\d.\-]/.test(raw)) return null;

@@ -6,7 +6,9 @@ import {
   buildQuoteHydrationBaseline,
   diffQuoteSavePayload,
 } from "@/lib/quote-save-patch";
+import { hsnFieldError } from "@/lib/hsn";
 import {
+  quoteLineDiscountDraftError,
   resolveQuoteLineDiscountInput,
   resolveQuoteLineQtyInput,
 } from "@/lib/quote-line-field-validation";
@@ -133,6 +135,42 @@ export function buildKeepalivePatchBody(
 
 export function composeTermsFromCommercial(commercial: CommercialTerms): string {
   return composeCommercialTerms(commercial);
+}
+
+/** True when autosave must wait (invalid HSN on a line, or invalid draft on the focused line input). */
+export function quoteLineTableBlocksAutosave(
+  lineItems: { hsnCode?: string }[],
+  options?: { showHsn?: boolean; rootId?: string }
+): boolean {
+  const showHsn = options?.showHsn ?? true;
+  const rootId = options?.rootId ?? "quote-line-table";
+  if (showHsn) {
+    for (const line of lineItems) {
+      const err = hsnFieldError(line.hsnCode || "");
+      if (err) return true;
+    }
+  }
+  if (typeof document === "undefined") return false;
+  const root = document.getElementById(rootId);
+  const active = document.activeElement;
+  if (!root || !(active instanceof HTMLElement) || !root.contains(active)) {
+    return false;
+  }
+  if (active.getAttribute("aria-invalid") !== "true") return false;
+  if (!(active instanceof HTMLInputElement)) return true;
+  const fieldId = active.getAttribute("data-line-field");
+  if (!fieldId) return true;
+  if (fieldId.startsWith("disc-")) {
+    return quoteLineDiscountDraftError(active.value) != null;
+  }
+  if (fieldId.startsWith("qty-")) {
+    const trimmed = active.value.trim();
+    if (!trimmed) return true;
+    if (/[a-z]/i.test(trimmed)) return true;
+    const next = Number(trimmed);
+    if (!Number.isFinite(next) || next <= 0) return true;
+  }
+  return true;
 }
 
 export { buildQuoteHydrationBaseline };

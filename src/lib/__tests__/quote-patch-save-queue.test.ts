@@ -576,4 +576,159 @@ describe("QuotePatchSaveQueue", () => {
     );
     expect(diffQuoteSavePayload(acknowledged, current)).toBeNull();
   });
+
+  it("sends PATCH after discount-style blur flushNow with a pending debounce", async () => {
+    let acknowledged = buildQuoteHydrationBaseline({
+      buyerName: "Buyer",
+      lineItems: [{ sortOrder: 0, qty: 1, unitPrice: 100, discountPercent: 0 }],
+      subtotal: 100,
+      gstAmount: 0,
+      grandTotal: 100,
+    });
+    let current = { ...acknowledged };
+    let patchCalls = 0;
+
+    const queue = new QuotePatchSaveQueue({
+      quoteId: () => "quote_1",
+      buildPayload: () => current,
+      getAcknowledgedBaseline: () => acknowledged,
+      setAcknowledgedBaseline: (value) => {
+        acknowledged = value;
+      },
+      patch: async (body) => {
+        patchCalls += 1;
+        acknowledged = { ...acknowledged, ...body };
+        return { ok: true, saved: { ...acknowledged, ...body } };
+      },
+    });
+
+    current = {
+      ...current,
+      lineItems: [{ sortOrder: 0, qty: 1, unitPrice: 100, discountPercent: 5 }],
+      subtotal: 95,
+      grandTotal: 95,
+    };
+    queue.scheduleDebounced(200);
+  void queue.flushNow();
+
+    await new Promise((r) => setTimeout(r, 20));
+    expect(patchCalls).toBeGreaterThanOrEqual(1);
+    expect(
+      (acknowledged.lineItems as { discountPercent: number }[])[0].discountPercent
+    ).toBe(5);
+  });
+
+  it("sends a follow-up PATCH after discount then line edits within 500ms", async () => {
+    let acknowledged = buildQuoteHydrationBaseline({
+      buyerName: "Buyer",
+      lineItems: [{ sortOrder: 0, qty: 1, unitPrice: 100, discountPercent: 0, hsnCode: "8421" }],
+      subtotal: 100,
+      grandTotal: 100,
+    });
+    let current = { ...acknowledged };
+    let patchCalls = 0;
+
+    const queue = new QuotePatchSaveQueue({
+      quoteId: () => "quote_1",
+      buildPayload: () => current,
+      getAcknowledgedBaseline: () => acknowledged,
+      setAcknowledgedBaseline: (value) => {
+        acknowledged = value;
+      },
+      patch: async (body) => {
+        patchCalls += 1;
+        const delay = patchCalls === 1 ? 40 : 5;
+        await new Promise((r) => setTimeout(r, delay));
+        acknowledged = { ...acknowledged, ...body };
+        return { ok: true, saved: { ...acknowledged, ...body } };
+      },
+    });
+
+    current = {
+      ...current,
+      lineItems: [{ sortOrder: 0, qty: 1, unitPrice: 100, discountPercent: 5, hsnCode: "8421" }],
+      subtotal: 95,
+      grandTotal: 95,
+    };
+    void queue.flushNow();
+    await new Promise((r) => setTimeout(r, 10));
+    current = {
+      ...current,
+      lineItems: [{ sortOrder: 0, qty: 1, unitPrice: 100, discountPercent: 5, hsnCode: "" }],
+    };
+    queue.scheduleDebounced(100);
+    await queue.flushNow();
+
+    expect(patchCalls).toBeGreaterThanOrEqual(1);
+    expect(diffQuoteSavePayload(acknowledged, current)).toBeNull();
+  });
+
+  it("self-heals when dirty after a drain exits with no timer", async () => {
+    let acknowledged = { buyerName: "Buyer", notes: "a" };
+    let current = { ...acknowledged, notes: "b" };
+    let patchCalls = 0;
+    let rejectOnce = true;
+
+    const queue = new QuotePatchSaveQueue({
+      quoteId: () => "quote_1",
+      buildPayload: () => current,
+      getAcknowledgedBaseline: () => acknowledged,
+      setAcknowledgedBaseline: (value) => {
+        acknowledged = value;
+      },
+      patch: async () => {
+        patchCalls += 1;
+        if (rejectOnce) {
+          rejectOnce = false;
+          return { ok: false, status: 500, error: "temporary" };
+        }
+        acknowledged = { ...acknowledged, notes: "b" };
+        return { ok: true, saved: {} };
+      },
+    });
+
+    const first = queue.flushNow();
+    await first;
+    await new Promise((r) => setTimeout(r, 15));
+    expect(patchCalls).toBeGreaterThanOrEqual(2);
+  });
+
+  it("pauses after 409 until the editor schedules again, then sends PATCH", async () => {
+    let acknowledged = { buyerName: "Buyer", notes: "a" };
+    let current = { ...acknowledged, notes: "b" };
+    let patchCalls = 0;
+    let conflicts = 0;
+
+    const queue = new QuotePatchSaveQueue({
+      quoteId: () => "quote_1",
+      buildPayload: () => current,
+      getAcknowledgedBaseline: () => acknowledged,
+      setAcknowledgedBaseline: (value) => {
+        acknowledged = value;
+      },
+      onExternalConflict: () => {
+        conflicts += 1;
+      },
+      patch: async () => {
+        patchCalls += 1;
+        if (patchCalls === 1) {
+          return { ok: false, status: 409, error: "conflict" };
+        }
+        acknowledged = { ...acknowledged, notes: "b" };
+        return { ok: true, saved: {} };
+      },
+    });
+
+    await queue.flushNow();
+    expect(conflicts).toBe(1);
+    expect(patchCalls).toBe(1);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(patchCalls).toBe(1);
+
+    current = { ...current, notes: "c" };
+    await queue.scheduleDebounced(0);
+    await new Promise((r) => setTimeout(r, 20));
+    expect(patchCalls).toBe(2);
+    expect(acknowledged.notes).toBe("c");
+  });
 });
