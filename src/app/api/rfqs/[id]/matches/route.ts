@@ -20,6 +20,7 @@ import {
   persistRfqConvertSuggestionSnapshotIfNeeded,
 } from "@/lib/convert-quote-suggestion-snapshot";
 import { tryHybridCatalogMatchFromSuggestionSnapshot } from "@/lib/rfq-matches-from-snapshot";
+import type { HybridCatalogMatchResult } from "@/lib/hybrid-catalog-match";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -38,22 +39,24 @@ export async function GET(req: NextRequest, { params }: Params) {
   if (refresh) invalidateWorkspaceMatchCache(id);
 
   const rfqStart = performance.now();
-  const [, rfq] = await Promise.all([
-    ensureActiveCatalogWarm(),
-    loadRfqForWorkspaceMatch(id),
-  ]);
+  const rfq = await loadRfqForWorkspaceMatch(id);
   const rfqMs = performance.now() - rfqStart;
 
   if (!rfq) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
-  let hybrid;
+  const snapshotFastPath =
+    skipAi && !refresh && convertSuggestionSnapshotIsCurrent(rfq);
+
+  let hybrid: HybridCatalogMatchResult;
   let matchMs = 0;
   let snapMs = 0;
   let matchSrc: string | undefined;
   let cached = 0;
 
-  if (skipAi && !refresh && convertSuggestionSnapshotIsCurrent(rfq)) {
-    const fromSnapshot = tryHybridCatalogMatchFromSuggestionSnapshot(rfq);
+  if (snapshotFastPath) {
+    const snapStart = performance.now();
+    const fromSnapshot = await tryHybridCatalogMatchFromSuggestionSnapshot(rfq);
+    snapMs = performance.now() - snapStart;
     if (fromSnapshot) {
       hybrid = fromSnapshot;
       rememberWorkspaceWeightedCatalogMatch(id, rfq, fromSnapshot);
@@ -63,20 +66,19 @@ export async function GET(req: NextRequest, { params }: Params) {
   }
 
   if (!hybrid) {
+    await ensureActiveCatalogWarm();
     const matchStart = performance.now();
     hybrid = await getWorkspaceCatalogMatch(id, rfq, { skipAi });
     matchMs = performance.now() - matchStart;
 
     const snapLines = buildSnapshotLinesFromHybridResult(rfq, hybrid);
-    if (!convertSuggestionSnapshotIsCurrent(rfq)) {
-      after(() => {
-        void persistRfqConvertSuggestionSnapshotIfNeeded(id, rfq, snapLines).catch(
-          (err) => {
-            console.error(`[rfq-matches] deferred snapshot failed rfq=${id}`, err);
-          }
-        );
-      });
-    }
+    after(() => {
+      void persistRfqConvertSuggestionSnapshotIfNeeded(id, rfq, snapLines, hybrid).catch(
+        (err) => {
+          console.error(`[rfq-matches] deferred snapshot failed rfq=${id}`, err);
+        }
+      );
+    });
   }
 
   const { keywords, requirements, itemMatches, matches, reranked, aiEligible } =

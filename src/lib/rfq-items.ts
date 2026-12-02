@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+
 /** One product requirement extracted from an RFQ message. */
 export type RfqRequirementItem = {
   lineNumber: number;
@@ -558,4 +560,21 @@ export function finalizeParsedItemsForRfq(
   if (fromText.length > resolved.length) return fromText;
   if (resolved.length > stripped.length) return resolved;
   return stripped.length > 0 ? stripped : resolved;
+}
+
+/** Stable hash of requirement line ids, text, qty, and unit — not RFQ row metadata. */
+export function rfqRequirementsFingerprint(rfq: {
+  parsedSpecs?: unknown;
+  rawText?: string;
+}): string {
+  const items = extractRfqItems(rfq.parsedSpecs, rfq.rawText ?? "");
+  const canonical = items
+    .map((item) => ({
+      lineNumber: item.lineNumber,
+      description: item.description.trim(),
+      quantity: item.quantity,
+      unit: item.unit.trim(),
+    }))
+    .sort((a, b) => a.lineNumber - b.lineNumber);
+  return createHash("sha256").update(JSON.stringify(canonical)).digest("hex").slice(0, 16);
 }

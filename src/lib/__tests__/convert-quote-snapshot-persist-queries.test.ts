@@ -24,12 +24,21 @@ describe("convert snapshot persist SQL round trips", () => {
   });
 
   it("skips write with zero queries when in-memory snapshot is current", async () => {
-    const snapshot = buildConvertSuggestionSnapshot(updatedAt, [
-      { productId: "p-1", rfqLineId: 1, qty: 1, unitPrice: 10 },
-    ]);
+    const parsedSpecs = {
+      items: [{ lineNumber: 1, description: "item", quantity: 1, unit: "pcs" }],
+    };
+    const fingerprint = (await import("@/lib/rfq-items")).rfqRequirementsFingerprint({
+      parsedSpecs,
+      rawText: "",
+    });
+    const snapshot = buildConvertSuggestionSnapshot(
+      updatedAt,
+      [{ productId: "p-1", rfqLineId: 1, qty: 1, unitPrice: 10 }],
+      { requirementsFingerprint: fingerprint }
+    );
     await persistRfqConvertSuggestionSnapshotIfNeeded(
       "rfq-1",
-      { updatedAt, convertSuggestionSnapshot: snapshot },
+      { updatedAt, parsedSpecs, rawText: "", convertSuggestionSnapshot: snapshot },
       [{ productId: "p-1", rfqLineId: 1, qty: 1, unitPrice: 10 }]
     );
     expect(executeRaw).not.toHaveBeenCalled();

@@ -3,7 +3,7 @@ import { NextRequest } from "next/server";
 import { activeCatalogFingerprint } from "@/lib/active-catalog";
 import { CATALOG_MATCH_LOGIC_VERSION } from "@/lib/rfq-workspace-match-cache";
 import {
-  buildConvertSuggestionSnapshot,
+  buildConvertSuggestionSnapshotFromHybrid,
   type ConvertSuggestionSnapshot,
 } from "@/lib/convert-quote-suggestion-snapshot";
 
@@ -160,6 +160,22 @@ vi.mock("@/lib/active-catalog", async (importOriginal) => {
         taxRate: { toNumber: () => 18 },
       }))
     ),
+    loadCatalogProductsForMatchSnapshot: vi.fn(async () => [
+      {
+        id: "rack-9u",
+        code: "R9",
+        name: "9U Rack",
+        description: "",
+        unit: "pcs",
+        offerPrice: 3200,
+        lastPrice: 3200,
+        basePrice: 2200,
+        taxRate: 18,
+        brand: null,
+        category: null,
+        modelNo: null,
+      },
+    ]),
   };
 });
 
@@ -215,16 +231,17 @@ describe("GET /api/rfqs/[id]/matches persists convert snapshot (workspace path)"
       convertSuggestionSnapshot: getConvertSuggestionSnapshot(),
     }));
     executeRaw.mockImplementation(async () => {
-      const snapshot = buildConvertSuggestionSnapshot(updatedAt, [
+      const snapshot = buildConvertSuggestionSnapshotFromHybrid(
         {
-          productId: "rack-9u",
-          rfqLineId: 1,
-          qty: 1,
-          unitPrice: 3200,
-          aliasName: "9U rack",
-          unit: "pcs",
+          updatedAt,
+          parsedSpecs: {
+            items: [{ lineNumber: 1, description: "9U rack", quantity: 1, unit: "pcs" }],
+          },
+          subject: "Rack RFQ",
+          rawText: "9U rack",
         },
-      ]);
+        hybridResult
+      );
       setConvertSuggestionSnapshot(snapshot);
       findUnique.mockImplementation(async () => ({
         id: RFQ_ID,
@@ -311,6 +328,21 @@ describe("GET /api/rfqs/[id]/matches persists convert snapshot (workspace path)"
     const timing = convertRes.headers.get("Server-Timing") ?? "";
     expect(timing).toContain('src;dur=0;desc="snapshot"');
     expect(timing).toContain("match;dur=0");
+
+    const rfqAfterConvert = {
+      ...(await findUnique()),
+      updatedAt: new Date("2026-12-02T13:00:00.000Z"),
+    };
+    findUnique.mockImplementation(async () => rfqAfterConvert);
+
+    const third = await GET(new NextRequest(url), {
+      params: Promise.resolve({ id: RFQ_ID }),
+    });
+    expect(third.status).toBe(200);
+    expect(getWorkspaceCatalogMatch).toHaveBeenCalledTimes(1);
+    expect(third.headers.get("Server-Timing") ?? "").toContain(
+      'src;dur=0;desc="snapshot"'
+    );
   });
 
   it("cold hybrid convert runs matcher once and reports snap timing", async () => {
