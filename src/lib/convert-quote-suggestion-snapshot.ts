@@ -1,0 +1,156 @@
+import { activeCatalogFingerprint } from "@/lib/active-catalog";
+import { prisma } from "@/lib/prisma";
+import type { HybridCatalogMatchResult } from "@/lib/hybrid-catalog-match";
+import type { QuoteFromRfqLine } from "@/lib/quote-from-rfq";
+import { CATALOG_MATCH_LOGIC_VERSION } from "@/lib/rfq-workspace-match-cache";
+import { loadCatalogStockByProductIds } from "@/lib/inventory-stock-lookup";
+import {
+  buildAutoMatchQuoteLinesFromHybrid,
+  collectStockProductIdsFromItemMatches,
+} from "@/lib/convert-quote-match-lines";
+
+export const CONVERT_SUGGESTION_SNAPSHOT_VERSION = 1;
+
+export type ConvertSuggestionSnapshotLine = Pick<
+  QuoteFromRfqLine,
+  | "productId"
+  | "rfqLineId"
+  | "qty"
+  | "unitPrice"
+  | "costPrice"
+  | "aliasName"
+  | "unit"
+  | "customLine"
+>;
+
+export type ConvertSuggestionSnapshot = {
+  v: number;
+  logicVersion: string;
+  catalogFingerprint: string;
+  rfqUpdatedAt: string;
+  lines: ConvertSuggestionSnapshotLine[];
+};
+
+type RfqSnapshotCarrier = {
+  updatedAt: Date;
+  convertSuggestionSnapshot?: unknown;
+  productSelections?: unknown;
+  parsedSpecs?: unknown;
+  subject?: string | null;
+};
+
+export function buildConvertSuggestionSnapshot(
+  rfqUpdatedAt: Date,
+  lines: QuoteFromRfqLine[]
+): ConvertSuggestionSnapshot {
+  return {
+    v: CONVERT_SUGGESTION_SNAPSHOT_VERSION,
+    logicVersion: CATALOG_MATCH_LOGIC_VERSION,
+    catalogFingerprint: activeCatalogFingerprint(),
+    rfqUpdatedAt: rfqUpdatedAt.toISOString(),
+    lines: lines
+      .filter((line) => line.rfqLineId != null)
+      .map((line) => ({
+        productId: line.productId,
+        rfqLineId: line.rfqLineId,
+        qty: line.qty,
+        unitPrice: line.unitPrice,
+        costPrice: line.costPrice,
+        aliasName: line.aliasName,
+        unit: line.unit,
+        customLine: line.customLine,
+      })),
+  };
+}
+
+function parseSnapshot(raw: unknown): ConvertSuggestionSnapshot | null {
+  if (!raw || typeof raw !== "object") return null;
+  const row = raw as Record<string, unknown>;
+  if (row.v !== CONVERT_SUGGESTION_SNAPSHOT_VERSION) return null;
+  if (row.logicVersion !== CATALOG_MATCH_LOGIC_VERSION) return null;
+  if (typeof row.catalogFingerprint !== "string") return null;
+  if (typeof row.rfqUpdatedAt !== "string") return null;
+  if (!Array.isArray(row.lines)) return null;
+  const lines: ConvertSuggestionSnapshotLine[] = [];
+  for (const entry of row.lines) {
+    if (!entry || typeof entry !== "object") return null;
+    const line = entry as Record<string, unknown>;
+    const rfqLineId = Number(line.rfqLineId);
+    if (!Number.isFinite(rfqLineId) || rfqLineId <= 0) return null;
+    const qty = Number(line.qty);
+    lines.push({
+      productId:
+        typeof line.productId === "string" && line.productId.trim()
+          ? line.productId.trim()
+          : null,
+      rfqLineId,
+      qty: Number.isFinite(qty) && qty > 0 ? qty : 1,
+      unitPrice:
+        typeof line.unitPrice === "number" && line.unitPrice > 0
+          ? line.unitPrice
+          : undefined,
+      costPrice:
+        typeof line.costPrice === "number" && line.costPrice > 0
+          ? line.costPrice
+          : undefined,
+      aliasName: typeof line.aliasName === "string" ? line.aliasName : undefined,
+      unit: typeof line.unit === "string" ? line.unit : undefined,
+      customLine: line.customLine ? true : undefined,
+    });
+  }
+  return {
+    v: CONVERT_SUGGESTION_SNAPSHOT_VERSION,
+    logicVersion: String(row.logicVersion),
+    catalogFingerprint: row.catalogFingerprint,
+    rfqUpdatedAt: row.rfqUpdatedAt,
+    lines,
+  };
+}
+
+export function tryConvertLinesFromSuggestionSnapshot(
+  rfq: RfqSnapshotCarrier
+): QuoteFromRfqLine[] | null {
+  const parsed = parseSnapshot(rfq.convertSuggestionSnapshot);
+  if (!parsed) return null;
+  if (parsed.rfqUpdatedAt !== rfq.updatedAt.toISOString()) return null;
+  if (parsed.catalogFingerprint !== activeCatalogFingerprint()) return null;
+  if (parsed.lines.length === 0) return null;
+  return parsed.lines.map((line) => ({ ...line }));
+}
+
+export async function persistRfqConvertSuggestionSnapshot(
+  rfqId: string,
+  snapshot: ConvertSuggestionSnapshot
+): Promise<void> {
+  await prisma.$executeRaw`
+    UPDATE "Rfq"
+    SET "convertSuggestionSnapshot" = ${JSON.stringify(snapshot)}::jsonb,
+        "updatedAt" = "updatedAt"
+    WHERE id = ${rfqId}
+      AND "updatedAt" = ${snapshot.rfqUpdatedAt}::timestamptz
+  `;
+}
+
+/** After /matches — store drawer-convert lines without touching productSelections. */
+export async function refreshRfqConvertSuggestionSnapshot(
+  rfqId: string,
+  rfq: RfqSnapshotCarrier,
+  hybrid: HybridCatalogMatchResult
+): Promise<void> {
+  const stockIds = collectStockProductIdsFromItemMatches(hybrid.itemMatches);
+  const stockByProduct = await loadCatalogStockByProductIds(stockIds);
+  const stockLookup = (productId: string) => stockByProduct.get(productId);
+  const lines = buildAutoMatchQuoteLinesFromHybrid(
+    hybrid.itemMatches,
+    hybrid.matches,
+    {
+      productSelections: null,
+      stockLookup,
+      subject: rfq.subject ?? "",
+      parsedSpecs: rfq.parsedSpecs,
+    }
+  );
+  if (lines.length === 0) return;
+  const snapshot = buildConvertSuggestionSnapshot(rfq.updatedAt, lines);
+  await persistRfqConvertSuggestionSnapshot(rfqId, snapshot);
+}

@@ -50,6 +50,20 @@ function catalogKey(
   return `${CATALOG_MATCH_LOGIC_VERSION}\0${rfqId}\0${rfqUpdatedAt}\0${catalogFingerprint}`;
 }
 
+/** Weighted skipAi result already computed (e.g. after /matches) — no retrieval work. */
+export function peekWorkspaceWeightedCatalogMatch(
+  rfqId: string,
+  rfq: Pick<Rfq, "updatedAt">
+): HybridCatalogMatchResult | null {
+  const catalogFingerprint = activeCatalogFingerprint();
+  const updatedAt = rfqStamp(rfq);
+  const key = catalogKey(rfqId, updatedAt, catalogFingerprint);
+  const entry = catalogByRfq.get(key);
+  if (!entry || entry.expiresAt < Date.now()) return null;
+  if (!entry.weighted) return null;
+  return entry.weighted;
+}
+
 function getCatalogEntry(
   rfqId: string,
   rfqUpdatedAt: string,
@@ -147,6 +161,18 @@ export async function getWorkspaceCatalogMatch(
     });
   }
   return entry.full;
+}
+
+/** Vitest: seed weighted cache without running hybrid retrieval. */
+export function setWorkspaceWeightedMatchForTest(
+  rfqId: string,
+  rfqUpdatedAt: Date,
+  result: HybridCatalogMatchResult
+): void {
+  const catalogFingerprint = activeCatalogFingerprint();
+  const updatedAt = rfqStamp({ updatedAt: rfqUpdatedAt });
+  const entry = getCatalogEntry(rfqId, updatedAt, catalogFingerprint);
+  entry.weighted = result;
 }
 
 /** Invalidate cached matches after RFQ parse / spec edits. */
