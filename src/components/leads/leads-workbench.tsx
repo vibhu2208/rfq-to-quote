@@ -381,10 +381,20 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
   const [saveViewName, setSaveViewName] = useState("");
   const [polling, setPolling] = useState(false);
   const [pendingDateScope, setPendingDateScope] = useState<string | null>(null);
+  const searchDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
-    const t = setTimeout(() => setDebouncedQ(q), 220);
-    return () => clearTimeout(t);
+    if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
+    searchDebounceRef.current = setTimeout(() => {
+      searchDebounceRef.current = null;
+      setDebouncedQ(q);
+    }, 220);
+    return () => {
+      if (searchDebounceRef.current) {
+        clearTimeout(searchDebounceRef.current);
+        searchDebounceRef.current = null;
+      }
+    };
   }, [q]);
 
   const skipFilterPageReset = useRef(true);
@@ -439,7 +449,7 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
   }
 
   function workbenchUrlSnapshot(
-    overrides: Partial<LeadsWorkbenchUrlState> = {}
+    overrides: Partial<LeadsWorkbenchUrlState & { debouncedQ: string }> = {}
   ): LeadsWorkbenchUrlState & { debouncedQ: string } {
     return {
       intakeKind,
@@ -1788,6 +1798,10 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
   }
 
   function clearAllColumnFilters() {
+    if (searchDebounceRef.current) {
+      clearTimeout(searchDebounceRef.current);
+      searchDebounceRef.current = null;
+    }
     const nextScope = leadsDateScopeKey("all", "", "");
     writeLeadsWorkbenchUserUrl(
       pathname,
@@ -1804,6 +1818,7 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
         slaStatus: "",
         openRfq: false,
         q: "",
+        debouncedQ: "",
       }),
       presetQuery
     );
@@ -1814,6 +1829,7 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
       isListFilterKeyCurrent
     );
     setQ("");
+    setDebouncedQ("");
     setChannel("");
     setCategory("");
     setPriority("");
