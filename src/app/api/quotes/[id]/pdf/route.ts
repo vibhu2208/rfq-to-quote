@@ -5,6 +5,12 @@ import { prisma } from "@/lib/prisma";
 import { requireSession } from "@/lib/api";
 import { BuyerRequiredError } from "@/lib/quote-buyer-required";
 import { buildQuotePdfBuffer } from "@/lib/pdf/render-quote-buffer";
+import {
+  getCachedQuotePdf,
+  quotePdfCacheKey,
+  setCachedQuotePdf,
+} from "@/lib/quote-pdf-cache";
+import { serverTimingHeader } from "@/lib/server-timing";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -12,12 +18,14 @@ export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
 export async function GET(req: NextRequest, { params }: Params) {
+  const started = performance.now();
   const { error } = await requireSession();
   if (error) return error;
 
   const preview = req.nextUrl.searchParams.get("preview") === "1";
 
   const { id } = await params;
+  const dataStart = performance.now();
   const quote = await prisma.quote.findUnique({
     where: { id },
     include: {
@@ -27,13 +35,29 @@ export async function GET(req: NextRequest, { params }: Params) {
       },
     },
   });
+  const dataMs = performance.now() - dataStart;
 
   if (!quote) {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
 
   try {
-    const { buffer, filename } = await buildQuotePdfBuffer(quote, { preview });
+    const cacheKey = quotePdfCacheKey(quote.id, quote.updatedAt);
+    const cached = getCachedQuotePdf(cacheKey);
+    const renderStart = performance.now();
+    let buffer: Buffer;
+    let filename: string;
+    if (cached) {
+      buffer = cached.buffer;
+      filename = cached.filename;
+    } else {
+      const built = await buildQuotePdfBuffer(quote, { preview });
+      buffer = built.buffer;
+      filename = built.filename;
+      setCachedQuotePdf(cacheKey, { buffer, filename });
+    }
+    const renderMs = performance.now() - renderStart;
+    const totalMs = performance.now() - started;
     const safeName = path.basename(filename);
 
     try {
@@ -52,6 +76,12 @@ export async function GET(req: NextRequest, { params }: Params) {
         "Content-Disposition": preview
           ? `inline; filename="${safeName}"`
           : `attachment; filename="${safeName}"`,
+        "Server-Timing": serverTimingHeader({
+          data: dataMs,
+          render: renderMs,
+          total: totalMs,
+        }),
+        "Cache-Control": preview ? "private, max-age=60" : "no-store",
       },
     });
   } catch (e) {

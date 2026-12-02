@@ -30,11 +30,21 @@ import {
   quoteSignatoryName,
 } from "@/lib/quote-format";
 
-function loadJpeg(filename: string) {
-  return {
-    data: readFileSync(path.join(process.cwd(), "public", filename)),
-    format: "jpg" as const,
+type JpegSource = { data: Buffer; format: "jpg" };
+
+const jpegCache = new Map<string, JpegSource>();
+
+function loadJpeg(filename: string): JpegSource {
+  const cached = jpegCache.get(filename);
+  if (cached) return cached;
+  const loaded: JpegSource = {
+    data: Buffer.from(
+      readFileSync(path.join(process.cwd(), "public", filename))
+    ),
+    format: "jpg",
   };
+  jpegCache.set(filename, loaded);
+  return loaded;
 }
 
 function letterheadSrc() {
