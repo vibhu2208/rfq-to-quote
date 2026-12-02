@@ -577,7 +577,7 @@ function quoteSavePayload(
     buyerPhone: form.buyerPhone,
     buyerState: form.buyerState,
     buyerAddress: form.buyerAddress,
-    buyerGstin: form.buyerGstin.trim().toUpperCase(),
+    buyerGstin: (form.buyerGstin || "").trim().toUpperCase(),
     withGst: form.withGst,
     showHsn: form.showHsn,
     showUnit: form.showUnit,
@@ -746,11 +746,8 @@ export function QuoteBuilder({
     if (!marker) return base;
     try {
       const payload = JSON.parse(marker.payloadJson) as Record<string, unknown>;
-      const merged = applyQuoteUnloadSavePayload(base, payload);
-      clearQuoteUnloadSaveMarker();
-      return merged;
+      return applyQuoteUnloadSavePayload(base, payload);
     } catch {
-      clearQuoteUnloadSaveMarker();
       return base;
     }
   });
@@ -1439,6 +1436,8 @@ export function QuoteBuilder({
   const lastAcknowledgedPayloadRef = useRef<Record<string, unknown> | null>(null);
   const [lastSavedJson, setLastSavedJson] = useState<string | null>(null);
   const lastSavedJsonRef = useRef<string | null>(null);
+  const autosaveDebounceRef = useRef<number | null>(null);
+  const unloadMarkerBootRef = useRef(false);
   const latestPayloadRef = useRef<Record<string, unknown>>({});
   const saveGenerationRef = useRef(0);
   const hydratedSaveRef = useRef(false);
@@ -1884,6 +1883,37 @@ export function QuoteBuilder({
     return next;
   }, [patchAutosave]);
 
+  const flushPendingAutosave = useCallback(() => {
+    if (autosaveDebounceRef.current != null) {
+      window.clearTimeout(autosaveDebounceRef.current);
+      autosaveDebounceRef.current = null;
+    }
+    if (!hydratedSaveRef.current || lastSavedJsonRef.current == null) return;
+    const commercialForPayload =
+      reconciledCommercialRef.current ?? commercialRef.current;
+    const current = savePayloadFromState(
+      formRef.current,
+      commercialForPayload,
+      sellerStateRef.current,
+      lastAcknowledgedPayloadRef.current
+    );
+    const currentJson = JSON.stringify(current);
+    if (currentJson === lastSavedJsonRef.current) return;
+    if (
+      quoteLineTableHasInvalidInputs(
+        formRef.current.lineItems,
+        formRef.current.showHsn
+      )
+    ) {
+      return;
+    }
+    if (formRef.current.id) {
+      void patchAutosave();
+    } else {
+      void saveQuote();
+    }
+  }, [patchAutosave, saveQuote]);
+
   const currentPayload = useMemo(
     () =>
       savePayloadFromState(
@@ -1923,7 +1953,20 @@ export function QuoteBuilder({
 
   useEffect(() => {
     if (!hydratedSaveRef.current) {
-      const baseline = savePayloadFromState(form, commercial, sellerState, null);
+      const quoteId = initial?.id;
+      const hasFreshMarker = Boolean(
+        quoteId && readQuoteUnloadSaveMarker(quoteId)
+      );
+      const baselineForm =
+        hasFreshMarker && initial
+          ? withDocumentDefaults(initial, company)
+          : form;
+      const baseline = savePayloadFromState(
+        baselineForm,
+        commercial,
+        sellerState,
+        null
+      );
       lastAcknowledgedPayloadRef.current = baseline;
       const json = JSON.stringify(baseline);
       lastSavedJsonRef.current = json;
@@ -1939,28 +1982,75 @@ export function QuoteBuilder({
       return;
     }
     if (!formRef.current.id) {
-      const timer = window.setTimeout(() => {
+      autosaveDebounceRef.current = window.setTimeout(() => {
+        autosaveDebounceRef.current = null;
         void saveQuote();
       }, QUOTE_AUTOSAVE_DEBOUNCE_MS);
-      return () => window.clearTimeout(timer);
+      return () => {
+        if (autosaveDebounceRef.current != null) {
+          window.clearTimeout(autosaveDebounceRef.current);
+          autosaveDebounceRef.current = null;
+        }
+      };
     }
-    const timer = window.setTimeout(() => {
+    autosaveDebounceRef.current = window.setTimeout(() => {
+      autosaveDebounceRef.current = null;
       void patchAutosave();
     }, QUOTE_AUTOSAVE_DEBOUNCE_MS);
-    return () => window.clearTimeout(timer);
+    return () => {
+      if (autosaveDebounceRef.current != null) {
+        window.clearTimeout(autosaveDebounceRef.current);
+        autosaveDebounceRef.current = null;
+      }
+    };
   }, [currentPayloadJson, lastSavedJson, form.lineItems, form.showHsn, patchAutosave, saveQuote, commercial, form, sellerState]);
 
   useEffect(() => {
-    const isDirty = () =>
-      hydratedSaveRef.current &&
-      lastSavedJsonRef.current != null &&
-      JSON.stringify(latestPayloadRef.current) !== lastSavedJsonRef.current;
+    const quoteId = initial?.id;
+    if (!quoteId || unloadMarkerBootRef.current) return;
+    const marker = readQuoteUnloadSaveMarker(quoteId);
+    if (!marker) return;
+    unloadMarkerBootRef.current = true;
+    try {
+      const payload = JSON.parse(marker.payloadJson) as Record<string, unknown>;
+      const merged = applyQuoteUnloadSavePayload(formRef.current, payload);
+      formRef.current = merged;
+      setForm(merged);
+      void patchAutosave().then((ok) => {
+        if (ok) clearQuoteUnloadSaveMarker();
+      });
+    } catch {
+      clearQuoteUnloadSaveMarker();
+    }
+  }, [initial?.id, patchAutosave]);
 
-    const sendKeepalivePatch = () => {
+  useEffect(() => {
+    const livePayload = () => {
+      const ack = lastAcknowledgedPayloadRef.current;
+      if (!ack) return null;
+      const commercialForPayload =
+        reconciledCommercialRef.current ?? commercialRef.current;
+      return savePayloadFromState(
+        formRef.current,
+        commercialForPayload,
+        sellerStateRef.current,
+        ack
+      );
+    };
+
+    const isDirty = () => {
+      if (!hydratedSaveRef.current || lastSavedJsonRef.current == null) return false;
+      const payload = livePayload();
+      if (!payload) return false;
+      return JSON.stringify(payload) !== lastSavedJsonRef.current;
+    };
+
+    const sendUnloadPatches = (options?: { includeBeforeUnloadFetch?: boolean }) => {
       const id = formRef.current.id;
       const ack = lastAcknowledgedPayloadRef.current;
       if (!id || !ack) return;
-      const payload = latestPayloadRef.current;
+      const payload = livePayload();
+      if (!payload) return;
       const patch = diffQuoteSavePayload(ack, payload);
       if (!patch || Object.keys(patch).length === 0) return;
       const { fieldBases, commercialFieldBases } = buildQuotePatchEnvelope(
@@ -1974,32 +2064,40 @@ export function QuoteBuilder({
         ...(commercialFieldBases ? { commercialFieldBases } : {}),
         clientSavedAt: Date.now(),
       };
+      const bodyJson = JSON.stringify(body);
       writeQuoteUnloadSaveMarker({
         quoteId: id,
-        payloadJson: JSON.stringify(latestPayloadRef.current),
+        payloadJson: JSON.stringify(payload),
         ts: Date.now(),
       });
       void fetch(`/api/quotes/${id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
+        body: bodyJson,
         keepalive: true,
       });
+      if (options?.includeBeforeUnloadFetch) {
+        void fetch(`/api/quotes/${id}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: bodyJson,
+        });
+      }
     };
 
     const onVisibility = () => {
       if (document.visibilityState !== "hidden") return;
-      if (isDirty()) sendKeepalivePatch();
+      if (isDirty()) sendUnloadPatches();
     };
     const onPageHide = () => {
-      if (isDirty()) sendKeepalivePatch();
+      if (isDirty()) sendUnloadPatches();
     };
     const onBeforeUnload = (e: BeforeUnloadEvent) => {
       const dirty =
         isDirty() || savingRef.current || patchInFlightRef.current;
       if (!dirty) return;
       if (formRef.current.id) {
-        sendKeepalivePatch();
+        sendUnloadPatches({ includeBeforeUnloadFetch: true });
       } else {
         void saveQuote();
       }
@@ -2922,7 +3020,9 @@ export function QuoteBuilder({
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
           {previewSection === null ? (
-            <p className="text-sm text-mid-green">
+            <p
+              className={`text-sm text-mid-green ${previewOpen ? "sr-only" : ""}`}
+            >
               No panel selected — use the preview on the right.
             </p>
           ) : null}
@@ -3176,7 +3276,11 @@ export function QuoteBuilder({
 
   const formBody = (
     <form onSubmit={(e) => onSave(e)} className="min-w-0 flex-1 space-y-3 pb-8">
-      <header className="sticky top-14 z-[60] flex flex-wrap items-center gap-2 rounded-xl border border-light-green/15 bg-white/95 px-3 py-2 shadow-[0_4px_16px_rgba(11,43,38,0.06)] backdrop-blur-md">
+      <header
+        className={`sticky top-14 flex flex-wrap items-center gap-2 rounded-xl border border-light-green/15 bg-white/95 px-3 py-2 shadow-[0_4px_16px_rgba(11,43,38,0.06)] backdrop-blur-md ${
+          previewOpen ? "z-[55]" : "z-20"
+        }`}
+      >
         <h1 className="shrink-0 text-lg font-semibold tracking-tight text-dark-primary">
           {form.id ? form.quoteNumber || "Edit quote" : "New quote"}
         </h1>
@@ -3191,6 +3295,7 @@ export function QuoteBuilder({
           }
           placeholder="Quote name"
           aria-label="Quote name"
+          onBlur={() => flushPendingAutosave()}
           className="h-8 min-w-[10rem] flex-1 rounded-md border border-light-green/30 bg-background px-2.5 text-sm outline-none placeholder:text-mid-green/55 focus:border-mid-green sm:max-w-xs"
         />
         <span className="rounded-full bg-dark-secondary/8 px-2 py-0.5 text-[11px] font-medium capitalize text-dark-secondary">
@@ -3898,7 +4003,7 @@ export function QuoteBuilder({
               id="quote-line-table"
               className="min-w-0 rounded-xl bg-white/80 shadow-[0_4px_16px_rgba(11,43,38,0.06)]"
             >
-              <div className="flex flex-wrap items-center gap-2 border-b border-light-green/20 px-3 py-1.5">
+              <div className="sticky top-28 z-30 flex flex-wrap items-center gap-2 border-b border-light-green/20 bg-white/95 px-3 py-1.5 backdrop-blur-sm">
                 <h2 className="text-sm font-semibold text-dark-primary">
                   Line items
                   <span className="ml-1.5 font-normal text-mid-green">
@@ -4428,6 +4533,7 @@ export function QuoteBuilder({
                             onCommit={(discountPercent) => {
                               updateLine(idx, { discountPercent });
                             }}
+                            onFlushAutosave={flushPendingAutosave}
                             className={numInput}
                             ariaLabel={`Discount percent, line ${idx + 1}`}
                             fieldId={`disc-${idx}`}
@@ -4961,12 +5067,14 @@ export function QuoteBuilder({
 function LineDiscountInput({
   value,
   onCommit,
+  onFlushAutosave,
   className,
   ariaLabel,
   fieldId,
 }: {
   value: number;
   onCommit: (discountPercent: number) => void;
+  onFlushAutosave?: () => void;
   className?: string;
   ariaLabel: string;
   fieldId: string;
@@ -5024,6 +5132,7 @@ function LineDiscountInput({
           }
           setInlineError("");
           if (result.value !== value) onCommit(result.value);
+          onFlushAutosave?.();
         }}
       />
       {inlineError || (focused && quoteLineDiscountDraftError(text)) ? (

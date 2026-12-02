@@ -2,7 +2,7 @@
  * @vitest-environment happy-dom
  */
 import { describe, expect, it } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import { QuotePreviewModal } from "@/components/quote-preview";
 import { calculateQuoteTotals } from "@/lib/tax";
 
@@ -62,6 +62,54 @@ describe("QuotePreviewModal footer", () => {
     const footer = screen.getByTestId("quote-preview-contact-line1");
     expect(footer.textContent).toBe(
       "Address: Agra | PH: 0562-4004458 | Mobile: +91 9837066344"
+    );
+  });
+
+  const duplicatePhones =
+    "PH: 0562-4004458 | PH: 0562-4004458 | Mobile: +91 9837066344";
+  const expectedPhones = "PH: 0562-4004458 | Mobile: +91 9837066344";
+  const baseProps = {
+    open: true as const,
+    onClose: () => {},
+    quoteNumber: "Q-TEST",
+    buyer: {
+      name: "Buyer",
+      company: "Co",
+      email: "",
+      phone: "",
+      state: "Uttar Pradesh",
+      address: "",
+      gstin: "",
+    },
+    withGst: false as const,
+    otherTaxLabel: "",
+    lineItems: [
+      {
+        key: "l1",
+        description: "Item",
+        qty: 1,
+        unit: "NOS",
+        unitPrice: 100,
+        taxRate: 0,
+      },
+    ],
+    calc,
+  };
+
+  it.each([
+    { label: "address", company: { address: duplicatePhones, phone: "", mobile: "", name: "T", gstin: "", email: "" } },
+    { label: "phone", company: { address: "", phone: duplicatePhones, mobile: "", name: "T", gstin: "", email: "" } },
+    { label: "mobile", company: { address: "", phone: "", mobile: duplicatePhones, name: "T", gstin: "", email: "" } },
+  ])("dedupes duplicated PH when stored on $label", ({ company }) => {
+    cleanup();
+    render(
+      <QuotePreviewModal
+        {...baseProps}
+        company={company}
+      />
+    );
+    expect(screen.getByTestId("quote-preview-contact-line1").textContent).toBe(
+      expectedPhones
     );
   });
 });

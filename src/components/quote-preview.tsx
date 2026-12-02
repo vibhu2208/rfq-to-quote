@@ -195,8 +195,11 @@ export function QuotePreviewModal({
   const signPhone = (company.mobile || company.phone || "").replace(/^\+91\s*/, "").trim();
   const bankLines = quoteBankDetailsLines(company);
   const contactLines = quoteContactFooterLines(company);
-  const contactFooterLine1 =
-    dedupePipeSeparatedContactLine(contactLines.line1) ?? contactLines.line1;
+  const contactFooterLine1 = (() => {
+    const raw = contactLines.line1;
+    if (!raw?.trim()) return null;
+    return dedupePipeSeparatedContactLine(raw) ?? raw;
+  })();
   const words = amountInWords(calc.grandTotal, "").replace(/\s+/g, " ").trim();
   const taxAnalysis = formatQuoteTaxAnalysis({
     calc,
@@ -224,7 +227,7 @@ export function QuotePreviewModal({
 
   return (
     <div
-      className="fixed inset-x-0 bottom-0 top-28 z-50 flex items-center justify-center bg-dark-primary/45 px-3 py-4 sm:px-6"
+      className="fixed inset-x-0 bottom-0 top-28 z-[70] flex items-center justify-center bg-dark-primary/45 px-3 py-4 sm:px-6"
       onClick={onClose}
     >
       <div

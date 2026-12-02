@@ -205,7 +205,6 @@ describe("QuoteBuilder autosave", () => {
     fireEvent.focus(disc);
     fireEvent.change(disc, { target: { value: "7" } });
     fireEvent.blur(disc);
-    await vi.advanceTimersByTimeAsync(QUOTE_AUTOSAVE_DEBOUNCE_MS + 50);
 
     const retry = await screen.findByRole("button", { name: /retry save/i });
     const beforeRetry = patchAttempts;
@@ -234,6 +233,49 @@ describe("QuoteBuilder autosave", () => {
     expect(marker.quoteId).toBe("quote_integration");
     expect(marker.payloadJson).toContain("discountPercent");
     expect(JSON.parse(marker.payloadJson).lineItems[0].discountPercent).toBe(8);
+  });
+
+  it("applies unload marker on remount when server props lag keepalive save", async () => {
+    const { unmount: unmountBuilder } = renderBuilder();
+    const disc = lineDiscountInput(0);
+    fireEvent.focus(disc);
+    fireEvent.change(disc, { target: { value: "5" } });
+    fireEvent.blur(disc);
+    fireEvent.focus(disc);
+    fireEvent.change(disc, { target: { value: "9" } });
+    fireEvent.blur(disc);
+
+    await waitFor(() => {
+      expect(lineDiscountInput(0).value).toBe("9");
+    });
+
+    window.dispatchEvent(new Event("pagehide"));
+    const raw = sessionStorage.getItem(QUOTE_UNLOAD_SAVE_MARKER_KEY);
+    expect(raw).toBeTruthy();
+
+    unmountBuilder();
+    const patchCountBeforeRemount = fetchMock.mock.calls.filter(
+      ([, init]) => init?.method === "PATCH"
+    ).length;
+
+    const stale = draftQuote();
+    stale.lineItems[0]!.discountPercent = 0;
+    renderBuilder(stale);
+
+    expect(lineDiscountInput(0).value).toBe("9");
+
+    await vi.advanceTimersByTimeAsync(50);
+    await waitFor(() => {
+      const patchCalls = fetchMock.mock.calls.filter(
+        ([, init]) => init?.method === "PATCH"
+      );
+      expect(patchCalls.length).toBeGreaterThan(patchCountBeforeRemount);
+    });
+    const postRemountPatch = [...fetchMock.mock.calls]
+      .reverse()
+      .find(([, init]) => init?.method === "PATCH");
+    const body = JSON.parse(String(postRemountPatch?.[1]?.body));
+    expect(body.lineItems?.[0]?.discountPercent).toBe(9);
   });
 
   it("unload keepalive uses the latest payload after two quick edits", () => {
