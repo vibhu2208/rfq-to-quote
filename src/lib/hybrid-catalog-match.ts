@@ -16,6 +16,7 @@ import {
   buildRerankPayload,
   rerankCatalogMatches,
 } from "@/lib/ai/rerank-catalog-matches";
+import { filterRequirementMatchAlternatives } from "@/lib/catalog-alternative-filter";
 
 export type HybridCatalogMatchResult = {
   keywords: string[];
@@ -120,6 +121,8 @@ export async function finalizeCatalogMatchPhase(
       matches: item.matches.slice(0, suggestionLimit),
     }));
   }
+
+  itemMatches = itemMatches.map(filterRequirementMatchAlternatives);
 
   const matches =
     itemMatches.length > 0
