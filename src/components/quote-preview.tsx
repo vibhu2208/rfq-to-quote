@@ -16,7 +16,7 @@ import {
   quoteBuyerContactParts,
   quoteLineDetails,
   quoteBankDetailsLines,
-  dedupePipeSeparatedContactLine,
+  formatQuoteContactFooterLine1,
   quoteContactFooterLines,
   quoteIntro,
   quoteSellerHeader,
@@ -195,11 +195,7 @@ export function QuotePreviewModal({
   const signPhone = (company.mobile || company.phone || "").replace(/^\+91\s*/, "").trim();
   const bankLines = quoteBankDetailsLines(company);
   const contactLines = quoteContactFooterLines(company);
-  const contactFooterLine1 = (() => {
-    const raw = contactLines.line1;
-    if (!raw?.trim()) return null;
-    return dedupePipeSeparatedContactLine(raw) ?? raw;
-  })();
+  const contactFooterLine1 = formatQuoteContactFooterLine1(company);
   const words = amountInWords(calc.grandTotal, "").replace(/\s+/g, " ").trim();
   const taxAnalysis = formatQuoteTaxAnalysis({
     calc,

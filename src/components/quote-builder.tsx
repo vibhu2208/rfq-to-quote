@@ -1438,6 +1438,8 @@ export function QuoteBuilder({
   const lastSavedJsonRef = useRef<string | null>(null);
   const autosaveDebounceRef = useRef<number | null>(null);
   const unloadMarkerBootRef = useRef(false);
+  const unloadPatchBodyRef = useRef<string | null>(null);
+  const previewButtonRef = useRef<HTMLButtonElement | null>(null);
   const latestPayloadRef = useRef<Record<string, unknown>>({});
   const saveGenerationRef = useRef(0);
   const hydratedSaveRef = useRef(false);
@@ -1954,13 +1956,31 @@ export function QuoteBuilder({
   useEffect(() => {
     if (!hydratedSaveRef.current) {
       const quoteId = initial?.id;
-      const hasFreshMarker = Boolean(
-        quoteId && readQuoteUnloadSaveMarker(quoteId)
+      const serverBaselineForm =
+        initial != null ? withDocumentDefaults(initial, company) : form;
+      const serverPayload = savePayloadFromState(
+        serverBaselineForm,
+        commercial,
+        sellerState,
+        null
       );
-      const baselineForm =
-        hasFreshMarker && initial
-          ? withDocumentDefaults(initial, company)
-          : form;
+      const marker =
+        quoteId != null ? readQuoteUnloadSaveMarker(quoteId) : null;
+      let baselineForm = form;
+      if (marker && quoteId) {
+        try {
+          const markerPayload = JSON.parse(
+            marker.payloadJson
+          ) as Record<string, unknown>;
+          if (JSON.stringify(markerPayload) === JSON.stringify(serverPayload)) {
+            clearQuoteUnloadSaveMarker();
+          } else {
+            baselineForm = serverBaselineForm;
+          }
+        } catch {
+          clearQuoteUnloadSaveMarker();
+        }
+      }
       const baseline = savePayloadFromState(
         baselineForm,
         commercial,
@@ -2013,6 +2033,34 @@ export function QuoteBuilder({
     unloadMarkerBootRef.current = true;
     try {
       const payload = JSON.parse(marker.payloadJson) as Record<string, unknown>;
+      const serverBaseline = savePayloadFromState(
+        withDocumentDefaults(initial!, company),
+        commercial,
+        sellerState,
+        null
+      );
+      if (JSON.stringify(payload) === JSON.stringify(serverBaseline)) {
+        clearQuoteUnloadSaveMarker();
+        return;
+      }
+      const commercialForPayload =
+        reconciledCommercialRef.current ?? commercialRef.current;
+      const currentPayload = savePayloadFromState(
+        formRef.current,
+        commercialForPayload,
+        sellerStateRef.current,
+        lastAcknowledgedPayloadRef.current
+      );
+      if (JSON.stringify(payload) === JSON.stringify(currentPayload)) {
+        if (JSON.stringify(currentPayload) === lastSavedJsonRef.current) {
+          clearQuoteUnloadSaveMarker();
+          return;
+        }
+        void patchAutosave().then((ok) => {
+          if (ok) clearQuoteUnloadSaveMarker();
+        });
+        return;
+      }
       const merged = applyQuoteUnloadSavePayload(formRef.current, payload);
       formRef.current = merged;
       setForm(merged);
@@ -2022,7 +2070,7 @@ export function QuoteBuilder({
     } catch {
       clearQuoteUnloadSaveMarker();
     }
-  }, [initial?.id, patchAutosave]);
+  }, [initial?.id, patchAutosave, company, commercial, sellerState, initial]);
 
   useEffect(() => {
     const livePayload = () => {
@@ -2045,7 +2093,7 @@ export function QuoteBuilder({
       return JSON.stringify(payload) !== lastSavedJsonRef.current;
     };
 
-    const sendUnloadPatches = (options?: { includeBeforeUnloadFetch?: boolean }) => {
+    const sendUnloadPatch = () => {
       const id = formRef.current.id;
       const ack = lastAcknowledgedPayloadRef.current;
       if (!id || !ack) return;
@@ -2065,6 +2113,8 @@ export function QuoteBuilder({
         clientSavedAt: Date.now(),
       };
       const bodyJson = JSON.stringify(body);
+      if (unloadPatchBodyRef.current === bodyJson) return;
+      unloadPatchBodyRef.current = bodyJson;
       writeQuoteUnloadSaveMarker({
         quoteId: id,
         payloadJson: JSON.stringify(payload),
@@ -2076,28 +2126,21 @@ export function QuoteBuilder({
         body: bodyJson,
         keepalive: true,
       });
-      if (options?.includeBeforeUnloadFetch) {
-        void fetch(`/api/quotes/${id}`, {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: bodyJson,
-        });
-      }
     };
 
     const onVisibility = () => {
       if (document.visibilityState !== "hidden") return;
-      if (isDirty()) sendUnloadPatches();
+      if (isDirty()) sendUnloadPatch();
     };
     const onPageHide = () => {
-      if (isDirty()) sendUnloadPatches();
+      if (isDirty()) sendUnloadPatch();
     };
     const onBeforeUnload = (e: BeforeUnloadEvent) => {
       const dirty =
         isDirty() || savingRef.current || patchInFlightRef.current;
       if (!dirty) return;
       if (formRef.current.id) {
-        sendUnloadPatches({ includeBeforeUnloadFetch: true });
+        sendUnloadPatch();
       } else {
         void saveQuote();
       }
@@ -3011,11 +3054,11 @@ export function QuoteBuilder({
             <h2 className="text-sm font-medium text-mid-green">
               {heading ? heading.title : "Preview"}
             </h2>
-            <p className="mt-0.5 text-[11px] text-mid-green/80">
-              {heading
-                ? heading.hint
-                : "Click buyer, date, intro, or terms in the preview to edit."}
-            </p>
+            {previewSection != null || heading ? (
+              <p className="mt-0.5 text-[11px] text-mid-green/80">
+                {heading ? heading.hint : ""}
+              </p>
+            ) : null}
           </div>
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
@@ -3278,7 +3321,7 @@ export function QuoteBuilder({
     <form onSubmit={(e) => onSave(e)} className="min-w-0 flex-1 space-y-3 pb-8">
       <header
         className={`sticky top-14 flex flex-wrap items-center gap-2 rounded-xl border border-light-green/15 bg-white/95 px-3 py-2 shadow-[0_4px_16px_rgba(11,43,38,0.06)] backdrop-blur-md ${
-          previewOpen ? "z-[55]" : "z-20"
+          previewOpen ? "z-[80]" : "z-20"
         }`}
       >
         <h1 className="shrink-0 text-lg font-semibold tracking-tight text-dark-primary">
@@ -3359,6 +3402,7 @@ export function QuoteBuilder({
           </button>
           <QuoteCalculator compact className={iconBtn} />
           <button
+            ref={previewButtonRef}
             type="button"
             onClick={() => {
               void (async () => {
@@ -3367,12 +3411,17 @@ export function QuoteBuilder({
                 } else if (hasPendingSave || savingRef.current) {
                   await saveQuote();
                 }
+                previewButtonRef.current?.blur();
+                if (typeof document !== "undefined") {
+                  (document.activeElement as HTMLElement | null)?.blur();
+                }
                 setPreviewSection(null);
                 setPreviewOpen(true);
               })();
             }}
             className="inline-flex h-8 items-center gap-1.5 rounded-md bg-mid-green px-2.5 text-sm font-medium text-background hover:bg-dark-secondary"
             title={previewOpen ? undefined : "Preview quote"}
+            aria-expanded={previewOpen}
           >
             <Eye className="h-3.5 w-3.5" strokeWidth={1.5} />
             Preview
@@ -4001,7 +4050,7 @@ export function QuoteBuilder({
       <div className="space-y-3">
             <section
               id="quote-line-table"
-              className="min-w-0 rounded-xl bg-white/80 shadow-[0_4px_16px_rgba(11,43,38,0.06)]"
+              className="min-w-0 scroll-mt-32 rounded-xl bg-white/80 shadow-[0_4px_16px_rgba(11,43,38,0.06)]"
             >
               <div className="sticky top-28 z-30 flex flex-wrap items-center gap-2 border-b border-light-green/20 bg-white/95 px-3 py-1.5 backdrop-blur-sm">
                 <h2 className="text-sm font-semibold text-dark-primary">
@@ -4245,11 +4294,13 @@ export function QuoteBuilder({
                       </th>
                     </tr>
                   </thead>
-                  <tbody>
+                  <tbody className="pt-2">
                     {form.lineItems.map((line, idx) => (
                       <tr
                         key={line.key}
-                        className="border-t border-light-green/15 hover:bg-light-green/10"
+                        className={`border-t border-light-green/15 hover:bg-light-green/10${
+                          idx === 0 ? " scroll-mt-32" : ""
+                        }`}
                       >
                         <td className="px-2 py-1.5 align-top">
                           <div className="relative">

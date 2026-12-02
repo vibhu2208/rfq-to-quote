@@ -101,6 +101,15 @@ function lineDiscountInput(lineIdx = 0): HTMLInputElement {
   return input;
 }
 
+function quoteNameInput(): HTMLInputElement {
+  const inputs = screen.getAllByLabelText(/quote name/i);
+  const input = inputs[0];
+  if (!(input instanceof HTMLInputElement)) {
+    throw new Error("Missing quote name input");
+  }
+  return input;
+}
+
 function renderBuilder(initial = draftQuote()) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -219,10 +228,7 @@ describe("QuoteBuilder autosave", () => {
   it("writes a sessionStorage marker when unload keepalive fires", () => {
     sessionStorage.clear();
     renderBuilder();
-    const disc = lineDiscountInput(0);
-    fireEvent.focus(disc);
-    fireEvent.change(disc, { target: { value: "8" } });
-    fireEvent.blur(disc);
+    fireEvent.change(quoteNameInput(), { target: { value: "Unload marker name" } });
 
     fetchMock.mockClear();
     window.dispatchEvent(new Event("pagehide"));
@@ -231,8 +237,7 @@ describe("QuoteBuilder autosave", () => {
     expect(raw).toBeTruthy();
     const marker = JSON.parse(String(raw)) as { quoteId: string; payloadJson: string };
     expect(marker.quoteId).toBe("quote_integration");
-    expect(marker.payloadJson).toContain("discountPercent");
-    expect(JSON.parse(marker.payloadJson).lineItems[0].discountPercent).toBe(8);
+    expect(marker.payloadJson).toContain("Unload marker name");
   });
 
   it("applies unload marker on remount when server props lag keepalive save", async () => {
@@ -278,15 +283,32 @@ describe("QuoteBuilder autosave", () => {
     expect(body.lineItems?.[0]?.discountPercent).toBe(9);
   });
 
+  it("sends only one keepalive PATCH when pagehide and beforeunload both fire", () => {
+    sessionStorage.clear();
+    renderBuilder();
+    fireEvent.change(quoteNameInput(), { target: { value: "Unload dedupe name" } });
+
+    fetchMock.mockClear();
+    window.dispatchEvent(new Event("pagehide"));
+    const beforeUnload = new Event("beforeunload", { cancelable: true });
+    Object.defineProperty(beforeUnload, "returnValue", {
+      writable: true,
+      value: "",
+    });
+    window.dispatchEvent(beforeUnload);
+
+    const keepalivePatches = fetchMock.mock.calls.filter(([, init]) => {
+      const initObj = init as RequestInit | undefined;
+      return initObj?.method === "PATCH" && initObj.keepalive === true;
+    });
+    expect(keepalivePatches).toHaveLength(1);
+  });
+
   it("unload keepalive uses the latest payload after two quick edits", () => {
     renderBuilder();
-    const disc = lineDiscountInput(0);
-    fireEvent.focus(disc);
-    fireEvent.change(disc, { target: { value: "4" } });
-    fireEvent.blur(disc);
-    fireEvent.focus(disc);
-    fireEvent.change(disc, { target: { value: "6" } });
-    fireEvent.blur(disc);
+    const quoteName = quoteNameInput();
+    fireEvent.change(quoteName, { target: { value: "First" } });
+    fireEvent.change(quoteName, { target: { value: "Second name" } });
 
     fetchMock.mockClear();
     window.dispatchEvent(new Event("pagehide"));
@@ -297,7 +319,7 @@ describe("QuoteBuilder autosave", () => {
     });
     expect(patchCall).toBeTruthy();
     const body = JSON.parse(String(patchCall?.[1]?.body));
-    expect(body.lineItems?.[0]?.discountPercent).toBe(6);
+    expect(body.quoteName).toBe("Second name");
   });
 
 });

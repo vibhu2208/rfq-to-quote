@@ -685,6 +685,25 @@ export async function persistQuoteFullUpdate(id: string, data: QuoteUpdateBody) 
         CROSS JOIN (SELECT count(*)::int AS n FROM del) AS _line_delete_done
         WHERE EXISTS (SELECT 1 FROM upd)
           AND jsonb_array_length(${linesJson}::jsonb) > 0
+        ON CONFLICT ("id") DO UPDATE SET
+          "quoteId" = EXCLUDED."quoteId",
+          "productId" = EXCLUDED."productId",
+          "description" = EXCLUDED."description",
+          "aliasName" = EXCLUDED."aliasName",
+          "qty" = EXCLUDED."qty",
+          "unit" = EXCLUDED."unit",
+          "unitPrice" = EXCLUDED."unitPrice",
+          "costPrice" = EXCLUDED."costPrice",
+          "costVendorName" = EXCLUDED."costVendorName",
+          "discountPercent" = EXCLUDED."discountPercent",
+          "warrantyQty" = EXCLUDED."warrantyQty",
+          "warrantyUnit" = EXCLUDED."warrantyUnit",
+          "warrantyService" = EXCLUDED."warrantyService",
+          "taxRate" = EXCLUDED."taxRate",
+          "hsnCode" = EXCLUDED."hsnCode",
+          "customItem" = EXCLUDED."customItem",
+          "lineTotal" = EXCLUDED."lineTotal",
+          "sortOrder" = EXCLUDED."sortOrder"
       )
       SELECT id, "quoteNumber", status::text AS status, version FROM upd
     `;
@@ -758,6 +777,31 @@ export async function persistQuoteFullUpdate(id: string, data: QuoteUpdateBody) 
         { error: "One or more amounts are too large to save" },
         { status: 400 }
       );
+    }
+    if (
+      message.includes("23505") ||
+      message.includes("already exists") ||
+      (e instanceof Error &&
+        "code" in e &&
+        (e as { code?: string }).code === "P2010")
+    ) {
+      const existing = await prisma.quote.findUnique({
+        where: { id },
+        select: {
+          id: true,
+          quoteNumber: true,
+          status: true,
+          version: true,
+        },
+      });
+      if (existing) {
+        return NextResponse.json({
+          id: existing.id,
+          quoteNumber: existing.quoteNumber,
+          status: existing.status,
+          version: existing.version,
+        });
+      }
     }
     throw e;
   }

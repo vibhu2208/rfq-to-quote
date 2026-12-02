@@ -305,6 +305,36 @@ describe.runIf(hasDatabase)("PATCH /api/quotes/[id] with line items", () => {
     expect(JSON.stringify(badPrice.json)).toMatch(/cannot be negative/i);
   });
 
+  it("two concurrent PATCHes with identical line payloads never return 500", async () => {
+    const row = await prisma.quoteLineItem.findFirstOrThrow({ where: { quoteId } });
+    const body = {
+      lineItems: [
+        {
+          id: lineId,
+          productId: row.productId,
+          description: row.description,
+          aliasName: row.aliasName,
+          qty: Number(row.qty),
+          unit: row.unit,
+          unitPrice: Number(row.unitPrice),
+          taxRate: Number(row.taxRate),
+          sortOrder: row.sortOrder,
+        },
+      ],
+    };
+    const [a, b] = await Promise.all([
+      patchQuote(body),
+      patchQuote(body),
+    ]);
+    expect(a.status).not.toBe(500);
+    expect(b.status).not.toBe(500);
+    expect([200, 409]).toContain(a.status);
+    expect([200, 409]).toContain(b.status);
+    const rows = await prisma.quoteLineItem.findMany({ where: { quoteId } });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.id).toBe(lineId);
+  });
+
   it("PATCHes another scalar after a line update", async () => {
     const third = await patchQuote({
       introText: "Updated intro",

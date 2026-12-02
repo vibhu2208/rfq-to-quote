@@ -562,7 +562,20 @@ export function quoteContactFooterLines(company: {
     phoneEntries.push({ label: "Mobile", raw: mobile });
   }
   appendContactPhoneEntries(phoneEntries, "PH", company.phone);
-  appendContactPhoneEntries(phoneEntries, "Mobile", company.mobile);
+  const mobileRaw = company.mobile?.trim() || "";
+  const phoneRaw = company.phone?.trim() || "";
+  if (mobileRaw && mobileRaw !== phoneRaw) {
+  const mobileDigits = contactPhoneDigits(stripContactPhoneLabel(mobileRaw));
+  const alreadyInList = phoneEntries.some((entry) => {
+    const digits = contactPhoneDigits(
+      stripContactPhoneLabel(entry.raw?.trim() || "")
+    );
+    return digits.length >= 6 && digits === mobileDigits;
+  });
+  if (!alreadyInList) {
+    appendContactPhoneEntries(phoneEntries, "Mobile", company.mobile);
+  }
+  }
   const phoneParts = dedupeContactPhones(phoneEntries).map(
     ({ label, value }) => `${label}: ${value}`
   );
@@ -581,6 +594,22 @@ export function quoteContactFooterLines(company: {
     ),
     line2: digital.length > 0 ? digital.join(" | ") : null,
   };
+}
+
+/**
+ * Single canonical contact footer line for preview, PDF, and print paths.
+ * Always applies pipe-segment deduplication.
+ */
+export function formatQuoteContactFooterLine1(company: {
+  address?: string;
+  phone?: string;
+  mobile?: string;
+  email?: string;
+  website?: string;
+}): string | null {
+  const { line1 } = quoteContactFooterLines(company);
+  if (!line1?.trim()) return null;
+  return dedupePipeSeparatedContactLine(line1) ?? line1;
 }
 
 /** @deprecated Prefer quoteContactFooterLines for two-line footer layout. */
