@@ -2,7 +2,6 @@ export const QUOTE_UNLOAD_SAVE_MARKER_KEY = "quoteflow:quote-unload-save";
 
 export type QuoteUnloadSaveMarker = {
   quoteId: string;
-  payloadJson: string;
   ts: number;
 };
 
@@ -28,7 +27,7 @@ export function readQuoteUnloadSaveMarker(
     const parsed = JSON.parse(raw) as QuoteUnloadSaveMarker;
     if (parsed.quoteId !== quoteId) return null;
     if (Date.now() - parsed.ts > maxAgeMs) return null;
-    if (!parsed.payloadJson?.trim()) return null;
+    if (typeof parsed.ts !== "number") return null;
     return parsed;
   } catch {
     return null;
@@ -41,22 +40,6 @@ export function clearQuoteUnloadSaveMarker(): void {
     window.sessionStorage.removeItem(QUOTE_UNLOAD_SAVE_MARKER_KEY);
   } catch {
     // ignore
-  }
-}
-
-/** Parse unload payload after keepalive save; rejects malformed or partial JSON. */
-export function parseValidatedUnloadSavePayload(
-  payloadJson: string
-): Record<string, unknown> | null {
-  if (!payloadJson?.trim()) return null;
-  try {
-    const parsed: unknown = JSON.parse(payloadJson);
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
-    const record = parsed as Record<string, unknown>;
-    if (!Array.isArray(record.lineItems)) return null;
-    return record;
-  } catch {
-    return null;
   }
 }
 

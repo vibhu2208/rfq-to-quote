@@ -238,50 +238,60 @@ describe("QuoteBuilder autosave", () => {
 
     const raw = sessionStorage.getItem(QUOTE_UNLOAD_SAVE_MARKER_KEY);
     expect(raw).toBeTruthy();
-    const marker = JSON.parse(String(raw)) as { quoteId: string; payloadJson: string };
+    const marker = JSON.parse(String(raw)) as { quoteId: string; ts: number };
     expect(marker.quoteId).toBe("quote_integration");
-    expect(marker.payloadJson).toContain("Unload marker name");
+    expect(typeof marker.ts).toBe("number");
+    expect(marker).not.toHaveProperty("payloadJson");
   });
 
-  it("applies unload marker on remount when server props lag keepalive save", async () => {
-    const { unmount: unmountBuilder } = renderBuilder();
-    const disc = lineDiscountInput(0);
-    fireEvent.focus(disc);
-    fireEvent.change(disc, { target: { value: "5" } });
-    fireEvent.blur(disc);
-    fireEvent.focus(disc);
-    fireEvent.change(disc, { target: { value: "9" } });
-    fireEvent.blur(disc);
-
-    window.dispatchEvent(new Event("pagehide"));
-    const raw = sessionStorage.getItem(QUOTE_UNLOAD_SAVE_MARKER_KEY);
-    expect(raw).toBeTruthy();
-
-    unmountBuilder();
-    const patchCountBeforeRemount = fetchMock.mock.calls.filter(
-      ([, init]) => init?.method === "PATCH"
-    ).length;
-
+  it("refreshes from GET after a fresh unload marker when server props lag", async () => {
+    sessionStorage.setItem(
+      QUOTE_UNLOAD_SAVE_MARKER_KEY,
+      JSON.stringify({ quoteId: "quote_integration", ts: Date.now() })
+    );
     const stale = draftQuote();
     stale.lineItems[0]!.discountPercent = 0;
+
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (String(url).includes("/api/quotes/") && init?.method !== "PATCH") {
+        return new Response(
+          JSON.stringify({
+            ...stale,
+            lineItems: stale.lineItems.map((li) => ({
+              ...li,
+              id: li.key,
+              discountPercent: li.key === "line-a" ? 9 : li.discountPercent,
+            })),
+            version: 4,
+            updatedAt: "2026-02-01T10:02:00.000Z",
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      return new Response(
+        JSON.stringify({
+          id: "quote_integration",
+          version: 4,
+          updatedAt: new Date().toISOString(),
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    });
+
     renderBuilder(stale);
+    expect(lineDiscountInput(0).value).toBe("");
+
+    await vi.advanceTimersByTimeAsync(1600);
 
     await waitFor(() => {
       expect(lineDiscountInput(0).value).toBe("9");
     });
+  });
 
-    await vi.advanceTimersByTimeAsync(50);
-    await waitFor(() => {
-      const patchCalls = fetchMock.mock.calls.filter(
-        ([, init]) => init?.method === "PATCH"
-      );
-      expect(patchCalls.length).toBeGreaterThan(patchCountBeforeRemount);
-    });
-    const postRemountPatch = [...fetchMock.mock.calls]
-      .reverse()
-      .find(([, init]) => init?.method === "PATCH");
-    const body = JSON.parse(String(postRemountPatch?.[1]?.body));
-    expect(body.lineItems?.[0]?.discountPercent).toBe(9);
+  it("keeps the quote editor header in normal document flow (not sticky)", () => {
+    renderBuilder();
+    const header = screen.getByTestId("quote-editor-header");
+    expect(header.className).not.toMatch(/sticky/);
   });
 
   it("sends only one keepalive PATCH when pagehide and beforeunload both fire", () => {
@@ -305,12 +315,11 @@ describe("QuoteBuilder autosave", () => {
     expect(keepalivePatches).toHaveLength(1);
   });
 
-  it("does not throw with a malformed unload marker and keeps server props", async () => {
+  it("does not throw with a fresh unload marker", async () => {
     sessionStorage.setItem(
       QUOTE_UNLOAD_SAVE_MARKER_KEY,
       JSON.stringify({
         quoteId: "quote_integration",
-        payloadJson: "{not-json",
         ts: Date.now(),
       })
     );
@@ -318,23 +327,6 @@ describe("QuoteBuilder autosave", () => {
     await waitFor(() => {
       expect(lineDiscountInput(0).value).toBe("");
     });
-    expect(sessionStorage.getItem(QUOTE_UNLOAD_SAVE_MARKER_KEY)).toBeNull();
-  });
-
-  it("clears marker missing lineItems without throwing", async () => {
-    sessionStorage.setItem(
-      QUOTE_UNLOAD_SAVE_MARKER_KEY,
-      JSON.stringify({
-        quoteId: "quote_integration",
-        payloadJson: JSON.stringify({ quoteName: "Only scalar" }),
-        ts: Date.now(),
-      })
-    );
-    expect(() => renderBuilder()).not.toThrow();
-    await waitFor(() => {
-      expect(lineDiscountInput(0).value).toBe("");
-    });
-    expect(sessionStorage.getItem(QUOTE_UNLOAD_SAVE_MARKER_KEY)).toBeNull();
   });
 
   it("ignores unload marker for a different quote id", async () => {
@@ -342,9 +334,6 @@ describe("QuoteBuilder autosave", () => {
       QUOTE_UNLOAD_SAVE_MARKER_KEY,
       JSON.stringify({
         quoteId: "other_quote",
-        payloadJson: JSON.stringify({
-          lineItems: [{ discountPercent: 99 }],
-        }),
         ts: Date.now(),
       })
     );

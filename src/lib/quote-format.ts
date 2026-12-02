@@ -355,30 +355,79 @@ function contactPhoneDigits(value: string): string {
   return value.replace(/\D/g, "");
 }
 
+/** Last 10 digits when long enough — matches duplicate landlines embedded in address text. */
+function contactPhoneDedupeKey(numberPart: string): string | null {
+  const digits = contactPhoneDigits(numberPart);
+  if (digits.length >= 10) return digits.slice(-10);
+  if (digits.length >= 6) return digits;
+  return null;
+}
+
+const CONTACT_PHONE_TOKEN_RE =
+  /(PH|Phone|Tel|Mobile|Mob)\s*:?\s*([+\d][\d\s\-()]{6,})/gi;
+
+function contactPhoneTokenLabel(raw: string): "PH" | "Mobile" {
+  return /^mob/i.test(raw) ? "Mobile" : "PH";
+}
+
 function contactSegmentDedupeKey(segment: string): string {
   const stripped = stripContactPhoneLabel(segment);
+  const key = contactPhoneDedupeKey(stripped);
+  if (key) return `tel:${key}`;
   const digits = contactPhoneDigits(stripped);
   if (digits.length >= 6) return `tel:${digits}`;
   return stripped.toLowerCase();
 }
 
 /**
- * Collapse consecutive duplicate `|`-joined contact segments (digits-only key).
- * Used as the last line of defense at render time.
+ * Collapse duplicate phone tokens across `|`-joined footer segments.
+ * Extracts phones from inside address text (e.g. pincode + PH on the same segment).
  */
 export function collapseDuplicateContactPipeSegments(line: string): string {
   if (!line.trim()) return line;
   const segments = line.split(/\s*\|\s*/).map((part) => part.trim()).filter(Boolean);
-  const seen = new Set<string>();
-  const unique: string[] = [];
+  const seenPhones = new Set<string>();
+  const textSegments: string[] = [];
+  const phoneSegments: string[] = [];
+
   for (const segment of segments) {
-    const digits = contactPhoneDigits(stripContactPhoneLabel(segment));
-    const key = digits.length >= 6 ? digits : segment.toLowerCase();
-    if (seen.has(key)) continue;
-    seen.add(key);
-    unique.push(segment);
+    const re = new RegExp(CONTACT_PHONE_TOKEN_RE.source, "gi");
+    const tokens: Array<{ label: "PH" | "Mobile"; value: string; span: string }> = [];
+    for (const match of segment.matchAll(re)) {
+      const label = contactPhoneTokenLabel(match[1] ?? "");
+      const value = (match[2] ?? "").trim();
+      if (!value) continue;
+      tokens.push({ label, value, span: match[0] });
+    }
+
+    let remainder = segment;
+    if (tokens.length > 0) {
+      remainder = segment.replace(re, " ").replace(/\s{2,}/g, " ").trim();
+    }
+
+    for (const token of tokens) {
+      const key = contactPhoneDedupeKey(token.value);
+      if (!key || seenPhones.has(key)) continue;
+      seenPhones.add(key);
+      phoneSegments.push(`${token.label}: ${token.value}`);
+    }
+
+    if (remainder) {
+      const compact = remainder.replace(/\s/g, "");
+      const bareKey = contactPhoneDedupeKey(remainder);
+      const barePhoneOnly =
+        tokens.length === 0 && bareKey != null && /^[\d\-+()]+$/.test(compact);
+      if (barePhoneOnly) {
+        if (seenPhones.has(bareKey)) continue;
+        seenPhones.add(bareKey);
+        phoneSegments.push(`PH: ${remainder.trim()}`);
+        continue;
+      }
+      textSegments.push(remainder);
+    }
   }
-  return unique.join(" | ");
+
+  return [...textSegments, ...phoneSegments].join(" | ");
 }
 
 /** Dedupe `|`-joined footer contact segments (normalize digits; keep first occurrence). */
@@ -437,7 +486,7 @@ function dedupeContactPhones(
   for (const { label, raw } of entries) {
     const value = stripContactPhoneLabel(raw?.trim() || "");
     if (!value) continue;
-    const key = contactPhoneDigits(value) || value.toLowerCase();
+    const key = contactPhoneDedupeKey(value) || value.toLowerCase();
     if (seen.has(key)) continue;
     seen.add(key);
     out.push({ label, value });
@@ -449,21 +498,32 @@ function peelAllPhFromAddress(raw: string): {
   remainder: string;
   phones: string[];
 } {
-  let remainder = raw.trim();
+  const peeled = peelEmbeddedContactPhones(raw);
+  return { remainder: peeled.remainder, phones: peeled.phones };
+}
+
+function peelEmbeddedContactPhones(raw: string): {
+  remainder: string;
+  phones: string[];
+  mobiles: string[];
+} {
   const phones: string[] = [];
-  for (;;) {
-    const match = remainder.match(/(?:^|\|\s*)PH:\s*([^|]+)/i);
-    if (!match?.[1]) break;
-    const value = match[1].trim();
-    if (value) phones.push(value);
-    remainder = remainder
-      .replace(match[0], " ")
-      .replace(/\s*\|\s*\|\s*/g, " | ")
-      .replace(/^\s*\|\s*|\s*\|\s*$/g, "")
-      .replace(/\s{2,}/g, " ")
-      .trim();
+  const mobiles: string[] = [];
+  const re = new RegExp(CONTACT_PHONE_TOKEN_RE.source, "gi");
+  for (const match of raw.matchAll(re)) {
+    const label = contactPhoneTokenLabel(match[1] ?? "");
+    const value = (match[2] ?? "").trim();
+    if (!value) continue;
+    if (label === "Mobile") mobiles.push(value);
+    else phones.push(value);
   }
-  return { remainder, phones };
+  const remainder = raw
+    .replace(re, " ")
+    .replace(/\s*\|\s*\|\s*/g, " | ")
+    .replace(/^\s*\|\s*|\s*\|\s*$/g, "")
+    .replace(/\s{2,}/g, " ")
+    .trim();
+  return { remainder, phones, mobiles };
 }
 
 export const DEFAULT_QUOTE_TAGLINE = "ENABLING IT   |   ISO 9001:2015";
@@ -555,10 +615,10 @@ export function quoteContactFooterLines(company: {
   address = fromWeb.remainder;
   if (!website && fromWeb.value) website = fromWeb.value;
 
-  const peeledPh = peelAllPhFromAddress(address);
-  address = peeledPh.remainder;
+  const peeledContact = peelEmbeddedContactPhones(address);
+  address = peeledContact.remainder;
 
-  const mobilesFromAddress: string[] = [];
+  const mobilesFromAddress: string[] = [...peeledContact.mobiles];
   for (;;) {
     const peeledMobile = peelContactField(
       address,
@@ -575,7 +635,7 @@ export function quoteContactFooterLines(company: {
 
   const phoneEntries: Array<{ label: "PH" | "Mobile"; raw?: string | null }> =
     [];
-  for (const peeled of peeledPh.phones) {
+  for (const peeled of peeledContact.phones) {
     phoneEntries.push({ label: "PH", raw: peeled });
   }
   for (const mobile of mobilesFromAddress) {

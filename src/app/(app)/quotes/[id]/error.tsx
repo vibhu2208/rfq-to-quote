@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect } from "react";
-import { useRouter } from "next/navigation";
 import { clearQuoteUnloadSaveMarker } from "@/lib/quote-unload-save-marker";
 
 type Props = {
@@ -9,16 +8,28 @@ type Props = {
   reset: () => void;
 };
 
-export default function QuoteEditorError({ error, reset }: Props) {
-  const router = useRouter();
-
+export default function QuoteEditorError({ error, reset: _reset }: Props) {
   useEffect(() => {
     try {
       clearQuoteUnloadSaveMarker();
     } catch {
       // ignore sessionStorage failures
     }
-  }, []);
+    const report = {
+      message: error.message,
+      digest: error.digest,
+      stack: error.stack,
+      url: typeof window !== "undefined" ? window.location.href : undefined,
+    };
+    console.error("[client-error]", report);
+    void fetch("/api/client-error", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(report),
+    }).catch(() => {
+      // ignore network failures
+    });
+  }, [error]);
 
   function handleReload() {
     try {
@@ -26,8 +37,9 @@ export default function QuoteEditorError({ error, reset }: Props) {
     } catch {
       // ignore
     }
-    reset();
-    router.refresh();
+    if (typeof window !== "undefined") {
+      window.location.reload();
+    }
   }
 
   return (
@@ -36,7 +48,7 @@ export default function QuoteEditorError({ error, reset }: Props) {
         This quote editor could not load
       </h1>
       <p className="text-sm text-mid-green">
-        Unsaved recovery data may have been cleared. Try reloading the page.
+        Try reloading the page to fetch the latest saved quote from the server.
       </p>
       {process.env.NODE_ENV === "development" ? (
         <p className="max-w-full truncate text-xs text-red-700" title={error.message}>
