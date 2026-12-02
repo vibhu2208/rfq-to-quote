@@ -1323,17 +1323,21 @@ export function QuoteBuilder({
     patchQueueRef.current = new QuotePatchSaveQueue({
       quoteId: () => formRef.current.id || undefined,
       buildPayload: () =>
-        quoteSavePayload(
-          quoteFormStateForSave(formRef.current, commercialRef.current),
-          calcRef.current
-        ) as Record<string, unknown>,
+        buildQuoteHydrationBaseline(
+          quoteSavePayload(
+            quoteFormStateForSave(formRef.current, commercialRef.current),
+            calcRef.current
+          ) as Record<string, unknown>
+        ),
       getAcknowledgedBaseline: () => lastAcknowledgedPayloadRef.current,
       setAcknowledgedBaseline: (value) => {
         lastAcknowledgedPayloadRef.current = value;
         const json = JSON.stringify(
-          quoteSavePayload(
-            quoteFormStateForSave(formRef.current, commercialRef.current),
-            calcRef.current
+          buildQuoteHydrationBaseline(
+            quoteSavePayload(
+              quoteFormStateForSave(formRef.current, commercialRef.current),
+              calcRef.current
+            ) as Record<string, unknown>
           )
         );
         if (
