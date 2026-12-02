@@ -1,9 +1,8 @@
-import { NextRequest, NextResponse } from "next/server";
+import { after, NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import type { LeadStage } from "@prisma/client";
 import { requireSession } from "@/lib/api";
 import { prisma } from "@/lib/prisma";
-import { applyAssignmentRules } from "@/lib/leads/assignment";
 import { LEAD_STAGES } from "@/lib/leads/constants";
 import { findDuplicateLeads } from "@/lib/leads/duplicates";
 import {
@@ -11,7 +10,8 @@ import {
   parseLeadFiltersFromSearchParams,
 } from "@/lib/leads/filters";
 import { leadPhoneZodOptional } from "@/lib/lead-phone";
-import { createRfqWithMessage } from "@/lib/rfq";
+import { createRfqWithMessage, parseAndUpdateRfq } from "@/lib/rfq";
+import { withServerTiming } from "@/lib/server-timing";
 import {
   leadListOrderBy,
   parseLeadListSort,
@@ -245,11 +245,25 @@ const createSchema = z.object({
 });
 
 export async function POST(req: NextRequest) {
+  const t0 = performance.now();
+  const timings = {
+    authMs: 0,
+    parseBodyMs: 0,
+    duplicateMs: 0,
+    createMs: 0,
+    patchMs: 0,
+    totalMs: 0,
+  };
+
+  const authT0 = performance.now();
   const { session, error } = await requireSession();
+  timings.authMs = performance.now() - authT0;
   if (error) return error;
 
+  const bodyT0 = performance.now();
   const body = await req.json();
   const parsed = createSchema.safeParse(body);
+  timings.parseBodyMs = performance.now() - bodyT0;
   if (!parsed.success) {
     const flat = parsed.error.flatten();
     const phoneMsg = flat.fieldErrors.customerPhone?.[0];
@@ -262,11 +276,13 @@ export async function POST(req: NextRequest) {
   const d = parsed.data;
 
   if (!d.skipDuplicateCheck) {
+    const dupeT0 = performance.now();
     const dupes = await findDuplicateLeads({
       email: d.customerEmail,
       phone: d.customerPhone,
       company: d.customerCompany,
     });
+    timings.duplicateMs = performance.now() - dupeT0;
     if (dupes.length) {
       return NextResponse.json(
         { error: "Possible duplicates found", duplicates: dupes },
@@ -275,6 +291,11 @@ export async function POST(req: NextRequest) {
     }
   }
 
+  const shouldAutoParse = Boolean(
+    process.env.OPENROUTER_API_KEY && d.requirement.trim()
+  );
+
+  const createT0 = performance.now();
   const rfq = await createRfqWithMessage({
     channel: d.channel,
     sourceRef: `${d.channel.toLowerCase()}-${Date.now()}`,
@@ -284,8 +305,22 @@ export async function POST(req: NextRequest) {
     customerCompany: d.customerCompany,
     customerEmail: d.customerEmail,
     customerPhone: d.customerPhone,
+    autoParse: false,
   });
+  timings.createMs = performance.now() - createT0;
 
+  if (shouldAutoParse) {
+    after(() =>
+      void parseAndUpdateRfq(rfq.id).catch((err) => {
+        console.warn(
+          "[leads:create] background parse failed",
+          err instanceof Error ? err.message : err
+        );
+      })
+    );
+  }
+
+  const patchT0 = performance.now();
   const updated = await prisma.rfq.update({
     where: { id: rfq.id },
     data: {
@@ -300,14 +335,16 @@ export async function POST(req: NextRequest) {
     },
     select: leadListSelect,
   });
+  timings.patchMs = performance.now() - patchT0;
+  timings.totalMs = performance.now() - t0;
 
-  if (!d.assignedToUserId) {
-    try {
-      await applyAssignmentRules({ rfqId: rfq.id });
-    } catch {
-      // best-effort
-    }
-  }
-
-  return NextResponse.json(slimListItem(updated), { status: 201 });
+  return withServerTiming(slimListItem(updated), {
+    auth: timings.authMs,
+    body: timings.parseBodyMs,
+    duplicate: timings.duplicateMs,
+    create: timings.createMs,
+    patch: timings.patchMs,
+    parse: 0,
+    total: timings.totalMs,
+  }, { status: 201 });
 }

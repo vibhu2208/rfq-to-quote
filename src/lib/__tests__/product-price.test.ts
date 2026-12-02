@@ -1,5 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { catalogSellPrice, resolveQuoteUnitPrice } from "@/lib/product-price";
+import {
+  catalogBaseCost,
+  catalogSellPrice,
+  resolveQuoteUnitPrice,
+} from "@/lib/product-price";
+
+describe("catalogBaseCost", () => {
+  it("uses base price only when positive", () => {
+    expect(catalogBaseCost({ basePrice: 3200 })).toBe(3200);
+    expect(catalogBaseCost({ basePrice: 0 })).toBe(0);
+    expect(catalogBaseCost({ basePrice: null })).toBe(0);
+  });
+});
 
 describe("catalogSellPrice", () => {
   it("prefers last price, then offer, MRP, then cost", () => {

@@ -115,6 +115,12 @@ export async function getProductPriceHistory(
   };
 }
 
+/** Catalog purchase / base cost only — not used as a sell fallback. */
+export function catalogBaseCost(product: { basePrice?: unknown }): number {
+  const base = decimalToNumber(product.basePrice);
+  return base > 0 ? base : 0;
+}
+
 export function catalogSellPrice(product: {
   lastPrice?: unknown;
   offerPrice?: unknown;
