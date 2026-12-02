@@ -1,15 +1,21 @@
 /**
  * @vitest-environment happy-dom
  */
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { useEffect, useState } from "react";
-import { render, screen, within, waitFor } from "@testing-library/react";
+import { cleanup, render, screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {
   MASTER_DETAIL_PANEL_MAX_REM,
   MasterDetailDialog,
+  masterDetailEscapeShouldClose,
   masterDetailPanelHorizontalBounds,
 } from "@/components/master-detail-dialog";
+import { MASTER_DETAIL_DIALOG_Z } from "@/components/ui/dialog";
+
+afterEach(() => {
+  cleanup();
+});
 
 function Harness({
   withContactInput = false,
@@ -111,9 +117,8 @@ describe("MasterDetailDialog dismiss", () => {
         expect(screen.getByRole("dialog")).toBeTruthy();
       });
 
-      const overlay = document.querySelector("[data-radix-dialog-overlay]");
-      expect(overlay).toBeTruthy();
-      await user.pointer({ target: overlay!, keys: "[MouseLeft]" });
+      const overlay = screen.getByTestId("master-detail-overlay");
+      await user.pointer({ target: overlay, keys: "[MouseLeft]" });
       expect(screen.queryByRole("dialog")).toBeNull();
 
       await user.click(screen.getByRole("button", { name: "Open detail" }));
@@ -125,6 +130,17 @@ describe("MasterDetailDialog dismiss", () => {
     }
   });
 
+  it("renders a full-viewport overlay above the app header z-index stack", async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+    await user.click(screen.getByRole("button", { name: "Open detail" }));
+
+    const overlay = screen.getByTestId("master-detail-overlay");
+    expect(overlay.className).toContain("fixed");
+    expect(overlay.className).toContain("inset-0");
+    expect(overlay.className).toContain(MASTER_DETAIL_DIALOG_Z);
+  });
+
   it("does not close when clicking inside the panel", async () => {
     const user = userEvent.setup();
     render(<Harness />);
@@ -132,5 +148,13 @@ describe("MasterDetailDialog dismiss", () => {
     const dialog = screen.getByRole("dialog");
     await user.click(within(dialog).getByText("Show empty fields"));
     expect(screen.getByRole("dialog")).toBeTruthy();
+  });
+});
+
+describe("MasterDetailDialog Escape helper", () => {
+  it("always closes on Escape unless defaultPrevented", () => {
+    expect(masterDetailEscapeShouldClose("Escape")).toBe(true);
+    expect(masterDetailEscapeShouldClose("Enter")).toBe(false);
+    expect(masterDetailEscapeShouldClose("Escape", { defaultPrevented: true })).toBe(false);
   });
 });

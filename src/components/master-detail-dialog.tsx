@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { X } from "lucide-react";
 import { groupMasterData } from "@/lib/master-data";
 import {
@@ -25,6 +25,22 @@ export function masterDetailPanelHorizontalBounds(
   const width = Math.min(innerWidth, maxPanelPx);
   const left = (viewportWidthPx - width) / 2;
   return { left, right: left + width, width };
+}
+
+export function masterDetailEscapeShouldClose(
+  key: string,
+  options?: { defaultPrevented?: boolean }
+) {
+  if (options?.defaultPrevented) return false;
+  return key === "Escape";
+}
+
+/** Let Esc close nested Radix selects/popovers before dismissing the panel. */
+export function masterDetailEscapeBlockedByNestedLayer(root: ParentNode | null): boolean {
+  if (!root) return false;
+  return !!root.querySelector(
+    '[data-radix-select-content][data-state="open"], [data-radix-popover-content][data-state="open"]'
+  );
 }
 
 export function MasterDetailDialog({
@@ -52,6 +68,24 @@ export function MasterDetailDialog({
 }) {
   const [showEmpty, setShowEmpty] = useState(false);
   const visible = groupMasterData(data, kind, showEmpty);
+  const contentRef = useRef<HTMLDivElement>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (!masterDetailEscapeShouldClose(event.key, { defaultPrevented: event.defaultPrevented })) {
+        return;
+      }
+      if (masterDetailEscapeBlockedByNestedLayer(contentRef.current)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      onCloseRef.current();
+    };
+    document.addEventListener("keydown", onKey, true);
+    return () => document.removeEventListener("keydown", onKey, true);
+  }, [open]);
 
   return (
     <Dialog
@@ -61,8 +95,15 @@ export function MasterDetailDialog({
       }}
     >
       <DialogPortal>
-        <DialogOverlay />
-        <DialogContent aria-describedby={undefined}>
+        <DialogOverlay
+          data-testid="master-detail-overlay"
+          onPointerDown={(event) => {
+            if (event.target === event.currentTarget) {
+              onCloseRef.current();
+            }
+          }}
+        />
+        <DialogContent ref={contentRef} aria-describedby={undefined}>
           <div className="flex items-start justify-between gap-3 border-b border-light-green/20 px-6 py-4">
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
