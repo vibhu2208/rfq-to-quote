@@ -44,6 +44,25 @@ async function findActiveProformaForQuote(quoteId: string) {
   });
 }
 
+const CONVERTED_INVOICE_INCLUDE = {
+  lines: true,
+  party: true,
+} as const;
+
+async function findActiveTaxInvoiceForProforma(
+  client: Prisma.TransactionClient | typeof prisma,
+  proformaId: string
+) {
+  return client.invoice.findFirst({
+    where: {
+      proformaInvoiceId: proformaId,
+      status: { notIn: [...TERMINAL_DOC_STATUSES] },
+    },
+    orderBy: { createdAt: "asc" },
+    include: CONVERTED_INVOICE_INCLUDE,
+  });
+}
+
 async function findActiveTaxInvoiceForQuote(quoteId: string, exceptProformaId?: string) {
   return prisma.invoice.findFirst({
     where: {
@@ -529,28 +548,26 @@ export async function convertProformaToTaxInvoice(
   proformaId: string,
   userId?: string,
   opts?: { warehouseId?: string; issue?: boolean }
-) {
+): Promise<{
+  invoice: Awaited<ReturnType<typeof issueTaxInvoice>>;
+  created: boolean;
+}> {
   const ctx = await getDefaultOrgContext();
   const proforma = await prisma.proformaInvoice.findUniqueOrThrow({
     where: { id: proformaId },
     include: {
       lines: true,
       party: true,
-      invoices: {
-        where: { status: { notIn: ["VOID", "CANCELLED"] } },
-        orderBy: { createdAt: "asc" },
-        select: { id: true, number: true, status: true },
-      },
     },
   });
 
-  const priorInvoice = proforma.invoices[0];
+  const priorInvoice = await findActiveTaxInvoiceForProforma(prisma, proformaId);
   if (priorInvoice) {
-    throw new AccountingError(
-      `This proforma already has tax invoice ${priorInvoice.number}. A proforma can convert to only one GST invoice.`,
-      "PROFORMA_ALREADY_CONVERTED",
-      409
-    );
+    const invoice =
+      opts?.issue !== false && priorInvoice.status === "DRAFT"
+        ? await issueTaxInvoice(priorInvoice.id, userId, { warehouseId: opts?.warehouseId })
+        : priorInvoice;
+    return { invoice, created: false };
   }
 
   if (proforma.quoteId) {
@@ -593,21 +610,13 @@ export async function convertProformaToTaxInvoice(
     date: new Date(),
   });
 
-  const invoice = await prisma.$transaction(
+  const { invoice: draftOrExisting, created } = await prisma.$transaction(
     async (tx) => {
-    const convertedAlready = await tx.invoice.findFirst({
-      where: {
-        proformaInvoiceId: proforma.id,
-        status: { notIn: [...TERMINAL_DOC_STATUSES] },
-      },
-      select: { id: true, number: true },
-    });
+    await tx.$queryRaw`SELECT id FROM "ProformaInvoice" WHERE id = ${proforma.id} FOR UPDATE`;
+
+    const convertedAlready = await findActiveTaxInvoiceForProforma(tx, proforma.id);
     if (convertedAlready) {
-      throw new AccountingError(
-        `This proforma already has tax invoice ${convertedAlready.number}. A proforma can convert to only one GST invoice.`,
-        "PROFORMA_ALREADY_CONVERTED",
-        409
-      );
+      return { invoice: convertedAlready, created: false };
     }
 
     if (proforma.quoteId) {
@@ -631,7 +640,7 @@ export async function convertProformaToTaxInvoice(
       }
     }
 
-    const created = await buildInvoiceFromLines(tx, {
+    const newInvoice = await buildInvoiceFromLines(tx, {
       ctx,
       partyId: proforma.partyId,
       placeOfSupplyCode: proforma.placeOfSupplyCode,
@@ -660,15 +669,18 @@ export async function convertProformaToTaxInvoice(
       });
     }
 
-    return created;
+    return { invoice: newInvoice, created: true };
     },
     { maxWait: 10_000, timeout: 20_000 }
   );
 
-  if (opts?.issue !== false) {
-    return issueTaxInvoice(invoice.id, userId, { warehouseId: opts?.warehouseId });
+  if (opts?.issue !== false && draftOrExisting.status === "DRAFT") {
+    const invoice = await issueTaxInvoice(draftOrExisting.id, userId, {
+      warehouseId: opts?.warehouseId,
+    });
+    return { invoice, created };
   }
-  return invoice;
+  return { invoice: draftOrExisting, created };
 }
 
 export async function issueTaxInvoice(

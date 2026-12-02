@@ -40,11 +40,9 @@ export function ProformaActions({
 
   async function run(action: "issue" | "convert" | "record_payment") {
     if (action === "convert" && alreadyConverted) {
-      setError(
-        existingTaxInvoice
-          ? `Tax invoice ${existingTaxInvoice.number} already exists for this proforma.`
-          : "This proforma was already converted."
-      );
+      if (existingTaxInvoice?.id) {
+        router.push(`/invoices/${existingTaxInvoice.id}`);
+      }
       return;
     }
     if (action === "convert" && !hasGstin) {
@@ -77,6 +75,10 @@ export function ProformaActions({
             ? String((data as { code?: string }).code || "")
             : "";
         if (code === "CLIENT_GSTIN_REQUIRED") setGstinCode(code);
+        if (code === "PROFORMA_ALREADY_CONVERTED" && existingTaxInvoice?.id) {
+          router.push(`/invoices/${existingTaxInvoice.id}`);
+          return;
+        }
         throw new Error(errorMessageFromJson(data, parseError || `Request failed (${res.status})`));
       }
       if (action === "convert" && data?.id) {
