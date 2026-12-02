@@ -844,6 +844,12 @@ export function QuoteBuilder({
   const [gstinMsg, setGstinMsg] = useState("");
   const [previewOpen, setPreviewOpen] = useState(false);
   const [previewSection, setPreviewSection] = useState<PreviewSection | null>(null);
+  const [unloadSyncing, setUnloadSyncing] = useState(false);
+  const [headerSaveStatusVisible, setHeaderSaveStatusVisible] = useState(true);
+  const bootServerUpdatedAtRef = useRef(
+    typeof initial?.serverUpdatedAt === "string" ? initial.serverUpdatedAt : ""
+  );
+  const headerSaveStatusRef = useRef<HTMLSpanElement | null>(null);
   const [catalogMenuRect, setCatalogMenuRect] = useState<{
     top: number;
     left: number;
@@ -2042,6 +2048,8 @@ export function QuoteBuilder({
     };
   }, [currentPayloadJson, lastSavedJson, form.lineItems, form.showHsn, patchAutosave, saveQuote, commercial, form, sellerState]);
 
+  const UNLOAD_SYNC_POLL_MS = [500, 1200, 2500] as const;
+
   useEffect(() => {
     const quoteId = initial?.id;
     if (!quoteId || unloadMarkerBootRef.current) return;
@@ -2055,49 +2063,116 @@ export function QuoteBuilder({
     }
     if (!marker) return;
 
+    setUnloadSyncing(true);
     const baselineJsonAtMount = lastSavedJsonRef.current;
-    const refreshTimer = window.setTimeout(() => {
-      void (async () => {
-        try {
-          if (baselineJsonAtMount == null) return;
-          const commercialForPayload =
-            reconciledCommercialRef.current ?? commercialRef.current;
-          const currentPayload = savePayloadFromState(
-            formRef.current,
-            commercialForPayload,
-            sellerStateRef.current,
-            lastAcknowledgedPayloadRef.current
-          );
-          const currentJson = JSON.stringify(currentPayload);
-          if (currentJson !== baselineJsonAtMount) return;
+    const serverRenderedUpdatedAt = bootServerUpdatedAtRef.current;
 
-          const res = await fetch(`/api/quotes/${quoteId}`);
-          if (!res.ok) return;
-          const saved = (await res.json()) as Record<string, unknown>;
-          const nextForm = quoteFormStateFromApiQuote(saved, formRef.current, company);
-          formRef.current = nextForm;
-          setForm(nextForm);
-          const baseline = savePayloadFromState(
-            nextForm,
-            commercialForPayload,
-            sellerStateRef.current,
-            null
-          );
-          const json = JSON.stringify(baseline);
-          lastSavedJsonRef.current = json;
-          setLastSavedJson(json);
-          lastAcknowledgedPayloadRef.current = baseline;
-          clearQuoteUnloadSaveMarker();
-        } catch {
-          // ignore refresh failures
-        }
-      })();
-    }, 1500);
+    const applyFreshQuote = (saved: Record<string, unknown>) => {
+      const commercialForPayload =
+        reconciledCommercialRef.current ?? commercialRef.current;
+      const nextForm = quoteFormStateFromApiQuote(saved, formRef.current, company);
+      formRef.current = nextForm;
+      setForm(nextForm);
+      const baseline = savePayloadFromState(
+        nextForm,
+        commercialForPayload,
+        sellerStateRef.current,
+        null
+      );
+      const json = JSON.stringify(baseline);
+      lastSavedJsonRef.current = json;
+      setLastSavedJson(json);
+      lastAcknowledgedPayloadRef.current = baseline;
+      clearQuoteUnloadSaveMarker();
+      setUnloadSyncing(false);
+    };
+
+    const pollTimers = UNLOAD_SYNC_POLL_MS.map((delay, index) =>
+      window.setTimeout(() => {
+        void (async () => {
+          try {
+            if (baselineJsonAtMount == null) {
+              if (index === UNLOAD_SYNC_POLL_MS.length - 1) setUnloadSyncing(false);
+              return;
+            }
+            const commercialForPayload =
+              reconciledCommercialRef.current ?? commercialRef.current;
+            const currentPayload = savePayloadFromState(
+              formRef.current,
+              commercialForPayload,
+              sellerStateRef.current,
+              lastAcknowledgedPayloadRef.current
+            );
+            const currentJson = JSON.stringify(currentPayload);
+            if (currentJson !== baselineJsonAtMount) {
+              if (index === UNLOAD_SYNC_POLL_MS.length - 1) setUnloadSyncing(false);
+              return;
+            }
+
+            const res = await fetch(`/api/quotes/${quoteId}?slim=1`);
+            if (!res.ok) {
+              if (index === UNLOAD_SYNC_POLL_MS.length - 1) setUnloadSyncing(false);
+              return;
+            }
+            const saved = (await res.json()) as Record<string, unknown>;
+            const apiUpdatedAt =
+              typeof saved.updatedAt === "string" ? saved.updatedAt : "";
+            const isNewer =
+              apiUpdatedAt &&
+              (!serverRenderedUpdatedAt ||
+                new Date(apiUpdatedAt).getTime() >
+                  new Date(serverRenderedUpdatedAt).getTime());
+            if (isNewer) {
+              applyFreshQuote(saved);
+              return;
+            }
+            if (index === UNLOAD_SYNC_POLL_MS.length - 1) {
+              setUnloadSyncing(false);
+            }
+          } catch {
+            if (index === UNLOAD_SYNC_POLL_MS.length - 1) setUnloadSyncing(false);
+          }
+        })();
+      }, delay)
+    );
 
     return () => {
-      window.clearTimeout(refreshTimer);
+      for (const id of pollTimers) window.clearTimeout(id);
     };
   }, [initial?.id, company]);
+
+  useEffect(() => {
+    const el = headerSaveStatusRef.current;
+    if (!el) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[0];
+        if (entry) setHeaderSaveStatusVisible(entry.isIntersecting);
+      },
+      { threshold: 0, rootMargin: "-40px 0px 0px 0px" }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    if (!previewOpen) return;
+    previewButtonRef.current?.blur();
+    previewButtonRef.current?.removeAttribute("title");
+  }, [previewOpen]);
+
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    const root = document.getElementById("quote-editor-main");
+    if (!root) return;
+    if (unloadSyncing) {
+      root.setAttribute("inert", "");
+      root.setAttribute("aria-disabled", "true");
+    } else {
+      root.removeAttribute("inert");
+      root.removeAttribute("aria-disabled");
+    }
+  }, [unloadSyncing]);
 
   useEffect(() => {
     const livePayload = () => {
@@ -3075,7 +3150,11 @@ export function QuoteBuilder({
           }
         }}
       >
-        <div className="flex items-start justify-between gap-2 border-b border-light-green/30 px-4 py-3">
+        <div
+          className={`flex items-start justify-between gap-2 border-b border-light-green/30 px-4 py-3 ${
+            previewOpen && previewSection === null ? "hidden" : ""
+          }`}
+        >
           <div>
             <h2 className="text-sm font-medium text-mid-green">
               {heading ? heading.title : "Preview"}
@@ -3088,10 +3167,8 @@ export function QuoteBuilder({
           </div>
         </div>
         <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
-          {previewSection === null ? (
-            <p
-              className={`text-sm text-mid-green ${previewOpen ? "sr-only" : ""}`}
-            >
+          {previewSection === null && !previewOpen ? (
+            <p className="text-sm text-mid-green">
               No panel selected — use the preview on the right.
             </p>
           ) : null}
@@ -3370,10 +3447,11 @@ export function QuoteBuilder({
           {(quoteStatus || form.status).replaceAll("_", " ").toLowerCase()}
         </span>
         <span
+          ref={headerSaveStatusRef}
           className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${saveTone}`}
           aria-live="polite"
         >
-          {saveLabel}
+          {unloadSyncing ? "Syncing latest…" : saveLabel}
         </span>
         {hasPendingSave && !saveInFlight && form.id ? (
           <button
@@ -3427,6 +3505,7 @@ export function QuoteBuilder({
           </button>
           <QuoteCalculator compact className={iconBtn} />
           <button
+            key={previewOpen ? "preview-open" : "preview-closed"}
             ref={previewButtonRef}
             type="button"
             onClick={() => {
@@ -3525,6 +3604,15 @@ export function QuoteBuilder({
         </p>
       ) : null}
       {msg ? <p className="text-sm text-mid-green">{msg}</p> : null}
+      {unloadSyncing ? (
+        <p
+          className="text-xs font-medium text-mid-green"
+          role="status"
+          data-testid="quote-unload-syncing"
+        >
+          Syncing latest…
+        </p>
+      ) : null}
 
       <section id="quote-readiness" className="sr-only" aria-hidden>
         Ready to send checklist anchor
@@ -4072,7 +4160,7 @@ export function QuoteBuilder({
         </div>
       ) : null}
 
-      <div className="space-y-3">
+      <div id="quote-editor-main" className="space-y-3">
             <section
               id="quote-line-table"
               className="min-w-0 scroll-mt-4 rounded-xl bg-white/80 shadow-[0_4px_16px_rgba(11,43,38,0.06)]"
@@ -5120,6 +5208,29 @@ export function QuoteBuilder({
               </div>
             </section>
       </div>
+
+      {!headerSaveStatusVisible || unloadSyncing ? (
+        <div
+          className="pointer-events-none fixed bottom-20 right-4 z-[55] flex max-w-[14rem] justify-end sm:bottom-6"
+          aria-live="polite"
+          data-testid="quote-save-status-chip"
+        >
+          <div
+            className={`rounded-full border border-light-green/25 bg-white/95 px-3 py-1.5 text-[11px] font-medium shadow-[0_4px_16px_rgba(11,43,38,0.12)] backdrop-blur ${saveTone}`}
+          >
+            <span>{unloadSyncing ? "Syncing latest…" : saveLabel}</span>
+            {hasPendingSave && !saveInFlight && !unloadSyncing && form.id ? (
+              <button
+                type="button"
+                className="pointer-events-auto ml-2 rounded-full border border-red-200 bg-white px-2 py-0.5 text-[11px] font-medium text-red-800 hover:bg-red-50"
+                onClick={() => void patchAutosave()}
+              >
+                Retry save
+              </button>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
     </form>
   );
 

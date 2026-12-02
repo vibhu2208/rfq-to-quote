@@ -281,7 +281,7 @@ describe("QuoteBuilder autosave", () => {
     renderBuilder(stale);
     expect(lineDiscountInput(0).value).toBe("");
 
-    await vi.advanceTimersByTimeAsync(1600);
+    await vi.advanceTimersByTimeAsync(2600);
 
     await waitFor(() => {
       expect(lineDiscountInput(0).value).toBe("9");

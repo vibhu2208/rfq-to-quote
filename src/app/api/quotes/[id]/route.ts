@@ -11,6 +11,11 @@ import {
   quoteUpdateSchema,
 } from "@/lib/quote-persist";
 import { invalidateQuoteListCaches } from "@/lib/quotes-list-stats-cache";
+import {
+  attachQuotePatchTiming,
+  createQuotePatchTimer,
+  logQuotePatch,
+} from "@/lib/quote-patch-instrumentation";
 
 const quoteSchema = quoteUpdateSchema;
 
@@ -96,18 +101,23 @@ function serializeQuote(quote: {
 
 type Params = { params: Promise<{ id: string }> };
 
-export async function GET(_req: NextRequest, { params }: Params) {
+export async function GET(req: NextRequest, { params }: Params) {
   const { error } = await requireSession();
   if (error) return error;
 
   const { id } = await params;
+  const slim =
+    req.nextUrl.searchParams.get("slim") === "1" ||
+    req.nextUrl.searchParams.get("slim") === "true";
   const quote = await prisma.quote.findUnique({
     where: { id },
     include: {
-      lineItems: {
-        include: { product: { select: { id: true, code: true, name: true } } },
-        orderBy: { sortOrder: "asc" },
-      },
+      lineItems: slim
+        ? { orderBy: { sortOrder: "asc" } }
+        : {
+            include: { product: { select: { id: true, code: true, name: true } } },
+            orderBy: { sortOrder: "asc" },
+          },
     },
   });
   if (!quote) return NextResponse.json({ error: "Not found" }, { status: 404 });
@@ -131,28 +141,47 @@ export async function PUT(req: NextRequest, { params }: Params) {
 }
 
 export async function PATCH(req: NextRequest, { params }: Params) {
+  const timer = createQuotePatchTimer();
   const [{ error }, { id }, body] = await Promise.all([
     requireSession(),
     params,
     req.json(),
   ]);
+  timer.mark("auth");
   if (error) return error;
 
   const parsed = quoteUpdateSchema.safeParse(body);
   if (!parsed.success) {
     return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
   }
+  timer.mark("parse");
 
   const patch = parsed.data;
+  let response: Response;
   if (!quotePatchTouchesLinesOrMoney(patch)) {
-    return patchQuoteScalarsOnly(id, patch);
+    timer.startDb();
+    response = await patchQuoteScalarsOnly(id, patch);
+    timer.endDb();
+    timer.mark("scalar");
+  } else {
+    timer.startDb();
+    const merged = await mergeQuotePatchWithExisting(id, patch);
+    timer.endDb();
+    timer.mark("merge");
+    if (!merged) {
+      return NextResponse.json({ error: "Not found" }, { status: 404 });
+    }
+    timer.startDb();
+    response = await persistQuoteFullUpdate(id, merged, {
+      touchLineItems: patch.lineItems !== undefined,
+      responsePatch: patch,
+    });
+    timer.endDb();
+    timer.mark("persist");
   }
-
-  const merged = await mergeQuotePatchWithExisting(id, patch);
-  if (!merged) {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
-  }
-  return persistQuoteFullUpdate(id, merged);
+  const timing = timer.finish();
+  logQuotePatch(id, timing);
+  return attachQuotePatchTiming(response, timing);
 }
 
 export async function DELETE(_req: NextRequest, { params }: Params) {
