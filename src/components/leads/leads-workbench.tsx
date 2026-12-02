@@ -99,6 +99,7 @@ import {
   decideLeadsUrlSync,
   kickLeadsWorkbenchListFetches,
   leadsAddressBarSearch,
+  leadsWorkbenchCurrentSearch,
   listFiltersFromWorkbenchState,
   pushLeadsWorkbenchHistory,
   fetchLeadListCounts,
@@ -219,7 +220,8 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
   const initialUrl = initialUrlRef.current;
   const urlSyncRef = useRef(searchParams.toString());
   const urlPendingRef = useRef<string | null>(null);
-  const externalNavRef = useRef(false);
+  const popstateHandledRef = useRef(false);
+  const userFilterTouchedRef = useRef(false);
   const prevDrawerLeadIdRef = useRef(initialUrl.leadId);
   const [page, setPage] = useState(initialUrl.page);
   const tableViewActive = !pathname.startsWith("/leads/pipeline");
@@ -437,7 +439,6 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
   // dropped when an older router.replace lands late.
   useEffect(() => {
     function onPop() {
-      externalNavRef.current = true;
       const search = leadsAddressBarSearch();
       const parsed = parseLeadsWorkbenchSearchParams(
         new URLSearchParams(search),
@@ -446,6 +447,8 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
       applyUrlState(parsed);
       urlSyncRef.current = search;
       urlPendingRef.current = null;
+      popstateHandledRef.current = true;
+      userFilterTouchedRef.current = false;
       const filters = listFiltersFromWorkbenchState(
         { ...parsed, debouncedQ: parsed.q, openRfq: parsed.openRfq },
         presetQuery
@@ -457,17 +460,9 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
   }, [presetQuery, queryClient]);
 
   useEffect(() => {
-    const current = leadsAddressBarSearch() || searchParams.toString();
-    if (externalNavRef.current) {
-      externalNavRef.current = false;
-      urlPendingRef.current = null;
-      applyUrlState(
-        parseLeadsWorkbenchSearchParams(
-          new URLSearchParams(leadsAddressBarSearch() || searchParams.toString()),
-          presetQuery
-        )
-      );
-      urlSyncRef.current = leadsAddressBarSearch() || searchParams.toString();
+    const current = leadsWorkbenchCurrentSearch(searchParams.toString());
+    if (popstateHandledRef.current) {
+      popstateHandledRef.current = false;
       return;
     }
 
@@ -498,24 +493,25 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
       desiredSearch: desired,
       lastWrittenSearch: urlSyncRef.current,
       pendingSearch: urlPendingRef.current,
-      externalNavigation: externalNavRef.current,
     });
 
     if (decision.type === "idle") {
       urlPendingRef.current = null;
       urlSyncRef.current = desired;
+      userFilterTouchedRef.current = false;
       prevDrawerLeadIdRef.current = drawerLeadId;
       return;
     }
     if (decision.type === "apply-external") {
+      if (userFilterTouchedRef.current) return;
       urlPendingRef.current = null;
       applyUrlState(
         parseLeadsWorkbenchSearchParams(
-          new URLSearchParams(leadsAddressBarSearch() || searchParams.toString()),
+          new URLSearchParams(leadsWorkbenchCurrentSearch(searchParams.toString())),
           presetQuery
         )
       );
-      urlSyncRef.current = leadsAddressBarSearch() || searchParams.toString();
+      urlSyncRef.current = leadsWorkbenchCurrentSearch(searchParams.toString());
       return;
     }
 
@@ -1862,6 +1858,7 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
       return;
     }
     const nextScope = leadsDateScopeKey(preset, "", "");
+    userFilterTouchedRef.current = true;
     setPendingDateScope(nextScope);
     kickLeadsWorkbenchListFetches(
       queryClient,

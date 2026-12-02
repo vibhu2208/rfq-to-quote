@@ -1,10 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   buildLeadsWorkbenchSearchParams,
   canonicalSearch,
   decideLeadsUrlSync,
   defaultWorkbenchIntakeKind,
   parseLeadsWorkbenchSearchParams,
+  pushLeadsWorkbenchHistory,
 } from "@/lib/leads/query";
 
 describe("leads workbench URL state", () => {
@@ -142,5 +143,77 @@ describe("decideLeadsUrlSync", () => {
       pendingSearch: "q=L-2026-00018",
     });
     expect(decision.type).toBe("idle");
+  });
+
+  it("idles while a push is catching up instead of stacking duplicate writes", () => {
+    const decision = decideLeadsUrlSync({
+      currentSearch: "",
+      desiredSearch: "",
+      lastWrittenSearch: "datePreset=last7",
+      pendingSearch: "",
+    });
+    expect(decision.type).toBe("idle");
+  });
+
+  it("writes the next preset when the bar caught up but state moved ahead", () => {
+    const decision = decideLeadsUrlSync({
+      currentSearch: "datePreset=last7",
+      desiredSearch: "datePreset=today",
+      lastWrittenSearch: "datePreset=last7",
+      pendingSearch: "datePreset=last7",
+    });
+    expect(decision.type).toBe("write");
+  });
+});
+
+describe("Today → 7 days → All time history sync", () => {
+  function syncBarAndState(
+    bar: string,
+    state: string,
+    lastWritten: string,
+    pending: string | null
+  ) {
+    return decideLeadsUrlSync({
+      currentSearch: bar,
+      desiredSearch: state,
+      lastWrittenSearch: lastWritten,
+      pendingSearch: pending,
+    });
+  }
+
+  it("does not stack duplicate All-time entries when the bar is already empty", () => {
+    const afterAll = syncBarAndState("", "", "", "");
+    expect(afterAll.type).toBe("idle");
+
+    const wouldDuplicate = decideLeadsUrlSync({
+      currentSearch: "",
+      desiredSearch: "",
+      lastWrittenSearch: "",
+      pendingSearch: "",
+    });
+    expect(wouldDuplicate.type).toBe("idle");
+  });
+
+  it("Back to 7 days idles once popstate, state, and bar agree", () => {
+    const backTo7 = decideLeadsUrlSync({
+      currentSearch: "datePreset=last7",
+      desiredSearch: "datePreset=last7",
+      lastWrittenSearch: "",
+      pendingSearch: null,
+    });
+    expect(backTo7.type).toBe("idle");
+  });
+});
+
+describe("pushLeadsWorkbenchHistory", () => {
+  it("skips push when the address bar already matches", () => {
+    const pushState = vi.fn();
+    vi.stubGlobal("window", {
+      location: { search: "?datePreset=today" },
+      history: { pushState, replaceState: vi.fn(), state: null },
+    });
+    pushLeadsWorkbenchHistory("/leads", "datePreset=today");
+    expect(pushState).not.toHaveBeenCalled();
+    vi.unstubAllGlobals();
   });
 });

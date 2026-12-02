@@ -1159,10 +1159,13 @@ export function QuoteBuilder({
     [form.lineItems]
   );
 
+  const stockLookupEnabled =
+    Boolean(stockProductKey) && (showCatalog || showVendorCost);
+
   const { data: scopedStockMap } = useQuery({
     queryKey: rfqKeys.inventoryBalances(stockProductKey),
     queryFn: () => fetchInventoryBalancesMap(stockProductKey),
-    enabled: Boolean(stockProductKey),
+    enabled: stockLookupEnabled,
     staleTime: 120_000,
     placeholderData: (previous) => previous,
   });
