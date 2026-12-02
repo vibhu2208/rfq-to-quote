@@ -23,6 +23,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Pencil, Plus, RefreshCw, Search, Upload, X } from "lucide-react";
 import { PRODUCT_CATEGORIES } from "@/lib/categories";
 import {
+  applyVendorContactPrimaryChange,
   normalizeVendorContactPrimaries,
   vendorFormFieldErrors,
   vendorFormIsValid,
@@ -327,6 +328,7 @@ export default function VendorsPage() {
   const [, startTransition] = useTransition();
   const requestIdRef = useRef(0);
   const abortRef = useRef<AbortController | null>(null);
+  const vendorEditLoadRef = useRef(0);
 
   const fieldErrors = useMemo(() => vendorFormFieldErrors(form), [form]);
   const formValid = vendorFormIsValid(form);
@@ -466,6 +468,7 @@ export default function VendorsPage() {
   }
 
   function openCreate() {
+    vendorEditLoadRef.current += 1;
     setEditingId(null);
     setForm(emptyForm());
     setMessage("");
@@ -473,6 +476,7 @@ export default function VendorsPage() {
   }
 
   async function openEdit(vendor: Vendor) {
+    const loadId = ++vendorEditLoadRef.current;
     setEditingId(vendor.id);
     setMessage("");
     setModalOpen(true);
@@ -522,7 +526,7 @@ export default function VendorsPage() {
     try {
       const response = await fetch(`/api/vendors/${vendor.id}`);
       const full = (await response.json()) as Vendor;
-      if (!response.ok) return;
+      if (!response.ok || loadId !== vendorEditLoadRef.current) return;
       setForm({
         name: full.name,
         phone: full.phone,
@@ -1008,13 +1012,11 @@ export default function VendorsPage() {
                         onChange={(event) =>
                           setForm((current) => ({
                             ...current,
-                            contacts: current.contacts.map((row, rowIndex) => ({
-                              ...row,
-                              isPrimary:
-                                rowIndex === index
-                                  ? event.target.checked
-                                  : false,
-                            })),
+                            contacts: applyVendorContactPrimaryChange(
+                              current.contacts,
+                              index,
+                              event.target.checked
+                            ),
                           }))
                         }
                       />

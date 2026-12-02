@@ -403,6 +403,32 @@ export function LeadDetailDrawer({
       ? stageReason.trim() || window.prompt("Reason (required):") || ""
       : stageReason.trim();
     if (needsReason && !reason.trim()) return;
+
+    const fromStage = lead.leadStage;
+    const stageLabel =
+      LEAD_STAGE_LABELS[toStage as keyof typeof LEAD_STAGE_LABELS] || toStage;
+    const optimisticActivityId = `local-stage-${Date.now()}`;
+
+    setLead((prev) =>
+      prev
+        ? {
+            ...prev,
+            leadStage: toStage,
+            activities: [
+              {
+                id: optimisticActivityId,
+                type: "STAGE_CHANGED",
+                title: `Stage → ${stageLabel}`,
+                body: reason,
+                createdAt: new Date().toISOString(),
+              },
+              ...prev.activities,
+            ],
+          }
+        : prev
+    );
+    onChanged?.({ leadStage: toStage });
+
     setSaving(true);
     try {
       const res = await fetch(`/api/leads/${leadId}/stage`, {
@@ -412,17 +438,28 @@ export function LeadDetailDrawer({
       });
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
+        setLead((prev) =>
+          prev
+            ? {
+                ...prev,
+                leadStage: fromStage,
+                activities: prev.activities.filter(
+                  (a) => a.id !== optimisticActivityId
+                ),
+              }
+            : prev
+        );
+        onChanged?.({ leadStage: fromStage });
         window.alert(data.error || "Stage update failed");
         return;
       }
       const updated = (await res.json()) as { leadStage?: string };
       setStageReason("");
+      const resolvedStage = updated.leadStage || toStage;
       setLead((prev) =>
-        prev
-          ? { ...prev, leadStage: updated.leadStage || toStage }
-          : prev
+        prev ? { ...prev, leadStage: resolvedStage } : prev
       );
-      onChanged?.({ leadStage: updated.leadStage || toStage });
+      onChanged?.({ leadStage: resolvedStage });
     } finally {
       setSaving(false);
     }
