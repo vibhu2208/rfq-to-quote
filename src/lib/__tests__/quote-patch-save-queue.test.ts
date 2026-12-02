@@ -460,6 +460,67 @@ describe("QuotePatchSaveQueue", () => {
     expect(diffQuoteSavePayload(acknowledged, current)).toBeNull();
   });
 
+  it("sends the payload from buildPayload at fire time, not values from schedule time", async () => {
+    let acknowledged = { buyerName: "Buyer", notes: "start" };
+    let current = { ...acknowledged };
+    let scheduledNotes: string | undefined;
+    let sentNotes: string | undefined;
+    let patchCalls = 0;
+
+    const queue = new QuotePatchSaveQueue({
+      quoteId: () => "quote_1",
+      buildPayload: () => current,
+      getAcknowledgedBaseline: () => acknowledged,
+      setAcknowledgedBaseline: (value) => {
+        acknowledged = value;
+      },
+      patch: async (body) => {
+        patchCalls += 1;
+        sentNotes = body.notes as string | undefined;
+        acknowledged = { ...acknowledged, ...body };
+        return { ok: true, saved: {} };
+      },
+    });
+
+    current = { ...current, notes: "mid" };
+    scheduledNotes = current.notes;
+    queue.scheduleDebounced(25);
+    await new Promise((r) => setTimeout(r, 5));
+    current = { ...current, notes: "final" };
+
+    await new Promise((r) => setTimeout(r, 40));
+    expect(scheduledNotes).toBe("mid");
+    expect(patchCalls).toBe(1);
+    expect(sentNotes).toBe("final");
+    expect(sentNotes).not.toBe(scheduledNotes);
+  });
+
+  it("reports pending work while debouncing or in flight", async () => {
+    let acknowledged = { buyerName: "Buyer", notes: "a" };
+    let current = { ...acknowledged, notes: "b" };
+
+    const queue = new QuotePatchSaveQueue({
+      quoteId: () => "quote_1",
+      buildPayload: () => current,
+      getAcknowledgedBaseline: () => acknowledged,
+      setAcknowledgedBaseline: (value) => {
+        acknowledged = value;
+      },
+      patch: async (body) => {
+        await new Promise((r) => setTimeout(r, 30));
+        acknowledged = { ...acknowledged, ...body };
+        return { ok: true, saved: body };
+      },
+    });
+
+    queue.scheduleDebounced(50);
+    expect(queue.hasPendingWork()).toBe(true);
+    const done = queue.flushNow();
+    expect(queue.hasPendingWork()).toBe(true);
+    await done;
+    expect(queue.hasPendingWork()).toBe(false);
+  });
+
   it("coalesces five rapid field edits into at most two PATCHes while one is in flight", async () => {
     let acknowledged = buildQuoteHydrationBaseline({
       buyerName: "Buyer",
