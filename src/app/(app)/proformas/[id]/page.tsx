@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { Money, StatusBadge } from "@/components/ui";
 import { decimalToNumber } from "@/lib/quotes";
+import { partyDisplayName } from "@/lib/party-display-name";
 import { format } from "date-fns";
 import { ProformaActions } from "@/components/proforma-actions";
 
@@ -16,10 +17,16 @@ export default async function ProformaDetailPage({ params }: Props) {
       party: true,
       quote: true,
       lines: { orderBy: { lineNumber: "asc" } },
-      invoices: true,
+      invoices: {
+        where: { status: { notIn: ["VOID", "CANCELLED"] } },
+        orderBy: { createdAt: "asc" },
+      },
     },
   });
   if (!proforma) notFound();
+
+  const clientName = partyDisplayName(proforma.party);
+  const primaryTaxInvoice = proforma.invoices[0];
 
   return (
     <div className="space-y-6">
@@ -30,7 +37,7 @@ export default async function ProformaDetailPage({ params }: Props) {
           </Link>
           <h1 className="mt-2 text-2xl font-semibold">{proforma.number}</h1>
           <p className="mt-1 text-sm text-mid-green">
-            {proforma.party.legalName} · {format(proforma.issueDate, "dd MMM yyyy")}
+            {clientName} · {format(proforma.issueDate, "dd MMM yyyy")}
             {proforma.quote ? ` · Quote ${proforma.quote.quoteNumber}` : ""}
           </p>
         </div>
@@ -43,11 +50,11 @@ export default async function ProformaDetailPage({ params }: Props) {
         amountPaid={decimalToNumber(proforma.amountPaid)}
         total={decimalToNumber(proforma.total)}
         partyId={proforma.partyId}
-        partyName={proforma.party.legalName}
+        partyName={clientName}
         partyGstin={proforma.party.gstin}
         existingTaxInvoice={
-          proforma.invoices[0]
-            ? { id: proforma.invoices[0].id, number: proforma.invoices[0].number }
+          primaryTaxInvoice
+            ? { id: primaryTaxInvoice.id, number: primaryTaxInvoice.number }
             : null
         }
       />

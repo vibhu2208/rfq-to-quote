@@ -82,10 +82,10 @@ export async function POST(req: NextRequest, { params }: Params) {
       return NextResponse.json(serializeProforma(proforma));
     }
 
-    const invoice = await convertProformaToTaxInvoice(id, userId, {
+    const { invoice, created } = await convertProformaToTaxInvoice(id, userId, {
       warehouseId: parsed.data.warehouseId,
     });
-    return NextResponse.json(serializeInvoice(invoice), { status: 201 });
+    return NextResponse.json(serializeInvoice(invoice), { status: created ? 201 : 200 });
   } catch (err) {
     if (isAccountingError(err)) {
       return NextResponse.json({ error: err.message, code: err.code }, { status: err.status });
