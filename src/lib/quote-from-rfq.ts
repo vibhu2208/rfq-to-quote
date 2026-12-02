@@ -1,4 +1,8 @@
-import { resolveCatalogProductsForQuote } from "@/lib/active-catalog";
+import type { Rfq } from "@prisma/client";
+import {
+  consumeLastCatalogLoadMs,
+  resolveCatalogProductsForQuote,
+} from "@/lib/active-catalog";
 import { prisma } from "@/lib/prisma";
 import { nextQuoteNumber, decimalToNumber } from "@/lib/quotes";
 import {
@@ -164,7 +168,10 @@ export async function syncDraftQuoteFromRfq(input: CreateQuoteFromRfqInput) {
 export type CreateQuoteTimings = {
   rfqMs: number;
   matchMs: number;
+  catalogLoadMs: number;
+  stockMs: number;
   productsMs: number;
+  draftLinesMs: number;
   quoteNumberMs: number;
   totalsMs: number;
   txMs: number;
@@ -187,18 +194,8 @@ export async function createQuoteFromRfq(
     linesNeedingCatalogMatchEarly.every((line) => line.rfqLineId != null)
       ? linesNeedingCatalogMatchEarly.map((line) => line.rfqLineId as number)
       : undefined;
-  const matchT0 = performance.now();
-  const parallelMatchPromise =
-    explicitLines.length === 0 && productIds.length === 0
-      ? autoMatchQuoteLines(input.rfqId)
-      : linesNeedingCatalogMatchEarly.length > 0
-        ? autoMatchQuoteLines(input.rfqId, {
-            onlyLineIds: parallelOnlyLineIds,
-          })
-        : null;
-
   const rfqT0 = performance.now();
-  const [rfq, updating, parallelAutoMatch] = await Promise.all([
+  const [rfq, updating] = await Promise.all([
     prisma.rfq.findUnique({ where: { id: input.rfqId } }),
     input.updateQuoteId
       ? prisma.quote.findFirst({
@@ -209,15 +206,24 @@ export async function createQuoteFromRfq(
           },
         })
       : Promise.resolve(null),
-    parallelMatchPromise ?? Promise.resolve(null),
   ]);
+  if (!rfq) throw new Error("RFQ not found");
+
+  const matchT0 = performance.now();
+  const parallelAutoMatch =
+    explicitLines.length === 0 && productIds.length === 0
+      ? await autoMatchQuoteLines(input.rfqId, { rfq, timings: opts?.timings })
+      : linesNeedingCatalogMatchEarly.length > 0
+        ? await autoMatchQuoteLines(input.rfqId, {
+            onlyLineIds: parallelOnlyLineIds,
+            rfq,
+            timings: opts?.timings,
+          })
+        : null;
   if (opts?.timings) {
     opts.timings.rfqMs = performance.now() - rfqT0;
-    opts.timings.matchMs = parallelMatchPromise
-      ? performance.now() - matchT0
-      : 0;
+    opts.timings.matchMs = parallelAutoMatch ? performance.now() - matchT0 : 0;
   }
-  if (!rfq) throw new Error("RFQ not found");
 
   const specs = rfq.parsedSpecs as Record<string, unknown> | null;
   const meta = (specs?._meta as { summary?: string } | undefined) || {};
@@ -360,18 +366,23 @@ export async function createQuoteFromRfq(
 
   if (canMergeDraft) {
     mergedDraft = true;
-    const existingRows = await prisma.quoteLineItem.findMany({
-      where: { quoteId: updating!.id },
-      orderBy: { sortOrder: "asc" },
-    });
     const mergeProductIds = explicitLines
       .map((l) => l.productId)
       .filter((id): id is string => Boolean(id));
-    const mergeProductsT0 = performance.now();
-    const mergeProducts = mergeProductIds.length
-      ? await resolveCatalogProductsForQuote(mergeProductIds)
-      : [];
-    if (opts?.timings) opts.timings.productsMs = performance.now() - mergeProductsT0;
+    const draftLinesT0 = performance.now();
+    const [existingRows, mergeProducts] = await Promise.all([
+      prisma.quoteLineItem.findMany({
+        where: { quoteId: updating!.id },
+        orderBy: { sortOrder: "asc" },
+      }),
+      mergeProductIds.length
+        ? resolveCatalogProductsForQuote(mergeProductIds)
+        : Promise.resolve([]),
+    ]);
+    if (opts?.timings) {
+      opts.timings.draftLinesMs = performance.now() - draftLinesT0;
+      opts.timings.productsMs = opts.timings.draftLinesMs;
+    }
     const mergeById = new Map(mergeProducts.map((p) => [p.id, p]));
     const claimed = new Set<number>();
     const { lines: merged } = mergeDraftQuoteLines(
@@ -864,19 +875,44 @@ export async function logQuoteGeneratedActivity(input: {
 
 export async function autoMatchQuoteLines(
   rfqId: string,
-  opts?: { onlyLineIds?: number[] }
+  opts?: {
+    onlyLineIds?: number[];
+    rfq?: Pick<
+      Rfq,
+      "updatedAt" | "parsedCategory" | "parsedSpecs" | "subject" | "rawText"
+    > | null;
+    timings?: Pick<CreateQuoteTimings, "catalogLoadMs" | "stockMs">;
+  }
 ): Promise<QuoteFromRfqLine[]> {
-  const rfq = await prisma.rfq.findUnique({ where: { id: rfqId } });
+  const rfq =
+    opts?.rfq ??
+    (await prisma.rfq.findUnique({
+      where: { id: rfqId },
+      select: {
+        updatedAt: true,
+        parsedCategory: true,
+        parsedSpecs: true,
+        subject: true,
+        rawText: true,
+      },
+    }));
   if (!rfq) return [];
 
   const { itemMatches, matches: overall } = await getWorkspaceCatalogMatchSkipAi(
     rfqId,
     rfq
   );
+  if (opts?.timings) {
+    opts.timings.catalogLoadMs = consumeLastCatalogLoadMs();
+  }
   const stockIds = itemMatches.flatMap((item) =>
     item.matches.slice(0, 12).map((match) => match.product.id)
   );
+  const stockT0 = performance.now();
   const stockByProduct = await loadCatalogStockByProductIds(stockIds);
+  if (opts?.timings) {
+    opts.timings.stockMs = performance.now() - stockT0;
+  }
   const stockLookup = (productId: string) => stockByProduct.get(productId);
 
   const lines: QuoteFromRfqLine[] = [];

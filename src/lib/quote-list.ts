@@ -150,7 +150,8 @@ export function quoteListOrderBy(
   const dir = f.dir === "asc" ? "asc" : "desc";
   switch (f.sort) {
     case "number":
-      return withStableId([{ quoteNumber: dir }]);
+      // Legacy quoteNumber strings (e.g. Q/26-27/151) do not sort numerically — use createdAt.
+      return withStableId([{ createdAt: dir }]);
     case "buyer":
       return withStableId([{ buyerCompany: dir }, { buyerName: dir }]);
     case "status":
