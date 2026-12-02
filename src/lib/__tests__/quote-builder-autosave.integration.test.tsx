@@ -1,0 +1,240 @@
+/**
+ * @vitest-environment happy-dom
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QuoteBuilder, type QuoteFormState } from "@/components/quote-builder";
+import { ToastProvider } from "@/components/app-toast";
+import type { QuotePreviewCompany } from "@/components/quote-preview";
+import { composeCommercialTerms } from "@/lib/quote-commercial";
+import { defaultQuoteTerms, quoteIntro } from "@/lib/quote-format";
+import { QUOTE_AUTOSAVE_DEBOUNCE_MS } from "@/lib/quote-patch-save-queue";
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({
+    push: vi.fn(),
+    replace: vi.fn(),
+    refresh: vi.fn(),
+    back: vi.fn(),
+    prefetch: vi.fn(),
+  }),
+}));
+
+const company: QuotePreviewCompany = {
+  name: "Transoft Infotech",
+  address: "Agra",
+  gstin: "09TEST1234A1Z5",
+  email: "sales@test.example",
+  phone: "0562-4004458",
+  paymentTerms: "Against Delivery",
+  sellerState: "Uttar Pradesh",
+};
+
+function draftQuote(): QuoteFormState {
+  return {
+    id: "quote_integration",
+    quoteNumber: "Q-2026-0216",
+    quoteName: "",
+    buyerName: "Buyer",
+    buyerCompany: "Co",
+    buyerEmail: "",
+    buyerPhone: "",
+    buyerState: "Uttar Pradesh",
+    buyerAddress: "",
+    buyerGstin: "",
+    withGst: false,
+    showHsn: true,
+    showUnit: true,
+    gstMode: "AUTO",
+    deliveryCharge: 0,
+    discountPercent: 0,
+    discountAmount: 0,
+    otherTaxAmount: 0,
+    otherTaxLabel: "",
+    notes: "",
+    quoteDate: "2026-02-01",
+    introText: quoteIntro(company.name),
+    termsText: defaultQuoteTerms(company.paymentTerms),
+    closingText: "",
+    status: "DRAFT",
+    version: 1,
+    serverUpdatedAt: "2026-02-01T10:00:00.000Z",
+    manualOverrides: {},
+    lineItems: [
+      {
+        key: "line-a",
+        productId: null,
+        description: "Item A",
+        aliasName: "Item A",
+        qty: 2,
+        unit: "NOS",
+        unitPrice: 1200,
+        discountPercent: 0,
+        taxRate: 0,
+        hsnCode: "",
+      },
+      {
+        key: "line-b",
+        productId: null,
+        description: "Item B",
+        aliasName: "Item B",
+        qty: 1,
+        unitPrice: 800,
+        unit: "NOS",
+        discountPercent: 0,
+        taxRate: 0,
+        hsnCode: "",
+      },
+    ],
+  };
+}
+
+function lineDiscountInput(lineIdx = 0): HTMLInputElement {
+  const input = document.querySelector(
+    `#quote-line-table [data-line-field="disc-${lineIdx}"]`
+  );
+  if (!(input instanceof HTMLInputElement)) {
+    throw new Error(`Missing discount input disc-${lineIdx}`);
+  }
+  return input;
+}
+
+function renderBuilder(initial = draftQuote()) {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  return render(
+    <QueryClientProvider client={client}>
+      <ToastProvider>
+        <QuoteBuilder
+          initial={initial}
+          sellerState="Uttar Pradesh"
+          company={company}
+        />
+      </ToastProvider>
+    </QueryClientProvider>
+  );
+}
+
+describe("QuoteBuilder autosave", () => {
+  const fetchMock = vi.fn();
+
+  beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    fetchMock.mockReset();
+    vi.stubGlobal("fetch", fetchMock);
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (String(url).includes("/api/quotes/")) {
+        return new Response(
+          JSON.stringify({
+            id: "quote_integration",
+            version: 2,
+            updatedAt: "2026-02-01T10:01:00.000Z",
+            termsText: composeCommercialTerms({
+              paymentTerms: "Against Delivery",
+              validity: "",
+              delivery: "",
+              extra: [],
+            }),
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        );
+      }
+      return new Response(JSON.stringify({}), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it("PATCHes line discount after blur and debounce", async () => {
+    renderBuilder();
+    const disc = lineDiscountInput(0);
+    fireEvent.focus(disc);
+    fireEvent.change(disc, { target: { value: "5" } });
+    fireEvent.blur(disc);
+
+    await vi.advanceTimersByTimeAsync(QUOTE_AUTOSAVE_DEBOUNCE_MS + 50);
+
+    await waitFor(() => {
+      const patchCalls = fetchMock.mock.calls.filter(
+        ([, init]) => init?.method === "PATCH"
+      );
+      expect(patchCalls.length).toBeGreaterThanOrEqual(1);
+    });
+
+    const patchCall = fetchMock.mock.calls.find(
+      ([, init]) => init?.method === "PATCH"
+    );
+    expect(patchCall).toBeTruthy();
+    const body = JSON.parse(String(patchCall?.[1]?.body));
+    expect(body.lineItems?.[0]?.discountPercent).toBe(5);
+  });
+
+  it("Retry save sends PATCH when still dirty", async () => {
+    let patchAttempts = 0;
+    fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+      if (init?.method === "PATCH") {
+        patchAttempts += 1;
+        if (patchAttempts === 1) {
+          return new Response(JSON.stringify({ error: "temporary" }), {
+            status: 500,
+            headers: { "Content-Type": "application/json" },
+          });
+        }
+      }
+      return new Response(
+        JSON.stringify({
+          id: "quote_integration",
+          version: 3,
+          updatedAt: new Date().toISOString(),
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    });
+
+    renderBuilder();
+    const disc = lineDiscountInput(0);
+    fireEvent.focus(disc);
+    fireEvent.change(disc, { target: { value: "7" } });
+    fireEvent.blur(disc);
+    await vi.advanceTimersByTimeAsync(QUOTE_AUTOSAVE_DEBOUNCE_MS + 50);
+
+    const retry = await screen.findByRole("button", { name: /retry save/i });
+    const beforeRetry = patchAttempts;
+    fireEvent.click(retry);
+    await vi.advanceTimersByTimeAsync(50);
+
+    await waitFor(() => {
+      expect(patchAttempts).toBeGreaterThan(beforeRetry);
+    });
+  });
+
+  it("unload keepalive uses the latest payload after two quick edits", () => {
+    renderBuilder();
+    const disc = lineDiscountInput(0);
+    fireEvent.focus(disc);
+    fireEvent.change(disc, { target: { value: "4" } });
+    fireEvent.blur(disc);
+    fireEvent.focus(disc);
+    fireEvent.change(disc, { target: { value: "6" } });
+    fireEvent.blur(disc);
+
+    fetchMock.mockClear();
+    window.dispatchEvent(new Event("pagehide"));
+
+    const patchCall = fetchMock.mock.calls.find(([, init]) => {
+      const initObj = init as RequestInit | undefined;
+      return initObj?.method === "PATCH" && initObj.keepalive === true;
+    });
+    expect(patchCall).toBeTruthy();
+    const body = JSON.parse(String(patchCall?.[1]?.body));
+    expect(body.lineItems?.[0]?.discountPercent).toBe(6);
+  });
+});

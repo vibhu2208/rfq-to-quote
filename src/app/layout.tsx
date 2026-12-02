@@ -2,8 +2,14 @@ import type { Metadata } from "next";
 import { Manrope } from "next/font/google";
 import { getServerSession } from "next-auth";
 import { Providers } from "@/components/providers";
+import { BuildStampLog } from "@/components/build-stamp";
 import { authOptions } from "@/lib/auth";
 import "./globals.css";
+
+const buildSha =
+  process.env.NEXT_PUBLIC_BUILD_SHA?.trim() ||
+  process.env.RENDER_GIT_COMMIT?.trim() ||
+  "dev";
 
 const manrope = Manrope({
   variable: "--font-manrope",
@@ -24,7 +30,11 @@ export default async function RootLayout({
   const session = await getServerSession(authOptions);
   return (
     <html lang="en" className={`${manrope.variable} h-full overflow-hidden antialiased`}>
+      <head>
+        <meta name="build-sha" content={buildSha} />
+      </head>
       <body className={`${manrope.className} h-full overflow-hidden font-sans text-dark-primary`}>
+        <BuildStampLog />
         <Providers session={session}>{children}</Providers>
       </body>
     </html>

@@ -163,7 +163,7 @@ import {
   type CommercialTerms,
 } from "@/lib/quote-commercial";
 import {
-  QuotePatchSaveQueue,
+  executeQuotePatch,
   QUOTE_AUTOSAVE_DEBOUNCE_MS,
 } from "@/lib/quote-patch-save-queue";
 import {
@@ -513,6 +513,27 @@ function quoteLineTableHasInvalidInputs(
   return quoteLineTableBlocksAutosave(lineItems, { showHsn });
 }
 
+function savePayloadFromState(
+  form: QuoteFormState,
+  commercial: CommercialTerms,
+  sellerState: string,
+  acknowledged?: Record<string, unknown> | null
+): Record<string, unknown> {
+  const ackLines = Array.isArray(acknowledged?.lineItems)
+    ? (acknowledged.lineItems as Array<{ hsnCode?: string | null }>)
+    : undefined;
+  const linesLive = lineItemsHsnForAutosave(form.lineItems, ackLines);
+  const formLive = { ...form, lineItems: linesLive };
+  const calcLive = liveQuoteTotalsFromLines(formLive, sellerState);
+  return buildQuoteHydrationBaseline(
+    quoteSavePayload(
+      quoteFormStateForSave(formLive, commercial),
+      calcLive
+    ) as Record<string, unknown>
+  );
+}
+
+/** @deprecated Legacy unload path — prefer savePayloadFromState. */
 function dirtySavePayload(
   form: QuoteFormState,
   commercial: CommercialTerms,
@@ -520,16 +541,14 @@ function dirtySavePayload(
   acknowledged?: Record<string, unknown> | null,
   options?: { includeFocusedInputs?: boolean }
 ): Record<string, unknown> {
-  const includeFocusedInputs = options?.includeFocusedInputs !== false;
-  const commercialLive = includeFocusedInputs
-    ? commercialTermsWithFocusedInput(commercial, "quote-commercial")
-    : commercial;
+  if (options?.includeFocusedInputs === false) {
+    return savePayloadFromState(form, commercial, sellerState, acknowledged);
+  }
+  const commercialLive = commercialTermsWithFocusedInput(commercial, "quote-commercial");
   const ackLines = Array.isArray(acknowledged?.lineItems)
     ? (acknowledged.lineItems as Array<{ hsnCode?: string | null }>)
     : undefined;
-  const linesBase = includeFocusedInputs
-    ? lineItemsWithFocusedInput(form.lineItems)
-    : form.lineItems;
+  const linesBase = lineItemsWithFocusedInput(form.lineItems);
   const linesLive = lineItemsHsnForAutosave(linesBase, ackLines);
   const formLive = { ...form, lineItems: linesLive };
   const calcLive = liveQuoteTotalsFromLines(formLive, sellerState);
@@ -646,6 +665,7 @@ export function QuoteBuilder({
     )
   );
   const [saving, setSaving] = useState(false);
+  const [patchInFlight, setPatchInFlight] = useState(false);
   const [sending, setSending] = useState(false);
   const [searchIdx, setSearchIdx] = useState<number | null>(null);
   const [searchQ, setSearchQ] = useState("");
@@ -661,7 +681,6 @@ export function QuoteBuilder({
   const [notice, setNotice] = useState("");
   const [conflict, setConflict] = useState(false);
   const conflictHoldRef = useRef(false);
-  const postConflictPayloadRef = useRef<string | null>(null);
   const forceSaveRef = useRef(false);
   const [buyerFieldErrors, setBuyerFieldErrors] = useState<BuyerFieldErrors>({});
   const [waivedForKey, setWaivedForKey] = useState<string | null>(null);
@@ -1311,181 +1330,219 @@ export function QuoteBuilder({
 
   const calcRef = useRef(calc);
   const reconciledCommercialRef = useRef<CommercialTerms | null>(null);
-  /** Blocks debounced autosave while PATCH ack/reconcile updates editor state. */
-  const suppressAutosaveFromAckRef = useRef(false);
-  const lastSavedJsonRef = useRef<string | null>(null);
   const lastAcknowledgedPayloadRef = useRef<Record<string, unknown> | null>(null);
-  const [ackBaselineTick, setAckBaselineTick] = useState(0);
+  const [lastSavedJson, setLastSavedJson] = useState<string | null>(null);
+  const lastSavedJsonRef = useRef<string | null>(null);
+  const latestPayloadRef = useRef<Record<string, unknown>>({});
   const saveGenerationRef = useRef(0);
   const hydratedSaveRef = useRef(false);
   const saveChainRef = useRef(Promise.resolve(true));
   const savingRef = useRef(false);
   calcRef.current = calc;
 
-  const patchQueueRef = useRef<QuotePatchSaveQueue | null>(null);
-  if (!patchQueueRef.current) {
-    patchQueueRef.current = new QuotePatchSaveQueue({
-      quoteId: () => formRef.current.id || undefined,
-      buildPayload: () =>
-        dirtySavePayload(
-          formRef.current,
-          reconciledCommercialRef.current ?? commercialRef.current,
-          sellerStateRef.current,
-          lastAcknowledgedPayloadRef.current
-        ),
-      getAcknowledgedBaseline: () => lastAcknowledgedPayloadRef.current,
-      setAcknowledgedBaseline: (value) => {
-        lastAcknowledgedPayloadRef.current = value;
-        const commercial =
-          reconciledCommercialRef.current ?? commercialRef.current;
-        const json = JSON.stringify(
-          dirtySavePayload(
-            formRef.current,
-            reconciledCommercialRef.current ?? commercialRef.current,
-            sellerStateRef.current,
-            value
-          )
+  const applyPatchAcknowledgement = useCallback(
+    ({
+      sent,
+      serverSaved,
+      commercialFieldBases,
+    }: {
+      sent: Record<string, unknown>;
+      serverSaved?: Record<string, unknown>;
+      commercialFieldBases?: Record<string, string | undefined>;
+    }) => {
+      const localCommercial = commercialRef.current;
+      let nextTermsText: string | undefined;
+      if (
+        typeof sent.termsText === "string" &&
+        typeof serverSaved?.termsText === "string"
+      ) {
+        const reconciled = reconcileCommercialTermsFromPatchAck(
+          localCommercial,
+          sent.termsText,
+          serverSaved.termsText,
+          commercialFieldBases,
+          company.paymentTerms
         );
-        if (
-          diffQuoteSavePayload(value, JSON.parse(json) as Record<string, unknown>) ==
-          null
-        ) {
-          lastSavedJsonRef.current = json;
-        }
-        setAckBaselineTick((tick) => tick + 1);
-      },
-      onInFlightChange: (inFlight) => {
-        patchInFlightRef.current = inFlight;
-        setSaving(inFlight || savingRef.current);
-      },
-      onExternalConflict: (message) => {
-        conflictHoldRef.current = true;
-        postConflictPayloadRef.current = JSON.stringify(
-          dirtySavePayload(
-            formRef.current,
-            reconciledCommercialRef.current ?? commercialRef.current,
-            sellerStateRef.current,
-            lastAcknowledgedPayloadRef.current
-          )
-        );
-        setConflict(true);
-        setSaveError(message);
-      },
-      onPatchError: (message) => {
-        setSaveError(quoteMoneyErrorMessage(message));
-        setMsg("");
-      },
-      onPatchAcknowledged: ({
-        sent,
-        serverSaved,
-        commercialFieldBases,
-      }) => {
-        const localCommercial = commercialRef.current;
-        let nextTermsText: string | undefined;
-        if (
-          typeof sent.termsText === "string" &&
-          typeof serverSaved?.termsText === "string"
-        ) {
-          const reconciled = reconcileCommercialTermsFromPatchAck(
-            localCommercial,
-            sent.termsText,
-            serverSaved.termsText,
-            commercialFieldBases,
-            company.paymentTerms
-          );
-          if (reconciled) {
-            nextTermsText = composeCommercialTerms(reconciled);
-            reconciledCommercialRef.current = reconciled;
-            const localStillDiffers =
-              localCommercial.paymentTerms !== reconciled.paymentTerms ||
-              localCommercial.validity !== reconciled.validity ||
-              localCommercial.delivery !== reconciled.delivery ||
-              JSON.stringify(localCommercial.extra) !==
-                JSON.stringify(reconciled.extra);
-            if (!localStillDiffers) {
-              setCommercialOverride(null);
-            }
+        if (reconciled) {
+          nextTermsText = composeCommercialTerms(reconciled);
+          reconciledCommercialRef.current = reconciled;
+          const localStillDiffers =
+            localCommercial.paymentTerms !== reconciled.paymentTerms ||
+            localCommercial.validity !== reconciled.validity ||
+            localCommercial.delivery !== reconciled.delivery ||
+            JSON.stringify(localCommercial.extra) !==
+              JSON.stringify(reconciled.extra);
+          if (!localStillDiffers) {
+            setCommercialOverride(null);
           }
         }
-        const commercialForScalars =
-          reconciledCommercialRef.current ?? commercialRef.current;
-        const localPayload = buildQuoteHydrationBaseline(
-          quoteSavePayload(
-            quoteFormStateForSave(formRef.current, commercialForScalars),
-            calcRef.current
-          ) as Record<string, unknown>
-        );
-        const scalarPatch = reconcileScalarsFromPatchAck(
-          localPayload,
-          sent,
-          serverSaved
-        );
-        if (reconciledCommercialRef.current) {
-          commercialRef.current = reconciledCommercialRef.current;
-        }
-        if (nextTermsText || scalarPatch) {
-          const next = {
-            ...formRef.current,
-            ...(nextTermsText ? { termsText: nextTermsText } : {}),
-            ...(scalarPatch ?? {}),
-          };
-          formRef.current = next;
-          suppressAutosaveFromAckRef.current = true;
-          setForm(next);
-        } else if (reconciledCommercialRef.current) {
-          suppressAutosaveFromAckRef.current = true;
-        }
-      },
-      defaultPaymentTerms: () => company.paymentTerms,
-      patch: async (body, fieldBases, commercialFieldBases) => {
-        const id = formRef.current.id;
-        if (!id) return { ok: false, status: 400 };
-        const res = await fetch(`/api/quotes/${id}`, {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            ...body,
-            fieldBases,
-            ...(commercialFieldBases
-              ? { commercialFieldBases }
-              : {}),
-          }),
-        });
-        if (res.status === 409) {
-          const err = await res.json().catch(() => ({}));
-          return {
-            ok: false,
-            status: 409,
-            error: typeof err.error === "string" ? err.error : undefined,
-            serverUpdatedAt:
-              typeof err.updatedAt === "string" ? err.updatedAt : undefined,
-          };
-        }
-        if (!res.ok) {
-          const err = await res.json().catch(() => ({}));
-          return {
-            ok: false,
-            status: res.status,
-            error: typeof err.error === "string" ? err.error : undefined,
-          };
-        }
-        const saved = await res.json();
-        lastPatchResponseRef.current = saved;
-        if (typeof saved.version === "number") {
-          versionRef.current = saved.version;
-        }
-        if (typeof saved.updatedAt === "string") {
-          updatedAtRef.current = saved.updatedAt;
-        }
-        return {
-          ok: true,
-          updatedAt:
-            typeof saved.updatedAt === "string" ? saved.updatedAt : undefined,
-          saved,
+      }
+      const commercialForScalars =
+        reconciledCommercialRef.current ?? commercialRef.current;
+      const localPayload = buildQuoteHydrationBaseline(
+        quoteSavePayload(
+          quoteFormStateForSave(formRef.current, commercialForScalars),
+          calcRef.current
+        ) as Record<string, unknown>
+      );
+      const scalarPatch = reconcileScalarsFromPatchAck(
+        localPayload,
+        sent,
+        serverSaved
+      );
+      if (reconciledCommercialRef.current) {
+        commercialRef.current = reconciledCommercialRef.current;
+      }
+      if (nextTermsText || scalarPatch) {
+        const next = {
+          ...formRef.current,
+          ...(nextTermsText ? { termsText: nextTermsText } : {}),
+          ...(scalarPatch ?? {}),
         };
-      },
-    });
-  }
+        formRef.current = next;
+        setForm(next);
+      }
+    },
+    [company.paymentTerms]
+  );
+
+  const patchQuote = useCallback(
+    async (body: Record<string, unknown>, fieldBases: Record<string, unknown>, commercialFieldBases?: Record<string, string | undefined>) => {
+      const id = formRef.current.id;
+      if (!id) return { ok: false as const, status: 400 };
+      const res = await fetch(`/api/quotes/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ...body,
+          fieldBases,
+          ...(commercialFieldBases ? { commercialFieldBases } : {}),
+        }),
+      });
+      if (res.status === 409) {
+        const err = await res.json().catch(() => ({}));
+        return {
+          ok: false as const,
+          status: 409,
+          error: typeof err.error === "string" ? err.error : undefined,
+          serverUpdatedAt:
+            typeof err.updatedAt === "string" ? err.updatedAt : undefined,
+        };
+      }
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        return {
+          ok: false as const,
+          status: res.status,
+          error: typeof err.error === "string" ? err.error : undefined,
+        };
+      }
+      const saved = await res.json();
+      lastPatchResponseRef.current = saved;
+      if (typeof saved.version === "number") {
+        versionRef.current = saved.version;
+      }
+      if (typeof saved.updatedAt === "string") {
+        updatedAtRef.current = saved.updatedAt;
+      }
+      return {
+        ok: true as const,
+        updatedAt:
+          typeof saved.updatedAt === "string" ? saved.updatedAt : undefined,
+        saved,
+      };
+    },
+    []
+  );
+
+  const patchAutosave = useCallback(async (): Promise<boolean> => {
+    const id = formRef.current.id;
+    const ack = lastAcknowledgedPayloadRef.current;
+    if (!id || !ack) return true;
+    if (patchInFlightRef.current) return false;
+
+    const commercialForPayload =
+      reconciledCommercialRef.current ?? commercialRef.current;
+    const current = savePayloadFromState(
+      formRef.current,
+      commercialForPayload,
+      sellerStateRef.current,
+      ack
+    );
+    const currentJson = JSON.stringify(current);
+    if (currentJson === lastSavedJsonRef.current) return true;
+
+    patchInFlightRef.current = true;
+    setPatchInFlight(true);
+    setSaving(true);
+    try {
+      const result = await executeQuotePatch({
+        acknowledged: ack,
+        current,
+        defaultPaymentTerms: company.paymentTerms,
+        onPatchAcknowledged: (ctx) =>
+          applyPatchAcknowledgement({
+            sent: ctx.sent,
+            serverSaved: ctx.serverSaved,
+            commercialFieldBases: ctx.commercialFieldBases,
+          }),
+        patch: patchQuote,
+      });
+
+      if (!result.ok) {
+        if (result.status === 409) {
+          setConflict(true);
+          setSaveError(
+            result.error ??
+              "This quote was saved in another tab. Reload before saving."
+          );
+        } else {
+          setSaveError(quoteMoneyErrorMessage(result.error || "Save failed"));
+        }
+        setMsg("");
+        return false;
+      }
+
+      const nextAck = result.nextAck;
+      lastAcknowledgedPayloadRef.current = nextAck;
+      const savedJson = JSON.stringify(nextAck);
+      lastSavedJsonRef.current = savedJson;
+      setLastSavedJson(savedJson);
+      setSaveError("");
+      setMsg("");
+      setNotice("");
+      setConflict(false);
+      conflictHoldRef.current = false;
+      return true;
+    } finally {
+      patchInFlightRef.current = false;
+      setPatchInFlight(false);
+      setSaving(savingRef.current);
+    }
+  }, [applyPatchAcknowledgement, company.paymentTerms, patchQuote]);
+
+  const waitUntilAutosaveClean = useCallback(async () => {
+    for (let i = 0; i < 40; i += 1) {
+      const commercialForPayload =
+        reconciledCommercialRef.current ?? commercialRef.current;
+      const current = savePayloadFromState(
+        formRef.current,
+        commercialForPayload,
+        sellerStateRef.current,
+        lastAcknowledgedPayloadRef.current
+      );
+      const currentJson = JSON.stringify(current);
+      if (
+        currentJson === lastSavedJsonRef.current &&
+        !patchInFlightRef.current
+      ) {
+        return true;
+      }
+      await patchAutosave();
+      await new Promise((r) => setTimeout(r, 25));
+    }
+    return false;
+  }, [patchAutosave]);
 
   const saveQuote = useCallback((status?: "DRAFT" | "SENT") => {
     const run = async () => {
@@ -1539,7 +1596,7 @@ export function QuoteBuilder({
             isEdit && !status && partialBody != null && Object.keys(partialBody).length > 0;
 
           if (usePatch) {
-            const patchOk = await patchQueueRef.current!.flushNow();
+            const patchOk = await patchAutosave();
             forceSaveRef.current = false;
             if (!patchOk) {
               return false;
@@ -1650,6 +1707,7 @@ export function QuoteBuilder({
           );
           if (!staleResponse) {
             lastSavedJsonRef.current = json;
+            setLastSavedJson(json);
             lastAcknowledgedPayloadRef.current = hydrated;
           }
           setMsg("");
@@ -1717,25 +1775,30 @@ export function QuoteBuilder({
       () => true
     );
     return next;
-  }, []);
+  }, [patchAutosave]);
 
-  const savePayloadJson = useMemo(
+  const currentPayload = useMemo(
     () =>
-      JSON.stringify(
-        dirtySavePayload(
-          form,
-          commercial,
-          sellerState,
-          lastAcknowledgedPayloadRef.current
-        )
+      savePayloadFromState(
+        form,
+        commercial,
+        sellerState,
+        lastAcknowledgedPayloadRef.current
       ),
-    [form, commercial, sellerState, ackBaselineTick]
+    [form, commercial, sellerState, lastSavedJson]
   );
-  // Dirty only vs last persisted payload — never vs page-load baseline.
-  // Matching the initial load after a later save must still trigger a PUT.
+  const currentPayloadJson = useMemo(
+    () => JSON.stringify(currentPayload),
+    [currentPayload]
+  );
+
+  latestPayloadRef.current = currentPayload;
+  lastSavedJsonRef.current = lastSavedJson;
+
   const hasPendingSave =
     hydratedSaveRef.current &&
-    savePayloadJson !== lastSavedJsonRef.current;
+    lastSavedJson != null &&
+    currentPayloadJson !== lastSavedJson;
 
   useEffect(() => {
     if (reconciledCommercialRef.current) {
@@ -1753,58 +1816,19 @@ export function QuoteBuilder({
 
   useEffect(() => {
     if (!hydratedSaveRef.current) {
-      // Loaded form matches server for edits; treat as last saved so mount
-      // does not autosave, but later edits (including reverting to this value
-      // after a different save) compare only against lastSavedJsonRef.
-      const baseline = dirtySavePayload(form, commercial, sellerState, null);
+      const baseline = savePayloadFromState(form, commercial, sellerState, null);
       lastAcknowledgedPayloadRef.current = baseline;
-      lastSavedJsonRef.current = JSON.stringify(baseline);
+      const json = JSON.stringify(baseline);
+      lastSavedJsonRef.current = json;
+      setLastSavedJson(json);
       hydratedSaveRef.current = true;
-      setAckBaselineTick((tick) => tick + 1);
-      return;
-    }
-    if (
-      conflictHoldRef.current &&
-      postConflictPayloadRef.current != null &&
-      savePayloadJson !== postConflictPayloadRef.current
-    ) {
-      conflictHoldRef.current = false;
-      postConflictPayloadRef.current = null;
-      setConflict(false);
-      setSaveError("");
-    }
-    if (suppressAutosaveFromAckRef.current) {
-      suppressAutosaveFromAckRef.current = false;
-      patchQueueRef.current?.cancelDebounce();
-      const ack = lastAcknowledgedPayloadRef.current;
-      let stillDirty = false;
-      if (ack) {
-        const commercialForJson =
-          reconciledCommercialRef.current ?? commercialRef.current;
-        const hydrated = dirtySavePayload(
-          formRef.current,
-          commercialForJson,
-          sellerStateRef.current,
-          ack
-        );
-        stillDirty = diffQuoteSavePayload(ack, hydrated) != null;
-        if (!stillDirty) {
-          lastSavedJsonRef.current = JSON.stringify(hydrated);
-        }
-      }
-      if (stillDirty && formRef.current.id) {
-        patchQueueRef.current?.scheduleDebounced(QUOTE_AUTOSAVE_DEBOUNCE_MS);
-      }
       return;
     }
     saveGenerationRef.current += 1;
-    if (conflictHoldRef.current) return;
     if (quoteLineTableHasInvalidInputs(form.lineItems, form.showHsn)) {
-      patchQueueRef.current?.cancelDebounce();
       return;
     }
-    if (savePayloadJson === lastSavedJsonRef.current) {
-      patchQueueRef.current?.cancelDebounce();
+    if (lastSavedJson == null || currentPayloadJson === lastSavedJson) {
       return;
     }
     if (!formRef.current.id) {
@@ -1813,33 +1837,23 @@ export function QuoteBuilder({
       }, QUOTE_AUTOSAVE_DEBOUNCE_MS);
       return () => window.clearTimeout(timer);
     }
-    patchQueueRef.current?.scheduleDebounced(QUOTE_AUTOSAVE_DEBOUNCE_MS);
-  }, [savePayloadJson, saveQuote]);
+    const timer = window.setTimeout(() => {
+      void patchAutosave();
+    }, QUOTE_AUTOSAVE_DEBOUNCE_MS);
+    return () => window.clearTimeout(timer);
+  }, [currentPayloadJson, lastSavedJson, form.lineItems, form.showHsn, patchAutosave, saveQuote, commercial, form, sellerState]);
 
   useEffect(() => {
-    const isDirty = () => {
-      if (!hydratedSaveRef.current) return false;
-      const json = JSON.stringify(
-        dirtySavePayload(
-          formRef.current,
-          commercialRef.current,
-          sellerStateRef.current,
-          lastAcknowledgedPayloadRef.current
-        )
-      );
-      return json !== lastSavedJsonRef.current;
-    };
+    const isDirty = () =>
+      hydratedSaveRef.current &&
+      lastSavedJsonRef.current != null &&
+      JSON.stringify(latestPayloadRef.current) !== lastSavedJsonRef.current;
+
     const sendKeepalivePatch = () => {
       const id = formRef.current.id;
       const ack = lastAcknowledgedPayloadRef.current;
       if (!id || !ack) return;
-      const payload = dirtySavePayload(
-        formRef.current,
-        commercialRef.current,
-        sellerStateRef.current,
-        ack,
-        { includeFocusedInputs: false }
-      );
+      const payload = latestPayloadRef.current;
       const patch = diffQuoteSavePayload(ack, payload);
       if (!patch || Object.keys(patch).length === 0) return;
       const { fieldBases, commercialFieldBases } = buildQuotePatchEnvelope(
@@ -1858,39 +1872,22 @@ export function QuoteBuilder({
         keepalive: true,
       });
     };
-    const flush = () => {
-      if (!isDirty()) return;
-      if (formRef.current.id) {
-        void patchQueueRef.current?.flushNow();
-      } else {
-        void saveQuote();
-      }
-    };
+
     const onVisibility = () => {
       if (document.visibilityState !== "hidden") return;
-      if (formRef.current.id && isDirty()) {
-        sendKeepalivePatch();
-        return;
-      }
-      flush();
+      if (isDirty()) sendKeepalivePatch();
     };
     const onPageHide = () => {
-      if (formRef.current.id && isDirty()) {
-        sendKeepalivePatch();
-        return;
-      }
-      flush();
+      if (isDirty()) sendKeepalivePatch();
     };
     const onBeforeUnload = (e: BeforeUnloadEvent) => {
-      const pending =
-        patchQueueRef.current?.hasPendingWork() ??
-        (savingRef.current || patchInFlightRef.current);
-      const dirty = isDirty() || pending;
+      const dirty =
+        isDirty() || savingRef.current || patchInFlightRef.current;
       if (!dirty) return;
       if (formRef.current.id) {
         sendKeepalivePatch();
-      } else if (!formRef.current.id) {
-        void patchQueueRef.current?.flushNow();
+      } else {
+        void saveQuote();
       }
       e.preventDefault();
       e.returnValue = "";
@@ -1903,7 +1900,7 @@ export function QuoteBuilder({
       window.removeEventListener("pagehide", onPageHide);
       window.removeEventListener("beforeunload", onBeforeUnload);
     };
-  }, [saveQuote, company.paymentTerms, sellerState]);
+  }, [saveQuote, company.paymentTerms]);
 
   function rememberLines() {
     const snap = formRef.current.lineItems.map((line) => ({ ...line }));
@@ -3027,7 +3024,7 @@ export function QuoteBuilder({
   const productDetailLine =
     productDetailIdx >= 0 ? form.lineItems[productDetailIdx] : null;
 
-  const saveInFlight = saving || patchInFlightRef.current;
+  const saveInFlight = saving || patchInFlight || patchInFlightRef.current;
   const saveLabel = conflict
     ? "Conflict"
     : saveInFlight
@@ -3091,11 +3088,11 @@ export function QuoteBuilder({
         >
           {saveLabel}
         </span>
-        {hasPendingSave && !saveInFlight && !conflict && form.id ? (
+        {hasPendingSave && !saveInFlight && form.id ? (
           <button
             type="button"
             className="rounded-full border border-red-200 bg-white px-2 py-0.5 text-[11px] font-medium text-red-800 hover:bg-red-50"
-            onClick={() => void patchQueueRef.current?.flushNow()}
+            onClick={() => void patchAutosave()}
           >
             Retry save
           </button>
@@ -3147,7 +3144,7 @@ export function QuoteBuilder({
             onClick={() => {
               void (async () => {
                 if (formRef.current.id) {
-                  await patchQueueRef.current?.waitUntilClean();
+                  await waitUntilAutosaveClean();
                 } else if (hasPendingSave || savingRef.current) {
                   await saveQuote();
                 }
@@ -4316,9 +4313,6 @@ export function QuoteBuilder({
                             value={line.discountPercent ?? 0}
                             onCommit={(discountPercent) => {
                               updateLine(idx, { discountPercent });
-                              if (formRef.current.id) {
-                                void patchQueueRef.current?.flushNow();
-                              }
                             }}
                             className={numInput}
                             ariaLabel={`Discount percent, line ${idx + 1}`}
