@@ -2767,7 +2767,7 @@ export default function RfqDetailPage() {
       saved: savedMap,
       items: workspaceItems,
       extraIdsByLine,
-      autoWhenEmpty: false,
+      autoWhenEmpty: true,
       confirmedLines: confirmed,
       stockLookup: catalogStockLookup,
     });
@@ -2885,61 +2885,8 @@ export default function RfqDetailPage() {
       setMatches(list);
       setItemMatches(merged.items);
       setRequirements(merged.requirements);
-      const confirmed = saved
-        ? confirmedLineNumbers(
-            saved.lineSelection,
-            mergeSelectionSourceWithSaved(saved.lineSelection, saved.selectionSource)
-          )
-        : new Set<number>();
-      const recomputeSelections = saved
-        ? {
-            ...saved,
-            lineSelection: Object.fromEntries(
-              Object.entries(saved.lineSelection || {}).filter(
-                ([key, pid]) => pid && confirmed.has(Number(key))
-              )
-            ),
-            selectionSource: Object.fromEntries(
-              Object.entries(
-                mergeSelectionSourceWithSaved(saved.lineSelection, saved.selectionSource)
-              ).filter(([key]) => confirmed.has(Number(key)))
-            ),
-            selectedIds: Object.values(
-              pickConfirmedLineSelection(saved.lineSelection, confirmed)
-            ),
-          }
-        : null;
       selectionDirtyRef.current = true;
-      const confirmedMap = saved
-        ? pickConfirmedLineSelection(saved.lineSelection, confirmed)
-        : {};
-      const mergedSourceForRefresh = saved
-        ? mergeSelectionSourceWithSaved(saved.lineSelection, saved.selectionSource)
-        : {};
-      applySavedSelections(recomputeSelections, list, merged.items);
-      const recomputed = restoreVisibleLineSelection({
-        saved: confirmedMap,
-        items: merged.items.map((item) => ({
-          lineNumber: item.lineNumber,
-          requirementText: requirementMatchText(item.requirement),
-          matches: item.matches,
-        })),
-        extraIdsByLine: {},
-        autoWhenEmpty: true,
-        confirmedLines: confirmed,
-        stockLookup: catalogStockLookup,
-      });
-      const nextSrc: Record<number, LineSelectionSource> = {};
-      for (const [lineStr, pid] of Object.entries(recomputed)) {
-        const line = Number(lineStr);
-        if (!pid || !Number.isFinite(line)) continue;
-        nextSrc[line] = confirmed.has(line)
-          ? mergedSourceForRefresh[String(line)] || "manual"
-          : "auto";
-      }
-      setLineSelection(recomputed);
-      setSelectionSource(nextSrc);
-      setSelected(new Set(Object.values(recomputed)));
+      applySavedSelections(saved ?? null, list, merged.items);
       setExpandedSearchLine(null);
       selectionsHydrated.current = true;
       setSelectionsSettled(true);

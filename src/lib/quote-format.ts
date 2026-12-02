@@ -1,3 +1,5 @@
+import { intraStateGstFromTaxable, round2 } from "@/lib/accounting/money";
+
 export const QUOTE_NAVY = "#1F3A5F";
 export const QUOTE_GRAY = "#666666";
 export const QUOTE_MUTED_BG = "#F3F5F7";
@@ -35,10 +37,14 @@ export function quoteGstSplitFromAmounts(input: {
   return "NONE";
 }
 
-function halfMoney(amount: number): [number, number] {
-  const first = Math.round((amount / 2) * 100) / 100;
-  const second = Math.round((amount - first) * 100) / 100;
-  return [first, second];
+function cgstSgstFromBucket(tax: number, rate: number): [number, number] {
+  if (rate > 0) {
+    const taxable = round2((tax * 100) / rate);
+    const split = intraStateGstFromTaxable(taxable, rate);
+    return [split.cgstAmount, split.sgstAmount];
+  }
+  const half = round2(tax / 2);
+  return [half, half];
 }
 
 function halfRateLabel(rate: number): string {
@@ -57,7 +63,7 @@ function pushGstBucket(
     return;
   }
   if (split === "CGST_SGST") {
-    const [cgst, sgst] = halfMoney(tax);
+    const [cgst, sgst] = cgstSgstFromBucket(tax, rate);
     const half = halfRateLabel(rate);
     parts.push(`CGST@${half}% ${formatQuoteAmount(cgst)}`);
     parts.push(`SGST@${half}% ${formatQuoteAmount(sgst)}`);
@@ -89,7 +95,9 @@ export function formatTaxAnalysis(input: {
       if (input.gstSplit === "IGST") {
         parts.push(`IGST ${formatQuoteAmount(input.gstAmount)}`);
       } else if (input.gstSplit === "CGST_SGST") {
-        const [cgst, sgst] = halfMoney(input.gstAmount);
+        const rate =
+          input.gstBuckets.length > 0 ? input.gstBuckets[0]![0] : 18;
+        const [cgst, sgst] = cgstSgstFromBucket(input.gstAmount, rate);
         parts.push(`CGST ${formatQuoteAmount(cgst)}`);
         parts.push(`SGST ${formatQuoteAmount(sgst)}`);
       } else {

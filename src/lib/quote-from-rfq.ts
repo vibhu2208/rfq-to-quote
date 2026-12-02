@@ -17,7 +17,7 @@ import {
   sanitizeQuoteLinesForCreate,
   type QuoteLineSanitizeInput,
 } from "@/lib/quote-line-sanitize";
-import { round2 } from "@/lib/accounting/money";
+import { intraStateGstFromTaxable, round2 } from "@/lib/accounting/money";
 import {
   draftMergeActionableChanges,
   mergeDraftQuoteLines,
@@ -657,9 +657,14 @@ export async function createQuoteFromRfq(
 
   const totalsT0 = performance.now();
   const subtotal = round2(lines.reduce((s, l) => s + l.lineTotal, 0));
-  const gstAmount = round2(
-    lines.reduce((s, l) => s + (l.lineTotal * l.taxRate) / 100, 0)
-  );
+  let cgstAmount = 0;
+  let sgstAmount = 0;
+  for (const line of lines) {
+    const half = intraStateGstFromTaxable(line.lineTotal, line.taxRate);
+    cgstAmount = round2(cgstAmount + half.cgstAmount);
+    sgstAmount = round2(sgstAmount + half.sgstAmount);
+  }
+  const gstAmount = round2(cgstAmount + sgstAmount);
   const grandTotal = round2(subtotal + gstAmount);
   if (opts?.timings) opts.timings.totalsMs = performance.now() - totalsT0;
 
@@ -685,8 +690,8 @@ export async function createQuoteFromRfq(
         withGst: true,
         subtotal,
         gstAmount,
-        cgstAmount: round2(gstAmount / 2),
-        sgstAmount: round2(gstAmount - round2(gstAmount / 2)),
+        cgstAmount,
+        sgstAmount,
         grandTotal,
       };
 
@@ -882,12 +887,25 @@ export async function autoMatchQuoteLines(
 
     if (bindable) {
       used.add(bindable.product.id);
+      const matchProduct = bindable.product as {
+        id: string;
+        lastPrice?: number | null;
+        offerPrice?: number;
+        mrp?: unknown;
+        basePrice?: unknown;
+      };
+      const matchCatalogPrice = catalogSellPrice(matchProduct);
       lines.push({
         productId: bindable.product.id,
         qty,
         aliasName,
         unit,
-        unitPrice,
+        unitPrice:
+          unitPrice != null && unitPrice > 0
+            ? unitPrice
+            : matchCatalogPrice > 0
+              ? matchCatalogPrice
+              : undefined,
         rfqLineId: item.requirement.lineNumber,
       });
       continue;

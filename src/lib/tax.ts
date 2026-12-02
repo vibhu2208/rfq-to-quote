@@ -4,7 +4,11 @@ import {
   getStateName,
   normalizeState,
 } from "@/lib/accounting/states";
-import { formatMoney, round2 } from "@/lib/accounting/money";
+import {
+  formatMoney,
+  intraStateGstFromTaxable,
+  round2,
+} from "@/lib/accounting/money";
 import { getSellerStateCode } from "@/lib/company";
 import { effectiveUnitPrice } from "@/lib/quote-discount";
 
@@ -201,8 +205,21 @@ export function calculateQuoteTotals(input: QuoteCalcInput): QuoteCalcResult {
 
   if (overrides.gstAmount && prev.gstAmount != null) {
     gstAmount = prev.gstAmount;
-    cgstAmount = prev.cgstAmount ?? round2(gstAmount / 2);
-    sgstAmount = prev.sgstAmount ?? round2(gstAmount - cgstAmount);
+    if (prev.cgstAmount != null && prev.sgstAmount != null) {
+      cgstAmount = prev.cgstAmount;
+      sgstAmount = prev.sgstAmount;
+    } else if (gstSplit === "CGST_SGST" && taxable > 0) {
+      const rate =
+        pricedLines.length > 0
+          ? Math.max(...pricedLines.map((line) => Number(line.taxRate) || 0))
+          : 18;
+      const half = intraStateGstFromTaxable(taxable, rate);
+      cgstAmount = half.cgstAmount;
+      sgstAmount = half.sgstAmount;
+    } else {
+      cgstAmount = prev.cgstAmount ?? round2(gstAmount / 2);
+      sgstAmount = prev.sgstAmount ?? round2(gstAmount / 2);
+    }
     igstAmount = prev.igstAmount ?? (gstSplit === "IGST" ? gstAmount : 0);
   } else if (input.withGst) {
     const freightTaxRate =
