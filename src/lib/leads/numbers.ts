@@ -1,20 +1,32 @@
+import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 
-export async function nextLeadNumber(now = new Date()): Promise<string> {
+type LeadNumberClient = Prisma.TransactionClient | typeof prisma;
+
+export function formatLeadNumber(prefix: string, maxSuffix: number | null | undefined): string {
+  const seq = (maxSuffix ?? 0) + 1;
+  return `${prefix}${String(seq).padStart(5, "0")}`;
+}
+
+async function maxLeadSuffixForPrefix(
+  client: LeadNumberClient,
+  prefix: string
+): Promise<number | null> {
+  const pattern = `${prefix}%`;
+  const rows = await client.$queryRaw<{ max_suffix: number | null }[]>`
+    SELECT MAX(CAST(RIGHT("leadNumber", 5) AS INTEGER)) AS max_suffix
+    FROM "Rfq"
+    WHERE "leadNumber" LIKE ${pattern}
+  `;
+  return rows[0]?.max_suffix ?? null;
+}
+
+export async function nextLeadNumber(
+  client: LeadNumberClient = prisma,
+  now = new Date()
+): Promise<string> {
   const year = now.getFullYear();
   const prefix = `L-${year}-`;
-  const latest = await prisma.rfq.findFirst({
-    where: { leadNumber: { startsWith: prefix } },
-    orderBy: { leadNumber: "desc" },
-    select: { leadNumber: true },
-  });
-
-  let seq = 1;
-  if (latest?.leadNumber) {
-    const raw = latest.leadNumber.slice(prefix.length);
-    const n = Number.parseInt(raw, 10);
-    if (Number.isFinite(n) && n >= seq) seq = n + 1;
-  }
-
-  return `${prefix}${String(seq).padStart(5, "0")}`;
+  const maxSuffix = await maxLeadSuffixForPrefix(client, prefix);
+  return formatLeadNumber(prefix, maxSuffix);
 }

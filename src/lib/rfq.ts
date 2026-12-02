@@ -75,6 +75,8 @@ export type CreateRfqInput = {
   expectedValue?: number | null;
   expectedClosureAt?: Date | null;
   assignedToUserId?: string | null;
+  /** Defer activity log + assignment to the route-level after() (manual POST /api/leads). */
+  deferSideEffects?: boolean;
   /** Skip sourceRef dedupe (manual intake uses unique refs). */
   skipSourceRefDedupe?: boolean;
   /** Prisma select for the create response (avoids a follow-up fetch). */
@@ -104,6 +106,41 @@ function marketplaceFromEmail(from: string): boolean {
 
 export function resolveEmailChannel(fromEmail: string): RfqChannel {
   return marketplaceFromEmail(fromEmail) ? "MARKETPLACE" : "EMAIL";
+}
+
+export async function runRfqIntakeSideEffects(input: {
+  rfqId: string;
+  leadNumber: string;
+  channel: RfqChannel;
+  subject?: string;
+  rawText: string;
+  intakeKind: LeadIntakeKind;
+  junkReason?: string;
+  assignedToUserId?: string | null;
+}) {
+  const isJunk = input.intakeKind === "JUNK" || input.intakeKind === "SKIPPED";
+  const junkReason = (input.junkReason || "").trim();
+
+  await logLeadActivity({
+    rfqId: input.rfqId,
+    type: isJunk ? "OTHER" : "LEAD_CREATED",
+    title: isJunk
+      ? `${input.intakeKind === "JUNK" ? "Junk" : "Skipped"} mail stored for review`
+      : `Lead ${input.leadNumber} created`,
+    body: input.subject || input.rawText.slice(0, 200),
+    meta: { channel: input.channel, intakeKind: input.intakeKind, junkReason },
+  });
+
+  if (!isJunk && !input.assignedToUserId) {
+    try {
+      await applyAssignmentRules({ rfqId: input.rfqId });
+    } catch (err) {
+      console.warn(
+        "[rfq:intake] assignment rules failed",
+        err instanceof Error ? err.message : err
+      );
+    }
+  }
 }
 
 export async function createRfqWithMessage(input: CreateRfqInput) {
@@ -206,21 +243,34 @@ export async function createRfqWithMessage(input: CreateRfqInput) {
 
   const rfqId = (created as { id: string }).id;
 
-  const activityT0 = performance.now();
-  await logLeadActivity({
-    rfqId,
-    type: isJunk ? "OTHER" : "LEAD_CREATED",
-    title: isJunk
-      ? `${intakeKind === "JUNK" ? "Junk" : "Skipped"} mail stored for review`
-      : `Lead ${leadNumber} created`,
-    body: input.subject || input.rawText.slice(0, 200),
-    meta: { channel: input.channel, intakeKind, junkReason },
-  });
-  if (input.timingsSink) {
-    input.timingsSink.activityMs = performance.now() - activityT0;
+  let result: typeof created = created;
+
+  if (input.deferSideEffects) {
+    if (input.timingsSink) {
+      input.timingsSink.activityMs = 0;
+      input.timingsSink.assignMs = 0;
+      input.timingsSink.refetchMs = 0;
+    }
+  } else {
+    const activityT0 = performance.now();
+    await logLeadActivity({
+      rfqId,
+      type: isJunk ? "OTHER" : "LEAD_CREATED",
+      title: isJunk
+        ? `${intakeKind === "JUNK" ? "Junk" : "Skipped"} mail stored for review`
+        : `Lead ${leadNumber} created`,
+      body: input.subject || input.rawText.slice(0, 200),
+      meta: { channel: input.channel, intakeKind, junkReason },
+    });
+    if (input.timingsSink) {
+      input.timingsSink.activityMs = performance.now() - activityT0;
+    }
   }
 
-  let result: typeof created = created;
+  if (input.deferSideEffects) {
+    return created;
+  }
+
   if (!isJunk && !input.assignedToUserId) {
     const assignT0 = performance.now();
     try {

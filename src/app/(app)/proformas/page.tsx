@@ -2,6 +2,7 @@ import Link from "next/link";
 import { prisma } from "@/lib/prisma";
 import { Money, StatusBadge } from "@/components/ui";
 import { decimalToNumber } from "@/lib/quotes";
+import { partyDisplayName } from "@/lib/party-display-name";
 import { format } from "date-fns";
 
 export default async function ProformasPage() {
@@ -46,7 +47,7 @@ export default async function ProformasPage() {
                       {p.number}
                     </Link>
                   </td>
-                  <td className="px-4 py-3">{p.party.legalName}</td>
+                  <td className="px-4 py-3">{partyDisplayName(p.party)}</td>
                   <td className="px-4 py-3">
                     <StatusBadge status={p.status} />
                   </td>

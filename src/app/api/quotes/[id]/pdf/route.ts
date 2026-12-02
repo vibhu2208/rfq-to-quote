@@ -11,9 +11,11 @@ type Params = { params: Promise<{ id: string }> };
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
-export async function GET(_req: NextRequest, { params }: Params) {
+export async function GET(req: NextRequest, { params }: Params) {
   const { error } = await requireSession();
   if (error) return error;
+
+  const preview = req.nextUrl.searchParams.get("preview") === "1";
 
   const { id } = await params;
   const quote = await prisma.quote.findUnique({
@@ -31,7 +33,7 @@ export async function GET(_req: NextRequest, { params }: Params) {
   }
 
   try {
-    const { buffer, filename } = await buildQuotePdfBuffer(quote);
+    const { buffer, filename } = await buildQuotePdfBuffer(quote, { preview });
     const safeName = path.basename(filename);
 
     try {
@@ -47,7 +49,9 @@ export async function GET(_req: NextRequest, { params }: Params) {
       status: 200,
       headers: {
         "Content-Type": "application/pdf",
-        "Content-Disposition": `attachment; filename="${safeName}"`,
+        "Content-Disposition": preview
+          ? `inline; filename="${safeName}"`
+          : `attachment; filename="${safeName}"`,
       },
     });
   } catch (e) {

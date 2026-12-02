@@ -8,8 +8,17 @@ async function pdfErrorMessage(res: Response): Promise<string> {
   return "PDF generation failed";
 }
 
-export async function fetchQuotePdfBlob(quoteId: string): Promise<Blob> {
-  const res = await fetch(`/api/quotes/${quoteId}/pdf`);
+export type FetchQuotePdfOptions = {
+  /** Skips buyer send-readiness gate (list/modal preview only). */
+  preview?: boolean;
+};
+
+export async function fetchQuotePdfBlob(
+  quoteId: string,
+  options?: FetchQuotePdfOptions
+): Promise<Blob> {
+  const qs = options?.preview ? "?preview=1" : "";
+  const res = await fetch(`/api/quotes/${quoteId}/pdf${qs}`);
   if (!res.ok) {
     throw new Error(await pdfErrorMessage(res));
   }

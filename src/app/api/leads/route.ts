@@ -11,7 +11,11 @@ import {
 } from "@/lib/leads/filters";
 import { leadPhoneZodOptional } from "@/lib/lead-phone";
 import { revalidateDashboardStats } from "@/lib/dashboard/stats-cache";
-import { createRfqWithMessage, parseAndUpdateRfq } from "@/lib/rfq";
+import {
+  createRfqWithMessage,
+  parseAndUpdateRfq,
+  runRfqIntakeSideEffects,
+} from "@/lib/rfq";
 import { withServerTiming } from "@/lib/server-timing";
 import { leadListSelect } from "@/lib/leads/list-select";
 import {
@@ -271,6 +275,7 @@ export async function POST(req: NextRequest) {
     customerEmail: d.customerEmail,
     customerPhone: d.customerPhone,
     autoParse: false,
+    deferSideEffects: true,
     skipSourceRefDedupe: true,
     returnSelect: leadListSelect,
     timingsSink: createBreakdown,
@@ -286,17 +291,34 @@ export async function POST(req: NextRequest) {
   timings.createMs = performance.now() - createT0;
   timings.patchMs = 0;
 
-  const leadId = (created as { id: string }).id;
-  if (shouldAutoParse) {
-    after(() =>
+  const leadId = created.id;
+  const sideEffectsPayload = {
+    rfqId: leadId,
+    leadNumber: created.leadNumber,
+    channel: d.channel,
+    subject: d.subject || `Lead: ${d.requirement.slice(0, 80)}`,
+    rawText: d.requirement,
+    intakeKind: created.intakeKind,
+    junkReason: created.junkReason ?? "",
+    assignedToUserId: d.assignedToUserId || null,
+  };
+
+  after(() => {
+    if (shouldAutoParse) {
       void parseAndUpdateRfq(leadId).catch((err) => {
         console.warn(
           "[leads:create] background parse failed",
           err instanceof Error ? err.message : err
         );
-      })
-    );
-  }
+      });
+    }
+    void runRfqIntakeSideEffects(sideEffectsPayload).catch((err) => {
+      console.warn(
+        "[leads:create] deferred intake side effects failed",
+        err instanceof Error ? err.message : err
+      );
+    });
+  });
 
   revalidateDashboardStats();
   timings.totalMs = performance.now() - t0;

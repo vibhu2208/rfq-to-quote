@@ -1,5 +1,6 @@
 import { round2 } from "@/lib/accounting/money";
 import { effectiveUnitPrice } from "@/lib/quote-discount";
+import { filterPlaceholderQuoteLines } from "@/lib/quote-line-content";
 import type { QuoteCalcResult } from "@/lib/tax";
 
 export const QUOTE_FREIGHT_ROW_DESCRIPTION = "Freight / forwarding charges";
@@ -92,10 +93,7 @@ export function buildQuotePreviewTableLines(
   calc: QuoteCalcResult,
   withGst: boolean
 ): QuotePreviewDisplayLine[] {
-  const filled = lineItems.filter(
-    (l) =>
-      (l.aliasName?.trim() || l.description.trim()) || l.unitPrice > 0 || l.qty > 0
-  );
+  const filled = filterPlaceholderQuoteLines(lineItems);
   const base = filled.length > 0 ? filled : lineItems.slice(0, 1);
   if (!withGst || calc.deliveryCharge <= 0) return base;
 

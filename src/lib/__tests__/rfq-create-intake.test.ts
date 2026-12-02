@@ -84,6 +84,22 @@ describe("createRfqWithMessage intake side effects", () => {
     expect(nextLeadNumber).toHaveBeenCalled();
   });
 
+  it("defers activity and assignment when deferSideEffects is set", async () => {
+    await createRfqWithMessage({
+      channel: "MANUAL",
+      rawText: "Need cable",
+      customerName: "Buyer",
+      autoParse: false,
+      skipSourceRefDedupe: true,
+      deferSideEffects: true,
+      returnSelect: { id: true, leadNumber: true },
+    });
+
+    expect(logLeadActivity).not.toHaveBeenCalled();
+    expect(applyAssignmentRules).not.toHaveBeenCalled();
+    expect(prismaMock.rfq.findUniqueOrThrow).not.toHaveBeenCalled();
+  });
+
   it("skips assignment rules when assignee is set on create", async () => {
     await createRfqWithMessage({
       channel: "MANUAL",

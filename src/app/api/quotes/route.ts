@@ -12,6 +12,7 @@ import { decimalToNumber, nextQuoteNumber } from "@/lib/quotes";
 import { parseQuoteDate } from "@/lib/quote-format";
 import { revalidateDashboardStats } from "@/lib/dashboard/stats-cache";
 import { persistQuoteLineVendorCosts } from "@/lib/quote-line-cost-persist";
+import { filterPlaceholderQuoteLines } from "@/lib/quote-line-content";
 import { MAX_QUOTE_MONEY } from "@/lib/accounting/money";
 import {
   quoteLineCostPriceSchema,
@@ -190,9 +191,10 @@ export async function POST(req: NextRequest) {
   const overrides = stripAdjustmentAmountOverrides(
     (data.manualOverrides || {}) as ManualOverrides
   );
+  const lineItems = filterPlaceholderQuoteLines(data.lineItems);
 
   const calc = calculateQuoteTotals({
-    lines: data.lineItems.map((l) => ({
+    lines: lineItems.map((l) => ({
       qty: l.qty,
       unitPrice: l.unitPrice,
       taxRate: l.taxRate,
@@ -249,7 +251,7 @@ export async function POST(req: NextRequest) {
       issuedAt: parseQuoteDate(data.quoteDate),
       sentAt: data.status === "SENT" ? new Date() : null,
       lineItems: {
-        create: data.lineItems.map((l, i) => ({
+        create: lineItems.map((l, i) => ({
           productId: l.productId || null,
           description: l.description,
           aliasName: l.aliasName?.trim() || "",
@@ -274,7 +276,7 @@ export async function POST(req: NextRequest) {
   await persistQuoteLineVendorCosts(
     prisma,
     quote.id,
-    data.lineItems.map((l, i) => ({
+    lineItems.map((l, i) => ({
       sortOrder: l.sortOrder ?? i,
       costPrice: l.costPrice,
       costVendorName: l.costVendorName,

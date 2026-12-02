@@ -22,6 +22,7 @@ import {
   QuoteLineValidationError,
   sanitizeQuoteLinesForCreate,
 } from "@/lib/quote-line-sanitize";
+import { filterPlaceholderQuoteLines } from "@/lib/quote-line-content";
 import { persistQuoteLineVendorCosts } from "@/lib/quote-line-cost-persist";
 
 const moneyAmount = z.coerce.number().nonnegative().max(MAX_QUOTE_MONEY);
@@ -196,7 +197,7 @@ export async function PUT(req: NextRequest, { params }: Params) {
 
   const data = parsed.data;
   const company = getCompanyConfig();
-  let lineItems = data.lineItems ?? [];
+  let lineItems = filterPlaceholderQuoteLines(data.lineItems ?? []);
   const overrides = stripAdjustmentAmountOverrides(
     (data.manualOverrides ?? {}) as ManualOverrides
   );

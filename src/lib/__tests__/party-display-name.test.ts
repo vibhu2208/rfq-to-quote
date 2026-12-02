@@ -1,38 +1,33 @@
 import { describe, expect, it } from "vitest";
-import {
-  normalizeClientMasterForDisplay,
-  partyClientDisplay,
-} from "@/lib/party-display-name";
+import { partyClientDisplay, partyDisplayName } from "@/lib/party-display-name";
 
 describe("partyClientDisplay", () => {
-  it("shows trade name when legal name is a GSTIN", () => {
-    const display = partyClientDisplay({
-      legalName: "09AALCT9919K1ZR",
-      tradeName: "Example Industries Pvt Ltd",
-      code: "C-0003",
+  it("prefers trade name over a GSTIN-shaped legal name", () => {
+    const row = partyClientDisplay({
+      legalName: "22AAAAA0000A1Z5",
+      tradeName: "Acme Networks",
+      gstin: "22AAAAA0000A1Z5",
     });
-    expect(display.primary).toBe("Example Industries Pvt Ltd");
-    expect(display.secondary).toBe("09AALCT9919K1ZR");
+    expect(row.primary).toBe("Acme Networks");
+    expect(row.secondary).toBe("22AAAAA0000A1Z5");
   });
 
-  it("falls back to client id when only GSTIN is known", () => {
-    const display = partyClientDisplay({
-      legalName: "09AALCT9919K1ZR",
-      sourceClientId: "C-0003",
-    });
-    expect(display.primary).toBe("Client C-0003");
-    expect(display.secondary).toBe("09AALCT9919K1ZR");
+  it("uses verified legal name when legal name is a GSTIN", () => {
+    expect(
+      partyDisplayName({
+        legalName: "22AAAAA0000A1Z5",
+        gstinLegalName: "Acme Networks Pvt Ltd",
+        gstin: "22AAAAA0000A1Z5",
+      })
+    ).toBe("Acme Networks Pvt Ltd");
   });
 
-  it("rewrites ClientName in master JSON when it is a GSTIN", () => {
-    const patched = normalizeClientMasterForDisplay(
-      { ClientName: "09AALCT9919K1ZR", ClientID: "C-0003" },
-      {
-        legalName: "09AALCT9919K1ZR",
-        tradeName: "Example Industries Pvt Ltd",
-        sourceClientId: "C-0003",
-      }
-    );
-    expect(patched.ClientName).toBe("Example Industries Pvt Ltd");
+  it("falls back to GSTIN only when no other label exists", () => {
+    expect(
+      partyDisplayName({
+        legalName: "22AAAAA0000A1Z5",
+        gstin: "22AAAAA0000A1Z5",
+      })
+    ).toBe("22AAAAA0000A1Z5");
   });
 });
