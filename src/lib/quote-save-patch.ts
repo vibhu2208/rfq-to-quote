@@ -293,16 +293,25 @@ export function buildQuotePatchEnvelope(
 export function mergeQuotePatchAcknowledgement(
   acknowledged: Record<string, unknown>,
   sent: Record<string, unknown>,
-  _current: Record<string, unknown>,
+  current: Record<string, unknown>,
   serverSaved?: Record<string, unknown>
 ): Record<string, unknown> {
   let next = { ...acknowledged };
   for (const key of Object.keys(sent)) {
     const persisted =
-      serverSaved && key in serverSaved ? serverSaved[key] : sent[key];
+      key === "lineItems" || key === "termsText"
+        ? sent[key]
+        : serverSaved && key in serverSaved
+          ? serverSaved[key]
+          : sent[key];
     next = mergeQuotePatchBaseline(next, { [key]: persisted });
   }
-  return buildQuoteHydrationBaseline(next);
+  const hydrated = buildQuoteHydrationBaseline(next);
+  const currentHydrated = buildQuoteHydrationBaseline(current);
+  if (stableJson(hydrated) === stableJson(currentHydrated)) {
+    return currentHydrated;
+  }
+  return hydrated;
 }
 
 function commercialExtrasEqual(a: string[], b: string[]): boolean {

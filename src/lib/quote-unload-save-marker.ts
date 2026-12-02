@@ -5,7 +5,7 @@ export type QuoteUnloadSaveMarker = {
   ts: number;
 };
 
-export const QUOTE_UNLOAD_SAVE_MAX_AGE_MS = 10_000;
+export const QUOTE_UNLOAD_SAVE_MAX_AGE_MS = 5_000;
 
 export function writeQuoteUnloadSaveMarker(marker: QuoteUnloadSaveMarker): void {
   if (typeof window === "undefined") return;

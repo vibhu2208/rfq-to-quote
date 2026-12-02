@@ -1485,6 +1485,7 @@ export function QuoteBuilder({
   const lastSavedJsonRef = useRef<string | null>(null);
   const autosaveDebounceRef = useRef<number | null>(null);
   const unloadMarkerBootRef = useRef(false);
+  const unloadSyncBaselineJsonRef = useRef<string | null>(null);
   const unloadPatchBodyRef = useRef<string | null>(null);
   const previewButtonRef = useRef<HTMLButtonElement | null>(null);
   const latestPayloadRef = useRef<Record<string, unknown>>({});
@@ -1658,11 +1659,9 @@ export function QuoteBuilder({
         return false;
       }
 
-      const nextAck = result.nextAck;
-      lastAcknowledgedPayloadRef.current = nextAck;
-      const savedJson = JSON.stringify(nextAck);
-      lastSavedJsonRef.current = savedJson;
-      setLastSavedJson(savedJson);
+      lastAcknowledgedPayloadRef.current = current;
+      lastSavedJsonRef.current = currentJson;
+      setLastSavedJson(currentJson);
       setSaveError("");
       setMsg("");
       setNotice("");
@@ -2002,12 +2001,10 @@ export function QuoteBuilder({
 
   useEffect(() => {
     if (!hydratedSaveRef.current) {
-      const serverBaselineForm =
-        initial != null ? withDocumentDefaults(initial, company) : form;
       const baseline = savePayloadFromState(
-        serverBaselineForm,
-        commercial,
-        sellerState,
+        formRef.current,
+        commercialRef.current,
+        sellerStateRef.current,
         null
       );
       lastAcknowledgedPayloadRef.current = baseline;
@@ -2061,10 +2058,12 @@ export function QuoteBuilder({
       clearQuoteUnloadSaveMarker();
       return;
     }
+    clearQuoteUnloadSaveMarker();
     if (!marker) return;
 
     setUnloadSyncing(true);
     const baselineJsonAtMount = lastSavedJsonRef.current;
+    unloadSyncBaselineJsonRef.current = baselineJsonAtMount;
     const serverRenderedUpdatedAt = bootServerUpdatedAtRef.current;
 
     const applyFreshQuote = (saved: Record<string, unknown>) => {
@@ -2140,6 +2139,15 @@ export function QuoteBuilder({
       for (const id of pollTimers) window.clearTimeout(id);
     };
   }, [initial?.id, company]);
+
+  useEffect(() => {
+    if (!unloadSyncing) return;
+    const baseline = unloadSyncBaselineJsonRef.current;
+    if (baseline == null) return;
+    if (currentPayloadJson !== baseline) {
+      setUnloadSyncing(false);
+    }
+  }, [unloadSyncing, currentPayloadJson]);
 
   useEffect(() => {
     const el = headerSaveStatusRef.current;
@@ -3150,22 +3158,20 @@ export function QuoteBuilder({
           }
         }}
       >
-        <div
-          className={`flex items-start justify-between gap-2 border-b border-light-green/30 px-4 py-3 ${
-            previewOpen && previewSection === null ? "hidden" : ""
-          }`}
-        >
-          <div>
-            <h2 className="text-sm font-medium text-mid-green">
-              {heading ? heading.title : "Preview"}
-            </h2>
-            {previewSection != null || heading ? (
-              <p className="mt-0.5 text-[11px] text-mid-green/80">
-                {heading ? heading.hint : ""}
-              </p>
-            ) : null}
+        {!(previewOpen && previewSection === null) ? (
+          <div className="flex items-start justify-between gap-2 border-b border-light-green/30 px-4 py-3">
+            <div>
+              <h2 className="text-sm font-medium text-mid-green">
+                {heading ? heading.title : "Preview"}
+              </h2>
+              {previewSection != null || heading ? (
+                <p className="mt-0.5 text-[11px] text-mid-green/80">
+                  {heading ? heading.hint : ""}
+                </p>
+              ) : null}
+            </div>
           </div>
-        </div>
+        ) : null}
         <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
           {previewSection === null && !previewOpen ? (
             <p className="text-sm text-mid-green">
@@ -3372,7 +3378,7 @@ export function QuoteBuilder({
         discountPercent={form.discountPercent}
         activeSection={previewSection}
         onSelectSection={setPreviewSection}
-        sidebar={renderPreviewSidebar()}
+        sidebar={previewSection != null ? renderPreviewSidebar() : null}
       />
     );
   }

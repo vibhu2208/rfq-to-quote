@@ -10,7 +10,10 @@ import type { QuotePreviewCompany } from "@/components/quote-preview";
 import { composeCommercialTerms } from "@/lib/quote-commercial";
 import { defaultQuoteTerms, quoteIntro } from "@/lib/quote-format";
 import { QUOTE_AUTOSAVE_DEBOUNCE_MS } from "@/lib/quote-patch-save-queue";
-import { QUOTE_UNLOAD_SAVE_MARKER_KEY } from "@/lib/quote-unload-save-marker";
+import {
+  QUOTE_UNLOAD_SAVE_MARKER_KEY,
+  QUOTE_UNLOAD_SAVE_MAX_AGE_MS,
+} from "@/lib/quote-unload-save-marker";
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({
@@ -164,6 +167,57 @@ describe("QuoteBuilder autosave", () => {
     sessionStorage.clear();
     vi.useRealTimers();
     vi.unstubAllGlobals();
+  });
+
+  async function expectSavedAfterOnePatch(edit: () => void) {
+    renderBuilder();
+    fetchMock.mockClear();
+    edit();
+    await vi.advanceTimersByTimeAsync(QUOTE_AUTOSAVE_DEBOUNCE_MS + 50);
+    await waitFor(() => {
+      expect(screen.getByText("Saved")).toBeTruthy();
+    });
+    const patchCount = fetchMock.mock.calls.filter(
+      ([, init]) => init?.method === "PATCH"
+    ).length;
+    expect(patchCount).toBe(1);
+    await vi.advanceTimersByTimeAsync(QUOTE_AUTOSAVE_DEBOUNCE_MS + 50);
+    expect(
+      fetchMock.mock.calls.filter(([, init]) => init?.method === "PATCH").length
+    ).toBe(1);
+  }
+
+  it("marks Saved after one slim PATCH ack for line discount", async () => {
+    await expectSavedAfterOnePatch(() => {
+      const disc = lineDiscountInput(0);
+      fireEvent.focus(disc);
+      fireEvent.change(disc, { target: { value: "5" } });
+      fireEvent.blur(disc);
+    });
+  });
+
+  it("marks Saved after one slim PATCH ack for terms edit", async () => {
+    await expectSavedAfterOnePatch(() => {
+      const payment = screen.getByLabelText(/payment terms/i);
+      fireEvent.change(payment, { target: { value: "Net 30 days" } });
+    });
+  });
+
+  it("marks Saved after one slim PATCH ack for line add", async () => {
+    await expectSavedAfterOnePatch(() => {
+      fireEvent.click(screen.getByRole("button", { name: /duplicate line 1/i }));
+    });
+  });
+
+  it("does not PATCH on fresh load without edits", async () => {
+    renderBuilder();
+    fetchMock.mockClear();
+    await vi.advanceTimersByTimeAsync(QUOTE_AUTOSAVE_DEBOUNCE_MS + 100);
+    const patches = fetchMock.mock.calls.filter(
+      ([, init]) => init?.method === "PATCH"
+    );
+    expect(patches).toHaveLength(0);
+    expect(screen.getByText("Saved")).toBeTruthy();
   });
 
   it("PATCHes line discount after blur and debounce", async () => {
@@ -327,6 +381,22 @@ describe("QuoteBuilder autosave", () => {
     await waitFor(() => {
       expect(lineDiscountInput(0).value).toBe("");
     });
+    expect(sessionStorage.getItem(QUOTE_UNLOAD_SAVE_MARKER_KEY)).toBeNull();
+  });
+
+  it("clears unload marker on mount without showing Syncing for stale marker", async () => {
+    sessionStorage.setItem(
+      QUOTE_UNLOAD_SAVE_MARKER_KEY,
+      JSON.stringify({
+        quoteId: "quote_integration",
+        ts: Date.now() - QUOTE_UNLOAD_SAVE_MAX_AGE_MS - 50,
+      })
+    );
+    renderBuilder();
+    expect(sessionStorage.getItem(QUOTE_UNLOAD_SAVE_MARKER_KEY)).toBeNull();
+    expect(screen.queryByText(/syncing latest/i)).toBeNull();
+    await vi.advanceTimersByTimeAsync(2600);
+    expect(screen.queryByText(/syncing latest/i)).toBeNull();
   });
 
   it("ignores unload marker for a different quote id", async () => {
