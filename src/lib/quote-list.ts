@@ -90,6 +90,28 @@ export function parseQuoteListFilters(
   };
 }
 
+/** Whether a debounced list filter should adopt the URL value (ignore stale router echoes). */
+export function shouldSyncDebouncedQuoteFilterFromUrl(opts: {
+  urlValue: string;
+  localValue: string;
+  lastPushedValue: string;
+  isFocused: boolean;
+  debouncePending: boolean;
+  /** True while router has not yet caught up to our latest debounced push for this field. */
+  awaitingUrlCatchUp: boolean;
+}): boolean {
+  if (opts.isFocused || opts.debouncePending) return false;
+  if (opts.urlValue === opts.localValue) return false;
+  // Late echo of a previous push after the user changed local before debounce caught up.
+  if (opts.urlValue === opts.lastPushedValue && opts.localValue !== opts.lastPushedValue) {
+    return false;
+  }
+  if (opts.localValue === opts.lastPushedValue && opts.urlValue !== opts.lastPushedValue) {
+    return !opts.awaitingUrlCatchUp;
+  }
+  return true;
+}
+
 export function quoteListHasFilters(f: QuoteListFilters): boolean {
   return Boolean(
     f.q ||

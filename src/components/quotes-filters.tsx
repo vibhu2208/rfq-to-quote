@@ -17,6 +17,7 @@ import {
   quoteListHasFilters,
   quoteListQuery,
   QUOTE_LIST_STATUSES,
+  shouldSyncDebouncedQuoteFilterFromUrl,
   type QuoteListFilters,
 } from "@/lib/quote-list";
 import { DateRangePicker } from "@/components/date-range-picker";
@@ -268,17 +269,71 @@ export function QuotesFilters({
   });
 
   const snapshotRef = useRef({ filters, dates, q, client, minAmount, maxAmount });
+  const qInputRef = useRef<HTMLInputElement>(null);
+  const clientInputRef = useRef<HTMLInputElement>(null);
+  const minInputRef = useRef<HTMLInputElement>(null);
+  const maxInputRef = useRef<HTMLInputElement>(null);
+  const debouncePendingRef = useRef(false);
+  const lastPushedRef = useRef({
+    q: filters.q,
+    client: filters.client,
+    min: filters.min,
+    max: filters.max,
+  });
+  const pendingUrlPushRef = useRef<{
+    q: string | null;
+    client: string | null;
+    min: string | null;
+    max: string | null;
+  }>({ q: null, client: null, min: null, max: null });
   useLayoutEffect(() => {
     snapshotRef.current = { filters, dates, q, client, minAmount, maxAmount };
   });
 
   useEffect(() => {
-    setQ(filters.q);
-    setClient(filters.client);
-    setMinAmount(filters.min);
-    setMaxAmount(filters.max);
     setDates({ from: filters.from, to: filters.to });
-  }, [filters.q, filters.client, filters.min, filters.max, filters.from, filters.to]);
+  }, [filters.from, filters.to]);
+
+  useEffect(() => {
+    const pending = pendingUrlPushRef.current;
+    if (pending.q !== null && filters.q === pending.q) pending.q = null;
+    if (pending.client !== null && filters.client === pending.client) pending.client = null;
+    if (pending.min !== null && filters.min === pending.min) pending.min = null;
+    if (pending.max !== null && filters.max === pending.max) pending.max = null;
+  }, [filters.q, filters.client, filters.min, filters.max]);
+
+  useEffect(() => {
+    const pending = debouncePendingRef.current;
+    const sync = (
+      urlValue: string,
+      localValue: string,
+      key: keyof typeof lastPushedRef.current,
+      isFocused: boolean
+    ) => {
+      const awaitingUrlCatchUp = pendingUrlPushRef.current[key] !== null;
+      if (
+        !shouldSyncDebouncedQuoteFilterFromUrl({
+          urlValue,
+          localValue,
+          lastPushedValue: lastPushedRef.current[key],
+          isFocused,
+          debouncePending: pending,
+          awaitingUrlCatchUp,
+        })
+      ) {
+        return;
+      }
+      lastPushedRef.current[key] = urlValue;
+      if (key === "q") setQ(urlValue);
+      else if (key === "client") setClient(urlValue);
+      else if (key === "min") setMinAmount(urlValue);
+      else setMaxAmount(urlValue);
+    };
+    sync(filters.q, q, "q", document.activeElement === qInputRef.current);
+    sync(filters.client, client, "client", document.activeElement === clientInputRef.current);
+    sync(filters.min, minAmount, "min", document.activeElement === minInputRef.current);
+    sync(filters.max, maxAmount, "max", document.activeElement === maxInputRef.current);
+  }, [filters.q, filters.client, filters.min, filters.max, q, client, minAmount, maxAmount]);
 
   function navigate(next: Partial<QuoteListFilters>) {
     const base = snapshotRef.current;
@@ -306,6 +361,18 @@ export function QuotesFilters({
       minAmount: merged.min,
       maxAmount: merged.max,
     };
+    lastPushedRef.current = {
+      q: merged.q,
+      client: merged.client,
+      min: merged.min,
+      max: merged.max,
+    };
+    pendingUrlPushRef.current = {
+      q: merged.q,
+      client: merged.client,
+      min: merged.min,
+      max: merged.max,
+    };
     startTransition(() => {
       router.push(quoteListQuery(merged));
     });
@@ -318,9 +385,12 @@ export function QuotesFilters({
       minAmount === filters.min &&
       maxAmount === filters.max
     ) {
+      debouncePendingRef.current = false;
       return;
     }
+    debouncePendingRef.current = true;
     const t = window.setTimeout(() => {
+      debouncePendingRef.current = false;
       const latest = snapshotRef.current;
       navigate({
         q: latest.q,
@@ -367,6 +437,7 @@ export function QuotesFilters({
             strokeWidth={1.5}
           />
           <input
+            ref={qInputRef}
             type="search"
             name="q"
             value={q}
@@ -379,6 +450,7 @@ export function QuotesFilters({
         </div>
 
         <input
+          ref={clientInputRef}
           type="search"
           name="client"
           value={client}
@@ -390,6 +462,7 @@ export function QuotesFilters({
         />
 
         <input
+          ref={minInputRef}
           inputMode="decimal"
           name="min"
           value={minAmount}
@@ -400,6 +473,7 @@ export function QuotesFilters({
           className={`${fieldClass} w-[5.75rem]`}
         />
         <input
+          ref={maxInputRef}
           inputMode="decimal"
           name="max"
           value={maxAmount}

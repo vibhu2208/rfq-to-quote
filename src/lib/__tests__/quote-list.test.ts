@@ -11,6 +11,7 @@ import {
   quoteListShouldClientSort,
   quoteListSortQuery,
   quoteListWhere,
+  shouldSyncDebouncedQuoteFilterFromUrl,
   sortQuoteListRows,
   type QuoteListRowSortable,
 } from "@/lib/quote-list";
@@ -221,5 +222,46 @@ describe("quoteListCsv", () => {
     expect(csv).toContain("'=1+1");
     expect(csv).toContain("'+cmd");
     expect(csv).not.toContain(",=1+1,");
+  });
+});
+
+describe("shouldSyncDebouncedQuoteFilterFromUrl", () => {
+  it("rejects a late echo while the user typed ahead of debounce", () => {
+    expect(
+      shouldSyncDebouncedQuoteFilterFromUrl({
+        urlValue: "QA bugfinder",
+        localValue: "r87",
+        lastPushedValue: "QA bugfinder",
+        isFocused: true,
+        debouncePending: true,
+        awaitingUrlCatchUp: false,
+      })
+    ).toBe(false);
+  });
+
+  it("rejects a router value that lags the latest pushed local text", () => {
+    expect(
+      shouldSyncDebouncedQuoteFilterFromUrl({
+        urlValue: "QA bugfinder",
+        localValue: "r87",
+        lastPushedValue: "r87",
+        isFocused: false,
+        debouncePending: false,
+        awaitingUrlCatchUp: true,
+      })
+    ).toBe(false);
+  });
+
+  it("adopts URL text from back/forward navigation", () => {
+    expect(
+      shouldSyncDebouncedQuoteFilterFromUrl({
+        urlValue: "acme",
+        localValue: "r87",
+        lastPushedValue: "r87",
+        isFocused: false,
+        debouncePending: false,
+        awaitingUrlCatchUp: false,
+      })
+    ).toBe(true);
   });
 });
