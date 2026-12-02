@@ -132,6 +132,22 @@ vi.mock("@/lib/active-catalog", async (importOriginal) => {
     catalogWarmReady: Promise.resolve(),
     consumeLastCatalogLoadMs: vi.fn(() => 0),
     ensureActiveCatalogWarm: vi.fn(async () => undefined),
+    peekActiveCatalogProducts: vi.fn(() => [
+      {
+        id: "rack-9u",
+        code: "R9",
+        name: "9U Rack",
+        description: "",
+        unit: "pcs",
+        offerPrice: { toNumber: () => 3200 },
+        lastPrice: { toNumber: () => 3200 },
+        basePrice: { toNumber: () => 2200 },
+        taxRate: { toNumber: () => 18 },
+        brand: null,
+        category: null,
+        modelNo: null,
+      },
+    ]),
     resolveCatalogProductsForQuote: vi.fn(async (ids: string[]) =>
       ids.map((id) => ({
         id,
@@ -273,9 +289,12 @@ describe("GET /api/rfqs/[id]/matches persists convert snapshot (workspace path)"
       params: Promise.resolve({ id: RFQ_ID }),
     });
     expect(second.status).toBe(200);
-    expect(getWorkspaceCatalogMatch).toHaveBeenCalledTimes(2);
+    expect(getWorkspaceCatalogMatch).toHaveBeenCalledTimes(1);
     expect(loadCatalogStockByProductIds).not.toHaveBeenCalled();
     expect(executeRaw).toHaveBeenCalledTimes(1);
+    const secondTiming = second.headers.get("Server-Timing") ?? "";
+    expect(secondTiming).toContain('src;dur=0;desc="snapshot"');
+    expect(secondTiming).toMatch(/cached;dur=1/);
 
     findUnique.mockImplementation(async () => rfqRowForConvert());
 

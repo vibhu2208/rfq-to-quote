@@ -51,6 +51,11 @@ export function activeCatalogFingerprint(): string {
   return cached?.fingerprint ?? "unknown";
 }
 
+/** In-memory active catalog after warm — no Postgres round trip. */
+export function peekActiveCatalogProducts(): Product[] | null {
+  return cached?.products ?? null;
+}
+
 /** Pre-built match index — reuse instead of rebuilding on every /matches request. */
 export function getActiveCatalogMatchContext(): CatalogMatchContext | null {
   return cached?.matchContext ?? null;
