@@ -175,6 +175,13 @@ export async function syncDraftQuoteFromRfq(
   return createQuoteFromRfq({ ...input, syncDraft: true }, opts);
 }
 
+export type ConvertMatchSource =
+  | "selections"
+  | "snapshot"
+  | "cache"
+  | "hybrid"
+  | "none";
+
 export type CreateQuoteTimings = {
   rfqMs: number;
   rfqFetchMs: number;
@@ -191,6 +198,7 @@ export type CreateQuoteTimings = {
   txHeaderMs: number;
   txCostsMs: number;
   txRefetchMs: number;
+  convertSrc?: ConvertMatchSource;
 };
 
 export async function markRfqQuoted(rfqId: string) {
@@ -411,8 +419,7 @@ export async function createQuoteFromRfq(
   const snapshotLines =
     storedAutoLines == null &&
     explicitLines.length === 0 &&
-    productIds.length === 0 &&
-    parseStoredProductSelections(selectionsSource) == null
+    productIds.length === 0
       ? tryConvertLinesFromSuggestionSnapshot(rfq)
       : null;
 
@@ -463,6 +470,20 @@ export async function createQuoteFromRfq(
         : parallelAutoMatch
           ? performance.now() - matchT0
           : 0;
+    if (!opts.timings.convertSrc) {
+      if (storedAutoLines != null) opts.timings.convertSrc = "selections";
+      else if (snapshotLines != null) opts.timings.convertSrc = "snapshot";
+      else if (
+        partialStored != null &&
+        partialStored.missingLineIds.length === 0
+      ) {
+        opts.timings.convertSrc = "selections";
+      } else if (parallelAutoMatch) {
+        opts.timings.convertSrc = "hybrid";
+      } else {
+        opts.timings.convertSrc = "none";
+      }
+    }
   }
 
   const specs = rfq.parsedSpecs as Record<string, unknown> | null;
@@ -1114,7 +1135,7 @@ export async function autoMatchQuoteLines(
       productSelections?: unknown;
       convertSuggestionSnapshot?: unknown;
     };
-    timings?: Pick<CreateQuoteTimings, "catalogLoadMs" | "stockMs">;
+    timings?: Pick<CreateQuoteTimings, "catalogLoadMs" | "stockMs" | "convertSrc">;
   }
 ): Promise<QuoteFromRfqLine[]> {
   const rfq =
@@ -1141,7 +1162,10 @@ export async function autoMatchQuoteLines(
   if (!partial && !storedSelections) {
     const peeked = peekWorkspaceWeightedCatalogMatch(rfqId, rfq);
     if (peeked) {
-      if (opts?.timings) opts.timings.catalogLoadMs = 0;
+      if (opts?.timings) {
+        opts.timings.catalogLoadMs = 0;
+        opts.timings.convertSrc = "cache";
+      }
       const stockT0 = performance.now();
       const stockByProduct = await loadCatalogStockByProductIds(
         collectStockProductIdsFromItemMatches(peeked.itemMatches)
@@ -1162,6 +1186,7 @@ export async function autoMatchQuoteLines(
       if (opts?.timings) {
         opts.timings.catalogLoadMs = 0;
         opts.timings.stockMs = 0;
+        opts.timings.convertSrc = "snapshot";
       }
       return fromDb;
     }
@@ -1177,6 +1202,7 @@ export async function autoMatchQuoteLines(
   );
   if (opts?.timings) {
     opts.timings.catalogLoadMs = consumeLastCatalogLoadMs();
+    opts.timings.convertSrc = "hybrid";
   }
   const stockT0 = performance.now();
   const stockMap = await loadCatalogStockByProductIds(

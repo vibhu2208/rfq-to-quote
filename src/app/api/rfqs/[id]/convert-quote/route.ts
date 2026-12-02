@@ -148,6 +148,7 @@ export async function POST(req: NextRequest, { params }: Params) {
       txHeaderMs: 0,
       txCostsMs: 0,
       txRefetchMs: 0,
+      convertSrc: undefined,
     };
     const needsDrawerMatch =
       lines.length === 0 && productIds.length === 0 && !preview;
@@ -214,6 +215,9 @@ export async function POST(req: NextRequest, { params }: Params) {
         persistRefetch: timings.txRefetchMs,
         lines: timings.txLinesMs,
         total: totalMs,
+        ...(timings.convertSrc
+          ? { src: { dur: 0, desc: timings.convertSrc } }
+          : {}),
       },
       { status: syncDraft ? 200 : 201 }
     );

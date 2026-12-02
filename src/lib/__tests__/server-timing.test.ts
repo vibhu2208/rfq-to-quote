@@ -19,4 +19,11 @@ describe("server-timing", () => {
     const res = withServerTiming({ ok: true }, { total: 10 });
     expect(res.headers.get("Server-Timing")).toContain("total;dur=10");
   });
+
+  it("serializes desc on named metrics", () => {
+    const header = serverTimingHeader({
+      src: { dur: 0, desc: "snapshot" },
+    });
+    expect(header).toBe('src;dur=0;desc="snapshot"');
+  });
 });

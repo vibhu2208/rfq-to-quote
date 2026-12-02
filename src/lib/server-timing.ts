@@ -1,8 +1,26 @@
-export type ServerTimingParts = Record<string, number>;
+export type ServerTimingPart =
+  | number
+  | {
+      dur: number;
+      desc?: string;
+    };
+
+export type ServerTimingParts = Record<string, ServerTimingPart>;
+
+function formatServerTimingPart(name: string, part: ServerTimingPart): string {
+  if (typeof part === "number") {
+    return `${name};dur=${Math.round(part)}`;
+  }
+  const desc =
+    part.desc != null && part.desc !== ""
+      ? `;desc="${part.desc.replace(/"/g, "")}"`
+      : "";
+  return `${name};dur=${Math.round(part.dur)}${desc}`;
+}
 
 export function serverTimingHeader(parts: ServerTimingParts): string {
   return Object.entries(parts)
-    .map(([name, ms]) => `${name};dur=${Math.round(ms)}`)
+    .map(([name, part]) => formatServerTimingPart(name, part))
     .join(", ");
 }
 
