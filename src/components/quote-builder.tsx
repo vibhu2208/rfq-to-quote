@@ -474,6 +474,16 @@ function quoteMoneyErrorMessage(error: unknown): string {
   return "Save failed";
 }
 
+function quoteFormStateForSave(
+  state: QuoteFormState,
+  commercialTerms: CommercialTerms
+): QuoteFormState {
+  return {
+    ...state,
+    termsText: composeCommercialTerms(commercialTerms),
+  };
+}
+
 function quoteSavePayload(
   form: QuoteFormState,
   calc: ReturnType<typeof calculateQuoteTotals>,
@@ -1238,6 +1248,15 @@ export function QuoteBuilder({
     });
   }, [form, sellerState]);
 
+  const commercial = useMemo(
+    () =>
+      commercialOverride ??
+      parseCommercialTerms(form.termsText, company.paymentTerms),
+    [commercialOverride, form.termsText, company.paymentTerms]
+  );
+  const commercialRef = useRef(commercial);
+  commercialRef.current = commercial;
+
   const appliedLineDiscountPercent = useMemo(
     () => uniformLineDiscountPercent(form.lineItems),
     [form.lineItems]
@@ -1269,10 +1288,10 @@ export function QuoteBuilder({
     patchQueueRef.current = new QuotePatchSaveQueue({
       quoteId: () => formRef.current.id || undefined,
       buildPayload: () =>
-        quoteSavePayload(formRef.current, calcRef.current) as Record<
-          string,
-          unknown
-        >,
+        quoteSavePayload(
+          quoteFormStateForSave(formRef.current, commercialRef.current),
+          calcRef.current
+        ) as Record<string, unknown>,
       getAcknowledgedBaseline: () => lastAcknowledgedPayloadRef.current,
       setAcknowledgedBaseline: (value) => {
         lastAcknowledgedPayloadRef.current = value;
@@ -1316,16 +1335,8 @@ export function QuoteBuilder({
         });
         if (res.status === 409) {
           const err = await res.json().catch(() => ({}));
-          let serverUpdatedAt: string | undefined;
-          const idForRefetch = formRef.current.id;
-          if (idForRefetch) {
-            const meta = await fetch(`/api/quotes/${idForRefetch}`);
-            if (meta.ok) {
-              const quote = await meta.json().catch(() => null);
-              serverUpdatedAt =
-                typeof quote?.updatedAt === "string" ? quote.updatedAt : undefined;
-            }
-          }
+          const serverUpdatedAt =
+            typeof err.updatedAt === "string" ? err.updatedAt : undefined;
           return {
             ok: false,
             status: 409,
@@ -1362,7 +1373,10 @@ export function QuoteBuilder({
       setSaving(true);
       try {
         for (;;) {
-          const snapshot = formRef.current;
+          const snapshot = quoteFormStateForSave(
+            formRef.current,
+            commercialRef.current
+          );
           const block = quoteAmountBlockReason({
             lines: snapshot.lineItems.map((line) => ({
               name: line.aliasName,
@@ -1413,10 +1427,22 @@ export function QuoteBuilder({
               saveGenerationRef.current
             );
             if (!staleResponse) {
-              lastSavedJsonRef.current = json;
-              const acknowledged = payload as Record<string, unknown>;
-              lastAcknowledgedPayloadRef.current = acknowledged;
-              lastSentBaselineRef.current = acknowledged;
+              const latestPayload = quoteSavePayload(
+                quoteFormStateForSave(formRef.current, commercialRef.current),
+                calcRef.current,
+                status
+              );
+              const latestJson = JSON.stringify(latestPayload);
+              const ack = lastAcknowledgedPayloadRef.current;
+              const stillDirty = ack
+                ? diffQuoteSavePayload(
+                    ack,
+                    latestPayload as Record<string, unknown>
+                  )
+                : null;
+              if (!stillDirty) {
+                lastSavedJsonRef.current = latestJson;
+              }
             }
             setMsg("");
             setSaveError("");
@@ -1424,33 +1450,47 @@ export function QuoteBuilder({
             setConflict(false);
             conflictHoldRef.current = false;
             if (!staleResponse) {
-              const nextStatus: QuoteFormState["status"] =
-                saved.status === "SENT" ? "SENT" : formRef.current.status;
               const nextVersion =
                 typeof saved.version === "number"
                   ? saved.version
                   : formRef.current.version;
-              const next: QuoteFormState = {
-                ...formRef.current,
-                id: (saved.id as string) || formRef.current.id,
-                quoteNumber:
-                  (saved.quoteNumber as string) || formRef.current.quoteNumber,
-                status: nextStatus,
-                version: nextVersion,
-                serverUpdatedAt:
-                  (saved.updatedAt as string) || formRef.current.serverUpdatedAt,
-              };
-              formRef.current = next;
-              if (
-                next.id !== snapshot.id ||
-                next.quoteNumber !== snapshot.quoteNumber ||
-                next.status !== snapshot.status
-              ) {
+              const serverUpdatedAt =
+                typeof saved.updatedAt === "string"
+                  ? saved.updatedAt
+                  : formRef.current.serverUpdatedAt;
+              const serverChanged =
+                (typeof saved.id === "string" &&
+                  saved.id !== formRef.current.id) ||
+                (typeof saved.quoteNumber === "string" &&
+                  saved.quoteNumber !== formRef.current.quoteNumber) ||
+                (saved.status === "SENT" &&
+                  formRef.current.status !== "SENT");
+              if (serverChanged || nextVersion !== formRef.current.version) {
+                const next: QuoteFormState = {
+                  ...formRef.current,
+                  id: (saved.id as string) || formRef.current.id,
+                  quoteNumber:
+                    (saved.quoteNumber as string) || formRef.current.quoteNumber,
+                  status:
+                    saved.status === "SENT" ? "SENT" : formRef.current.status,
+                  version: nextVersion,
+                  serverUpdatedAt,
+                };
+                formRef.current = next;
                 setForm(next);
+              } else if (serverUpdatedAt !== formRef.current.serverUpdatedAt) {
+                formRef.current = {
+                  ...formRef.current,
+                  serverUpdatedAt,
+                };
               }
             }
             const latest = JSON.stringify(
-              quoteSavePayload(formRef.current, calcRef.current, status)
+              quoteSavePayload(
+                quoteFormStateForSave(formRef.current, commercialRef.current),
+                calcRef.current,
+                status
+              )
             );
             if (latest === lastSavedJsonRef.current) return true;
             continue;
@@ -1551,7 +1591,11 @@ export function QuoteBuilder({
           }
 
           const latest = JSON.stringify(
-            quoteSavePayload(formRef.current, calcRef.current, status)
+            quoteSavePayload(
+              quoteFormStateForSave(formRef.current, commercialRef.current),
+              calcRef.current,
+              status
+            )
           );
           if (latest === lastSavedJsonRef.current) return true;
         }
@@ -1573,8 +1617,11 @@ export function QuoteBuilder({
   }, []);
 
   const savePayloadJson = useMemo(
-    () => JSON.stringify(quoteSavePayload(form, calc)),
-    [form, calc]
+    () =>
+      JSON.stringify(
+        quoteSavePayload(quoteFormStateForSave(form, commercial), calc)
+      ),
+    [form, calc, commercial]
   );
   // Dirty only vs last persisted payload — never vs page-load baseline.
   // Matching the initial load after a later save must still trigger a PUT.
@@ -1588,7 +1635,10 @@ export function QuoteBuilder({
       // does not autosave, but later edits (including reverting to this value
       // after a different save) compare only against lastSavedJsonRef.
       lastSavedJsonRef.current = savePayloadJson;
-      const baseline = quoteSavePayload(form, calc) as Record<string, unknown>;
+      const baseline = quoteSavePayload(
+        quoteFormStateForSave(form, commercial),
+        calc
+      ) as Record<string, unknown>;
       lastAcknowledgedPayloadRef.current = baseline;
       lastSentBaselineRef.current = baseline;
       hydratedSaveRef.current = true;
@@ -1608,7 +1658,10 @@ export function QuoteBuilder({
   useEffect(() => {
     const isDirty = () => {
       const json = JSON.stringify(
-        quoteSavePayload(formRef.current, calcRef.current)
+        quoteSavePayload(
+          quoteFormStateForSave(formRef.current, commercialRef.current),
+          calcRef.current
+        )
       );
       return hydratedSaveRef.current && json !== lastSavedJsonRef.current;
     };
@@ -2220,12 +2273,6 @@ export function QuoteBuilder({
     setCommercialOverride(null);
   }, [initial?.id]);
 
-  const commercial = useMemo(
-    () =>
-      commercialOverride ??
-      parseCommercialTerms(form.termsText, company.paymentTerms),
-    [commercialOverride, form.termsText, company.paymentTerms]
-  );
   const readinessGaps = useMemo(
     () =>
       collectReadinessGaps({

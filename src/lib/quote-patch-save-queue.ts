@@ -72,9 +72,9 @@ export class QuotePatchSaveQueue {
       const acknowledged = this.deps.getAcknowledgedBaseline();
       if (!quoteId || !acknowledged) return true;
 
-      const target = this.deps.buildPayload();
+      const flushPayload = this.deps.buildPayload();
       const diffBase = this.deps.getSentBaseline() ?? acknowledged;
-      const patch = diffQuoteSavePayload(diffBase, target);
+      const patch = diffQuoteSavePayload(diffBase, flushPayload);
       if (!patch || Object.keys(patch).length === 0) return true;
 
       const optimisticSent = mergeQuotePatchBaseline(diffBase, patch);
@@ -91,10 +91,14 @@ export class QuotePatchSaveQueue {
         this.deps.setLastReceivedUpdatedAt(sent.updatedAt);
       }
 
-      this.deps.setAcknowledgedBaseline(target);
-      this.deps.setSentBaseline(target);
+      const ackAfterPatch = mergeQuotePatchBaseline(
+        this.deps.getAcknowledgedBaseline() ?? diffBase,
+        patch
+      );
+      this.deps.setAcknowledgedBaseline(ackAfterPatch);
+      this.deps.setSentBaseline(ackAfterPatch);
 
-      const remaining = diffQuoteSavePayload(target, this.deps.buildPayload());
+      const remaining = diffQuoteSavePayload(ackAfterPatch, this.deps.buildPayload());
       if (!remaining) return true;
     }
   }
@@ -128,11 +132,14 @@ export class QuotePatchSaveQueue {
       return { ok: false };
     }
 
-    const serverUpdatedAt =
-      result.serverUpdatedAt ?? (await this.deps.refetchUpdatedAt());
     const lastReceived = this.deps.getLastReceivedUpdatedAt();
-
-    if (isOwnTabQuoteConflict(expectedUpdatedAt, serverUpdatedAt, lastReceived)) {
+    let serverUpdatedAt = result.serverUpdatedAt;
+    if (
+      isOwnTabQuoteConflict(expectedUpdatedAt, serverUpdatedAt, lastReceived)
+    ) {
+      if (!serverUpdatedAt) {
+        serverUpdatedAt = await this.deps.refetchUpdatedAt();
+      }
       if (serverUpdatedAt) {
         this.deps.setUpdatedAt(serverUpdatedAt);
       }
