@@ -294,10 +294,8 @@ export function reconcileSettledLineSelection<T extends WorkspaceMatch>(input: {
     if (selected && visible.has(selected)) {
       if (!extraIds.has(selected)) {
         const match = item.matches.find((row) => row.product.id === selected);
-        if (
-          match &&
-          !workspaceAutoBindable(match, item.requirementText, input.stockLookup)
-        ) {
+        // Stock may pick among near-ties for a new auto-bind only; never clear an existing pick when stock arrives.
+        if (match && !workspaceSpecCompatible(match, item.requirementText)) {
           continue;
         }
       }
@@ -366,11 +364,8 @@ export function restoreVisibleLineSelection<T extends WorkspaceMatch>(input: {
     if (selected && visible) {
       if (!extraIds.has(selected)) {
         const match = item.matches.find((row) => row.product.id === selected);
-        if (
-          match &&
-          input.stockLookup &&
-          !workspaceAutoBindable(match, item.requirementText, input.stockLookup)
-        ) {
+        // Stock may pick among near-ties for a new auto-bind only; never clear an existing pick when stock arrives.
+        if (match && !workspaceSpecCompatible(match, item.requirementText)) {
           dropped.push(item.lineNumber);
           continue;
         }

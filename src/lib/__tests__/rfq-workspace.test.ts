@@ -219,6 +219,48 @@ describe("restoreVisibleLineSelection", () => {
     });
     expect(selection[1]).toBeUndefined();
   });
+
+  it("keeps suggested picks when stock loads as zero after initial render", () => {
+    const hdmi = match("151455", 99, "HDMI CABLE 3M", "HDMI cable 3 meter");
+    const switch16 = match("151900", 88, "16 PORT SWITCH", "16 port gigabit switch");
+    const items = [
+      {
+        lineNumber: 1,
+        requirementText: "HDMI cable 3m",
+        matches: [hdmi],
+      },
+      {
+        lineNumber: 2,
+        requirementText: "16-port switch",
+        matches: [switch16],
+      },
+    ];
+    const initial = restoreVisibleLineSelection({
+      saved: {},
+      items,
+      extraIdsByLine: {},
+      autoWhenEmpty: true,
+      stockLookup: () => undefined,
+    });
+    expect(initial).toEqual({ 1: "151455", 2: "151900" });
+
+    const afterStock = restoreVisibleLineSelection({
+      saved: initial,
+      items,
+      extraIdsByLine: {},
+      autoWhenEmpty: true,
+      stockLookup: () => 0,
+    });
+    expect(afterStock).toEqual({ 1: "151455", 2: "151900" });
+
+    expect(
+      workspaceSelectionCounts({
+        items,
+        lineSelection: afterStock,
+        selectionSource: { 1: "auto", 2: "auto" },
+      })
+    ).toEqual({ saved: 0, suggested: 2, unmapped: 0 });
+  });
 });
 
 describe("sortMatchesByScore stock near-tie", () => {
