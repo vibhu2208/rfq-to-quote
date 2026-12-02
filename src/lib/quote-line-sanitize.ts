@@ -37,7 +37,7 @@ function assertQty(qty: number, label: string): number {
   const n = Number(qty);
   if (!Number.isFinite(n) || n < 1) {
     throw new QuoteLineValidationError(
-      `${label}: quantity must be at least 1.`
+      `${label}: quantity must be greater than 0.`
     );
   }
   if (n > MAX_QUOTE_LINE_QTY) {

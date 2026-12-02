@@ -39,7 +39,7 @@ describe("sanitizeQuoteLinesForCreate", () => {
           sortOrder: 0,
         },
       ])
-    ).toThrow(/at least 1/i);
+    ).toThrow(/greater than 0/i);
   });
 
   it("rejects amounts that do not fit quote columns", () => {

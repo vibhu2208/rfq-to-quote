@@ -264,6 +264,43 @@ describe.runIf(hasDatabase)("PATCH /api/quotes/[id] with line items", () => {
     expect(line.id).toBe(lineId);
   });
 
+  it("returns 400 when line qty or sell price is negative", async () => {
+    const row = await prisma.quoteLineItem.findFirstOrThrow({ where: { quoteId } });
+    const badQty = await patchQuote({
+      lineItems: [
+        {
+          productId: row.productId,
+          description: row.description,
+          aliasName: row.aliasName,
+          qty: -1,
+          unit: row.unit,
+          unitPrice: Number(row.unitPrice),
+          taxRate: Number(row.taxRate),
+          sortOrder: row.sortOrder,
+        },
+      ],
+    });
+    expect(badQty.status).toBe(400);
+    expect(JSON.stringify(badQty.json)).toMatch(/greater than 0/i);
+
+    const badPrice = await patchQuote({
+      lineItems: [
+        {
+          productId: row.productId,
+          description: row.description,
+          aliasName: row.aliasName,
+          qty: Number(row.qty),
+          unit: row.unit,
+          unitPrice: -50,
+          taxRate: Number(row.taxRate),
+          sortOrder: row.sortOrder,
+        },
+      ],
+    });
+    expect(badPrice.status).toBe(400);
+    expect(JSON.stringify(badPrice.json)).toMatch(/cannot be negative/i);
+  });
+
   it("PATCHes another scalar after a line update", async () => {
     const third = await patchQuote({
       introText: "Updated intro",

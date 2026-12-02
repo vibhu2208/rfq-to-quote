@@ -32,7 +32,7 @@ describe("vendorPhoneFieldError", () => {
 });
 
 describe("quote line zod guards", () => {
-  it("requires qty at least 1 and caps at one million", () => {
+  it("requires qty greater than 0 and caps at one million", () => {
     expect(quoteLineQtySchema.safeParse(0).success).toBe(false);
     expect(quoteLineQtySchema.safeParse(1).success).toBe(true);
     expect(quoteLineQtySchema.safeParse(1_000_001).success).toBe(false);

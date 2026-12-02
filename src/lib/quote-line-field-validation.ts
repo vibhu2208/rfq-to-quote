@@ -1,0 +1,53 @@
+import { MAX_QUOTE_LINE_QTY } from "@/lib/quote-amount-limits";
+
+export const QUOTE_LINE_ZERO_PRICE_WARNING =
+  "Price is ₹0, so this line adds nothing to the total";
+
+export type FieldCommitResult =
+  | { ok: true; value: number }
+  | { ok: false; message: string };
+
+/** Resolve a quantity field on blur — invalid values are not committed. */
+export function resolveQuoteLineQtyInput(
+  raw: string,
+  prior: number
+): FieldCommitResult {
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return { ok: false, message: "Quantity is required" };
+  }
+  if (/[a-z]/i.test(trimmed)) {
+    return { ok: false, message: "Quantity must be a number" };
+  }
+  const next = Number(trimmed);
+  if (!Number.isFinite(next)) {
+    return { ok: false, message: "Quantity must be a number" };
+  }
+  if (next < 0) {
+    return { ok: false, message: "Quantity cannot be negative" };
+  }
+  if (next === 0) {
+    return { ok: false, message: "Quantity must be greater than 0" };
+  }
+  if (next > MAX_QUOTE_LINE_QTY) {
+    return {
+      ok: false,
+      message: `Quantity must be at most ${MAX_QUOTE_LINE_QTY.toLocaleString("en-IN")}`,
+    };
+  }
+  if (next !== prior) return { ok: true, value: next };
+  return { ok: true, value: prior };
+}
+
+/** Draft while typing — allow an optional leading minus and one decimal point. */
+export function sanitizeQuoteLineQtyDraft(raw: string): string | null {
+  if (/[^\d.\-]/.test(raw)) return null;
+  const cleaned = raw;
+  const minusCount = (cleaned.match(/-/g) || []).length;
+  if (minusCount > 1) return null;
+  if (minusCount === 1 && !cleaned.startsWith("-")) return null;
+  const body = cleaned.startsWith("-") ? cleaned.slice(1) : cleaned;
+  const dots = (body.match(/\./g) || []).length;
+  if (dots > 1) return null;
+  return cleaned;
+}

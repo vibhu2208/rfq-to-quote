@@ -102,6 +102,11 @@ import { confirmZeroPricedExport } from "@/lib/quote-zero-price";
 import { QuoteAttachmentsDialog } from "@/components/quote-attachments-dialog";
 import { QuoteCalculator } from "@/components/quote-calculator";
 import { CalcMoneyInput } from "@/components/calc-money-input";
+import {
+  QUOTE_LINE_ZERO_PRICE_WARNING,
+  resolveQuoteLineQtyInput,
+  sanitizeQuoteLineQtyDraft,
+} from "@/lib/quote-line-field-validation";
 import { useToast } from "@/components/app-toast";
 import { QuoteDiscountDialog } from "@/components/quote-discount-dialog";
 import { QuoteMarkupDialog } from "@/components/quote-markup-dialog";
@@ -1882,33 +1887,6 @@ export function QuoteBuilder({
 
   function updateLine(idx: number, patch: Partial<LineItem>) {
     rememberLines();
-    const sellMaxLabel = MAX_QUOTE_SELL_PRICE.toLocaleString("en-IN", {
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 2,
-    });
-    if (patch.qty != null) {
-      const q = Number(patch.qty);
-      if (!Number.isFinite(q) || q < 1) {
-        toast("Quantity must be at least 1. The previous quantity was kept.", "error");
-      } else if (q > MAX_QUOTE_LINE_QTY) {
-        toast(
-          `Quantity exceeds the maximum of ${MAX_QUOTE_LINE_QTY.toLocaleString("en-IN")}. The previous quantity was kept.`,
-          "error"
-        );
-      }
-    }
-    if (patch.unitPrice != null) {
-      if (!Number.isFinite(patch.unitPrice)) {
-        // no-op; prior value kept below
-      } else if (patch.unitPrice < 0) {
-        toast("Price cannot be negative. The previous price was kept.", "error");
-      } else if (patch.unitPrice > MAX_QUOTE_SELL_PRICE) {
-        toast(
-          `Sell price cannot exceed ₹${sellMaxLabel}. The previous price was kept.`,
-          "error"
-        );
-      }
-    }
     setForm((f) => {
       const lineItems = f.lineItems.map((l, i) => {
         if (i !== idx) return l;
@@ -4110,7 +4088,6 @@ export function QuoteBuilder({
                             ariaLabel={`Quantity, line ${idx + 1}`}
                             fieldId={`qty-${idx}`}
                             onCommit={(qty) => updateLine(idx, { qty })}
-                            onReject={(message) => toast(message, "error")}
                           />
                         </td>
                         {form.showUnit ? (
@@ -4203,10 +4180,7 @@ export function QuoteBuilder({
                               setNotice("");
                               updateLine(idx, { unitPrice });
                             }}
-                            onRangeError={(message) => {
-                              setNotice(message);
-                              toast(message, "error");
-                            }}
+                            zeroPriceWarning={QUOTE_LINE_ZERO_PRICE_WARNING}
                             className={moneyInput}
                             title="Sell price on the quotation"
                             aria-label={`Sell price, line ${idx + 1}`}
@@ -4818,14 +4792,12 @@ export function QuoteBuilder({
 function LineQtyInput({
   value,
   onCommit,
-  onReject,
   className,
   ariaLabel,
   fieldId,
 }: {
   value: number;
   onCommit: (qty: number) => void;
-  onReject: (message: string) => void;
   className?: string;
   ariaLabel: string;
   fieldId: string;
@@ -4833,59 +4805,53 @@ function LineQtyInput({
   const [focused, setFocused] = useState(false);
   const [text, setText] = useState(String(value));
   const [syncedValue, setSyncedValue] = useState(value);
+  const [inlineError, setInlineError] = useState("");
   if (!focused && value !== syncedValue) {
     setSyncedValue(value);
     setText(Number.isFinite(value) ? String(value) : "");
   }
 
   return (
-    <input
-      data-line-field={fieldId}
-      type="text"
-      inputMode="decimal"
-      aria-label={ariaLabel}
-      className={className}
-      value={focused ? text : String(value)}
-      onFocus={() => {
-        setFocused(true);
-        setText(String(value));
-      }}
-      onChange={(e) => {
-        const raw = e.target.value;
-        if (/[a-z]/i.test(raw)) {
-          onReject("Quantity must be a number");
-          return;
-        }
-        setText(raw.replace(/[^\d.]/g, ""));
-      }}
-      onBlur={() => {
-        setFocused(false);
-        const trimmed = text.trim();
-        if (!trimmed) {
-          onReject("Quantity is required. The previous quantity was kept.");
+    <div className="min-w-0">
+      <input
+        data-line-field={fieldId}
+        type="text"
+        inputMode="decimal"
+        aria-label={ariaLabel}
+        aria-invalid={inlineError ? true : undefined}
+        className={className}
+        value={focused ? text : String(value)}
+        onFocus={() => {
+          setFocused(true);
+          setInlineError("");
           setText(String(value));
-          return;
-        }
-        const next = Number(trimmed);
-        if (!Number.isFinite(next) || next < 0) {
-          onReject("Quantity cannot be negative. The previous quantity was kept.");
-          setText(String(value));
-          return;
-        }
-        if (next < 1) {
-          onReject("Quantity must be at least 1. The previous quantity was kept.");
-          setText(String(value));
-          return;
-        }
-        if (next > MAX_QUOTE_LINE_QTY) {
-          onReject(
-            `Quantity exceeds the maximum of ${MAX_QUOTE_LINE_QTY.toLocaleString("en-IN")}. The previous quantity was kept.`
-          );
-          setText(String(value));
-          return;
-        }
-        onCommit(next);
-      }}
-    />
+        }}
+        onChange={(e) => {
+          const raw = e.target.value;
+          if (/[a-z]/i.test(raw)) {
+            setInlineError("Quantity must be a number");
+            return;
+          }
+          const nextDraft = sanitizeQuoteLineQtyDraft(raw);
+          if (nextDraft === null) return;
+          setInlineError("");
+          setText(nextDraft);
+        }}
+        onBlur={() => {
+          setFocused(false);
+          const result = resolveQuoteLineQtyInput(text, value);
+          if (!result.ok) {
+            setInlineError(result.message);
+            setText(String(value));
+            return;
+          }
+          setInlineError("");
+          if (result.value !== value) onCommit(result.value);
+        }}
+      />
+      {inlineError ? (
+        <p className="mt-0.5 text-[10px] leading-snug text-red-700">{inlineError}</p>
+      ) : null}
+    </div>
   );
 }

@@ -12,7 +12,7 @@ const sellPriceMaxLabel = MAX_QUOTE_SELL_PRICE.toLocaleString("en-IN", {
 
 export const quoteLineQtySchema = z.coerce
   .number()
-  .min(1, "Quantity must be at least 1")
+  .min(1, "Quantity must be greater than 0")
   .max(
     MAX_QUOTE_LINE_QTY,
     `Quantity must be at most ${MAX_QUOTE_LINE_QTY.toLocaleString("en-IN")}`

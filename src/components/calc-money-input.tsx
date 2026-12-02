@@ -23,11 +23,23 @@ type Props = {
   min?: number;
   max?: number;
   "aria-label"?: string;
+  zeroPriceWarning?: string;
 };
 
 function displayValue(value: number): string {
   if (!Number.isFinite(value)) return "0";
   return formatCalcNumber(round2(Math.max(0, value)));
+}
+
+/** Allow a single leading minus for simple (non-expression) amount drafts. */
+function sanitizeSignedMoneyDraft(raw: string): string {
+  const trimmed = raw.trimStart();
+  const negative = trimmed.startsWith("-");
+  const body = negative ? trimmed.slice(1) : trimmed;
+  const cleaned = sanitizeMoneyDraft(body);
+  if (cleaned === "" && negative) return "-";
+  if (cleaned === "") return negative ? "-" : "";
+  return negative ? `-${cleaned}` : cleaned;
 }
 
 export function CalcMoneyInput({
@@ -39,10 +51,12 @@ export function CalcMoneyInput({
   min = 0,
   max,
   "aria-label": ariaLabel,
+  zeroPriceWarning,
 }: Props) {
   const [focused, setFocused] = useState(false);
   const [text, setText] = useState(displayValue(value));
   const [seenValue, setSeenValue] = useState(value);
+  const [inlineError, setInlineError] = useState("");
   if (!focused && value !== seenValue) {
     setSeenValue(value);
     setText(displayValue(value));
@@ -51,10 +65,13 @@ export function CalcMoneyInput({
   function commitNumber(next: number) {
     const result = resolveMoneyCommit(next, { min, max, prior: value });
     if (!result.ok) {
-      onRangeError?.(formatMoneyCommitRangeError(result.reason, { min, max }));
+      const message = formatMoneyCommitRangeError(result.reason, { min, max });
+      setInlineError(message);
+      onRangeError?.(message);
       setText(displayValue(value));
       return;
     }
+    setInlineError("");
     onCommit(result.value);
     setText(displayValue(result.value));
   }
@@ -78,6 +95,7 @@ export function CalcMoneyInput({
       commitNumber(plain);
       return;
     }
+    setInlineError("Sell price must be a number");
     setText(displayValue(value));
   }
 
@@ -86,47 +104,61 @@ export function CalcMoneyInput({
     e.preventDefault();
     const raw = e.key === "=" ? text : text;
     if (!tryEvaluate(raw)) {
-      // Keep the draft so the trader can fix a bad expression.
       if (!looksLikeMoneyExpression(raw)) finishEdit(raw);
     }
   }
 
+  const showZeroWarning =
+    Boolean(zeroPriceWarning) && !focused && !inlineError && round2(value) === 0;
+
   return (
-    <input
-      type="text"
-      inputMode="decimal"
-      autoComplete="off"
-      spellCheck={false}
-      value={focused ? text : displayValue(value)}
-      onFocus={(e) => {
-        setFocused(true);
-        setText(displayValue(value));
-        e.currentTarget.select();
-      }}
-      onBlur={() => {
-        setFocused(false);
-        finishEdit(text);
-      }}
-      onChange={(e) => {
-        const raw = e.target.value;
-        if (/[a-z]/i.test(raw)) {
-          onRangeError?.("Sell price must be a number");
-          return;
+    <div className="min-w-0">
+      <input
+        type="text"
+        inputMode="decimal"
+        autoComplete="off"
+        spellCheck={false}
+        value={focused ? text : displayValue(value)}
+        aria-invalid={inlineError ? true : undefined}
+        onFocus={(e) => {
+          setFocused(true);
+          setInlineError("");
+          setText(displayValue(value));
+          e.currentTarget.select();
+        }}
+        onBlur={() => {
+          setFocused(false);
+          finishEdit(text);
+        }}
+        onChange={(e) => {
+          const raw = e.target.value;
+          if (/[a-z]/i.test(raw)) {
+            const message = "Sell price must be a number";
+            setInlineError(message);
+            onRangeError?.(message);
+            return;
+          }
+          if (/[+\-*/%=()]/.test(raw)) {
+            setText(raw.replace(/[^0-9.,+\-*/%()\s=]/g, ""));
+            return;
+          }
+          setInlineError("");
+          setText(sanitizeSignedMoneyDraft(raw));
+        }}
+        onKeyDown={onKeyDown}
+        className={className}
+        title={
+          title
+            ? `${title} · type 4+4 or 400+18% then =`
+            : "Type 4+4 or 400+18% then press ="
         }
-        if (/[+\-*/%=()]/.test(raw)) {
-          setText(raw.replace(/[^0-9.,+\-*/%()\s=]/g, ""));
-          return;
-        }
-        setText(sanitizeMoneyDraft(raw.replace(/[^0-9.+\-*/%()\s=,]/g, "")));
-      }}
-      onKeyDown={onKeyDown}
-      className={className}
-      title={
-        title
-          ? `${title} · type 4+4 or 400+18% then =`
-          : "Type 4+4 or 400+18% then press ="
-      }
-      aria-label={ariaLabel}
-    />
+        aria-label={ariaLabel}
+      />
+      {inlineError ? (
+        <p className="mt-0.5 text-[10px] leading-snug text-red-700">{inlineError}</p>
+      ) : showZeroWarning ? (
+        <p className="mt-0.5 text-[10px] leading-snug text-amber-900">{zeroPriceWarning}</p>
+      ) : null}
+    </div>
   );
 }
