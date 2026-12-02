@@ -184,12 +184,99 @@ export function leadsAddressBarSearch(): string {
   return raw.startsWith("?") ? raw.slice(1) : raw;
 }
 
+export function pushLeadsWorkbenchHistory(
+  pathname: string,
+  desiredSearch: string
+): void {
+  const href = desiredSearch ? `${pathname}?${desiredSearch}` : pathname;
+  window.history.pushState(window.history.state, "", href);
+}
+
+/** @deprecated use pushLeadsWorkbenchHistory for filter changes (Back/Forward). */
 export function replaceLeadsWorkbenchHistory(
   pathname: string,
   desiredSearch: string
 ): void {
   const href = desiredSearch ? `${pathname}?${desiredSearch}` : pathname;
   window.history.replaceState(window.history.state, "", href);
+}
+
+export function listFiltersFromWorkbenchState(
+  state: LeadsWorkbenchUrlState & {
+    debouncedQ?: string;
+    intakeKind: LeadIntakeFilter;
+    openRfq?: boolean;
+    sort: string;
+    dir: "asc" | "desc";
+  },
+  presetQuery?: string | Record<string, string>
+): LeadsListFilters {
+  const appliedRangeError =
+    state.datePreset === "custom" &&
+    state.dateFrom.trim() &&
+    state.dateTo.trim() &&
+    state.dateFrom.trim() > state.dateTo.trim()
+      ? "invalid"
+      : null;
+  return {
+    take: LEADS_PAGE_SIZE,
+    skip: state.page * LEADS_PAGE_SIZE,
+    intakeKind: state.intakeKind,
+    q: state.debouncedQ ?? state.q,
+    stage: state.stage,
+    priority: state.priority,
+    channel: state.channel,
+    assignedToUserId: state.assignee,
+    category: state.category,
+    datePreset: appliedRangeError ? "all" : state.datePreset,
+    dateFrom: appliedRangeError ? "" : state.dateFrom,
+    dateTo: appliedRangeError ? "" : state.dateTo,
+    slaStatus: state.slaStatus,
+    openRfq: Boolean(state.openRfq),
+    sort: state.sort,
+    dir: state.dir,
+    presetQuery,
+    includeCounts: false,
+  };
+}
+
+export function leadCountsFilterKey(
+  filters: LeadsListFilters
+): Omit<LeadsListFilters, "includeCounts" | "take" | "skip"> {
+  const {
+    includeCounts: _i,
+    take: _t,
+    skip: _s,
+    ...rest
+  } = filters;
+  return rest;
+}
+
+export type LeadsListQueryClient = {
+  fetchQuery: (options: {
+    queryKey: readonly unknown[];
+    queryFn: (ctx: { signal?: AbortSignal }) => Promise<unknown>;
+    staleTime?: number;
+  }) => Promise<unknown>;
+};
+
+/** Start list + stage-count requests immediately (bypasses stale cache / same query key). */
+export function kickLeadsWorkbenchListFetches(
+  queryClient: LeadsListQueryClient,
+  listFilters: LeadsListFilters
+): void {
+  const listKey = leadsKeys.list(listFilters);
+  const countsKey = leadCountsFilterKey(listFilters);
+  void queryClient.fetchQuery({
+    queryKey: listKey,
+    queryFn: ({ signal }) => fetchLeadsList(listFilters, signal),
+    staleTime: 0,
+  });
+  void queryClient.fetchQuery({
+    queryKey: [...listKey, "stage-counts"],
+    queryFn: ({ signal }) => fetchLeadListCounts(countsKey, signal),
+    staleTime: 0,
+  });
 }
 
 export function decideLeadsUrlSync(input: {

@@ -1,4 +1,7 @@
+import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+
+type DuplicateDb = typeof prisma | Prisma.TransactionClient;
 import {
   normalizeLeadEmailNorm,
   normalizeLeadPhoneNorm,
@@ -42,7 +45,9 @@ export async function findDuplicateLeads(input: {
   company?: string;
   excludeId?: string;
   take?: number;
+  client?: DuplicateDb;
 }) {
+  const db = input.client ?? prisma;
   const emailNorm = normalizeLeadEmailNorm(input.email);
   const phoneNorm = normalizeLeadPhoneNorm(input.phone);
   const take = Math.min(input.take ?? 3, 10);
@@ -53,7 +58,7 @@ export async function findDuplicateLeads(input: {
 
   const indexed = await Promise.all([
     phoneNorm
-      ? prisma.rfq.findMany({
+      ? db.rfq.findMany({
           where: { ...baseWhere, customerPhoneNorm: phoneNorm },
           orderBy: { createdAt: "asc" },
           take,
@@ -61,7 +66,7 @@ export async function findDuplicateLeads(input: {
         })
       : Promise.resolve([] as DuplicateRow[]),
     emailNorm
-      ? prisma.rfq.findMany({
+      ? db.rfq.findMany({
           where: { ...baseWhere, customerEmailNorm: emailNorm },
           orderBy: { createdAt: "asc" },
           take,
@@ -80,7 +85,7 @@ export async function findDuplicateLeads(input: {
   }
 
   const companyNorm = normalizeCompany(input.company);
-  const companyHits = await prisma.rfq.findMany({
+  const companyHits = await db.rfq.findMany({
     where: {
       ...baseWhere,
       customerCompany: { equals: companyNorm, mode: "insensitive" },

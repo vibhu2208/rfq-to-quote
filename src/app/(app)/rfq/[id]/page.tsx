@@ -2546,6 +2546,7 @@ export default function RfqDetailPage() {
   const [vendorsLoading, setVendorsLoading] = useState(false);
   const [vendorError, setVendorError] = useState("");
   const loadSeqRef = useRef(0);
+  const rfqBootAbortRef = useRef<AbortController | null>(null);
   const vendorLoadSeqRef = useRef(0);
   const [addVendorOpen, setAddVendorOpen] = useState(false);
   const [vendorSearch, setVendorSearch] = useState("");
@@ -3413,6 +3414,7 @@ export default function RfqDetailPage() {
   useEffect(() => {
     let cancelled = false;
     const controller = new AbortController();
+    rfqBootAbortRef.current = controller;
     const bootSeq = ++loadSeqRef.current;
     const vendorSeq = ++vendorLoadSeqRef.current;
 
@@ -3704,6 +3706,9 @@ export default function RfqDetailPage() {
     return () => {
       cancelled = true;
       controller.abort();
+      if (rfqBootAbortRef.current === controller) {
+        rfqBootAbortRef.current = null;
+      }
     };
   }, [id, applySavedSelections, loadMarketplacePrices, queryClient]);
 
@@ -3957,44 +3962,38 @@ export default function RfqDetailPage() {
     return rows;
   }
 
-  async function flushPendingProductSelectionsIfDirty(): Promise<void> {
-    if (!selectionsHydrated.current || !id || !selectionDirtyRef.current) return;
-    const payload = buildRfqProductSelectionsPayload({
-      lineSelection,
-      selectionSource,
-      lineVendorSelection,
-      selectedIds: selected,
-      extraMatchesByLine,
-      matches,
-      addedLines,
-    });
-    const res = await fetch(`/api/rfqs/${id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ productSelections: payload }),
-    });
-    if (!res.ok) return;
-    const updated = await res.json();
-    selectionDirtyRef.current = false;
-    setRfq((prev) =>
-      prev
-        ? { ...prev, productSelections: updated.productSelections ?? payload }
-        : prev
-    );
-  }
-
   async function convertToQuote(opts?: { forceNew?: boolean; confirmSync?: boolean }) {
     setBusy("quote");
     setError("");
 
     try {
-      await flushPendingProductSelectionsIfDirty();
       const lines = workspaceQuoteLines();
       const syncDraft = Boolean(draftQuote) && !opts?.forceNew;
+      const dirtySelections =
+        selectionsHydrated.current && selectionDirtyRef.current
+          ? buildRfqProductSelectionsPayload({
+              lineSelection,
+              selectionSource,
+              lineVendorSelection,
+              selectedIds: selected,
+              extraMatchesByLine,
+              matches,
+              addedLines,
+            })
+          : undefined;
+      if (dirtySelections) selectionDirtyRef.current = false;
       const payload =
         lines.length > 0
-          ? { lines, syncDraft }
-          : { productIds: [...selected], syncDraft };
+          ? {
+              lines,
+              syncDraft,
+              ...(dirtySelections ? { productSelections: dirtySelections } : {}),
+            }
+          : {
+              productIds: [...selected],
+              syncDraft,
+              ...(dirtySelections ? { productSelections: dirtySelections } : {}),
+            };
 
       if (syncDraft && !opts?.confirmSync && lines.length > 0) {
         const previewRes = await fetch(`/api/rfqs/${id}/convert-quote`, {
@@ -4057,6 +4056,10 @@ export default function RfqDetailPage() {
         setError(CONVERT_QUOTE_FAILED_MESSAGE);
         return;
       }
+      loadSeqRef.current += 1;
+      vendorLoadSeqRef.current += 1;
+      rfqBootAbortRef.current?.abort();
+      void queryClient.cancelQueries({ queryKey: rfqKeys.all });
       router.push(`/quotes/${data.id}`);
       setBusy("");
     } catch (err) {
