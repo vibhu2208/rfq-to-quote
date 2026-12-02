@@ -74,6 +74,7 @@ import {
   QUOTE_CLOSING,
   DEFAULT_QUOTE_UNIT,
   defaultQuoteTerms,
+  formatQuoteInstant,
   normalizeQuoteUnit,
   quoteIntro,
   quoteUnitOptions,
@@ -176,7 +177,6 @@ import {
 } from "@/lib/quote-save-patch";
 import {
   clearQuoteUnloadSaveMarker,
-  parseValidatedUnloadSavePayload,
   tryReadQuoteUnloadSaveMarker,
   writeQuoteUnloadSaveMarker,
 } from "@/lib/quote-unload-save-marker";
@@ -624,92 +624,142 @@ function quoteSavePayload(
   };
 }
 
-function applyQuoteUnloadSavePayload(
-  form: QuoteFormState,
-  payload: Record<string, unknown>
+function quoteFormStateFromApiQuote(
+  api: Record<string, unknown>,
+  prior: QuoteFormState,
+  company: QuotePreviewCompany
 ): QuoteFormState {
-  const next: QuoteFormState = { ...form };
-  const scalarKeys = [
-    "quoteName",
-    "buyerName",
-    "buyerCompany",
-    "buyerEmail",
-    "buyerPhone",
-    "buyerState",
-    "buyerAddress",
-    "buyerGstin",
-    "withGst",
-    "showHsn",
-    "showUnit",
-    "gstMode",
-    "deliveryCharge",
-    "discountPercent",
-    "discountAmount",
-    "otherTaxAmount",
-    "otherTaxLabel",
-    "quoteNumber",
-    "introText",
-    "termsText",
-    "closingText",
-    "quoteDate",
-    "status",
-    "manualOverrides",
-  ] as const;
-  for (const key of scalarKeys) {
-    if (!(key in payload) || payload[key] === undefined) continue;
-    if (key === "quoteName") {
-      const v = payload.quoteName;
-      next.quoteName = v == null ? "" : String(v).trim();
-      continue;
-    }
-    (next as Record<string, unknown>)[key] = payload[key];
-  }
-
-  const patchLines = payload.lineItems;
-  if (Array.isArray(patchLines) && patchLines.length > 0) {
-    type SaveLine = (typeof patchLines)[number] & {
-      description?: string;
-      aliasName?: string;
-      qty?: number;
-      unit?: string;
-      unitPrice?: number;
-      costPrice?: number | null;
-      discountPercent?: number;
-      taxRate?: number;
-      hsnCode?: string;
-      productId?: string | null;
+  const lineItemsRaw = Array.isArray(api.lineItems) ? api.lineItems : [];
+  const lineItems: QuoteFormState["lineItems"] = lineItemsRaw.map((row, index) => {
+    const li = row as Record<string, unknown>;
+    const lineId = typeof li.id === "string" ? li.id : `line-${index}`;
+    const existing =
+      prior.lineItems.find((line) => line.key === lineId) ?? prior.lineItems[index];
+    const base = existing ?? {
+      key: lineId,
+      productId: null,
+      description: "",
+      aliasName: "",
+      qty: 1,
+      unit: "nos",
+      unitPrice: 0,
+      discountPercent: 0,
+      taxRate: 0,
+      hsnCode: "",
     };
-    next.lineItems = form.lineItems.map((line, index) => {
-      const patch = patchLines[index] as SaveLine | undefined;
-      if (!patch) return line;
-      return {
-        ...line,
-        description:
-          typeof patch.description === "string" ? patch.description : line.description,
-        aliasName:
-          typeof patch.aliasName === "string" ? patch.aliasName : line.aliasName,
-        qty: typeof patch.qty === "number" ? patch.qty : line.qty,
-        unit: typeof patch.unit === "string" ? patch.unit : line.unit,
-        unitPrice:
-          typeof patch.unitPrice === "number" ? patch.unitPrice : line.unitPrice,
-        costPrice:
-          patch.costPrice === null || typeof patch.costPrice === "number"
-            ? patch.costPrice
-            : line.costPrice,
-        discountPercent:
-          typeof patch.discountPercent === "number"
-            ? patch.discountPercent
-            : line.discountPercent,
-        taxRate: typeof patch.taxRate === "number" ? patch.taxRate : line.taxRate,
-        hsnCode: typeof patch.hsnCode === "string" ? patch.hsnCode : line.hsnCode,
-        productId:
-          patch.productId === null || typeof patch.productId === "string"
-            ? patch.productId
-            : line.productId,
-      };
-    });
-  }
-  return next;
+    return {
+      ...base,
+      key: lineId,
+      productId:
+        li.productId === null || typeof li.productId === "string"
+          ? li.productId
+          : base.productId,
+      description:
+        typeof li.description === "string" ? li.description : base.description,
+      aliasName: typeof li.aliasName === "string" ? li.aliasName : base.aliasName,
+      qty: typeof li.qty === "number" && Number.isFinite(li.qty) ? li.qty : base.qty,
+      unit: typeof li.unit === "string" ? li.unit : base.unit,
+      unitPrice:
+        typeof li.unitPrice === "number" && Number.isFinite(li.unitPrice)
+          ? li.unitPrice
+          : base.unitPrice,
+      costPrice:
+        li.costPrice === null || typeof li.costPrice === "number"
+          ? li.costPrice
+          : base.costPrice,
+      costVendorName:
+        typeof li.costVendorName === "string" ? li.costVendorName : base.costVendorName,
+      discountPercent:
+        typeof li.discountPercent === "number" && Number.isFinite(li.discountPercent)
+          ? li.discountPercent
+          : base.discountPercent,
+      taxRate:
+        typeof li.taxRate === "number" && Number.isFinite(li.taxRate)
+          ? li.taxRate
+          : base.taxRate,
+      hsnCode: typeof li.hsnCode === "string" ? li.hsnCode : base.hsnCode,
+      customItem: typeof li.customItem === "boolean" ? li.customItem : base.customItem,
+      warrantyQty:
+        typeof li.warrantyQty === "number" && Number.isFinite(li.warrantyQty)
+          ? li.warrantyQty
+          : base.warrantyQty,
+      warrantyUnit:
+        li.warrantyUnit === "months" || li.warrantyUnit === "days"
+          ? li.warrantyUnit
+          : base.warrantyUnit,
+      warrantyService:
+        li.warrantyService === "onsite" ||
+        li.warrantyService === "offsite" ||
+        li.warrantyService === "both"
+          ? li.warrantyService
+          : base.warrantyService,
+    };
+  });
+
+  const issuedAt =
+    typeof api.issuedAt === "string"
+      ? api.issuedAt
+      : typeof api.createdAt === "string"
+        ? api.createdAt
+        : prior.quoteDate;
+  const quoteDate =
+    issuedAt && !Number.isNaN(new Date(issuedAt).getTime())
+      ? formatQuoteInstant(issuedAt, "yyyy-MM-dd")
+      : prior.quoteDate;
+
+  return withDocumentDefaults(
+    {
+      ...prior,
+      quoteName: typeof api.quoteName === "string" ? api.quoteName : prior.quoteName,
+      quoteNumber:
+        typeof api.quoteNumber === "string" ? api.quoteNumber : prior.quoteNumber,
+      buyerName: typeof api.buyerName === "string" ? api.buyerName : prior.buyerName,
+      buyerCompany:
+        typeof api.buyerCompany === "string" ? api.buyerCompany : prior.buyerCompany,
+      buyerEmail: typeof api.buyerEmail === "string" ? api.buyerEmail : prior.buyerEmail,
+      buyerPhone: typeof api.buyerPhone === "string" ? api.buyerPhone : prior.buyerPhone,
+      buyerState: typeof api.buyerState === "string" ? api.buyerState : prior.buyerState,
+      buyerAddress:
+        typeof api.buyerAddress === "string" ? api.buyerAddress : prior.buyerAddress,
+      buyerGstin: typeof api.buyerGstin === "string" ? api.buyerGstin : prior.buyerGstin,
+      withGst: typeof api.withGst === "boolean" ? api.withGst : prior.withGst,
+      showHsn: api.showHsn === false ? false : prior.showHsn !== false,
+      showUnit: api.showUnit === false ? false : prior.showUnit !== false,
+      gstMode:
+        api.gstMode === "AUTO" || api.gstMode === "IGST" || api.gstMode === "CGST_SGST"
+          ? api.gstMode
+          : prior.gstMode,
+      deliveryCharge:
+        typeof api.deliveryCharge === "number" ? api.deliveryCharge : prior.deliveryCharge,
+      discountPercent:
+        typeof api.discountPercent === "number"
+          ? api.discountPercent
+          : prior.discountPercent,
+      discountAmount:
+        typeof api.discountAmount === "number" ? api.discountAmount : prior.discountAmount,
+      otherTaxAmount:
+        typeof api.otherTaxAmount === "number" ? api.otherTaxAmount : prior.otherTaxAmount,
+      otherTaxLabel:
+        typeof api.otherTaxLabel === "string" ? api.otherTaxLabel : prior.otherTaxLabel,
+      introText: typeof api.introText === "string" ? api.introText : prior.introText,
+      termsText: typeof api.termsText === "string" ? api.termsText : prior.termsText,
+      closingText: typeof api.closingText === "string" ? api.closingText : prior.closingText,
+      quoteDate,
+      status: prior.status,
+      version: typeof api.version === "number" ? api.version : prior.version,
+      serverUpdatedAt:
+        typeof api.updatedAt === "string" ? api.updatedAt : prior.serverUpdatedAt,
+      manualOverrides:
+        api.manualOverrides && typeof api.manualOverrides === "object"
+          ? (api.manualOverrides as QuoteFormState["manualOverrides"])
+          : prior.manualOverrides,
+      subtotal: typeof api.subtotal === "number" ? api.subtotal : prior.subtotal,
+      gstAmount: typeof api.gstAmount === "number" ? api.gstAmount : prior.gstAmount,
+      grandTotal: typeof api.grandTotal === "number" ? api.grandTotal : prior.grandTotal,
+      lineItems: lineItems.length > 0 ? lineItems : prior.lineItems,
+    },
+    company
+  );
 }
 
 function withDocumentDefaults(
@@ -1946,32 +1996,10 @@ export function QuoteBuilder({
 
   useEffect(() => {
     if (!hydratedSaveRef.current) {
-      const quoteId = initial?.id;
       const serverBaselineForm =
         initial != null ? withDocumentDefaults(initial, company) : form;
-      const serverPayload = savePayloadFromState(
-        serverBaselineForm,
-        commercial,
-        sellerState,
-        null
-      );
-      const marker =
-        quoteId != null ? tryReadQuoteUnloadSaveMarker(quoteId) : null;
-      let baselineForm = serverBaselineForm;
-      if (marker && quoteId) {
-        try {
-          const markerPayload = parseValidatedUnloadSavePayload(marker.payloadJson);
-          if (!markerPayload) {
-            clearQuoteUnloadSaveMarker();
-          } else if (JSON.stringify(markerPayload) === JSON.stringify(serverPayload)) {
-            clearQuoteUnloadSaveMarker();
-          }
-        } catch {
-          clearQuoteUnloadSaveMarker();
-        }
-      }
       const baseline = savePayloadFromState(
-        baselineForm,
+        serverBaselineForm,
         commercial,
         sellerState,
         null
@@ -2026,50 +2054,50 @@ export function QuoteBuilder({
       return;
     }
     if (!marker) return;
-    try {
-      const payload = parseValidatedUnloadSavePayload(marker.payloadJson);
-      if (!payload) {
-        clearQuoteUnloadSaveMarker();
-        return;
-      }
-      const serverBaseline = savePayloadFromState(
-        withDocumentDefaults(initial!, company),
-        commercial,
-        sellerState,
-        null
-      );
-      if (JSON.stringify(payload) === JSON.stringify(serverBaseline)) {
-        clearQuoteUnloadSaveMarker();
-        return;
-      }
-      const commercialForPayload =
-        reconciledCommercialRef.current ?? commercialRef.current;
-      const currentPayload = savePayloadFromState(
-        formRef.current,
-        commercialForPayload,
-        sellerStateRef.current,
-        lastAcknowledgedPayloadRef.current
-      );
-      if (JSON.stringify(payload) === JSON.stringify(currentPayload)) {
-        if (JSON.stringify(currentPayload) === lastSavedJsonRef.current) {
+
+    const baselineJsonAtMount = lastSavedJsonRef.current;
+    const refreshTimer = window.setTimeout(() => {
+      void (async () => {
+        try {
+          if (baselineJsonAtMount == null) return;
+          const commercialForPayload =
+            reconciledCommercialRef.current ?? commercialRef.current;
+          const currentPayload = savePayloadFromState(
+            formRef.current,
+            commercialForPayload,
+            sellerStateRef.current,
+            lastAcknowledgedPayloadRef.current
+          );
+          const currentJson = JSON.stringify(currentPayload);
+          if (currentJson !== baselineJsonAtMount) return;
+
+          const res = await fetch(`/api/quotes/${quoteId}`);
+          if (!res.ok) return;
+          const saved = (await res.json()) as Record<string, unknown>;
+          const nextForm = quoteFormStateFromApiQuote(saved, formRef.current, company);
+          formRef.current = nextForm;
+          setForm(nextForm);
+          const baseline = savePayloadFromState(
+            nextForm,
+            commercialForPayload,
+            sellerStateRef.current,
+            null
+          );
+          const json = JSON.stringify(baseline);
+          lastSavedJsonRef.current = json;
+          setLastSavedJson(json);
+          lastAcknowledgedPayloadRef.current = baseline;
           clearQuoteUnloadSaveMarker();
-          return;
+        } catch {
+          // ignore refresh failures
         }
-        void patchAutosave().then((ok) => {
-          if (ok) clearQuoteUnloadSaveMarker();
-        });
-        return;
-      }
-      const merged = applyQuoteUnloadSavePayload(formRef.current, payload);
-      formRef.current = merged;
-      setForm(merged);
-      void patchAutosave().then((ok) => {
-        if (ok) clearQuoteUnloadSaveMarker();
-      });
-    } catch {
-      clearQuoteUnloadSaveMarker();
-    }
-  }, [initial?.id, patchAutosave, company, commercial, sellerState, initial]);
+      })();
+    }, 1500);
+
+    return () => {
+      window.clearTimeout(refreshTimer);
+    };
+  }, [initial?.id, company]);
 
   useEffect(() => {
     const livePayload = () => {
@@ -2116,7 +2144,6 @@ export function QuoteBuilder({
       unloadPatchBodyRef.current = bodyJson;
       writeQuoteUnloadSaveMarker({
         quoteId: id,
-        payloadJson: JSON.stringify(payload),
         ts: Date.now(),
       });
       void fetch(`/api/quotes/${id}`, {
@@ -3319,9 +3346,8 @@ export function QuoteBuilder({
   const formBody = (
     <form onSubmit={(e) => onSave(e)} className="min-w-0 flex-1 space-y-3 pb-8">
       <header
-        className={`sticky top-14 flex flex-wrap items-center gap-2 rounded-xl border border-light-green/15 bg-white/95 px-3 py-2 shadow-[0_4px_16px_rgba(11,43,38,0.06)] backdrop-blur-md ${
-          previewOpen ? "z-[80]" : "z-20"
-        }`}
+        data-testid="quote-editor-header"
+        className="flex flex-wrap items-center gap-2 rounded-xl border border-light-green/15 bg-white px-3 py-2 shadow-[0_4px_16px_rgba(11,43,38,0.06)]"
       >
         <h1 className="shrink-0 text-lg font-semibold tracking-tight text-dark-primary">
           {form.id ? form.quoteNumber || "Edit quote" : "New quote"}
@@ -4049,7 +4075,7 @@ export function QuoteBuilder({
       <div className="space-y-3">
             <section
               id="quote-line-table"
-              className="min-w-0 scroll-mt-32 rounded-xl bg-white/80 shadow-[0_4px_16px_rgba(11,43,38,0.06)]"
+              className="min-w-0 scroll-mt-4 rounded-xl bg-white/80 shadow-[0_4px_16px_rgba(11,43,38,0.06)]"
             >
               <div className="flex flex-wrap items-center gap-2 border-b border-light-green/20 bg-white px-3 py-1.5">
                 <h2 className="text-sm font-semibold text-dark-primary">

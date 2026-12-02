@@ -224,7 +224,7 @@ export function QuotePreviewModal({
 
   return (
     <div
-      className="fixed inset-x-0 bottom-0 top-28 z-[70] flex items-center justify-center bg-dark-primary/45 px-3 py-4 sm:px-6"
+      className="fixed inset-x-0 bottom-0 top-0 z-[80] flex items-center justify-center bg-dark-primary/45 px-3 py-4 sm:px-6"
       onClick={onClose}
     >
       <div

@@ -118,6 +118,28 @@ describe("QuotePreviewModal footer", () => {
     expect((footer.textContent ?? "").match(/PH: 0562-4004458/g)?.length).toBe(1);
   });
 
+  it("dedupes PH embedded in address tail with duplicate pipe segments", () => {
+    cleanup();
+    const addressTail =
+      "31/472-C , Sultan Ganj Crossing , Bye Pass Road, Agra, Uttar Pradesh, 282004 PH: 0562-4004458";
+    render(
+      <QuotePreviewModal
+        {...baseProps}
+        company={{
+          name: "Transoft",
+          address: addressTail,
+          gstin: "",
+          email: "",
+          phone: "PH: 0562-4004458",
+          mobile: "+91 9837066344",
+        }}
+      />
+    );
+    expect(screen.getByTestId("quote-preview-contact-line1").textContent).toBe(
+      "Address: 31/472-C , Sultan Ganj Crossing , Bye Pass Road, Agra, Uttar Pradesh, 282004 | PH: 0562-4004458 | Mobile: +91 9837066344"
+    );
+  });
+
   it.each([
     { label: "address", company: { address: duplicatePhones, phone: "", mobile: "", name: "T", gstin: "", email: "" } },
     { label: "phone", company: { address: "", phone: duplicatePhones, mobile: "", name: "T", gstin: "", email: "" } },

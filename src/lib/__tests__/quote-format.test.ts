@@ -13,6 +13,7 @@ import {
   quoteContactFooterLines,
   formatQuoteContactFooterLine1,
   dedupePipeSeparatedContactLine,
+  collapseDuplicateContactPipeSegments,
   quoteSellerHeader,
   quoteShowHsn,
   quoteShowUnit,
@@ -311,6 +312,15 @@ describe("dedupePipeSeparatedContactLine", () => {
   const duplicatePhones =
     "PH: 0562-4004458 | PH: 0562-4004458 | Mobile: +91 9837066344";
   const expected = "PH: 0562-4004458 | Mobile: +91 9837066344";
+
+  it("dedupes when PH is embedded in the address segment before a duplicate pipe segment", () => {
+    const raw =
+      "Address: 31/472-C , Sultan Ganj Crossing , Bye Pass Road, Agra, Uttar Pradesh, 282004 PH: 0562-4004458 | PH: 0562-4004458 | Mobile: +91 9837066344";
+    const expectedLine =
+      "Address: 31/472-C , Sultan Ganj Crossing , Bye Pass Road, Agra, Uttar Pradesh, 282004 | PH: 0562-4004458 | Mobile: +91 9837066344";
+    expect(collapseDuplicateContactPipeSegments(raw)).toBe(expectedLine);
+    expect(dedupePipeSeparatedContactLine(raw)).toBe(expectedLine);
+  });
 
   it("dedupes a raw pipe-separated contact line", () => {
     expect(dedupePipeSeparatedContactLine(duplicatePhones)).toBe(expected);
