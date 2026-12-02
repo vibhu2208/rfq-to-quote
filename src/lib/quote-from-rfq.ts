@@ -205,20 +205,31 @@ export type CreateQuoteTimings = {
   txRefetchMs: number;
   convertSrc?: ConvertMatchSource;
   snapMs?: number;
-  /** Filled when drawer hybrid match should backfill convertSuggestionSnapshot in parallel with quote persist. */
-  snapshotPersist?: Promise<void>;
+  /** Hybrid drawer convert — snapshot UPDATE after quote commit (not beside product load). */
+  deferredConvertSnapshot?: {
+    rfqId: string;
+    rfq: {
+      updatedAt: Date;
+      convertSuggestionSnapshot?: unknown;
+      parsedSpecs?: unknown;
+      subject?: string | null;
+    };
+    lines: QuoteFromRfqLine[];
+  };
 };
 
-/** Await in-flight snapshot write (one UPDATE) without holding the quote transaction connection. */
-async function finishSnapshotPersistTiming(
+/** Post-response snapshot write (Next `after`); keeps product resolve off a single pooled DB connection. */
+export async function runDeferredConvertSnapshotPersist(
   timings?: CreateQuoteTimings
 ): Promise<void> {
-  const pending = timings?.snapshotPersist;
-  if (!pending) return;
-  const t0 = performance.now();
-  await pending;
-  timings.snapMs = performance.now() - t0;
-  delete timings.snapshotPersist;
+  const deferred = timings?.deferredConvertSnapshot;
+  if (!deferred) return;
+  delete timings.deferredConvertSnapshot;
+  await persistRfqConvertSuggestionSnapshotIfNeeded(
+    deferred.rfqId,
+    deferred.rfq,
+    deferred.lines
+  );
 }
 
 export async function markRfqQuoted(rfqId: string) {
@@ -653,8 +664,6 @@ export async function createQuoteFromRfq(
       .map((l) => l.productId)
       .filter((id): id is string => Boolean(id));
     const draftLinesT0 = performance.now();
-    const snapPending = opts?.timings?.snapshotPersist;
-    const snapT0 = snapPending ? performance.now() : 0;
     const [existingRows, mergeProducts] = await Promise.all([
       prisma.quoteLineItem.findMany({
         where: { quoteId: updating!.id },
@@ -663,12 +672,7 @@ export async function createQuoteFromRfq(
       mergeProductIds.length
         ? resolveCatalogProductsForQuote(mergeProductIds)
         : Promise.resolve([]),
-      snapPending ?? Promise.resolve(),
     ]);
-    if (opts?.timings && snapPending) {
-      opts.timings.snapMs = performance.now() - snapT0;
-      delete opts.timings.snapshotPersist;
-    }
     if (opts?.timings) {
       opts.timings.draftLinesMs = performance.now() - draftLinesT0;
       opts.timings.productsMs = opts.timings.draftLinesMs;
@@ -811,18 +815,9 @@ export async function createQuoteFromRfq(
       .map((l) => l.productId)
       .filter((id): id is string => Boolean(id));
     const productsT0 = performance.now();
-    const snapPending = opts?.timings?.snapshotPersist;
-    const snapT0 = snapPending ? performance.now() : 0;
-    const [products] = await Promise.all([
-      ids.length ? resolveCatalogProductsForQuote(ids) : Promise.resolve([]),
-      snapPending ?? Promise.resolve(),
-    ]);
+    const products = ids.length ? await resolveCatalogProductsForQuote(ids) : [];
     if (opts?.timings) {
       opts.timings.productsMs = performance.now() - productsT0;
-      if (snapPending) {
-        opts.timings.snapMs = performance.now() - snapT0;
-        delete opts.timings.snapshotPersist;
-      }
     }
     const byId = new Map(products.map((p) => [p.id, p]));
     const claimed = new Set<number>();
@@ -1026,8 +1021,6 @@ export async function createQuoteFromRfq(
     grandTotal,
   };
 
-  await finishSnapshotPersistTiming(opts?.timings);
-
   const txT0 = performance.now();
   let lineWriteMs = 0;
   let headerMs = 0;
@@ -1179,7 +1172,7 @@ export async function autoMatchQuoteLines(
     };
     timings?: Pick<
       CreateQuoteTimings,
-      "catalogLoadMs" | "stockMs" | "convertSrc" | "snapMs" | "snapshotPersist"
+      "catalogLoadMs" | "stockMs" | "convertSrc" | "deferredConvertSnapshot"
     >;
   }
 ): Promise<QuoteFromRfqLine[]> {
@@ -1229,12 +1222,11 @@ export async function autoMatchQuoteLines(
         }
       );
       if (opts?.timings) {
-        const snapLines = buildSnapshotLinesFromHybridResult(rfq, peeked);
-        opts.timings.snapshotPersist = persistRfqConvertSuggestionSnapshotIfNeeded(
+        opts.timings.deferredConvertSnapshot = {
           rfqId,
           rfq,
-          snapLines
-        ).then(() => undefined);
+          lines: buildSnapshotLinesFromHybridResult(rfq, peeked),
+        };
       }
       return cachedLines;
     }
@@ -1283,12 +1275,11 @@ export async function autoMatchQuoteLines(
   );
 
   if (!partial && !storedSelections && opts?.timings) {
-    const snapLines = buildSnapshotLinesFromHybridResult(rfq, hybrid);
-    opts.timings.snapshotPersist = persistRfqConvertSuggestionSnapshotIfNeeded(
+    opts.timings.deferredConvertSnapshot = {
       rfqId,
       rfq,
-      snapLines
-    ).then(() => undefined);
+      lines: buildSnapshotLinesFromHybridResult(rfq, hybrid),
+    };
   }
 
   return lines;

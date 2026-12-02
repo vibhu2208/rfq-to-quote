@@ -17,6 +17,11 @@ if (
   globalForPrisma.prisma = undefined;
 }
 
+/**
+ * Production `DATABASE_URL` often includes `connection_limit=1` (Render Postgres +
+ * PgBouncer). Concurrent Prisma queries then serialize on one socket — do not
+ * overlap optional writes with hot-path reads in the same request.
+ */
 export const prisma =
   globalForPrisma.prisma ??
   new PrismaClient({

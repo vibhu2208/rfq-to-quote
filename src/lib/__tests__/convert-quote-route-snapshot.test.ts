@@ -6,8 +6,8 @@ vi.mock("next/server", async (importOriginal) => {
   const actual = await importOriginal<typeof import("next/server")>();
   return {
     ...actual,
-    after: (fn: () => void) => {
-      fn();
+    after: async (fn: () => unknown) => {
+      await fn();
     },
   };
 });
