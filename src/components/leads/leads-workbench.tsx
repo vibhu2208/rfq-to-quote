@@ -94,14 +94,12 @@ import {
 import type { LeadIntakeFilter } from "@/lib/leads/filters";
 import {
   LEADS_PAGE_SIZE,
-  buildLeadsWorkbenchSearchParams,
   clampLeadsPageIndex,
-  decideLeadsUrlSync,
   kickLeadsWorkbenchListFetches,
   leadsAddressBarSearch,
-  leadsWorkbenchCurrentSearch,
+  leadsWorkbenchInitialUrlState,
   listFiltersFromWorkbenchState,
-  pushLeadsWorkbenchHistory,
+  writeLeadsWorkbenchUserUrl,
   fetchLeadListCounts,
   fetchLeadSavedViews,
   fetchLeadUsers,
@@ -214,14 +212,14 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const queryClient = useQueryClient();
-  const initialUrlRef = useRef(
-    parseLeadsWorkbenchSearchParams(searchParams, presetQuery)
-  );
+  const initialUrlRef = useRef<LeadsWorkbenchUrlState | null>(null);
+  if (initialUrlRef.current == null) {
+    initialUrlRef.current = leadsWorkbenchInitialUrlState(
+      presetQuery,
+      new URLSearchParams(searchParams.toString())
+    );
+  }
   const initialUrl = initialUrlRef.current;
-  const urlSyncRef = useRef(searchParams.toString());
-  const urlPendingRef = useRef<string | null>(null);
-  const popstateHandledRef = useRef(false);
-  const userFilterTouchedRef = useRef(false);
   const prevDrawerLeadIdRef = useRef(initialUrl.leadId);
   const [page, setPage] = useState(initialUrl.page);
   const tableViewActive = !pathname.startsWith("/leads/pipeline");
@@ -238,11 +236,7 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
   const [datePreset, setDatePreset] = useState(initialUrl.datePreset);
   const [dateFrom, setDateFrom] = useState(initialUrl.dateFrom);
   const [dateTo, setDateTo] = useState(initialUrl.dateTo);
-  const [openRfq, setOpenRfq] = useState(
-    () =>
-      parseLeadsWorkbenchSearchParams(searchParams, presetQuery).openRfq ===
-      true
-  );
+  const [openRfq, setOpenRfq] = useState(() => initialUrl.openRfq === true);
   const [dateRangeError, setDateRangeError] = useState("");
   const [selectedViewId, setSelectedViewId] = useState("");
   const [slaStatus, setSlaStatus] = useState(initialUrl.slaStatus);
@@ -432,11 +426,51 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
     setSelectedViewId("");
   }
 
-  // Keep list filters / intake tab / open drawer in the URL so browser back
-  // from /rfq/[id] remounts the same sub-view instead of the default list.
-  // Opening a drawer uses push so Back closes it; filter tweaks use replace.
-  // Search text is written from the debounced value so a keystroke cannot be
-  // dropped when an older router.replace lands late.
+  function workbenchUrlSnapshot(
+    overrides: Partial<LeadsWorkbenchUrlState> = {}
+  ): LeadsWorkbenchUrlState & { debouncedQ: string } {
+    return {
+      intakeKind,
+      q,
+      debouncedQ,
+      stage,
+      priority,
+      channel,
+      assignee,
+      category,
+      datePreset,
+      dateFrom,
+      dateTo,
+      slaStatus,
+      page,
+      leadId: drawerLeadId,
+      openRfq,
+      sort: sortCol,
+      dir: sortDir,
+      ...overrides,
+    };
+  }
+
+  function openLeadDrawer(leadId: string) {
+    writeLeadsWorkbenchUserUrl(
+      pathname,
+      workbenchUrlSnapshot({ leadId, page: 0 }),
+      presetQuery
+    );
+    prevDrawerLeadIdRef.current = leadId;
+    setDrawerLeadId(leadId);
+  }
+
+  function closeLeadDrawer() {
+    writeLeadsWorkbenchUserUrl(
+      pathname,
+      workbenchUrlSnapshot({ leadId: null }),
+      presetQuery
+    );
+    prevDrawerLeadIdRef.current = null;
+    setDrawerLeadId(null);
+  }
+
   useEffect(() => {
     function onPop() {
       const search = leadsAddressBarSearch();
@@ -445,10 +479,6 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
         presetQuery
       );
       applyUrlState(parsed);
-      urlSyncRef.current = search;
-      urlPendingRef.current = null;
-      popstateHandledRef.current = true;
-      userFilterTouchedRef.current = false;
       const filters = listFiltersFromWorkbenchState(
         { ...parsed, debouncedQ: parsed.q, openRfq: parsed.openRfq },
         presetQuery
@@ -458,97 +488,6 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
   }, [presetQuery, queryClient]);
-
-  useEffect(() => {
-    const current = leadsWorkbenchCurrentSearch(searchParams.toString());
-    if (popstateHandledRef.current) {
-      popstateHandledRef.current = false;
-      return;
-    }
-
-    const desired = buildLeadsWorkbenchSearchParams(
-      {
-        intakeKind,
-        q: debouncedQ,
-        stage,
-        priority,
-        channel,
-        assignee,
-        category,
-        datePreset,
-        dateFrom,
-        dateTo,
-        slaStatus,
-        page,
-        leadId: drawerLeadId,
-        openRfq,
-        sort: sortCol,
-        dir: sortDir,
-      },
-      presetQuery
-    ).toString();
-
-    const decision = decideLeadsUrlSync({
-      currentSearch: current,
-      desiredSearch: desired,
-      lastWrittenSearch: urlSyncRef.current,
-      pendingSearch: urlPendingRef.current,
-    });
-
-    if (decision.type === "idle") {
-      urlPendingRef.current = null;
-      urlSyncRef.current = desired;
-      userFilterTouchedRef.current = false;
-      prevDrawerLeadIdRef.current = drawerLeadId;
-      return;
-    }
-    if (decision.type === "apply-external") {
-      if (userFilterTouchedRef.current) return;
-      urlPendingRef.current = null;
-      applyUrlState(
-        parseLeadsWorkbenchSearchParams(
-          new URLSearchParams(leadsWorkbenchCurrentSearch(searchParams.toString())),
-          presetQuery
-        )
-      );
-      urlSyncRef.current = leadsWorkbenchCurrentSearch(searchParams.toString());
-      return;
-    }
-
-    const openingDrawer =
-      Boolean(drawerLeadId) && !prevDrawerLeadIdRef.current;
-    prevDrawerLeadIdRef.current = drawerLeadId;
-    urlSyncRef.current = desired;
-    if (openingDrawer) {
-      urlPendingRef.current = desired;
-      const href = desired ? `${pathname}?${desired}` : pathname;
-      router.push(href, { scroll: false });
-    } else {
-      urlPendingRef.current = desired;
-      pushLeadsWorkbenchHistory(pathname, desired);
-    }
-  }, [
-    intakeKind,
-    debouncedQ,
-    stage,
-    priority,
-    channel,
-    assignee,
-    category,
-    datePreset,
-    dateFrom,
-    dateTo,
-    slaStatus,
-    sortCol,
-    sortDir,
-    page,
-    drawerLeadId,
-    openRfq,
-    pathname,
-    presetQuery,
-    router,
-    searchParams,
-  ]);
 
   const appliedRangeError =
     datePreset === "custom" ? customDateRangeError(dateFrom, dateTo) : null;
@@ -1774,6 +1713,23 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
 
   function clearAllColumnFilters() {
     const nextScope = leadsDateScopeKey("all", "", "");
+    writeLeadsWorkbenchUserUrl(
+      pathname,
+      workbenchUrlSnapshot({
+        datePreset: "all",
+        dateFrom: "",
+        dateTo: "",
+        page: 0,
+        stage: "",
+        priority: "",
+        channel: "",
+        assignee: "",
+        category: "",
+        slaStatus: "",
+        openRfq: false,
+      }),
+      presetQuery
+    );
     setPendingDateScope(nextScope);
     kickLeadsWorkbenchListFetches(
       queryClient,
@@ -1809,6 +1765,16 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
     setDateRangeError("");
     if (from || to) {
       const nextScope = leadsDateScopeKey("custom", from, to);
+      writeLeadsWorkbenchUserUrl(
+        pathname,
+        workbenchUrlSnapshot({
+          datePreset: "custom",
+          dateFrom: from,
+          dateTo: to,
+          page: 0,
+        }),
+        presetQuery
+      );
       setPendingDateScope(nextScope);
       kickLeadsWorkbenchListFetches(
         queryClient,
@@ -1824,6 +1790,16 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
       setDatePreset("custom");
     } else {
       const nextScope = leadsDateScopeKey("all", "", "");
+      writeLeadsWorkbenchUserUrl(
+        pathname,
+        workbenchUrlSnapshot({
+          datePreset: "all",
+          dateFrom: "",
+          dateTo: "",
+          page: 0,
+        }),
+        presetQuery
+      );
       setPendingDateScope(nextScope);
       kickLeadsWorkbenchListFetches(
         queryClient,
@@ -1858,7 +1834,16 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
       return;
     }
     const nextScope = leadsDateScopeKey(preset, "", "");
-    userFilterTouchedRef.current = true;
+    writeLeadsWorkbenchUserUrl(
+      pathname,
+      workbenchUrlSnapshot({
+        datePreset: preset,
+        dateFrom: "",
+        dateTo: "",
+        page: 0,
+      }),
+      presetQuery
+    );
     setPendingDateScope(nextScope);
     kickLeadsWorkbenchListFetches(
       queryClient,
@@ -2493,7 +2478,7 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
                   quotesPopoverOpen={quotesPopover?.rowId === row.id}
                   promoting={promotingId === row.id}
                   creatingQuote={creatingQuoteId === row.id}
-                  onOpen={() => setDrawerLeadId(row.id)}
+                  onOpen={() => openLeadDrawer(row.id)}
                   onToggleSelect={() => toggleOne(row.id)}
                   onToggleContact={() => {
                     setExpandedContacts((prev) => {
@@ -2528,7 +2513,7 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
                   onQuotesToggle={(el) => {
                     const quoteTotal = row._count?.quotes || row.quotes.length;
                     if (quoteTotal <= 1) {
-                      setDrawerLeadId(row.id);
+                      openLeadDrawer(row.id);
                       return;
                     }
                     if (quotesPopover?.rowId === row.id) {
@@ -2608,14 +2593,14 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
             });
             void queryClient.invalidateQueries({ queryKey: leadsKeys.lists() });
           }
-          setDrawerLeadId(lead.id);
+          openLeadDrawer(lead.id);
         }}
       />
 
       <LeadDetailDrawer
         leadId={drawerLeadId}
         open={Boolean(drawerLeadId)}
-        onClose={() => setDrawerLeadId(null)}
+        onClose={closeLeadDrawer}
         users={users}
         onChanged={applyDrawerPatch}
       />

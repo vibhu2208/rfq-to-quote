@@ -154,9 +154,9 @@ import {
   rfqMentionsWarranty,
   type CommercialTerms,
 } from "@/lib/quote-commercial";
+import { QuotePatchSaveQueue } from "@/lib/quote-patch-save-queue";
 import {
   diffQuoteSavePayload,
-  mergeQuotePatchBaseline,
   shouldIgnoreStaleQuoteSave,
 } from "@/lib/quote-save-patch";
 import { gstModeMismatchWarning } from "@/lib/quote-gst-guard";
@@ -569,6 +569,10 @@ export function QuoteBuilder({
   formRef.current = form;
   const versionRef = useRef<number | undefined>(initial?.version);
   const updatedAtRef = useRef<string | undefined>(initial?.serverUpdatedAt);
+  const lastReceivedUpdatedAtRef = useRef<string | undefined>(
+    initial?.serverUpdatedAt
+  );
+  const lastPatchResponseRef = useRef<Record<string, unknown> | null>(null);
   const linePriceBasisRef = useRef<Record<string, number>>(
     Object.fromEntries(
       (initial || emptyQuote()).lineItems.map((line) => [line.key, line.unitPrice])
@@ -1260,6 +1264,98 @@ export function QuoteBuilder({
   const savingRef = useRef(false);
   calcRef.current = calc;
 
+  const patchQueueRef = useRef<QuotePatchSaveQueue | null>(null);
+  if (!patchQueueRef.current) {
+    patchQueueRef.current = new QuotePatchSaveQueue({
+      quoteId: () => formRef.current.id || undefined,
+      buildPayload: () =>
+        quoteSavePayload(formRef.current, calcRef.current) as Record<
+          string,
+          unknown
+        >,
+      getAcknowledgedBaseline: () => lastAcknowledgedPayloadRef.current,
+      setAcknowledgedBaseline: (value) => {
+        lastAcknowledgedPayloadRef.current = value;
+      },
+      getSentBaseline: () => lastSentBaselineRef.current,
+      setSentBaseline: (value) => {
+        lastSentBaselineRef.current = value;
+      },
+      getUpdatedAt: () => updatedAtRef.current,
+      setUpdatedAt: (value) => {
+        updatedAtRef.current = value;
+      },
+      getLastReceivedUpdatedAt: () => lastReceivedUpdatedAtRef.current,
+      setLastReceivedUpdatedAt: (value) => {
+        lastReceivedUpdatedAtRef.current = value;
+      },
+      refetchUpdatedAt: async () => {
+        const id = formRef.current.id;
+        if (!id) return undefined;
+        const res = await fetch(`/api/quotes/${id}`);
+        if (!res.ok) return undefined;
+        const quote = await res.json().catch(() => null);
+        return typeof quote?.updatedAt === "string" ? quote.updatedAt : undefined;
+      },
+      onExternalConflict: (message) => {
+        conflictHoldRef.current = true;
+        setConflict(true);
+        setSaveError(message);
+      },
+      onPatchError: (message) => {
+        setSaveError(quoteMoneyErrorMessage(message));
+        setMsg("");
+      },
+      patch: async (body) => {
+        const id = formRef.current.id;
+        if (!id) return { ok: false, status: 400 };
+        const res = await fetch(`/api/quotes/${id}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        });
+        if (res.status === 409) {
+          const err = await res.json().catch(() => ({}));
+          let serverUpdatedAt: string | undefined;
+          const idForRefetch = formRef.current.id;
+          if (idForRefetch) {
+            const meta = await fetch(`/api/quotes/${idForRefetch}`);
+            if (meta.ok) {
+              const quote = await meta.json().catch(() => null);
+              serverUpdatedAt =
+                typeof quote?.updatedAt === "string" ? quote.updatedAt : undefined;
+            }
+          }
+          return {
+            ok: false,
+            status: 409,
+            error: typeof err.error === "string" ? err.error : undefined,
+            serverUpdatedAt,
+          };
+        }
+        if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          return {
+            ok: false,
+            status: res.status,
+            error: typeof err.error === "string" ? err.error : undefined,
+          };
+        }
+        const saved = await res.json();
+        lastPatchResponseRef.current = saved;
+        if (typeof saved.version === "number") {
+          versionRef.current = saved.version;
+        }
+        return {
+          ok: true,
+          updatedAt:
+            typeof saved.updatedAt === "string" ? saved.updatedAt : undefined,
+          saved,
+        };
+      },
+    });
+  }
+
   const saveQuote = useCallback((status?: "DRAFT" | "SENT") => {
     const run = async () => {
       savingRef.current = true;
@@ -1304,16 +1400,65 @@ export function QuoteBuilder({
               : null;
           const usePatch =
             isEdit && !status && partialBody != null && Object.keys(partialBody).length > 0;
-          const method = isEdit ? (usePatch ? "PATCH" : "PUT") : "POST";
-          const bodyPayload = usePatch
-            ? partialBody
-            : payload;
-          if (usePatch && diffBaseline) {
-            lastSentBaselineRef.current = mergeQuotePatchBaseline(
-              diffBaseline,
-              partialBody
+
+          if (usePatch) {
+            const patchOk = await patchQueueRef.current!.enqueue();
+            forceSaveRef.current = false;
+            if (!patchOk) {
+              return false;
+            }
+            const saved = lastPatchResponseRef.current ?? {};
+            const staleResponse = shouldIgnoreStaleQuoteSave(
+              generationAtRequest,
+              saveGenerationRef.current
             );
-          } else if (!usePatch && isEdit) {
+            if (!staleResponse) {
+              lastSavedJsonRef.current = json;
+              const acknowledged = payload as Record<string, unknown>;
+              lastAcknowledgedPayloadRef.current = acknowledged;
+              lastSentBaselineRef.current = acknowledged;
+            }
+            setMsg("");
+            setSaveError("");
+            setNotice("");
+            setConflict(false);
+            conflictHoldRef.current = false;
+            if (!staleResponse) {
+              const nextStatus: QuoteFormState["status"] =
+                saved.status === "SENT" ? "SENT" : formRef.current.status;
+              const nextVersion =
+                typeof saved.version === "number"
+                  ? saved.version
+                  : formRef.current.version;
+              const next: QuoteFormState = {
+                ...formRef.current,
+                id: (saved.id as string) || formRef.current.id,
+                quoteNumber:
+                  (saved.quoteNumber as string) || formRef.current.quoteNumber,
+                status: nextStatus,
+                version: nextVersion,
+                serverUpdatedAt:
+                  (saved.updatedAt as string) || formRef.current.serverUpdatedAt,
+              };
+              formRef.current = next;
+              if (
+                next.id !== snapshot.id ||
+                next.quoteNumber !== snapshot.quoteNumber ||
+                next.status !== snapshot.status
+              ) {
+                setForm(next);
+              }
+            }
+            const latest = JSON.stringify(
+              quoteSavePayload(formRef.current, calcRef.current, status)
+            );
+            if (latest === lastSavedJsonRef.current) return true;
+            continue;
+          }
+
+          const method = isEdit ? "PUT" : "POST";
+          const bodyPayload = payload;
+          if (isEdit) {
             lastSentBaselineRef.current = payload as Record<string, unknown>;
           }
           const res = await fetch(
@@ -1324,9 +1469,6 @@ export function QuoteBuilder({
               body: JSON.stringify({
                 ...bodyPayload,
                 ...(sendVersion ? { expectedVersion: versionRef.current } : {}),
-                ...(usePatch && updatedAtRef.current
-                  ? { expectedUpdatedAt: updatedAtRef.current }
-                  : {}),
               }),
             }
           );
@@ -1357,6 +1499,7 @@ export function QuoteBuilder({
           }
           if (typeof saved.updatedAt === "string") {
             updatedAtRef.current = saved.updatedAt;
+            lastReceivedUpdatedAtRef.current = saved.updatedAt;
           }
           const staleResponse = shouldIgnoreStaleQuoteSave(
             generationAtRequest,

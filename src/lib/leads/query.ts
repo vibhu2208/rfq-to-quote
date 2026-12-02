@@ -190,6 +190,36 @@ export function leadsWorkbenchCurrentSearch(searchParamsFallback = ""): string {
   return leadsAddressBarSearch();
 }
 
+/** One-shot client read for useState initializers (avoids late searchParams overwrites). */
+export function leadsWorkbenchInitialUrlState(
+  presetQuery?: Record<string, string>,
+  ssrFallback?: URLSearchParams
+): LeadsWorkbenchUrlState {
+  if (typeof window !== "undefined") {
+    return parseLeadsWorkbenchSearchParams(
+      new URLSearchParams(leadsAddressBarSearch()),
+      presetQuery
+    );
+  }
+  return parseLeadsWorkbenchSearchParams(
+    ssrFallback ?? new URLSearchParams(),
+    presetQuery
+  );
+}
+
+export function writeLeadsWorkbenchUserUrl(
+  pathname: string,
+  state: LeadsWorkbenchUrlState & { debouncedQ?: string },
+  presetQuery?: Record<string, string>
+): string {
+  const desired = buildLeadsWorkbenchSearchParams(
+    { ...state, q: state.debouncedQ ?? state.q },
+    presetQuery
+  ).toString();
+  pushLeadsWorkbenchHistory(pathname, desired);
+  return desired;
+}
+
 export function pushLeadsWorkbenchHistory(
   pathname: string,
   desiredSearch: string

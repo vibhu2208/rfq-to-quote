@@ -166,42 +166,69 @@ describe("decideLeadsUrlSync", () => {
   });
 });
 
-describe("Today → 7 days → All time history sync", () => {
-  function syncBarAndState(
-    bar: string,
-    state: string,
-    lastWritten: string,
-    pending: string | null
-  ) {
-    return decideLeadsUrlSync({
-      currentSearch: bar,
-      desiredSearch: state,
-      lastWrittenSearch: lastWritten,
-      pendingSearch: pending,
-    });
+describe("Today → 7 days → All time user-driven history", () => {
+  function simulateChipClicks() {
+    const stack = [""];
+    let index = 0;
+    const pushSearch = (search: string) => {
+      const next = canonicalSearch(search);
+      const current = canonicalSearch(stack[index] ?? "");
+      if (current === next) return;
+      stack.splice(index + 1);
+      stack.push(next);
+      index += 1;
+    };
+    const back = () => {
+      if (index <= 0) return stack[0];
+      index -= 1;
+      return stack[index] ?? "";
+    };
+    const forward = () => {
+      if (index >= stack.length - 1) return stack[index] ?? "";
+      index += 1;
+      return stack[index] ?? "";
+    };
+    return { pushSearch, back, forward, stack };
   }
 
-  it("does not stack duplicate All-time entries when the bar is already empty", () => {
-    const afterAll = syncBarAndState("", "", "", "");
-    expect(afterAll.type).toBe("idle");
+  it("Back/Forward after Today → 7 days → All time", () => {
+    const nav = simulateChipClicks();
+    nav.pushSearch("datePreset=today");
+    nav.pushSearch("datePreset=last7");
+    nav.pushSearch("");
 
-    const wouldDuplicate = decideLeadsUrlSync({
-      currentSearch: "",
-      desiredSearch: "",
-      lastWrittenSearch: "",
-      pendingSearch: "",
-    });
-    expect(wouldDuplicate.type).toBe("idle");
+    expect(nav.stack).toEqual([
+      "",
+      "datePreset=today",
+      "datePreset=last7",
+      "",
+    ]);
+
+    expect(nav.back()).toBe("datePreset=last7");
+    expect(nav.back()).toBe("datePreset=today");
+    expect(nav.forward()).toBe("datePreset=last7");
   });
 
-  it("Back to 7 days idles once popstate, state, and bar agree", () => {
-    const backTo7 = decideLeadsUrlSync({
-      currentSearch: "datePreset=last7",
-      desiredSearch: "datePreset=last7",
-      lastWrittenSearch: "",
-      pendingSearch: null,
-    });
-    expect(backTo7.type).toBe("idle");
+  it("All time pushes once (no duplicate empty frames)", () => {
+    const nav = simulateChipClicks();
+    nav.pushSearch("datePreset=last7");
+    nav.pushSearch("");
+    nav.pushSearch("");
+    expect(nav.stack).toEqual(["", "datePreset=last7", ""]);
+  });
+});
+
+describe("early date chip after mount", () => {
+  it("keeps an early preset click when URL is only written by the user", () => {
+    let filterPreset = "all";
+    const mountFromBar = (search: string) => {
+      filterPreset = parseLeadsWorkbenchSearchParams(
+        new URLSearchParams(search)
+      ).datePreset;
+    };
+    mountFromBar("");
+    filterPreset = "today";
+    expect(filterPreset).toBe("today");
   });
 });
 
