@@ -1,6 +1,7 @@
 import type { Prisma, Rfq } from "@prisma/client";
 import {
   consumeLastCatalogLoadMs,
+  consumeRequestCatalogWaitMs,
   resolveCatalogProductsForQuote,
 } from "@/lib/active-catalog";
 import { prisma } from "@/lib/prisma";
@@ -30,7 +31,10 @@ import {
   partialConvertLinesFromStoredSelections,
   tryConvertLinesFromStoredSelections,
 } from "@/lib/convert-quote-stored-lines";
-import { loadCatalogStockByProductIds } from "@/lib/inventory-stock-lookup";
+import {
+  loadCatalogStockByProductIds,
+  type StockLookupTimingBreakdown,
+} from "@/lib/inventory-stock-lookup";
 import { getDefaultOrgContext } from "@/lib/accounting/context";
 import { parseStoredProductSelections } from "@/lib/convert-quote-auto-bind";
 import {
@@ -1213,9 +1217,19 @@ export async function autoMatchQuoteLines(
       }
       const stockT0 = performance.now();
       const { warehouseId } = await getDefaultOrgContext();
+      const stockBreakdown: StockLookupTimingBreakdown = {
+        orgMs: 0,
+        queryMs: 0,
+        foldMs: 0,
+        productCount: 0,
+      };
       const stockByProduct = await loadCatalogStockByProductIds(
         collectStockProductIdsFromItemMatches(peeked.itemMatches),
-        { warehouseId }
+        {
+          warehouseId,
+          timings: stockBreakdown,
+          logLabel: `rfq=${rfqId} src=cache`,
+        }
       );
       if (opts?.timings) {
         opts.timings.stockMs = performance.now() - stockT0;
@@ -1260,14 +1274,25 @@ export async function autoMatchQuoteLines(
     partial ? { onlyLineNumbers: opts!.onlyLineIds } : undefined
   );
   if (opts?.timings) {
-    opts.timings.catalogLoadMs = consumeLastCatalogLoadMs();
+    opts.timings.catalogLoadMs =
+      consumeRequestCatalogWaitMs() + consumeLastCatalogLoadMs();
     opts.timings.convertSrc = "hybrid";
   }
   const stockT0 = performance.now();
   const { warehouseId } = await orgCtxPromise;
+  const stockBreakdown: StockLookupTimingBreakdown = {
+    orgMs: 0,
+    queryMs: 0,
+    foldMs: 0,
+    productCount: 0,
+  };
   const stockMap = await loadCatalogStockByProductIds(
     collectStockProductIdsFromItemMatches(hybrid.itemMatches),
-    { warehouseId }
+    {
+      warehouseId,
+      timings: stockBreakdown,
+      logLabel: `rfq=${rfqId} src=hybrid`,
+    }
   );
   if (opts?.timings) {
     opts.timings.stockMs = performance.now() - stockT0;

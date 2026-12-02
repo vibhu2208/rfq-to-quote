@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Product } from "@prisma/client";
 import {
+  consumeLastCatalogLoadMs,
   invalidateActiveCatalogCache,
   loadActiveCatalogForMatch,
 } from "@/lib/active-catalog";
@@ -143,6 +144,7 @@ describe("hybrid drawer convert with warm catalog", () => {
     invalidateActiveCatalogCache();
     invalidateWorkspaceMatchCache("rfq-warm");
     await loadActiveCatalogForMatch();
+    consumeLastCatalogLoadMs();
     const { prisma } = await import("@/lib/prisma");
     vi.mocked(prisma.product.findMany).mockClear();
     vi.mocked(prisma.product.aggregate).mockClear();
