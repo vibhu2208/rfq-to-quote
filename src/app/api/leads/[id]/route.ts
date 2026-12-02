@@ -9,6 +9,9 @@ import { normalizeStoredCustomerIdentity } from "@/lib/email-text";
 import { resolveCustomerIdentityFromEmail } from "@/lib/ai/extract-signature-identity";
 import { revalidateDashboardStats } from "@/lib/dashboard/stats-cache";
 import { leadContactNormPatch } from "@/lib/leads/contact-norm";
+import { leadEmailFieldError } from "@/lib/lead-email";
+import { leadPhoneFieldError } from "@/lib/lead-phone";
+import { leadPatchActivityTitles } from "@/lib/leads/patch-field-activity";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -30,6 +33,27 @@ const patchSchema = z.object({
   organisationId: z.string().nullable().optional(),
   archived: z.boolean().optional(),
   note: z.string().optional(),
+}).superRefine((data, ctx) => {
+  if (data.customerPhone !== undefined) {
+    const err = leadPhoneFieldError(data.customerPhone);
+    if (err) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: err,
+        path: ["customerPhone"],
+      });
+    }
+  }
+  if (data.customerEmail !== undefined) {
+    const err = leadEmailFieldError(data.customerEmail);
+    if (err) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: err,
+        path: ["customerEmail"],
+      });
+    }
+  }
 });
 
 /** Drawer-only payload: skips party nests, ownership, invoices, unbounded messages. */
@@ -350,7 +374,19 @@ export async function PATCH(req: NextRequest, { params }: Params) {
   const body = await req.json();
   const parsed = patchSchema.safeParse(body);
   if (!parsed.success) {
-    return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
+    const flat = parsed.error.flatten();
+    const phoneMsg = flat.fieldErrors.customerPhone?.[0];
+    const emailMsg = flat.fieldErrors.customerEmail?.[0];
+    if (phoneMsg || emailMsg) {
+      return NextResponse.json(
+        {
+          error: phoneMsg ?? emailMsg,
+          fieldErrors: flat.fieldErrors,
+        },
+        { status: 400 }
+      );
+    }
+    return NextResponse.json({ error: flat }, { status: 400 });
   }
 
   const existing = await prisma.rfq.findUnique({ where: { id } });
@@ -421,8 +457,33 @@ export async function PATCH(req: NextRequest, { params }: Params) {
     });
   }
 
+  const activityTitles = leadPatchActivityTitles(existing, {
+    customerPhone: d.customerPhone,
+    customerEmail: d.customerEmail,
+    rawText: d.rawText,
+  });
+  const loggedActivities = await Promise.all(
+    activityTitles.map((title) =>
+      logLeadActivity({
+        rfqId: id,
+        type: "OTHER",
+        title,
+        actorId: session?.user?.id,
+      })
+    )
+  );
+
   revalidateDashboardStats();
-  return NextResponse.json(updated);
+  return NextResponse.json({
+    ...updated,
+    loggedActivities: loggedActivities.map((row) => ({
+      id: row.id,
+      type: row.type,
+      title: row.title,
+      body: row.body,
+      createdAt: row.createdAt.toISOString(),
+    })),
+  });
 }
 
 export async function DELETE(_req: NextRequest, { params }: Params) {

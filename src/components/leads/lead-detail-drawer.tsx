@@ -35,6 +35,8 @@ import {
 import { useToast } from "@/components/app-toast";
 import { leadsKeys } from "@/lib/leads/query";
 import { extractRfqItems } from "@/lib/rfq-items";
+import { leadEmailFieldError } from "@/lib/lead-email";
+import { leadPhoneFieldError } from "@/lib/lead-phone";
 
 function DrawerCollapse({
   title,
@@ -286,6 +288,9 @@ export function LeadDetailDrawer({
     () => new Set()
   );
   const queuedCompleteRef = useRef<Set<string>>(new Set());
+  const patchSeqRef = useRef(0);
+  const [phoneError, setPhoneError] = useState("");
+  const [emailError, setEmailError] = useState("");
   const [note, setNote] = useState("");
   const [followTitle, setFollowTitle] = useState("");
   const [followDue, setFollowDue] = useState("");
@@ -353,10 +358,13 @@ export function LeadDetailDrawer({
     setActivityOpen(false);
     setFollowOpen(false);
     setQuotesOpen(false);
+    setPhoneError("");
+    setEmailError("");
   }, [leadId]);
 
   async function patch(body: Record<string, unknown>) {
     if (!leadId) return;
+    const seq = ++patchSeqRef.current;
     setSaving(true);
     try {
       const res = await fetch(`/api/leads/${leadId}`, {
@@ -365,14 +373,59 @@ export function LeadDetailDrawer({
         body: JSON.stringify(body),
       });
       if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
-        window.alert(data.error || "Save failed");
+        if (seq !== patchSeqRef.current) return;
+        const data = (await res.json().catch(() => ({}))) as {
+          error?: string | { fieldErrors?: Record<string, string[]> };
+          fieldErrors?: Record<string, string[]>;
+        };
+        const fieldErrors =
+          data.fieldErrors ||
+          (typeof data.error === "object" && data.error && "fieldErrors" in data.error
+            ? (data.error.fieldErrors as Record<string, string[]>)
+            : undefined);
+        const phoneMsg = fieldErrors?.customerPhone?.[0];
+        const emailMsg = fieldErrors?.customerEmail?.[0];
+        if (phoneMsg) setPhoneError(phoneMsg);
+        if (emailMsg) setEmailError(emailMsg);
+        if (!phoneMsg && !emailMsg) {
+          const err =
+            typeof data.error === "string"
+              ? data.error
+              : "Save failed";
+          window.alert(err);
+        }
         return;
       }
       const updated = (await res.json()) as Partial<LeadDetail> & {
         assignedTo?: User | null;
+        loggedActivities?: Array<{
+          id: string;
+          type: string;
+          title: string;
+          body?: string;
+          createdAt: string;
+        }>;
       };
-      setLead((prev) => (prev ? { ...prev, ...updated } : prev));
+      if (seq !== patchSeqRef.current) return;
+      const loggedActivities = updated.loggedActivities ?? [];
+      setLead((prev) => {
+        if (!prev) return prev;
+        const next = { ...prev, ...updated };
+        delete (next as { loggedActivities?: unknown }).loggedActivities;
+        if (loggedActivities.length > 0) {
+          next.activities = [
+            ...loggedActivities.map((a) => ({
+              id: a.id,
+              type: a.type,
+              title: a.title,
+              body: a.body || "",
+              createdAt: a.createdAt,
+            })),
+            ...prev.activities,
+          ];
+        }
+        return next;
+      });
       const rowPatch: LeadDrawerRowPatch = {};
       if (updated.priority !== undefined) rowPatch.priority = updated.priority;
       if (updated.customerName !== undefined)
@@ -392,8 +445,48 @@ export function LeadDetailDrawer({
         rowPatch.assignedTo = updated.assignedTo;
       onChanged?.(rowPatch);
     } finally {
-      setSaving(false);
+      if (seq === patchSeqRef.current) {
+        setSaving(false);
+      }
     }
+  }
+
+  function blurFieldSave(
+    field:
+      | "customerPhone"
+      | "customerEmail"
+      | "rawText"
+      | "customerCompany"
+      | "customerName",
+    value: string,
+    previous: string
+  ) {
+    const trimmed =
+      field === "customerPhone" || field === "customerEmail"
+        ? value.trim()
+        : value;
+    if (trimmed === previous) {
+      if (field === "customerPhone") setPhoneError("");
+      if (field === "customerEmail") setEmailError("");
+      return;
+    }
+    if (field === "customerPhone") {
+      const err = leadPhoneFieldError(trimmed);
+      if (err) {
+        setPhoneError(err);
+        return;
+      }
+      setPhoneError("");
+    }
+    if (field === "customerEmail") {
+      const err = leadEmailFieldError(trimmed);
+      if (err) {
+        setEmailError(err);
+        return;
+      }
+      setEmailError("");
+    }
+    void patch({ [field]: trimmed });
   }
 
   async function changeStage(toStage: string) {
@@ -403,6 +496,32 @@ export function LeadDetailDrawer({
       ? stageReason.trim() || window.prompt("Reason (required):") || ""
       : stageReason.trim();
     if (needsReason && !reason.trim()) return;
+
+    const fromStage = lead.leadStage;
+    const stageLabel =
+      LEAD_STAGE_LABELS[toStage as keyof typeof LEAD_STAGE_LABELS] || toStage;
+    const optimisticActivityId = `local-stage-${Date.now()}`;
+
+    setLead((prev) =>
+      prev
+        ? {
+            ...prev,
+            leadStage: toStage,
+            activities: [
+              {
+                id: optimisticActivityId,
+                type: "STAGE_CHANGED",
+                title: `Stage → ${stageLabel}`,
+                body: reason,
+                createdAt: new Date().toISOString(),
+              },
+              ...prev.activities,
+            ],
+          }
+        : prev
+    );
+    onChanged?.({ leadStage: toStage });
+
     setSaving(true);
     try {
       const res = await fetch(`/api/leads/${leadId}/stage`, {
@@ -412,17 +531,28 @@ export function LeadDetailDrawer({
       });
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
+        setLead((prev) =>
+          prev
+            ? {
+                ...prev,
+                leadStage: fromStage,
+                activities: prev.activities.filter(
+                  (a) => a.id !== optimisticActivityId
+                ),
+              }
+            : prev
+        );
+        onChanged?.({ leadStage: fromStage });
         window.alert(data.error || "Stage update failed");
         return;
       }
       const updated = (await res.json()) as { leadStage?: string };
       setStageReason("");
+      const resolvedStage = updated.leadStage || toStage;
       setLead((prev) =>
-        prev
-          ? { ...prev, leadStage: updated.leadStage || toStage }
-          : prev
+        prev ? { ...prev, leadStage: resolvedStage } : prev
       );
-      onChanged?.({ leadStage: updated.leadStage || toStage });
+      onChanged?.({ leadStage: resolvedStage });
     } finally {
       setSaving(false);
     }
@@ -1140,9 +1270,7 @@ export function LeadDetailDrawer({
                   key={`rq-${lead.id}-${lead.rawText.slice(0, 24)}`}
                   rows={8}
                   onBlur={(e) => {
-                    if (e.target.value !== lead.rawText) {
-                      void patch({ rawText: e.target.value });
-                    }
+                    blurFieldSave("rawText", e.target.value, lead.rawText);
                   }}
                   className="mt-3 w-full resize-y rounded-none border-0 border-b border-dark-primary/15 bg-transparent px-0 py-2 text-[15px] leading-relaxed text-dark-primary outline-none focus:border-mid-green"
                   placeholder="Customer requirement…"
@@ -1169,9 +1297,11 @@ export function LeadDetailDrawer({
                       defaultValue={lead.customerCompany}
                       key={`co-${lead.id}-${lead.customerCompany}`}
                       onBlur={(e) => {
-                        if (e.target.value !== lead.customerCompany) {
-                          void patch({ customerCompany: e.target.value });
-                        }
+                        blurFieldSave(
+                          "customerCompany",
+                          e.target.value,
+                          lead.customerCompany
+                        );
                       }}
                       className="mt-1 h-11 w-full border-0 border-b border-dark-primary/15 bg-transparent px-0 text-base text-dark-primary outline-none focus:border-mid-green"
                     />
@@ -1182,9 +1312,11 @@ export function LeadDetailDrawer({
                       defaultValue={lead.customerName}
                       key={`nm-${lead.id}-${lead.customerName}`}
                       onBlur={(e) => {
-                        if (e.target.value !== lead.customerName) {
-                          void patch({ customerName: e.target.value });
-                        }
+                        blurFieldSave(
+                          "customerName",
+                          e.target.value,
+                          lead.customerName
+                        );
                       }}
                       className="mt-1 h-11 w-full border-0 border-b border-dark-primary/15 bg-transparent px-0 text-base text-dark-primary outline-none focus:border-mid-green"
                     />
@@ -1194,26 +1326,56 @@ export function LeadDetailDrawer({
                     <input
                       defaultValue={lead.customerEmail}
                       key={`em-${lead.id}-${lead.customerEmail}`}
-                      onBlur={(e) => {
-                        if (e.target.value !== lead.customerEmail) {
-                          void patch({ customerEmail: e.target.value });
-                        }
+                      onChange={() => {
+                        if (emailError) setEmailError("");
                       }}
-                      className="mt-1 h-11 w-full border-0 border-b border-dark-primary/15 bg-transparent px-0 text-base text-dark-primary outline-none focus:border-mid-green"
+                      onBlur={(e) => {
+                        blurFieldSave(
+                          "customerEmail",
+                          e.target.value,
+                          lead.customerEmail
+                        );
+                      }}
+                      aria-invalid={emailError ? true : undefined}
+                      className={
+                        emailError
+                          ? "mt-1 h-11 w-full border-0 border-b border-red-500/70 bg-transparent px-0 text-base text-dark-primary outline-none focus:border-red-500"
+                          : "mt-1 h-11 w-full border-0 border-b border-dark-primary/15 bg-transparent px-0 text-base text-dark-primary outline-none focus:border-mid-green"
+                      }
                     />
+                    {emailError ? (
+                      <span className="mt-1 block text-[11px] text-red-600" role="alert">
+                        {emailError}
+                      </span>
+                    ) : null}
                   </label>
                   <label className="text-sm text-mid-green">
                     Phone
                     <input
                       defaultValue={lead.customerPhone}
                       key={`ph-${lead.id}-${lead.customerPhone}`}
-                      onBlur={(e) => {
-                        if (e.target.value !== lead.customerPhone) {
-                          void patch({ customerPhone: e.target.value });
-                        }
+                      onChange={() => {
+                        if (phoneError) setPhoneError("");
                       }}
-                      className="mt-1 h-11 w-full border-0 border-b border-dark-primary/15 bg-transparent px-0 text-base text-dark-primary outline-none focus:border-mid-green"
+                      onBlur={(e) => {
+                        blurFieldSave(
+                          "customerPhone",
+                          e.target.value,
+                          lead.customerPhone
+                        );
+                      }}
+                      aria-invalid={phoneError ? true : undefined}
+                      className={
+                        phoneError
+                          ? "mt-1 h-11 w-full border-0 border-b border-red-500/70 bg-transparent px-0 text-base text-dark-primary outline-none focus:border-red-500"
+                          : "mt-1 h-11 w-full border-0 border-b border-dark-primary/15 bg-transparent px-0 text-base text-dark-primary outline-none focus:border-mid-green"
+                      }
                     />
+                    {phoneError ? (
+                      <span className="mt-1 block text-[11px] text-red-600" role="alert">
+                        {phoneError}
+                      </span>
+                    ) : null}
                   </label>
                   <label className="text-sm text-mid-green">
                     Stage

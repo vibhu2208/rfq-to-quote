@@ -1,3 +1,13 @@
+import {
+  buildQuotePdfRequestUrl,
+  type QuotePdfRequestOptions,
+} from "@/lib/quote-pdf-version";
+
+export type FetchQuotePdfOptions = QuotePdfRequestOptions & {
+  /** Skips buyer send-readiness gate (list/modal preview only). */
+  preview?: boolean;
+};
+
 async function pdfErrorMessage(res: Response): Promise<string> {
   try {
     const data = (await res.json()) as { error?: unknown };
@@ -8,17 +18,13 @@ async function pdfErrorMessage(res: Response): Promise<string> {
   return "PDF generation failed";
 }
 
-export type FetchQuotePdfOptions = {
-  /** Skips buyer send-readiness gate (list/modal preview only). */
-  preview?: boolean;
-};
-
 export async function fetchQuotePdfBlob(
   quoteId: string,
   options?: FetchQuotePdfOptions
 ): Promise<Blob> {
-  const qs = options?.preview ? "?preview=1" : "";
-  const res = await fetch(`/api/quotes/${quoteId}/pdf${qs}`);
+  const res = await fetch(buildQuotePdfRequestUrl(quoteId, options), {
+    cache: options?.preview ? "no-store" : "default",
+  });
   if (!res.ok) {
     throw new Error(await pdfErrorMessage(res));
   }

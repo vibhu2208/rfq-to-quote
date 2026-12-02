@@ -358,6 +358,7 @@ function QuotesTableBody({
                         id: q.id,
                         quoteNumber: q.quoteNumber,
                         quoteName: q.quoteName,
+                        updatedAt: q.updatedAt,
                         buyerEmail: q.buyerEmail,
                         buyerPhone: q.buyerPhone,
                         buyerCompany: q.buyerCompany,

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  applyVendorContactPrimaryChange,
   normalizeVendorContactPrimaries,
   vendorFormFieldErrors,
   vendorFormIsValid,
@@ -37,6 +38,32 @@ describe("vendorFormFieldErrors", () => {
     });
     expect(errors["contacts.0.email"]).toBeTruthy();
     expect(errors["contacts.0.phone"]).toBeTruthy();
+  });
+});
+
+describe("applyVendorContactPrimaryChange", () => {
+  it("does not allow clearing the only primary POC", () => {
+    const contacts = applyVendorContactPrimaryChange(
+      [
+        { name: "a", isPrimary: true },
+        { name: "b", isPrimary: false },
+      ],
+      0,
+      false
+    );
+    expect(contacts.map((c) => c.isPrimary)).toEqual([true, false]);
+  });
+
+  it("moves primary to the checked row", () => {
+    const contacts = applyVendorContactPrimaryChange(
+      [
+        { name: "a", isPrimary: true },
+        { name: "b", isPrimary: false },
+      ],
+      1,
+      true
+    );
+    expect(contacts.map((c) => c.isPrimary)).toEqual([false, true]);
   });
 });
 

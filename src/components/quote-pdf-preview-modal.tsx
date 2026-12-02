@@ -3,17 +3,21 @@
 import { useEffect, useState } from "react";
 import { X } from "lucide-react";
 import { fetchQuotePdfBlob } from "@/lib/quote-pdf-client";
+import { quotePdfVersionMs } from "@/lib/quote-pdf-version";
 
 export function QuotePdfPreviewModal({
   quoteId,
   quoteNumber,
   quoteName,
+  quoteUpdatedAt,
   open,
   onClose,
 }: {
   quoteId: string;
   quoteNumber: string;
   quoteName?: string | null;
+  /** Bust browser PDF cache when the quote changes (editor save or list row). */
+  quoteUpdatedAt?: string | null;
   open: boolean;
   onClose: () => void;
 }) {
@@ -28,7 +32,10 @@ export function QuotePdfPreviewModal({
     setLoading(true);
     setError("");
     setUrl(null);
-    fetchQuotePdfBlob(quoteId, { preview: true })
+    const versionMs = quoteUpdatedAt
+      ? quotePdfVersionMs(quoteUpdatedAt)
+      : undefined;
+    fetchQuotePdfBlob(quoteId, { preview: true, versionMs })
       .then((blob) => {
         if (cancelled) return;
         const next = URL.createObjectURL(blob);
@@ -45,7 +52,7 @@ export function QuotePdfPreviewModal({
       cancelled = true;
       if (revoked) URL.revokeObjectURL(revoked);
     };
-  }, [open, quoteId]);
+  }, [open, quoteId, quoteUpdatedAt]);
 
   if (!open) return null;
 

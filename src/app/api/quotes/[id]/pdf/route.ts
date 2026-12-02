@@ -11,6 +11,7 @@ import {
   setCachedQuotePdf,
 } from "@/lib/quote-pdf-cache";
 import { serverTimingHeader } from "@/lib/server-timing";
+import { quotePdfEtag } from "@/lib/quote-pdf-version";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -39,6 +40,17 @@ export async function GET(req: NextRequest, { params }: Params) {
 
   if (!quote) {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
+  }
+
+  const etag = quotePdfEtag(quote.id, quote.updatedAt);
+  if (preview && req.headers.get("if-none-match") === etag) {
+    return new NextResponse(null, {
+      status: 304,
+      headers: {
+        ETag: etag,
+        "Cache-Control": "private, no-cache",
+      },
+    });
   }
 
   try {
@@ -81,7 +93,8 @@ export async function GET(req: NextRequest, { params }: Params) {
           render: renderMs,
           total: totalMs,
         }),
-        "Cache-Control": preview ? "private, max-age=60" : "no-store",
+        ETag: etag,
+        "Cache-Control": preview ? "private, no-cache" : "no-store",
       },
     });
   } catch (e) {
