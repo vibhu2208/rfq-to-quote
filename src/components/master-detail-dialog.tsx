@@ -105,7 +105,6 @@ export function MasterDetailDialog({
               return;
             }
             if (loading) {
-              event.preventDefault();
               onClose();
             }
           }}

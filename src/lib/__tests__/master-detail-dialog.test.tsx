@@ -258,6 +258,20 @@ describe("MasterDetailDialog dismiss", () => {
     assertNoDismissLeaks();
   });
 
+  it("Escape closes during loading without leaving body pointer-events stuck", async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+    await user.click(screen.getByRole("button", { name: "Open detail" }));
+    await waitFor(() => {
+      expect(screen.getByRole("dialog")).toBeTruthy();
+    });
+    await user.keyboard("{Escape}");
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+    assertNoDismissLeaks();
+  });
+
   it("client detail content: overlay click and Escape work after eight reopen cycles", async () => {
     const user = userEvent.setup();
     render(<ClientDetailHarness />);

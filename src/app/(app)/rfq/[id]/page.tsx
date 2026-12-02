@@ -80,6 +80,11 @@ import {
 import { structureEmailBodyForDisplay } from "@/lib/email-text";
 import { catalogSellPrice } from "@/lib/product-price";
 import {
+  catalogProductHasListPrice,
+  resolveGlobalCatalogPickTargetLine,
+  rfqLineHasPricedCatalogPick,
+} from "@/lib/rfq-workspace-catalog-pick";
+import {
   clearRecoreDraft,
   clearRecoreDraftsForRfq,
   filterDraftLineNumbers,
@@ -2590,6 +2595,11 @@ export default function RfqDetailPage() {
   const [acceptReview, setAcceptReview] = useState<StrongMatchPreviewRow[] | null>(
     null
   );
+  const [catalogReplaceConfirm, setCatalogReplaceConfirm] = useState<{
+    lineNumber: number;
+    product: PickableProduct;
+    existingLabel: string;
+  } | null>(null);
   const [missingItemText, setMissingItemText] = useState("");
   const selectionsHydrated = useRef(false);
   const skipNextSave = useRef(true);
@@ -4257,17 +4267,89 @@ export default function RfqDetailPage() {
     });
   }
 
+  function pricedProductIdsForWorkspace(): Set<string> {
+    const ids = new Set<string>();
+    for (const item of itemMatches) {
+      for (const match of lineMatches(item)) {
+        if (catalogProductHasListPrice(match.product)) {
+          ids.add(match.product.id);
+        }
+      }
+    }
+    return ids;
+  }
+
+  function attemptSelectProductForLine(
+    lineNumber: number,
+    product: PickableProduct
+  ) {
+    const item = itemMatches.find((row) => row.lineNumber === lineNumber);
+  const pricedIds = pricedProductIdsForWorkspace();
+    const replacingPriced = rfqLineHasPricedCatalogPick({
+      lineNumber,
+      lineSelection,
+      pricedProductIds: pricedIds,
+    });
+    const currentId = lineSelection[lineNumber];
+    if (
+      replacingPriced &&
+      currentId &&
+      currentId !== product.id
+    ) {
+      const picked = item
+        ? lineMatches(item).find((m) => m.product.id === currentId)
+        : undefined;
+      setCatalogReplaceConfirm({
+        lineNumber,
+        product,
+        existingLabel: picked?.product.name || "the current pick",
+      });
+      return;
+    }
+    selectProductForLine(lineNumber, product);
+  }
+
+  function addCatalogLineWithProduct(product: PickableProduct) {
+    const text = product.name.trim().slice(0, 300) || "Catalog line";
+    const lineNumber =
+      Math.max(
+        0,
+        ...itemMatches.map((item) => item.lineNumber),
+        ...requirements.map((item) => item.lineNumber),
+        ...addedLines.map((item) => item.lineNumber)
+      ) + 1;
+    const line: RfqRequirementItem = {
+      lineNumber,
+      description: text,
+      quantity: 1,
+      unit: product.unit?.trim() || "pcs",
+    };
+    const nextAdded = [...addedLines, line];
+    addedLinesRef.current = nextAdded;
+    setAddedLines(nextAdded);
+    setRequirements((prev) => [...prev, line]);
+    setItemMatches((prev) => [
+      ...prev,
+      { lineNumber, requirement: line, keywords: [], matches: [] },
+    ]);
+    touchedLinesRef.current.add(lineNumber);
+    selectProductForLine(lineNumber, product);
+  }
+
   function pickCatalogProduct(product: PickableProduct) {
-    if (itemMatches.length === 1) {
-      selectProductForLine(itemMatches[0].lineNumber, product);
+    const targetLine = resolveGlobalCatalogPickTargetLine(itemMatches);
+    if (targetLine == null) {
+      addCatalogLineWithProduct(product);
       return;
     }
-    if (itemMatches.length > 1) {
-      const unassigned = itemMatches.find((im) => !lineSelection[im.lineNumber]);
-      selectProductForLine(unassigned?.lineNumber ?? itemMatches[0].lineNumber, product);
-      return;
-    }
-    selectProductForLine(undefined, product);
+    attemptSelectProductForLine(targetLine, product);
+  }
+
+  function confirmCatalogReplace() {
+    if (!catalogReplaceConfirm) return;
+    const { lineNumber, product } = catalogReplaceConfirm;
+    setCatalogReplaceConfirm(null);
+    selectProductForLine(lineNumber, product);
   }
 
   function openCatalogDraft(input: {
@@ -5187,6 +5269,31 @@ export default function RfqDetailPage() {
                 </div>
               </div>
             ) : null}
+            {catalogReplaceConfirm ? (
+              <div className="mb-2 rounded-xl border border-amber-300/60 bg-amber-50 px-2.5 py-2 text-xs text-amber-950">
+                <p className="font-medium">
+                  Line {catalogReplaceConfirm.lineNumber} already has a priced pick (
+                  {catalogReplaceConfirm.existingLabel}). Replace with{" "}
+                  {catalogReplaceConfirm.product.name}?
+                </p>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={confirmCatalogReplace}
+                    className="rounded-full bg-amber-900 px-2.5 py-1 font-medium text-background hover:bg-amber-950"
+                  >
+                    Replace pick
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setCatalogReplaceConfirm(null)}
+                    className="rounded-full bg-white px-2.5 py-1 font-medium text-amber-900 ring-1 ring-amber-300/70"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            ) : null}
             {acceptNotice ? (
               <div className="mb-2 flex flex-wrap items-center gap-2 rounded-xl bg-light-green/15 px-2.5 py-2 text-xs text-dark-primary">
                 <span className="min-w-0 flex-1">{acceptNotice}</span>
@@ -5382,7 +5489,7 @@ export default function RfqDetailPage() {
                             label="Search catalog"
                             onClose={() => setExpandedSearchLine(null)}
                             onSelect={(product) => {
-                              selectProductForLine(item.lineNumber, product);
+                              attemptSelectProductForLine(item.lineNumber, product);
                               setExpandedSearchLine(null);
                             }}
                             onAddMissing={(query) =>

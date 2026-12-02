@@ -71,6 +71,11 @@ import { useFutureDateTimeField } from "@/lib/datetime/use-future-datetime-field
 import { formatAttachmentSize } from "@/lib/quote-attachments";
 import { shouldKeepLeadsListPlaceholder, useLeadsList } from "@/hooks/use-leads-list";
 import {
+  leadsDateFilterPending,
+  leadsDateScopeKey,
+  leadsDateScopeKeyFromFilters,
+} from "@/lib/leads/date-scope-pending";
+import {
   DEFAULT_LEAD_COLUMNS,
   LEAD_CHANNEL_LABELS,
   LEAD_PRIORITIES,
@@ -359,7 +364,7 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
   const [bulkBusy, setBulkBusy] = useState(false);
   const [saveViewName, setSaveViewName] = useState("");
   const [polling, setPolling] = useState(false);
-  const [dateScopeLoading, setDateScopeLoading] = useState(false);
+  const [pendingDateScope, setPendingDateScope] = useState<string | null>(null);
 
   useEffect(() => {
     const t = setTimeout(() => setDebouncedQ(q), 220);
@@ -518,10 +523,7 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
   const appliedRangeError =
     datePreset === "custom" ? customDateRangeError(dateFrom, dateTo) : null;
 
-  const dateScopeKey = `${datePreset}|${dateFrom}|${dateTo}`;
-  useEffect(() => {
-    setDateScopeLoading(true);
-  }, [dateScopeKey]);
+  const selectedDateScope = leadsDateScopeKey(datePreset, dateFrom, dateTo);
 
   const listFilters = useMemo<LeadsListFilters>(
     () => ({
@@ -615,11 +617,41 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
   const countsPending = countsFetching || (isLoading && !countsData);
   const scopeDataPending = listPending || countsPending;
 
+  const [dataDateScope, setDataDateScope] = useState(selectedDateScope);
   useEffect(() => {
-    if (dateScopeLoading && !scopeDataPending) {
-      setDateScopeLoading(false);
+    if (!scopeDataPending && listData) {
+      setDataDateScope(
+        leadsDateScopeKeyFromFilters({
+          datePreset: listFilters.datePreset,
+          dateFrom: listFilters.dateFrom,
+          dateTo: listFilters.dateTo,
+        })
+      );
     }
-  }, [dateScopeLoading, scopeDataPending]);
+  }, [
+    scopeDataPending,
+    listData,
+    listFilters.datePreset,
+    listFilters.dateFrom,
+    listFilters.dateTo,
+  ]);
+
+  const dateFilterPending = leadsDateFilterPending(
+    pendingDateScope,
+    dataDateScope,
+    selectedDateScope
+  );
+
+  useEffect(() => {
+    if (
+      pendingDateScope &&
+      pendingDateScope === selectedDateScope &&
+      pendingDateScope === dataDateScope &&
+      !scopeDataPending
+    ) {
+      setPendingDateScope(null);
+    }
+  }, [pendingDateScope, selectedDateScope, dataDateScope, scopeDataPending]);
 
   useEffect(() => {
     if (countsPending || loading) return;
@@ -1720,11 +1752,12 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
     }
     setDateRangeError("");
     if (from || to) {
-      setDateScopeLoading(true);
+      setPendingDateScope(leadsDateScopeKey("custom", from, to));
       setDateFrom(from);
       setDateTo(to);
       setDatePreset("custom");
     } else {
+      setPendingDateScope(leadsDateScopeKey("all", "", ""));
       setDateFrom("");
       setDateTo("");
       if (datePreset === "custom") setDatePreset("all");
@@ -1776,7 +1809,7 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
             {title}
           </h1>
           <span className="hidden shrink-0 text-sm tabular-nums text-mid-green sm:inline">
-            {loading || dateScopeLoading
+            {loading || dateFilterPending
               ? "…"
               : `${total} ${
                   intakeKind === "JUNK" || intakeKind === "SKIPPED"
@@ -1850,7 +1883,8 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
                       setShowCustomRange((v) => !v);
                       return;
                     }
-                    setDateScopeLoading(true);
+                    const nextScope = leadsDateScopeKey(preset.value, "", "");
+                    setPendingDateScope(nextScope);
                     setDatePreset(preset.value);
                     setShowCustomRange(false);
                   }}
@@ -1858,10 +1892,11 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
                     selected
                       ? "bg-dark-secondary/[0.08] text-dark-primary"
                       : "text-mid-green hover:text-dark-primary"
-                  } ${selected && dateScopeLoading ? "animate-pulse opacity-70" : ""}`}
-                  aria-busy={selected && dateScopeLoading ? true : undefined}
+                  } ${selected && dateFilterPending ? "animate-pulse opacity-70" : ""}`}
+                  aria-busy={selected && dateFilterPending ? true : undefined}
+                  data-date-preset={preset.value}
                 >
-                  {selected && dateScopeLoading ? "…" : preset.label}
+                  {selected && dateFilterPending ? "…" : preset.label}
                 </button>
               </div>
             );
@@ -2040,7 +2075,7 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
       <LeadProcessBar
         activeStage={stage}
         stageCounts={stageCounts}
-        countsPending={countsPending || listPending || dateScopeLoading}
+        countsPending={countsPending || listPending || dateFilterPending}
         onSelect={(next) => {
           setStage(next);
           // All = every lead including Email + WhatsApp — clear source filter

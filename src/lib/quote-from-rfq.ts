@@ -230,6 +230,27 @@ function quoteLineCreateRows(
   }));
 }
 
+const RFQ_FOR_QUOTE_SELECT = {
+  id: true,
+  updatedAt: true,
+  customerName: true,
+  customerCompany: true,
+  customerEmail: true,
+  customerPhone: true,
+  parsedSpecs: true,
+  parsedCategory: true,
+  subject: true,
+  rawText: true,
+} as const;
+
+const DRAFT_QUOTE_FOR_CONVERT_SELECT = {
+  id: true,
+  quoteNumber: true,
+  buyerGstin: true,
+  buyerAddress: true,
+  buyerState: true,
+} as const;
+
 export async function createQuoteFromRfq(
   input: CreateQuoteFromRfqInput,
   opts?: { timings?: CreateQuoteTimings }
@@ -248,7 +269,10 @@ export async function createQuoteFromRfq(
       : undefined;
   const rfqT0 = performance.now();
   const [rfq, updating] = await Promise.all([
-    prisma.rfq.findUnique({ where: { id: input.rfqId } }),
+    prisma.rfq.findUnique({
+      where: { id: input.rfqId },
+      select: RFQ_FOR_QUOTE_SELECT,
+    }),
     input.updateQuoteId
       ? prisma.quote.findFirst({
           where: {
@@ -256,24 +280,32 @@ export async function createQuoteFromRfq(
             rfqId: input.rfqId,
             status: "DRAFT",
           },
+          select: DRAFT_QUOTE_FOR_CONVERT_SELECT,
         })
       : Promise.resolve(null),
   ]);
   if (!rfq) throw new Error("RFQ not found");
+  const rfqLoadMs = performance.now() - rfqT0;
+
+  const needsNewNumberEarly = !updating?.quoteNumber;
+  const quoteNumberPromise = needsNewNumberEarly
+    ? nextQuoteNumber()
+    : Promise.resolve(updating!.quoteNumber);
 
   const matchT0 = performance.now();
-  const parallelAutoMatch =
+  const matchPromise =
     explicitLines.length === 0 && productIds.length === 0
-      ? await autoMatchQuoteLines(input.rfqId, { rfq, timings: opts?.timings })
+      ? autoMatchQuoteLines(input.rfqId, { rfq, timings: opts?.timings })
       : linesNeedingCatalogMatchEarly.length > 0
-        ? await autoMatchQuoteLines(input.rfqId, {
+        ? autoMatchQuoteLines(input.rfqId, {
             onlyLineIds: parallelOnlyLineIds,
             rfq,
             timings: opts?.timings,
           })
-        : null;
+        : Promise.resolve(null);
+  const parallelAutoMatch = await matchPromise;
   if (opts?.timings) {
-    opts.timings.rfqMs = performance.now() - rfqT0;
+    opts.timings.rfqMs = rfqLoadMs;
     opts.timings.matchMs = parallelAutoMatch ? performance.now() - matchT0 : 0;
   }
 
@@ -283,10 +315,7 @@ export async function createQuoteFromRfq(
   const defaultQty =
     typeof specs?.quantity === "number" && specs.quantity > 0 ? specs.quantity : 1;
 
-  const needsNewNumber = !updating?.quoteNumber;
-  const quoteNumberPromise = needsNewNumber
-    ? nextQuoteNumber()
-    : Promise.resolve(updating!.quoteNumber);
+  const needsNewNumber = needsNewNumberEarly;
 
   type LineCreate = {
     productId: string | null;
