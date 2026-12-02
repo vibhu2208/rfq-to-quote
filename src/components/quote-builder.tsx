@@ -104,6 +104,7 @@ import { QuoteCalculator } from "@/components/quote-calculator";
 import { CalcMoneyInput } from "@/components/calc-money-input";
 import {
   QUOTE_LINE_ZERO_PRICE_WARNING,
+  quoteLineDiscountDraftError,
   resolveQuoteLineDiscountInput,
   resolveQuoteLineQtyInput,
   sanitizeQuoteLineDiscountDraft,
@@ -177,6 +178,7 @@ import {
   commercialTermsWithFocusedInput,
   lineItemsWithFocusedInput,
   liveQuoteTotalsFromLines,
+  quoteLineTableBlocksAutosave,
 } from "@/lib/quote-autosave-payload";
 import { gstModeMismatchWarning } from "@/lib/quote-gst-guard";
 import {
@@ -503,10 +505,11 @@ function quoteFormStateForSave(
   };
 }
 
-function quoteLineTableHasInvalidInputs(): boolean {
-  const root = document.getElementById("quote-line-table");
-  if (!root) return false;
-  return root.querySelector('[aria-invalid="true"]') != null;
+function quoteLineTableHasInvalidInputs(
+  lineItems: QuoteFormState["lineItems"],
+  showHsn: boolean
+): boolean {
+  return quoteLineTableBlocksAutosave(lineItems, { showHsn });
 }
 
 function dirtySavePayload(
@@ -647,6 +650,7 @@ export function QuoteBuilder({
   const [notice, setNotice] = useState("");
   const [conflict, setConflict] = useState(false);
   const conflictHoldRef = useRef(false);
+  const postConflictPayloadRef = useRef<string | null>(null);
   const forceSaveRef = useRef(false);
   const [buyerFieldErrors, setBuyerFieldErrors] = useState<BuyerFieldErrors>({});
   const [waivedForKey, setWaivedForKey] = useState<string | null>(null);
@@ -1342,6 +1346,13 @@ export function QuoteBuilder({
       },
       onExternalConflict: (message) => {
         conflictHoldRef.current = true;
+        postConflictPayloadRef.current = JSON.stringify(
+          dirtySavePayload(
+            formRef.current,
+            reconciledCommercialRef.current ?? commercialRef.current,
+            sellerState
+          )
+        );
         setConflict(true);
         setSaveError(message);
       },
@@ -1741,6 +1752,16 @@ export function QuoteBuilder({
       hydratedSaveRef.current = true;
       return;
     }
+    if (
+      conflictHoldRef.current &&
+      postConflictPayloadRef.current != null &&
+      savePayloadJson !== postConflictPayloadRef.current
+    ) {
+      conflictHoldRef.current = false;
+      postConflictPayloadRef.current = null;
+      setConflict(false);
+      setSaveError("");
+    }
     if (suppressAutosaveFromAckRef.current) {
       suppressAutosaveFromAckRef.current = false;
       patchQueueRef.current?.cancelDebounce();
@@ -1767,7 +1788,7 @@ export function QuoteBuilder({
     }
     saveGenerationRef.current += 1;
     if (conflictHoldRef.current) return;
-    if (quoteLineTableHasInvalidInputs()) {
+    if (quoteLineTableHasInvalidInputs(form.lineItems, form.showHsn)) {
       patchQueueRef.current?.cancelDebounce();
       return;
     }
@@ -1798,7 +1819,8 @@ export function QuoteBuilder({
       return json !== lastSavedJsonRef.current;
     };
     const sendKeepalivePatch = () => {
-      if (quoteLineTableHasInvalidInputs()) return;
+      if (quoteLineTableHasInvalidInputs(formRef.current.lineItems, formRef.current.showHsn))
+        return;
       const id = formRef.current.id;
       const ack = lastAcknowledgedPayloadRef.current;
       if (!id || !ack) return;
@@ -1838,7 +1860,10 @@ export function QuoteBuilder({
       if (
         formRef.current.id &&
         isDirty() &&
-        !quoteLineTableHasInvalidInputs()
+        !quoteLineTableHasInvalidInputs(
+          formRef.current.lineItems,
+          formRef.current.showHsn
+        )
       ) {
         sendKeepalivePatch();
         return;
@@ -1846,7 +1871,14 @@ export function QuoteBuilder({
       flush();
     };
     const onPageHide = () => {
-      if (formRef.current.id && isDirty() && !quoteLineTableHasInvalidInputs()) {
+      if (
+        formRef.current.id &&
+        isDirty() &&
+        !quoteLineTableHasInvalidInputs(
+          formRef.current.lineItems,
+          formRef.current.showHsn
+        )
+      ) {
         sendKeepalivePatch();
         return;
       }
@@ -1858,7 +1890,13 @@ export function QuoteBuilder({
         (savingRef.current || patchInFlightRef.current);
       const dirty = isDirty() || pending;
       if (!dirty) return;
-      if (formRef.current.id && !quoteLineTableHasInvalidInputs()) {
+      if (
+        formRef.current.id &&
+        !quoteLineTableHasInvalidInputs(
+          formRef.current.lineItems,
+          formRef.current.showHsn
+        )
+      ) {
         sendKeepalivePatch();
       } else if (!formRef.current.id) {
         void patchQueueRef.current?.flushNow();
@@ -2996,21 +3034,25 @@ export function QuoteBuilder({
   const productDetailLine =
     productDetailIdx >= 0 ? form.lineItems[productDetailIdx] : null;
 
+  const saveInFlight = saving || patchInFlightRef.current;
   const saveLabel = conflict
     ? "Conflict"
-    : saving
+    : saveInFlight
       ? "Saving…"
       : saveError
         ? "Save failed"
         : hasPendingSave
           ? notice
             ? "Not saved"
-            : "Saving…"
+            : "Unsaved changes"
           : form.id
             ? "Saved"
             : "Unsaved";
   const saveTone =
-    saveLabel === "Save failed" || saveLabel === "Conflict" || saveLabel === "Not saved"
+    saveLabel === "Save failed" ||
+    saveLabel === "Conflict" ||
+    saveLabel === "Not saved" ||
+    saveLabel === "Unsaved changes"
       ? "bg-red-50 text-red-800"
       : saveLabel === "Saving…"
         ? "bg-light-green/30 text-dark-secondary"
@@ -3050,6 +3092,15 @@ export function QuoteBuilder({
         >
           {saveLabel}
         </span>
+        {hasPendingSave && !saveInFlight && !conflict && form.id ? (
+          <button
+            type="button"
+            className="rounded-full border border-red-200 bg-white px-2 py-0.5 text-[11px] font-medium text-red-800 hover:bg-red-50"
+            onClick={() => void patchQueueRef.current?.flushNow()}
+          >
+            Retry save
+          </button>
+        ) : null}
         <button
           type="button"
           onClick={() => openBuyerPanel("edit")}
@@ -4822,6 +4873,7 @@ function LineDiscountInput({
   if (!focused && value !== syncedValue) {
     setSyncedValue(value);
     setText(value > 0 ? String(value) : "");
+    setInlineError("");
   }
 
   return (
@@ -4831,7 +4883,13 @@ function LineDiscountInput({
         type="text"
         inputMode="decimal"
         aria-label={ariaLabel}
-        aria-invalid={inlineError ? true : undefined}
+        aria-invalid={
+          inlineError
+            ? true
+            : focused && quoteLineDiscountDraftError(text)
+              ? true
+              : undefined
+        }
         className={className}
         value={focused ? text : value > 0 ? String(value) : ""}
         placeholder="0"
@@ -4843,13 +4901,10 @@ function LineDiscountInput({
         }}
         onChange={(e) => {
           const raw = e.target.value;
-          if (/[a-z]/i.test(raw)) {
-            setInlineError("Discount must be a number");
-            return;
-          }
           const nextDraft = sanitizeQuoteLineDiscountDraft(raw);
           if (nextDraft === null) return;
-          setInlineError("");
+          const draftError = quoteLineDiscountDraftError(nextDraft);
+          setInlineError(draftError ?? "");
           setText(nextDraft);
         }}
         onBlur={() => {
@@ -4864,8 +4919,10 @@ function LineDiscountInput({
           if (result.value !== value) onCommit(result.value);
         }}
       />
-      {inlineError ? (
-        <p className="mt-0.5 text-[10px] leading-snug text-red-700">{inlineError}</p>
+      {inlineError || (focused && quoteLineDiscountDraftError(text)) ? (
+        <p className="mt-0.5 text-[10px] leading-snug text-red-700">
+          {inlineError || quoteLineDiscountDraftError(text)}
+        </p>
       ) : null}
     </div>
   );

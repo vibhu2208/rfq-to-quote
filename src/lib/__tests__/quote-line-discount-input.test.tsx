@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { useState } from "react";
 import {
+  quoteLineDiscountDraftError,
   resolveQuoteLineDiscountInput,
   sanitizeQuoteLineDiscountDraft,
 } from "@/lib/quote-line-field-validation";
@@ -31,7 +32,8 @@ function DiscountHarness({
           const raw = e.target.value;
           const nextDraft = sanitizeQuoteLineDiscountDraft(raw);
           if (nextDraft === null) return;
-          setInlineError("");
+          const draftError = quoteLineDiscountDraftError(nextDraft);
+          setInlineError(draftError ?? "");
           setText(nextDraft);
         }}
         onBlur={() => {
@@ -54,6 +56,14 @@ function DiscountHarness({
 }
 
 describe("line discount typing", () => {
+  it("shows a negative error while typing -5", () => {
+    render(<DiscountHarness onCommit={vi.fn()} />);
+    const input = screen.getByLabelText("Discount") as HTMLInputElement;
+    fireEvent.change(input, { target: { value: "-5" } });
+    expect(screen.getByText("Discount cannot be negative")).toBeTruthy();
+    cleanup();
+  });
+
   it("shows a negative error for -5 and does not commit", () => {
     const onCommit = vi.fn();
     render(<DiscountHarness onCommit={onCommit} />);

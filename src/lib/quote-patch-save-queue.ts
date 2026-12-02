@@ -41,7 +41,28 @@ export class QuotePatchSaveQueue {
   private flushAfterInFlight = false;
   /** Editor changed since the last successful ack (debounce pending, in-flight, or unsent diff). */
   private dirtySinceLastAck = false;
+  /** After 409, skip self-heal retries until the editor schedules again. */
+  private savePaused = false;
   constructor(private readonly deps: QuotePatchSaveQueueDeps) {}
+
+  /** Dirty with no debounce timer and no in-flight PATCH — coalesce may have been dropped. */
+  private needsReschedule(): boolean {
+    return (
+      !this.savePaused &&
+      !this.inFlight &&
+      this.debounceTimer == null &&
+      this.isDirty()
+    );
+  }
+
+  private rescheduleIfDirty(): void {
+    if (!this.needsReschedule()) return;
+    this.dirtySinceLastAck = true;
+    this.debounceTimer = setTimeout(() => {
+      this.debounceTimer = null;
+      void this.flushNow();
+    }, 0);
+  }
 
   get isInFlight(): boolean {
     return this.inFlight != null;
@@ -63,6 +84,7 @@ export class QuotePatchSaveQueue {
   }
 
   scheduleDebounced(ms = QUOTE_AUTOSAVE_DEBOUNCE_MS): void {
+    this.savePaused = false;
     if (this.isDirty()) this.dirtySinceLastAck = true;
     if (this.inFlight) {
       this.flushAfterInFlight = true;
@@ -86,6 +108,7 @@ export class QuotePatchSaveQueue {
 
   /** Flush immediately (blur, preview, navigation). */
   flushNow(): Promise<boolean> {
+    this.savePaused = false;
     if (this.isDirty()) this.dirtySinceLastAck = true;
     this.cancelDebounce();
     return this.enqueue();
@@ -154,6 +177,10 @@ export class QuotePatchSaveQueue {
         const patchToSend = diffQuoteSavePayload(acknowledged, latestBeforeSend);
         if (!patchToSend || Object.keys(patchToSend).length === 0) {
           this.setInFlight(false);
+          if (this.flushAfterInFlight) {
+            this.flushAfterInFlight = false;
+            continue;
+          }
           this.flushAfterInFlight = false;
           break;
         }
@@ -183,6 +210,7 @@ export class QuotePatchSaveQueue {
       }
     } finally {
       this.drainPromise = null;
+      this.rescheduleIfDirty();
     }
     return lastOk;
   }
@@ -222,6 +250,8 @@ export class QuotePatchSaveQueue {
     }
 
     if (result.status === 409) {
+      this.savePaused = true;
+      this.flushAfterInFlight = false;
       this.deps.onExternalConflict?.(
         result.error ??
           "This quote was saved in another tab. Reload before saving."

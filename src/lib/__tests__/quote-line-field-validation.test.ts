@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  quoteLineDiscountDraftError,
   resolveQuoteLineDiscountInput,
   resolveQuoteLineQtyInput,
   sanitizeQuoteLineDiscountDraft,
@@ -21,6 +22,13 @@ describe("resolveQuoteLineQtyInput", () => {
 
   it("accepts a valid quantity", () => {
     expect(resolveQuoteLineQtyInput("5", 2)).toEqual({ ok: true, value: 5 });
+  });
+});
+
+describe("quoteLineDiscountDraftError", () => {
+  it("flags negative values while typing", () => {
+    expect(quoteLineDiscountDraftError("-2")).toBe("Discount cannot be negative");
+    expect(quoteLineDiscountDraftError("12")).toBeNull();
   });
 });
 
