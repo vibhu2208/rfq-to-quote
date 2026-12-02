@@ -73,7 +73,14 @@ export const quoteUpdateSchema = z.object({
   otherTaxLabel: z.string().optional(),
   notes: z.string().optional(),
   quoteNumber: z.string().optional(),
-  quoteName: z.string().optional(),
+  quoteName: z
+    .union([z.string(), z.null()])
+    .optional()
+    .transform((value) => {
+      if (value === undefined) return undefined;
+      if (value === null) return "";
+      return value.trim();
+    }),
   introText: z.string().optional(),
   termsText: z.string().optional(),
   closingText: z.string().optional(),
@@ -85,6 +92,8 @@ export const quoteUpdateSchema = z.object({
   expectedVersion: z.number().int().positive().optional(),
   /** ISO timestamp; must match Quote.updatedAt when provided (optimistic concurrency). */
   expectedUpdatedAt: z.string().min(1).optional(),
+  /** Client-side monotonic save timestamp; ignored by the server (no persistence). */
+  clientSavedAt: z.number().int().nonnegative().optional(),
   /** Last acked value per patched field — enables field-level conflict detection. */
   fieldBases: z.record(z.string(), z.unknown()).optional(),
   /** Per commercial sub-field bases when termsText changes (payment / validity / delivery). */
@@ -823,7 +832,10 @@ export async function mergeQuotePatchWithExisting(
     otherTaxLabel: patch.otherTaxLabel ?? existing.otherTaxLabel,
     notes: patch.notes ?? existing.notes,
     quoteNumber: patch.quoteNumber ?? existing.quoteNumber,
-    quoteName: patch.quoteName ?? existing.quoteName ?? "",
+    quoteName:
+      patch.quoteName !== undefined
+        ? patch.quoteName
+        : existing.quoteName ?? "",
     introText: patch.introText ?? existing.introText ?? "",
     termsText: mergedTermsText ?? existing.termsText ?? "",
     closingText: patch.closingText ?? existing.closingText ?? "",

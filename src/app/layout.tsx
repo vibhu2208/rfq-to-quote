@@ -32,6 +32,11 @@ export default async function RootLayout({
     <html lang="en" className={`${manrope.variable} h-full overflow-hidden antialiased`}>
       <head>
         <meta name="build-sha" content={buildSha} />
+        <script
+          dangerouslySetInnerHTML={{
+            __html: `window.__QUOTEFLOW_BUILD__=${JSON.stringify(buildSha)};`,
+          }}
+        />
       </head>
       <body className={`${manrope.className} h-full overflow-hidden font-sans text-dark-primary`}>
         <BuildStampLog />

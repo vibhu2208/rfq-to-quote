@@ -10,6 +10,7 @@ import type { QuotePreviewCompany } from "@/components/quote-preview";
 import { composeCommercialTerms } from "@/lib/quote-commercial";
 import { defaultQuoteTerms, quoteIntro } from "@/lib/quote-format";
 import { QUOTE_AUTOSAVE_DEBOUNCE_MS } from "@/lib/quote-patch-save-queue";
+import { QUOTE_UNLOAD_SAVE_MARKER_KEY } from "@/lib/quote-unload-save-marker";
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({
@@ -216,6 +217,25 @@ describe("QuoteBuilder autosave", () => {
     });
   });
 
+  it("writes a sessionStorage marker when unload keepalive fires", () => {
+    sessionStorage.clear();
+    renderBuilder();
+    const disc = lineDiscountInput(0);
+    fireEvent.focus(disc);
+    fireEvent.change(disc, { target: { value: "8" } });
+    fireEvent.blur(disc);
+
+    fetchMock.mockClear();
+    window.dispatchEvent(new Event("pagehide"));
+
+    const raw = sessionStorage.getItem(QUOTE_UNLOAD_SAVE_MARKER_KEY);
+    expect(raw).toBeTruthy();
+    const marker = JSON.parse(String(raw)) as { quoteId: string; payloadJson: string };
+    expect(marker.quoteId).toBe("quote_integration");
+    expect(marker.payloadJson).toContain("discountPercent");
+    expect(JSON.parse(marker.payloadJson).lineItems[0].discountPercent).toBe(8);
+  });
+
   it("unload keepalive uses the latest payload after two quick edits", () => {
     renderBuilder();
     const disc = lineDiscountInput(0);
@@ -237,4 +257,5 @@ describe("QuoteBuilder autosave", () => {
     const body = JSON.parse(String(patchCall?.[1]?.body));
     expect(body.lineItems?.[0]?.discountPercent).toBe(6);
   });
+
 });

@@ -175,6 +175,11 @@ import {
   shouldIgnoreStaleQuoteSave,
 } from "@/lib/quote-save-patch";
 import {
+  clearQuoteUnloadSaveMarker,
+  readQuoteUnloadSaveMarker,
+  writeQuoteUnloadSaveMarker,
+} from "@/lib/quote-unload-save-marker";
+import {
   commercialTermsWithFocusedInput,
   lineItemsWithFocusedInput,
   liveQuoteTotalsFromLines,
@@ -584,7 +589,7 @@ function quoteSavePayload(
     otherTaxLabel: form.otherTaxLabel,
     notes: "",
     quoteNumber: form.quoteNumber,
-    quoteName: form.quoteName,
+    quoteName: (form.quoteName ?? "").trim(),
     introText: form.introText,
     termsText: form.termsText,
     closingText: form.closingText,
@@ -618,6 +623,94 @@ function quoteSavePayload(
   };
 }
 
+function applyQuoteUnloadSavePayload(
+  form: QuoteFormState,
+  payload: Record<string, unknown>
+): QuoteFormState {
+  const next: QuoteFormState = { ...form };
+  const scalarKeys = [
+    "quoteName",
+    "buyerName",
+    "buyerCompany",
+    "buyerEmail",
+    "buyerPhone",
+    "buyerState",
+    "buyerAddress",
+    "buyerGstin",
+    "withGst",
+    "showHsn",
+    "showUnit",
+    "gstMode",
+    "deliveryCharge",
+    "discountPercent",
+    "discountAmount",
+    "otherTaxAmount",
+    "otherTaxLabel",
+    "quoteNumber",
+    "introText",
+    "termsText",
+    "closingText",
+    "quoteDate",
+    "status",
+    "manualOverrides",
+  ] as const;
+  for (const key of scalarKeys) {
+    if (!(key in payload) || payload[key] === undefined) continue;
+    if (key === "quoteName") {
+      const v = payload.quoteName;
+      next.quoteName = v == null ? "" : String(v).trim();
+      continue;
+    }
+    (next as Record<string, unknown>)[key] = payload[key];
+  }
+
+  const patchLines = payload.lineItems;
+  if (Array.isArray(patchLines) && patchLines.length > 0) {
+    type SaveLine = (typeof patchLines)[number] & {
+      description?: string;
+      aliasName?: string;
+      qty?: number;
+      unit?: string;
+      unitPrice?: number;
+      costPrice?: number | null;
+      discountPercent?: number;
+      taxRate?: number;
+      hsnCode?: string;
+      productId?: string | null;
+    };
+    next.lineItems = form.lineItems.map((line, index) => {
+      const patch = patchLines[index] as SaveLine | undefined;
+      if (!patch) return line;
+      return {
+        ...line,
+        description:
+          typeof patch.description === "string" ? patch.description : line.description,
+        aliasName:
+          typeof patch.aliasName === "string" ? patch.aliasName : line.aliasName,
+        qty: typeof patch.qty === "number" ? patch.qty : line.qty,
+        unit: typeof patch.unit === "string" ? patch.unit : line.unit,
+        unitPrice:
+          typeof patch.unitPrice === "number" ? patch.unitPrice : line.unitPrice,
+        costPrice:
+          patch.costPrice === null || typeof patch.costPrice === "number"
+            ? patch.costPrice
+            : line.costPrice,
+        discountPercent:
+          typeof patch.discountPercent === "number"
+            ? patch.discountPercent
+            : line.discountPercent,
+        taxRate: typeof patch.taxRate === "number" ? patch.taxRate : line.taxRate,
+        hsnCode: typeof patch.hsnCode === "string" ? patch.hsnCode : line.hsnCode,
+        productId:
+          patch.productId === null || typeof patch.productId === "string"
+            ? patch.productId
+            : line.productId,
+      };
+    });
+  }
+  return next;
+}
+
 function withDocumentDefaults(
   state: QuoteFormState,
   company: QuotePreviewCompany
@@ -645,9 +738,22 @@ export function QuoteBuilder({
   const router = useRouter();
   const { toast } = useToast();
   const [aliasSnapshot, setAliasSnapshot] = useState<Record<string, string> | null>(null);
-  const [form, setForm] = useState<QuoteFormState>(() =>
-    withDocumentDefaults(initial || emptyQuote(), company)
-  );
+  const [form, setForm] = useState<QuoteFormState>(() => {
+    const base = withDocumentDefaults(initial || emptyQuote(), company);
+    const quoteId = initial?.id;
+    if (!quoteId) return base;
+    const marker = readQuoteUnloadSaveMarker(quoteId);
+    if (!marker) return base;
+    try {
+      const payload = JSON.parse(marker.payloadJson) as Record<string, unknown>;
+      const merged = applyQuoteUnloadSavePayload(base, payload);
+      clearQuoteUnloadSaveMarker();
+      return merged;
+    } catch {
+      clearQuoteUnloadSaveMarker();
+      return base;
+    }
+  });
   const [commercialOverride, setCommercialOverride] =
     useState<CommercialTerms | null>(null);
   const [deferredRequirementRawText, setDeferredRequirementRawText] = useState("");
@@ -1417,6 +1523,7 @@ export function QuoteBuilder({
           ...body,
           fieldBases,
           ...(commercialFieldBases ? { commercialFieldBases } : {}),
+          clientSavedAt: Date.now(),
         }),
       });
       if (res.status === 409) {
@@ -1861,14 +1968,21 @@ export function QuoteBuilder({
         patch,
         company.paymentTerms
       );
+      const body = {
+        ...patch,
+        fieldBases,
+        ...(commercialFieldBases ? { commercialFieldBases } : {}),
+        clientSavedAt: Date.now(),
+      };
+      writeQuoteUnloadSaveMarker({
+        quoteId: id,
+        payloadJson: JSON.stringify(latestPayloadRef.current),
+        ts: Date.now(),
+      });
       void fetch(`/api/quotes/${id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          ...patch,
-          fieldBases,
-          ...(commercialFieldBases ? { commercialFieldBases } : {}),
-        }),
+        body: JSON.stringify(body),
         keepalive: true,
       });
     };
@@ -3062,7 +3176,7 @@ export function QuoteBuilder({
 
   const formBody = (
     <form onSubmit={(e) => onSave(e)} className="min-w-0 flex-1 space-y-3 pb-8">
-      <header className="flex flex-wrap items-center gap-2 rounded-xl bg-white/80 px-3 py-2 shadow-[0_4px_16px_rgba(11,43,38,0.06)]">
+      <header className="sticky top-14 z-[60] flex flex-wrap items-center gap-2 rounded-xl border border-light-green/15 bg-white/95 px-3 py-2 shadow-[0_4px_16px_rgba(11,43,38,0.06)] backdrop-blur-md">
         <h1 className="shrink-0 text-lg font-semibold tracking-tight text-dark-primary">
           {form.id ? form.quoteNumber || "Edit quote" : "New quote"}
         </h1>
@@ -3153,7 +3267,7 @@ export function QuoteBuilder({
               })();
             }}
             className="inline-flex h-8 items-center gap-1.5 rounded-md bg-mid-green px-2.5 text-sm font-medium text-background hover:bg-dark-secondary"
-            title="Preview quote"
+            title={previewOpen ? undefined : "Preview quote"}
           >
             <Eye className="h-3.5 w-3.5" strokeWidth={1.5} />
             Preview
