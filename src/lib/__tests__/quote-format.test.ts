@@ -11,6 +11,7 @@ import {
   quoteGstSplitFromAmounts,
   quoteBankDetailsLines,
   quoteContactFooterLines,
+  formatQuoteContactFooterLine1,
   dedupePipeSeparatedContactLine,
   quoteSellerHeader,
   quoteShowHsn,
@@ -275,6 +276,21 @@ describe("quote footer lines", () => {
       line1: "Address: Agra | PH: 0562-4004458 | Mobile: +91 9837066344",
       line2: null,
     });
+  });
+
+  it("dedupes when mobile env duplicates the full phone pipe string", () => {
+    const duplicatePhones =
+      "PH: 0562-4004458 | PH: 0562-4004458 | Mobile: +91 9837066344";
+    expect(
+      quoteContactFooterLines({
+        address: "Agra",
+        phone: duplicatePhones,
+        mobile: duplicatePhones,
+      }).line1
+    ).toBe("Address: Agra | PH: 0562-4004458 | Mobile: +91 9837066344");
+    expect(formatQuoteContactFooterLine1({ phone: duplicatePhones, mobile: duplicatePhones })).toBe(
+      "PH: 0562-4004458 | Mobile: +91 9837066344"
+    );
   });
 
   it("dedupes repeated PH in the final joined footer string (production duplication shape)", () => {

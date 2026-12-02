@@ -25,6 +25,7 @@ import {
   quoteLineDetails,
   formatTaxAnalysis,
   quoteBankDetailsLines,
+  formatQuoteContactFooterLine1,
   quoteContactFooterLines,
   quoteIntro,
   quoteSellerHeader,
@@ -437,6 +438,7 @@ function QuoteDocument({ data }: { data: QuotePdfData }) {
   const showHsn = data.showHsn !== false;
   const bankLines = quoteBankDetailsLines(data.company);
   const contactLines = quoteContactFooterLines(data.company);
+  const contactFooterLine1 = formatQuoteContactFooterLine1(data.company);
 
   const signPhone = contactPhone ? contactPhone.replace(/^\+91\s*/, "").trim() : "";
   const words = amountInWords(data.grandTotal, "").replace(/\s+/g, " ").trim();
@@ -682,8 +684,8 @@ function QuoteDocument({ data }: { data: QuotePdfData }) {
         <View style={styles.footer} fixed wrap={false}>
           {bankLines.line1 ? <Text style={styles.footerLine}>{bankLines.line1}</Text> : null}
           {bankLines.line2 ? <Text style={styles.footerLine}>{bankLines.line2}</Text> : null}
-          {contactLines.line1 ? (
-            <Text style={styles.footerLine}>{contactLines.line1}</Text>
+          {contactFooterLine1 ? (
+            <Text style={styles.footerLine}>{contactFooterLine1}</Text>
           ) : null}
           {contactLines.line2 ? (
             <Text style={styles.footerLine}>{contactLines.line2}</Text>
