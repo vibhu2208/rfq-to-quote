@@ -11,6 +11,7 @@ import { writeAuditEvent } from "@/lib/accounting/audit";
 import { recordStockMovement } from "@/lib/accounting/inventory";
 import { getAccountBySystemKey, postBalancedJournal } from "@/lib/accounting/journals";
 import { AccountingError } from "@/lib/accounting/errors";
+import { invalidateQuoteListCaches } from "@/lib/quotes-list-stats-cache";
 
 function mapUnitToUqc(unit: string): UqcCode {
   const u = unit.trim().toUpperCase();
@@ -817,7 +818,10 @@ export async function issueTaxInvoice(
     return updated;
     },
     { maxWait: 10_000, timeout: 30_000 }
-  );
+  ).then((updated) => {
+    invalidateQuoteListCaches();
+    return updated;
+  });
 }
 
 export async function cancelInvoice(invoiceId: string, userIdOrReason: string, reasonMaybe?: string) {

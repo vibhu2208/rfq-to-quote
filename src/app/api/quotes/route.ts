@@ -11,6 +11,7 @@ import {
 import { decimalToNumber, nextQuoteNumber } from "@/lib/quotes";
 import { parseQuoteDate } from "@/lib/quote-format";
 import { revalidateDashboardStats } from "@/lib/dashboard/stats-cache";
+import { invalidateQuoteListCaches } from "@/lib/quotes-list-stats-cache";
 import { persistQuoteLineVendorCosts } from "@/lib/quote-line-cost-persist";
 import { filterPlaceholderQuoteLines } from "@/lib/quote-line-content";
 import { MAX_QUOTE_MONEY } from "@/lib/accounting/money";
@@ -284,5 +285,6 @@ export async function POST(req: NextRequest) {
   );
 
   revalidateDashboardStats();
+  invalidateQuoteListCaches();
   return NextResponse.json(quote, { status: 201 });
 }

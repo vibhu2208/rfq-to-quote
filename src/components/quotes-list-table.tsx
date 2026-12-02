@@ -268,17 +268,17 @@ export function QuotesListTable({
           </p>
           {pageCount > 1 ? (
             <div className="flex gap-1.5">
-              {filters.page > 1 ? (
+              {displayFilters.page > 1 ? (
                 <Link
-                  href={quoteListQuery(filters, filters.page - 1)}
+                  href={quoteListQuery(displayFilters, displayFilters.page - 1)}
                   className="rounded-md border border-light-green/40 px-2.5 py-1 hover:bg-white/70"
                 >
                   Previous
                 </Link>
               ) : null}
-              {filters.page < pageCount ? (
+              {displayFilters.page < pageCount ? (
                 <Link
-                  href={quoteListQuery(filters, filters.page + 1)}
+                  href={quoteListQuery(displayFilters, displayFilters.page + 1)}
                   className="rounded-md border border-light-green/40 px-2.5 py-1 hover:bg-white/70"
                 >
                   Next

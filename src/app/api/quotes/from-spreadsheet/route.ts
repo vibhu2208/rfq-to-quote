@@ -7,6 +7,7 @@ import { nextQuoteNumber, decimalToNumber } from "@/lib/quotes";
 import { isQuoteSpreadsheet, parseQuoteSpreadsheet } from "@/lib/quote-csv";
 import { quoteLinesFromSpreadsheetItems } from "@/lib/quote-from-spreadsheet";
 import { REDUCTO_MAX_BYTES } from "@/lib/reducto";
+import { invalidateQuoteListCaches } from "@/lib/quotes-list-stats-cache";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -169,6 +170,7 @@ export async function POST(req: NextRequest) {
       select: { id: true, quoteNumber: true, status: true, grandTotal: true },
     });
 
+    invalidateQuoteListCaches();
     return NextResponse.json(
       {
         id: quote.id,

@@ -10,6 +10,7 @@ import {
 import { buildQuotePdfBuffer } from "@/lib/pdf/render-quote-buffer";
 import { formatMoney } from "@/lib/tax";
 import { decimalToNumber, makeQuoteThreadRef } from "@/lib/quotes";
+import { invalidateQuoteListCaches } from "@/lib/quotes-list-stats-cache";
 import type { QuoteSendChannel } from "@/lib/quote-send-defaults";
 
 export type { QuoteSendChannel } from "@/lib/quote-send-defaults";
@@ -249,6 +250,7 @@ export async function sendQuoteToBuyer(
     }
   }
 
+  invalidateQuoteListCaches();
   return {
     ok: true,
     channel: input.channel,

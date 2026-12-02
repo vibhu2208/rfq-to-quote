@@ -10,6 +10,7 @@ import {
   quotePatchTouchesLinesOrMoney,
   quoteUpdateSchema,
 } from "@/lib/quote-persist";
+import { invalidateQuoteListCaches } from "@/lib/quotes-list-stats-cache";
 
 const quoteSchema = quoteUpdateSchema;
 
@@ -160,5 +161,6 @@ export async function DELETE(_req: NextRequest, { params }: Params) {
 
   const { id } = await params;
   await prisma.quote.delete({ where: { id } });
+  invalidateQuoteListCaches();
   return NextResponse.json({ ok: true });
 }

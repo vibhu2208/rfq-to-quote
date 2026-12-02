@@ -12,6 +12,12 @@ vi.mock("next/server", async (importOriginal) => {
   };
 });
 
+const invalidateQuoteListCaches = vi.fn();
+
+vi.mock("@/lib/quotes-list-stats-cache", () => ({
+  invalidateQuoteListCaches: (...args: unknown[]) => invalidateQuoteListCaches(...args),
+}));
+
 vi.mock("@/lib/api", () => ({
   requireSession: vi.fn(async () => ({
     session: { user: { id: "test-user" } },
@@ -122,6 +128,7 @@ describe("POST /api/rfqs/[id]/convert-quote drawer snapshot", () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    invalidateQuoteListCaches.mockClear();
     lineCreateMany = vi.fn(async () => ({ count: 3 }));
     vi.mocked(prisma.rfq.findUnique).mockResolvedValue({
       id: RFQ_ID,
@@ -193,6 +200,7 @@ describe("POST /api/rfqs/[id]/convert-quote drawer snapshot", () => {
     expect(res.status).toBe(201);
     const json = await res.json();
     expect(json.id).toBe("quote-snapshot-1");
+    expect(invalidateQuoteListCaches).toHaveBeenCalledTimes(1);
 
     const timing = res.headers.get("Server-Timing") ?? "";
     expect(timing).toContain('src;dur=0;desc="snapshot"');

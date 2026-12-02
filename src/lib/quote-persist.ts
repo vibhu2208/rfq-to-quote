@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { revalidateDashboardStats } from "@/lib/dashboard/stats-cache";
+import { invalidateQuoteListCaches } from "@/lib/quotes-list-stats-cache";
 import { getCompanyConfig } from "@/lib/company";
 import {
   calculateQuoteTotals,
@@ -493,6 +494,7 @@ export async function patchQuoteScalarsOnly(id: string, data: QuoteUpdateBody) {
   }
 
   revalidateDashboardStats();
+  invalidateQuoteListCaches();
   return NextResponse.json(responseBody);
 }
 
@@ -732,6 +734,7 @@ export async function persistQuoteFullUpdate(id: string, data: QuoteUpdateBody) 
     }
 
     revalidateDashboardStats();
+    invalidateQuoteListCaches();
     return NextResponse.json(quote);
   } catch (e) {
     const message = e instanceof Error ? e.message : "";

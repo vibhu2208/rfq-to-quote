@@ -2,13 +2,17 @@ import type { Prisma } from "@prisma/client";
 import { unstable_cache } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { decimalToNumber } from "@/lib/quotes";
+import {
+  QUOTE_ASSIST_KPI_TAG,
+  QUOTE_LIST_STATS_TAG,
+} from "@/lib/quotes-list-stats-cache";
 
 /** Global assist KPI — cached so sort-only navigations skip an extra DB round trip. */
 export async function getQuotesNeedsHelpCount(): Promise<number> {
   return unstable_cache(
     () => prisma.quote.count({ where: { needsAssistance: true } }),
     ["quotes-needs-help-count"],
-    { revalidate: 60 }
+    { revalidate: 30, tags: [QUOTE_ASSIST_KPI_TAG] }
   )();
 }
 
@@ -29,6 +33,6 @@ export async function getQuoteListFilteredStats(
       };
     },
     ["quote-list-filtered-stats", cacheKey],
-    { revalidate: 60 }
+    { revalidate: 30, tags: [QUOTE_LIST_STATS_TAG] }
   )();
 }

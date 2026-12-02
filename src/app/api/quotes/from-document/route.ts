@@ -11,6 +11,7 @@ import {
   extractQuoteFieldsFromDocument,
   REDUCTO_MAX_BYTES,
 } from "@/lib/reducto";
+import { invalidateQuoteListCaches } from "@/lib/quotes-list-stats-cache";
 
 function formString(form: FormData, key: string): string {
   const v = form.get(key);
@@ -210,6 +211,7 @@ export async function POST(req: NextRequest) {
       },
     });
 
+    invalidateQuoteListCaches();
     return NextResponse.json(
       {
         id: quote.id,
