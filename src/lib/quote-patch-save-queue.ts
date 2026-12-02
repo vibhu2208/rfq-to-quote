@@ -6,7 +6,7 @@ import {
 } from "@/lib/quote-save-patch";
 
 /** Debounced PATCH delay for quote editor autosave. */
-export const QUOTE_AUTOSAVE_DEBOUNCE_MS = 500;
+export const QUOTE_AUTOSAVE_DEBOUNCE_MS = 800;
 
 export type QuotePatchSaveResult =
   | { ok: true; updatedAt?: string; saved: Record<string, unknown> }
