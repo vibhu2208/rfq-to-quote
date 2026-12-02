@@ -158,6 +158,32 @@ function resolveIdsFromCatalog(products: Product[], unique: string[]): {
   return { found, missing };
 }
 
+/** One query for snapshot /matches — only rows referenced by the stored snapshot. */
+export async function loadCatalogProductsForMatchSnapshot(
+  snapshot: unknown
+): Promise<Product[] | null> {
+  const { collectSnapshotCatalogProductIds } =
+    await import("@/lib/convert-quote-suggestion-snapshot");
+  const unique = collectSnapshotCatalogProductIds(snapshot);
+  if (unique.length === 0) return null;
+
+  if (cached) {
+    const { found, missing } = resolveIdsFromCatalog(cached.products, unique);
+    if (missing.length === 0) {
+      lastCatalogLoadMs = 0;
+      return found;
+    }
+  }
+
+  const loadStart = performance.now();
+  const products = await prisma.product.findMany({
+    where: { id: { in: unique }, active: true },
+    select: CATALOG_MATCH_SELECT,
+  });
+  lastCatalogLoadMs = performance.now() - loadStart;
+  return products as Product[];
+}
+
 /** Quote create paths — resolve ids from the warm catalog (slim select) before hitting Postgres. */
 export async function resolveCatalogProductsForQuote(ids: string[]): Promise<Product[]> {
   const unique = [...new Set(ids.filter(Boolean))];

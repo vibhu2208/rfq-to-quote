@@ -1,5 +1,5 @@
 import type { Product } from "@prisma/client";
-import { peekActiveCatalogProducts } from "@/lib/active-catalog";
+import { loadCatalogProductsForMatchSnapshot } from "@/lib/active-catalog";
 import type { HybridCatalogMatchResult } from "@/lib/hybrid-catalog-match";
 import { decimalToNumber } from "@/lib/quotes";
 import { catalogSellPrice } from "@/lib/product-price";
@@ -10,8 +10,8 @@ import {
   type RequirementMatch,
 } from "@/lib/product-match";
 import { extractRfqItems } from "@/lib/rfq-items";
-import { HIGH_CONFIDENCE_MATCH_SCORE } from "@/lib/rfq-workspace";
 import {
+  parseConvertSuggestionSnapshot,
   tryConvertLinesFromSuggestionSnapshot,
   type ConvertSuggestionSnapshotLine,
 } from "@/lib/convert-quote-suggestion-snapshot";
@@ -26,7 +26,7 @@ type RfqMatchSnapshotInput = {
   convertSuggestionSnapshot?: unknown;
 };
 
-function productMatchFromCatalogRow(product: Product): ProductMatch {
+function productMatchFromCatalogRow(product: Product, score: number): ProductMatch {
   return {
     product: {
       id: product.id,
@@ -41,7 +41,7 @@ function productMatchFromCatalogRow(product: Product): ProductMatch {
       category: product.category,
       modelNo: product.modelNo,
     },
-    score: HIGH_CONFIDENCE_MATCH_SCORE,
+    score,
     matchedTokens: [],
   };
 }
@@ -74,14 +74,18 @@ export function hybridCatalogMatchFromSuggestionSnapshot(
   rfq: RfqMatchSnapshotInput,
   products: Product[]
 ): HybridCatalogMatchResult | null {
-  const snapshotLines = tryConvertLinesFromSuggestionSnapshot(rfq);
-  if (!snapshotLines || !convertSuggestionSnapshotCoversRfqLines(rfq, snapshotLines)) {
-    return null;
-  }
+  const parsed = parseConvertSuggestionSnapshot(rfq.convertSuggestionSnapshot);
+  if (!parsed || !tryConvertLinesFromSuggestionSnapshot(rfq)) return null;
+  if (!convertSuggestionSnapshotCoversRfqLines(rfq, parsed.lines)) return null;
+  if (!parsed.lineAlternatives?.length) return null;
+
+  const altsByLine = new Map(
+    parsed.lineAlternatives.map((row) => [row.rfqLineId, row.alternatives])
+  );
 
   const byProductId = new Map(products.map((row) => [row.id, row]));
   const lineById = new Map(
-    snapshotLines
+    parsed.lines
       .filter((line) => line.rfqLineId != null)
       .map((line) => [line.rfqLineId as number, line])
   );
@@ -95,12 +99,19 @@ export function hybridCatalogMatchFromSuggestionSnapshot(
   });
 
   const itemMatches: RequirementMatch[] = requirements.map((requirement) => {
-    const snap = lineById.get(requirement.lineNumber);
-    const productId = snap?.productId?.trim();
+    const alts = altsByLine.get(requirement.lineNumber) ?? [];
     const matches: ProductMatch[] = [];
-    if (productId) {
-      const product = byProductId.get(productId);
-      if (product) matches.push(productMatchFromCatalogRow(product));
+    for (const alt of alts) {
+      const product = byProductId.get(alt.productId);
+      if (product) matches.push(productMatchFromCatalogRow(product, alt.score));
+    }
+    if (matches.length === 0) {
+      const snap = lineById.get(requirement.lineNumber);
+      const productId = snap?.productId?.trim();
+      if (productId) {
+        const product = byProductId.get(productId);
+        if (product) matches.push(productMatchFromCatalogRow(product, 0));
+      }
     }
     return {
       lineNumber: requirement.lineNumber,
@@ -120,11 +131,11 @@ export function hybridCatalogMatchFromSuggestionSnapshot(
   };
 }
 
-/** Warm-catalog path for GET /matches when convertSuggestionSnapshot is current. */
-export function tryHybridCatalogMatchFromSuggestionSnapshot(
+/** Snapshot path for GET /matches when convertSuggestionSnapshot is current. */
+export async function tryHybridCatalogMatchFromSuggestionSnapshot(
   rfq: RfqMatchSnapshotInput
-): HybridCatalogMatchResult | null {
-  const products = peekActiveCatalogProducts();
+): Promise<HybridCatalogMatchResult | null> {
+  const products = await loadCatalogProductsForMatchSnapshot(rfq.convertSuggestionSnapshot);
   if (!products?.length) return null;
   return hybridCatalogMatchFromSuggestionSnapshot(rfq, products);
 }

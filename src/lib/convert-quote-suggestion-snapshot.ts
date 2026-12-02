@@ -4,6 +4,7 @@ import type { HybridCatalogMatchResult } from "@/lib/hybrid-catalog-match";
 import type { QuoteFromRfqLine } from "@/lib/quote-from-rfq";
 import { CATALOG_MATCH_LOGIC_VERSION } from "@/lib/rfq-workspace-match-cache";
 import { buildAutoMatchQuoteLinesFromHybrid } from "@/lib/convert-quote-match-lines";
+import { extractRfqItems, rfqRequirementsFingerprint } from "@/lib/rfq-items";
 
 export const CONVERT_SUGGESTION_SNAPSHOT_VERSION = 1;
 
@@ -19,11 +20,24 @@ export type ConvertSuggestionSnapshotLine = Pick<
   | "customLine"
 >;
 
+export type ConvertSuggestionSnapshotLineAlt = {
+  productId: string;
+  score: number;
+};
+
+export type ConvertSuggestionSnapshotLineMatches = {
+  rfqLineId: number;
+  alternatives: ConvertSuggestionSnapshotLineAlt[];
+};
+
 export type ConvertSuggestionSnapshot = {
   v: number;
   logicVersion: string;
   catalogFingerprint: string;
+  /** Row updatedAt at write time — optimistic persist only, not freshness. */
   rfqUpdatedAt: string;
+  requirementsFingerprint?: string;
+  lineAlternatives?: ConvertSuggestionSnapshotLineMatches[];
   lines: ConvertSuggestionSnapshotLine[];
 };
 
@@ -33,17 +47,59 @@ type RfqSnapshotCarrier = {
   productSelections?: unknown;
   parsedSpecs?: unknown;
   subject?: string | null;
+  rawText?: string | null;
 };
+
+function legacySnapshotMatchesRequirements(
+  rfq: Pick<RfqSnapshotCarrier, "parsedSpecs" | "rawText">,
+  lines: ConvertSuggestionSnapshotLine[]
+): boolean {
+  const requirements = extractRfqItems(rfq.parsedSpecs, rfq.rawText ?? "");
+  if (requirements.length === 0 || lines.length === 0) return false;
+  const byLine = new Map(lines.map((line) => [line.rfqLineId, line]));
+  if (byLine.size !== requirements.length) return false;
+  for (const req of requirements) {
+    const snap = byLine.get(req.lineNumber);
+    if (!snap) return false;
+    const snapQty = snap.qty > 0 ? snap.qty : 1;
+    if (snapQty !== req.quantity) return false;
+    const alias = (snap.aliasName ?? "").trim();
+    if (alias && alias !== req.description.trim()) return false;
+  }
+  return true;
+}
+
+function snapshotRfqContentIsCurrent(
+  rfq: Pick<RfqSnapshotCarrier, "parsedSpecs" | "rawText">,
+  parsed: ConvertSuggestionSnapshot
+): boolean {
+  const hasReqContext =
+    rfq.parsedSpecs != null || Boolean(rfq.rawText && rfq.rawText.trim());
+  if (!hasReqContext) {
+    return true;
+  }
+  const fp = rfqRequirementsFingerprint(rfq);
+  if (parsed.requirementsFingerprint) {
+    return parsed.requirementsFingerprint === fp;
+  }
+  return legacySnapshotMatchesRequirements(rfq, parsed.lines);
+}
 
 export function buildConvertSuggestionSnapshot(
   rfqUpdatedAt: Date,
-  lines: QuoteFromRfqLine[]
+  lines: QuoteFromRfqLine[],
+  opts?: {
+    requirementsFingerprint?: string;
+    lineAlternatives?: ConvertSuggestionSnapshotLineMatches[];
+  }
 ): ConvertSuggestionSnapshot {
   return {
     v: CONVERT_SUGGESTION_SNAPSHOT_VERSION,
     logicVersion: CATALOG_MATCH_LOGIC_VERSION,
     catalogFingerprint: activeCatalogFingerprint(),
     rfqUpdatedAt: rfqUpdatedAt.toISOString(),
+    requirementsFingerprint: opts?.requirementsFingerprint,
+    lineAlternatives: opts?.lineAlternatives,
     lines: lines
       .filter((line) => line.rfqLineId != null)
       .map((line) => ({
@@ -59,6 +115,32 @@ export function buildConvertSuggestionSnapshot(
   };
 }
 
+export function buildConvertSuggestionSnapshotFromHybrid(
+  rfq: RfqSnapshotCarrier,
+  hybrid: HybridCatalogMatchResult
+): ConvertSuggestionSnapshot {
+  const lines = buildSnapshotLinesFromHybridResult(rfq, hybrid);
+  const lineAlternatives: ConvertSuggestionSnapshotLineMatches[] = hybrid.itemMatches.map(
+    (item) => ({
+      rfqLineId: item.requirement.lineNumber,
+      alternatives: item.matches.map((match) => ({
+        productId: match.product.id,
+        score: match.score,
+      })),
+    })
+  );
+  return buildConvertSuggestionSnapshot(rfq.updatedAt, lines, {
+    requirementsFingerprint: rfqRequirementsFingerprint(rfq),
+    lineAlternatives,
+  });
+}
+
+export function parseConvertSuggestionSnapshot(
+  raw: unknown
+): ConvertSuggestionSnapshot | null {
+  return parseSnapshot(raw);
+}
+
 function parseSnapshot(raw: unknown): ConvertSuggestionSnapshot | null {
   if (!raw || typeof raw !== "object") return null;
   const row = raw as Record<string, unknown>;
@@ -69,6 +151,10 @@ function parseSnapshot(raw: unknown): ConvertSuggestionSnapshot | null {
     typeof row.catalogFingerprint === "string" ? row.catalogFingerprint : undefined;
   const rfqUpdatedAt =
     typeof row.rfqUpdatedAt === "string" ? row.rfqUpdatedAt : undefined;
+  const requirementsFingerprint =
+    typeof row.requirementsFingerprint === "string"
+      ? row.requirementsFingerprint
+      : undefined;
   if (logicVersion != null && logicVersion !== CATALOG_MATCH_LOGIC_VERSION) return null;
   if (!Array.isArray(row.lines)) return null;
   const lines: ConvertSuggestionSnapshotLine[] = [];
@@ -98,13 +184,58 @@ function parseSnapshot(raw: unknown): ConvertSuggestionSnapshot | null {
       customLine: line.customLine ? true : undefined,
     });
   }
+
+  let lineAlternatives: ConvertSuggestionSnapshotLineMatches[] | undefined;
+  if (Array.isArray(row.lineAlternatives)) {
+    lineAlternatives = [];
+    for (const entry of row.lineAlternatives) {
+      if (!entry || typeof entry !== "object") return null;
+      const block = entry as Record<string, unknown>;
+      const rfqLineId = Number(block.rfqLineId);
+      if (!Number.isFinite(rfqLineId) || rfqLineId <= 0) return null;
+      if (!Array.isArray(block.alternatives)) return null;
+      const alternatives: ConvertSuggestionSnapshotLineAlt[] = [];
+      for (const alt of block.alternatives) {
+        if (!alt || typeof alt !== "object") return null;
+        const rowAlt = alt as Record<string, unknown>;
+        const productId =
+          typeof rowAlt.productId === "string" ? rowAlt.productId.trim() : "";
+        if (!productId) continue;
+        const score = Number(rowAlt.score);
+        alternatives.push({
+          productId,
+          score: Number.isFinite(score) ? score : 0,
+        });
+      }
+      lineAlternatives.push({ rfqLineId, alternatives });
+    }
+  }
+
   return {
     v: CONVERT_SUGGESTION_SNAPSHOT_VERSION,
     logicVersion: logicVersion ?? "",
     catalogFingerprint: catalogFingerprint ?? "",
     rfqUpdatedAt: rfqUpdatedAt ?? "",
+    requirementsFingerprint,
+    lineAlternatives,
     lines,
   };
+}
+
+/** Product ids needed to rebuild /matches from a stored snapshot (lines + alternatives). */
+export function collectSnapshotCatalogProductIds(raw: unknown): string[] {
+  const parsed = parseSnapshot(raw);
+  if (!parsed) return [];
+  const ids = new Set<string>();
+  for (const line of parsed.lines) {
+    if (line.productId) ids.add(line.productId);
+  }
+  for (const block of parsed.lineAlternatives ?? []) {
+    for (const alt of block.alternatives) {
+      if (alt.productId) ids.add(alt.productId);
+    }
+  }
+  return [...ids];
 }
 
 export function tryConvertLinesFromSuggestionSnapshot(
@@ -112,12 +243,7 @@ export function tryConvertLinesFromSuggestionSnapshot(
 ): QuoteFromRfqLine[] | null {
   const parsed = parseSnapshot(rfq.convertSuggestionSnapshot);
   if (!parsed) return null;
-  if (
-    parsed.rfqUpdatedAt &&
-    parsed.rfqUpdatedAt !== rfq.updatedAt.toISOString()
-  ) {
-    return null;
-  }
+  if (!snapshotRfqContentIsCurrent(rfq, parsed)) return null;
   if (
     parsed.catalogFingerprint &&
     parsed.catalogFingerprint !== activeCatalogFingerprint()
@@ -182,15 +308,27 @@ export function buildSnapshotLinesFromHybridResult(
 export async function persistRfqConvertSuggestionSnapshotIfNeeded(
   rfqId: string,
   rfq: RfqSnapshotCarrier,
-  lines: QuoteFromRfqLine[]
+  lines: QuoteFromRfqLine[],
+  hybrid?: HybridCatalogMatchResult
 ): Promise<number> {
   const t0 = performance.now();
   if (convertSuggestionSnapshotIsCurrent(rfq)) {
-    return performance.now() - t0;
+    const parsed = parseSnapshot(rfq.convertSuggestionSnapshot);
+    const needsAlts =
+      hybrid &&
+      (!parsed?.lineAlternatives?.length ||
+        parsed.lineAlternatives.some((row) => row.alternatives.length === 0));
+    if (!needsAlts) {
+      return performance.now() - t0;
+    }
   }
   if (lines.length === 0) return performance.now() - t0;
   try {
-    const snapshot = buildConvertSuggestionSnapshot(rfq.updatedAt, lines);
+    const snapshot = hybrid
+      ? buildConvertSuggestionSnapshotFromHybrid(rfq, hybrid)
+      : buildConvertSuggestionSnapshot(rfq.updatedAt, lines, {
+          requirementsFingerprint: rfqRequirementsFingerprint(rfq),
+        });
     await persistRfqConvertSuggestionSnapshot(rfqId, snapshot);
   } catch (err) {
     console.error(`[convert-snapshot] rfq=${rfqId} persist failed`, err);
@@ -205,5 +343,5 @@ export async function refreshRfqConvertSuggestionSnapshot(
   hybrid: HybridCatalogMatchResult
 ): Promise<number> {
   const lines = buildSnapshotLinesFromHybridResult(rfq, hybrid);
-  return persistRfqConvertSuggestionSnapshotIfNeeded(rfqId, rfq, lines);
+  return persistRfqConvertSuggestionSnapshotIfNeeded(rfqId, rfq, lines, hybrid);
 }

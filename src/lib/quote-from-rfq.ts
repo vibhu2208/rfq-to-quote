@@ -215,6 +215,7 @@ export type CreateQuoteTimings = {
       subject?: string | null;
     };
     lines: QuoteFromRfqLine[];
+    hybrid?: import("@/lib/hybrid-catalog-match").HybridCatalogMatchResult;
   };
 };
 
@@ -228,7 +229,8 @@ export async function runDeferredConvertSnapshotPersist(
   await persistRfqConvertSuggestionSnapshotIfNeeded(
     deferred.rfqId,
     deferred.rfq,
-    deferred.lines
+    deferred.lines,
+    deferred.hybrid
   );
 }
 
@@ -1226,6 +1228,7 @@ export async function autoMatchQuoteLines(
           rfqId,
           rfq,
           lines: buildSnapshotLinesFromHybridResult(rfq, peeked),
+          hybrid: peeked,
         };
       }
       return cachedLines;
@@ -1279,6 +1282,7 @@ export async function autoMatchQuoteLines(
       rfqId,
       rfq,
       lines: buildSnapshotLinesFromHybridResult(rfq, hybrid),
+      hybrid,
     };
   }
 
