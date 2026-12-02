@@ -1726,6 +1726,7 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
     setStage("");
     setPriority("");
     setAssignee("");
+    setPendingDateScope(leadsDateScopeKey("all", "", ""));
     setDatePreset("all");
     setDateFrom("");
     setDateTo("");

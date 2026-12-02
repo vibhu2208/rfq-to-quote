@@ -16,7 +16,7 @@ import { applyAssignmentRules } from "@/lib/leads/assignment";
 import { logLeadActivity } from "@/lib/leads/activity";
 import { leadContactNormFields } from "@/lib/leads/contact-norm";
 import { DEFAULT_SLA_HOURS } from "@/lib/leads/constants";
-import { nextLeadNumber } from "@/lib/leads/numbers";
+import { nextLeadNumber, type LeadNumberClient } from "@/lib/leads/numbers";
 import { addHours } from "@/lib/leads/stage";
 import { userFacingParseError } from "@/lib/fetch-error";
 import {
@@ -86,6 +86,8 @@ export type CreateRfqInput = {
   returnSelect?: Prisma.RfqSelect;
   /** Filled with create-phase Server-Timing breakdown when provided. */
   timingsSink?: CreateRfqTimingsSink;
+  /** Optional transaction client — keeps lead number + nested create on one DB connection. */
+  db?: LeadNumberClient;
 };
 
 export type CreateRfqTimingsSink = {
@@ -147,6 +149,7 @@ export async function runRfqIntakeSideEffects(input: {
 }
 
 export async function createRfqWithMessage(input: CreateRfqInput) {
+  const db = input.db ?? prisma;
   const intakeKind: LeadIntakeKind = input.intakeKind || "REQUIREMENT";
   const isJunk = intakeKind === "JUNK" || intakeKind === "SKIPPED";
   const autoParse =
@@ -156,7 +159,7 @@ export async function createRfqWithMessage(input: CreateRfqInput) {
   // Deduplicate by sourceRef (email Message-ID / webhook id)
   const sourceRefT0 = performance.now();
   if (input.sourceRef && !input.skipSourceRefDedupe) {
-    const existing = await prisma.rfq.findFirst({
+    const existing = await db.rfq.findFirst({
       where: { sourceRef: input.sourceRef },
       include: { messages: { orderBy: { createdAt: "asc" } } },
     });
@@ -175,7 +178,7 @@ export async function createRfqWithMessage(input: CreateRfqInput) {
   }
   if (!leadNumber) {
     const leadNumberT0 = performance.now();
-    leadNumber = await nextLeadNumber();
+    leadNumber = await nextLeadNumber(db);
     if (input.timingsSink) {
       input.timingsSink.leadNumberMs = performance.now() - leadNumberT0;
     }
@@ -243,11 +246,11 @@ export async function createRfqWithMessage(input: CreateRfqInput) {
 
   const writeT0 = performance.now();
   const created = input.returnSelect
-    ? await prisma.rfq.create({
+    ? await db.rfq.create({
         data: createData,
         select: input.returnSelect,
       })
-    : await prisma.rfq.create({
+    : await db.rfq.create({
         data: createData,
         include: { messages: true },
       });

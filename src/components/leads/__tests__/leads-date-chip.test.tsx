@@ -2,7 +2,7 @@
  * @vitest-environment happy-dom
  */
 import { afterEach, describe, expect, it } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useEffect, useState } from "react";
 import {
@@ -69,6 +69,13 @@ describe("Leads date chip pending ellipsis", () => {
     render(<InteractiveDateChip />);
     expect(screen.getByTestId("chip").textContent).toBe("all");
     await user.click(screen.getByTestId("chip"));
+    expect(screen.getByTestId("chip").textContent).toBe("…");
+  });
+
+  it("shows ellipsis immediately on click (synchronous pending state)", () => {
+    render(<InteractiveDateChip />);
+    expect(screen.getByTestId("chip").textContent).toBe("all");
+    fireEvent.click(screen.getByTestId("chip"));
     expect(screen.getByTestId("chip").textContent).toBe("…");
   });
 });

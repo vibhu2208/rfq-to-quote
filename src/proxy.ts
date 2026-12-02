@@ -17,7 +17,7 @@ function sleep(ms: number) {
  * Optional artificial latency for local repro of Oregon→EU DB RTT (see DEV_API_DELAY_MS).
  * Off by default; never runs outside development.
  */
-export async function middleware(request: NextRequest) {
+export async function proxy(request: NextRequest) {
   if (devApiDelayMs > 0 && request.nextUrl.pathname.startsWith("/api/")) {
     await sleep(devApiDelayMs);
   }
