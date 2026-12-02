@@ -119,6 +119,7 @@ export default function ClientsPage() {
   const [message, setMessage] = useState("");
   const [detail, setDetail] = useState<Client | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
+  const detailOpenEpochRef = useRef(0);
   const [gstLookup, setGstLookup] = useState<Client | null>(null);
 
   const debouncedQRef = useRef(debouncedQ);
@@ -188,15 +189,25 @@ export default function ClientsPage() {
   }, [load]);
 
   async function openDetail(client: Client) {
+    const epoch = ++detailOpenEpochRef.current;
     setDetail(client);
     setDetailLoading(true);
     try {
       const res = await fetch(`/api/parties/${client.id}`);
       const data = await res.json();
+      if (epoch !== detailOpenEpochRef.current) return;
       if (res.ok) setDetail(data);
     } finally {
-      setDetailLoading(false);
+      if (epoch === detailOpenEpochRef.current) {
+        setDetailLoading(false);
+      }
     }
+  }
+
+  function closeDetail() {
+    detailOpenEpochRef.current += 1;
+    setDetail(null);
+    setDetailLoading(false);
   }
 
   function openGstLookup(client: Client) {
@@ -504,7 +515,7 @@ export default function ClientsPage() {
               ? normalizeClientMasterForDisplay(detail.masterData, detail)
               : clientMasterFallback(detail)
           }
-          onClose={() => setDetail(null)}
+          onClose={closeDetail}
           actions={
             <button
               type="button"

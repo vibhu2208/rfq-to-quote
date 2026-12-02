@@ -2,7 +2,7 @@
  * @vitest-environment happy-dom
  */
 import { afterEach, describe, expect, it } from "vitest";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { cleanup, render, screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {
@@ -220,6 +220,89 @@ describe("MasterDetailDialog dismiss", () => {
     await waitFor(() => {
       expect(screen.queryByRole("dialog")).toBeNull();
     });
+    assertNoDismissLeaks();
+  });
+
+  it("closes on Escape while related work copy is still showing", async () => {
+    const user = userEvent.setup();
+    function RelatedLoadingHarness() {
+      const [open, setOpen] = useState(false);
+      return (
+        <div>
+          <button type="button" onClick={() => setOpen(true)}>
+            Open related loading
+          </button>
+          {open ? (
+            <MasterDetailDialog
+              title="Client C-0003"
+              kind="client"
+              data={{ ClientID: "C-0003", ClientName: "Acme" }}
+              loading={false}
+              onClose={() => setOpen(false)}
+            >
+              <p data-testid="client-related-work">Loading quotes and leads…</p>
+            </MasterDetailDialog>
+          ) : null}
+        </div>
+      );
+    }
+    render(<RelatedLoadingHarness />);
+    await user.click(screen.getByRole("button", { name: "Open related loading" }));
+    await user.click(screen.getByTestId("client-related-work"));
+    await user.keyboard("{Escape}");
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+    assertNoDismissLeaks();
+  });
+
+  it("ignores stale party fetch after Escape (no dialog reopen)", async () => {
+    const user = userEvent.setup({ delay: null });
+    function StalePartyFetchHarness() {
+      const [dialogOpen, setDialogOpen] = useState(false);
+      const epochRef = useRef(0);
+
+      const closeDetail = () => {
+        epochRef.current += 1;
+        setDialogOpen(false);
+      };
+
+      const openDetail = () => {
+        const epoch = ++epochRef.current;
+        setDialogOpen(true);
+        setTimeout(() => {
+          if (epoch !== epochRef.current) return;
+          setDialogOpen(true);
+        }, 30);
+      };
+
+      return (
+        <div>
+          <button type="button" onClick={openDetail}>
+            Open client stale
+          </button>
+          {dialogOpen ? (
+            <MasterDetailDialog
+              title="Client"
+              kind="client"
+              loading
+              data={{}}
+              onClose={closeDetail}
+            >
+              <p>Loading quotes and leads…</p>
+            </MasterDetailDialog>
+          ) : null}
+        </div>
+      );
+    }
+    render(<StalePartyFetchHarness />);
+    await user.click(screen.getByRole("button", { name: "Open client stale" }));
+    await user.keyboard("{Escape}");
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.queryByRole("dialog")).toBeNull();
     assertNoDismissLeaks();
   });
 

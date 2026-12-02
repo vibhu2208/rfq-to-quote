@@ -1,6 +1,5 @@
-import { getServerSession } from "next-auth";
+import { getCachedServerSession } from "@/lib/auth-session";
 import { redirect } from "next/navigation";
-import { authOptions } from "@/lib/auth";
 import { AppNav } from "@/components/app-nav";
 import { AppShellClient } from "@/components/telemarketing/app-shell-client";
 import { ToastProvider } from "@/components/app-toast";
@@ -13,7 +12,7 @@ import {
 export const dynamic = "force-dynamic";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
-  const session = await getServerSession(authOptions);
+  const session = await getCachedServerSession();
   if (!session) {
     redirect("/login");
   }

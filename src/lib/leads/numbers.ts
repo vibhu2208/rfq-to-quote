@@ -1,7 +1,7 @@
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 
-type LeadNumberClient = Prisma.TransactionClient | typeof prisma;
+export type LeadNumberClient = Prisma.TransactionClient | typeof prisma;
 
 export function formatLeadNumber(prefix: string, maxSuffix: number | null | undefined): string {
   const seq = (maxSuffix ?? 0) + 1;

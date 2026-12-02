@@ -241,49 +241,8 @@ export async function POST(req: NextRequest) {
   const d = parsed.data;
 
   const skipDuplicate = d.skipDuplicateCheck || d.force;
-  let leadNumberForCreate: string | undefined;
   let duplicateMs = 0;
   let leadNumberAllocMs = 0;
-  const overlapT0 = performance.now();
-  const [dupes, leadNumber] = await Promise.all([
-  skipDuplicate
-      ? Promise.resolve(
-          [] as Awaited<ReturnType<typeof findDuplicateLeads>>
-        )
-      : (async () => {
-          const t0 = performance.now();
-          const rows = await findDuplicateLeads({
-            email: d.customerEmail,
-            phone: d.customerPhone,
-            take: 3,
-          });
-          duplicateMs = performance.now() - t0;
-          return rows;
-        })(),
-    (async () => {
-      const t0 = performance.now();
-      const n = await nextLeadNumber();
-      leadNumberAllocMs = performance.now() - t0;
-      return n;
-    })(),
-  ]);
-  timings.duplicateMs = skipDuplicate ? 0 : duplicateMs;
-  void overlapT0;
-  leadNumberForCreate = leadNumber;
-  if (!skipDuplicate && dupes.length) {
-    return NextResponse.json(
-      {
-        error: "Possible duplicate lead",
-        duplicate: dupes[0],
-        duplicates: dupes,
-      },
-      { status: 409 }
-    );
-  }
-
-  const shouldAutoParse = Boolean(
-    process.env.OPENROUTER_API_KEY && d.requirement.trim()
-  );
 
   const createBreakdown = {
     sourceRefMs: 0,
@@ -293,34 +252,74 @@ export async function POST(req: NextRequest) {
     assignMs: 0,
     refetchMs: 0,
   };
-  const createT0 = performance.now();
-  const created = await createRfqWithMessage({
-    ...(leadNumberForCreate ? { leadNumber: leadNumberForCreate } : {}),
-    channel: d.channel,
-    sourceRef: `${d.channel.toLowerCase()}-${Date.now()}`,
-    subject: d.subject || `Lead: ${d.requirement.slice(0, 80)}`,
-    rawText: d.requirement,
-    customerName: d.customerName,
-    customerCompany: d.customerCompany,
-    customerEmail: d.customerEmail,
-    customerPhone: d.customerPhone,
-    autoParse: false,
-    deferSideEffects: true,
-    skipSourceRefDedupe: true,
-    returnSelect: d.assignedToUserId
-      ? leadCreateResponseSelect
-      : { ...leadCreateResponseSelect, assignedTo: undefined },
-    timingsSink: createBreakdown,
-    category: d.category,
-    priority: d.priority,
-    referralSource: d.referralSource,
-    expectedValue: d.expectedValue ?? null,
-    expectedClosureAt: d.expectedClosureAt
-      ? new Date(d.expectedClosureAt)
-      : null,
-    assignedToUserId: d.assignedToUserId || null,
-  });
-  timings.createMs = performance.now() - createT0;
+
+  const insertLead = async () => {
+    const createT0 = performance.now();
+    const created = await prisma.$transaction(async (tx) => {
+      const leadNoT0 = performance.now();
+      const leadNumber = await nextLeadNumber(tx);
+      leadNumberAllocMs = performance.now() - leadNoT0;
+      createBreakdown.leadNumberMs = leadNumberAllocMs;
+      return createRfqWithMessage({
+        leadNumber,
+        channel: d.channel,
+        sourceRef: `${d.channel.toLowerCase()}-${Date.now()}`,
+        subject: d.subject || `Lead: ${d.requirement.slice(0, 80)}`,
+        rawText: d.requirement,
+        customerName: d.customerName,
+        customerCompany: d.customerCompany,
+        customerEmail: d.customerEmail,
+        customerPhone: d.customerPhone,
+        autoParse: false,
+        deferSideEffects: true,
+        skipSourceRefDedupe: true,
+        returnSelect: d.assignedToUserId
+          ? leadCreateResponseSelect
+          : { ...leadCreateResponseSelect, assignedTo: undefined },
+        timingsSink: createBreakdown,
+        category: d.category,
+        priority: d.priority,
+        referralSource: d.referralSource,
+        expectedValue: d.expectedValue ?? null,
+        expectedClosureAt: d.expectedClosureAt
+          ? new Date(d.expectedClosureAt)
+          : null,
+        assignedToUserId: d.assignedToUserId || null,
+        db: tx,
+      });
+    });
+    timings.createMs = performance.now() - createT0;
+    return created;
+  };
+
+  if (!skipDuplicate) {
+    const dupT0 = performance.now();
+    const dupes = await findDuplicateLeads({
+      email: d.customerEmail,
+      phone: d.customerPhone,
+      take: 3,
+    });
+    duplicateMs = performance.now() - dupT0;
+    timings.duplicateMs = duplicateMs;
+    if (dupes.length) {
+      return NextResponse.json(
+        {
+          error: "Possible duplicate lead",
+          duplicate: dupes[0],
+          duplicates: dupes,
+        },
+        { status: 409 }
+      );
+    }
+  } else {
+    timings.duplicateMs = 0;
+  }
+
+  const shouldAutoParse = Boolean(
+    process.env.OPENROUTER_API_KEY && d.requirement.trim()
+  );
+
+  const created = await insertLead();
   timings.patchMs = 0;
 
   const leadId = created.id;

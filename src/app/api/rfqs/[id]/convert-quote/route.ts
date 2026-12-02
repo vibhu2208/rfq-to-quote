@@ -45,6 +45,7 @@ const bodySchema = z.object({
  * Otherwise falls back to a single text line from parsed specs.
  */
 export async function POST(req: NextRequest, { params }: Params) {
+  const requestT0 = performance.now();
   const authT0 = performance.now();
   const { error } = await requireSession();
   const authMs = performance.now() - authT0;
@@ -138,13 +139,14 @@ export async function POST(req: NextRequest, { params }: Params) {
       txCostsMs: 0,
       txRefetchMs: 0,
     };
-    const t0 = performance.now();
+    const workT0 = performance.now();
     const quote = await createQuoteFromRfq(
       syncDraft ? { ...createInput, syncDraft: true } : createInput,
       { timings }
     );
-    const totalMs = performance.now() - t0;
-    const persistMs = timings.txMs || totalMs;
+    const workMs = performance.now() - workT0;
+    const totalMs = performance.now() - requestT0;
+    const persistMs = timings.txMs || workMs;
 
     after(() => {
       void markRfqQuoted(id).catch(() => {});
