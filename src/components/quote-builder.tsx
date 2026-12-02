@@ -1314,6 +1314,8 @@ export function QuoteBuilder({
 
   const calcRef = useRef(calc);
   const reconciledCommercialRef = useRef<CommercialTerms | null>(null);
+  /** Blocks debounced autosave while PATCH ack/reconcile updates editor state. */
+  const suppressAutosaveFromAckRef = useRef(false);
   const lastSavedJsonRef = useRef<string | null>(null);
   const lastAcknowledgedPayloadRef = useRef<Record<string, unknown> | null>(null);
   const saveGenerationRef = useRef(0);
@@ -1349,7 +1351,6 @@ export function QuoteBuilder({
             ) as Record<string, unknown>
           )
         );
-        reconciledCommercialRef.current = null;
         if (
           diffQuoteSavePayload(value, JSON.parse(json) as Record<string, unknown>) ==
           null
@@ -1407,6 +1408,9 @@ export function QuoteBuilder({
           sent,
           serverSaved
         );
+        if (reconciledCommercialRef.current) {
+          commercialRef.current = reconciledCommercialRef.current;
+        }
         if (nextTermsText || scalarPatch) {
           const next = {
             ...formRef.current,
@@ -1414,7 +1418,10 @@ export function QuoteBuilder({
             ...(scalarPatch ?? {}),
           };
           formRef.current = next;
+          suppressAutosaveFromAckRef.current = true;
           setForm(next);
+        } else if (reconciledCommercialRef.current) {
+          suppressAutosaveFromAckRef.current = true;
         }
       },
       defaultPaymentTerms: () => company.paymentTerms,
@@ -1719,6 +1726,20 @@ export function QuoteBuilder({
     savePayloadJson !== lastSavedJsonRef.current;
 
   useEffect(() => {
+    if (reconciledCommercialRef.current) {
+      const r = reconciledCommercialRef.current;
+      if (
+        r.paymentTerms === commercial.paymentTerms &&
+        r.validity === commercial.validity &&
+        r.delivery === commercial.delivery &&
+        JSON.stringify(r.extra) === JSON.stringify(commercial.extra)
+      ) {
+        reconciledCommercialRef.current = null;
+      }
+    }
+  }, [commercial]);
+
+  useEffect(() => {
     if (!hydratedSaveRef.current) {
       // Loaded form matches server for edits; treat as last saved so mount
       // does not autosave, but later edits (including reverting to this value
@@ -1732,6 +1753,25 @@ export function QuoteBuilder({
       lastAcknowledgedPayloadRef.current = baseline;
       lastSavedJsonRef.current = JSON.stringify(baseline);
       hydratedSaveRef.current = true;
+      return;
+    }
+    if (suppressAutosaveFromAckRef.current) {
+      suppressAutosaveFromAckRef.current = false;
+      patchQueueRef.current?.cancelDebounce();
+      const ack = lastAcknowledgedPayloadRef.current;
+      if (ack) {
+        const commercialForJson =
+          reconciledCommercialRef.current ?? commercialRef.current;
+        const hydrated = buildQuoteHydrationBaseline(
+          quoteSavePayload(
+            quoteFormStateForSave(formRef.current, commercialForJson),
+            calcRef.current
+          ) as Record<string, unknown>
+        );
+        if (diffQuoteSavePayload(ack, hydrated) == null) {
+          lastSavedJsonRef.current = JSON.stringify(hydrated);
+        }
+      }
       return;
     }
     saveGenerationRef.current += 1;
@@ -2494,6 +2534,7 @@ export function QuoteBuilder({
   }
 
   function updateCommercial(patch: Partial<CommercialTerms>) {
+    reconciledCommercialRef.current = null;
     setCommercialOverride((prev) => ({
       ...(prev ?? parseCommercialTerms(form.termsText, company.paymentTerms)),
       ...patch,

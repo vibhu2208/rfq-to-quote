@@ -107,7 +107,10 @@ export class QuotePatchSaveQueue {
 
         const current = this.deps.buildPayload();
         const patch = diffQuoteSavePayload(acknowledged, current);
-        if (!patch || Object.keys(patch).length === 0) break;
+        if (!patch || Object.keys(patch).length === 0) {
+          this.flushAfterInFlight = false;
+          break;
+        }
 
         if (this.inFlight) {
           lastOk = await this.inFlight;
@@ -115,16 +118,23 @@ export class QuotePatchSaveQueue {
           continue;
         }
 
+        this.setInFlight(true);
+        const latestBeforeSend = this.deps.buildPayload();
+        const patchToSend = diffQuoteSavePayload(acknowledged, latestBeforeSend);
+        if (!patchToSend || Object.keys(patchToSend).length === 0) {
+          this.setInFlight(false);
+          this.flushAfterInFlight = false;
+          break;
+        }
         const { fieldBases, commercialFieldBases } = buildQuotePatchEnvelope(
           acknowledged,
-          patch,
+          patchToSend,
           this.deps.defaultPaymentTerms?.()
         );
-        const sentValues = { ...patch };
+        const sentValues = { ...patchToSend };
 
-        this.setInFlight(true);
         const flight = this.sendOnce(
-          patch,
+          patchToSend,
           fieldBases,
           commercialFieldBases,
           sentValues,
