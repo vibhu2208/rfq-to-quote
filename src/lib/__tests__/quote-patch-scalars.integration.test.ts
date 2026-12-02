@@ -4,6 +4,10 @@ vi.mock("@/lib/dashboard/stats-cache", () => ({
   revalidateDashboardStats: () => {},
 }));
 
+import {
+  composeCommercialTerms,
+  parseCommercialTerms,
+} from "@/lib/quote-commercial";
 import { prisma } from "@/lib/prisma";
 import { patchQuoteScalarsOnly } from "@/lib/quote-persist";
 
@@ -35,11 +39,13 @@ describe.runIf(hasDatabase)("patchQuoteScalarsOnly integration", () => {
 
   async function patchScalar(
     body: Record<string, unknown>,
-    fieldBases: Record<string, unknown>
+    fieldBases: Record<string, unknown>,
+    commercialFieldBases?: Record<string, string>
   ) {
     const res = await patchQuoteScalarsOnly(quoteId, {
       ...body,
       fieldBases,
+      ...(commercialFieldBases ? { commercialFieldBases } : {}),
     } as Parameters<typeof patchQuoteScalarsOnly>[1]);
     const json = await res.json();
     return { status: res.status, json };
@@ -74,6 +80,52 @@ describe.runIf(hasDatabase)("patchQuoteScalarsOnly integration", () => {
     );
     expect(third.status).toBe(200);
     expect(third.json.termsText).toBe("Terms C");
+  });
+
+  it("merges payment and validity from separate tabs via commercialFieldBases", async () => {
+    const base = composeCommercialTerms({
+      paymentTerms: "Against Delivery",
+      validity: "",
+      delivery: "",
+      extra: [],
+    });
+    await patchScalar(
+      { termsText: base },
+      { termsText: base }
+    );
+
+    const paymentTerms = composeCommercialTerms({
+      paymentTerms: "Net 152",
+      validity: "",
+      delivery: "",
+      extra: [],
+    });
+    const pay = await patchScalar(
+      { termsText: paymentTerms },
+      { termsText: base },
+      { paymentTerms: "Against Delivery" }
+    );
+    expect(pay.status).toBe(200);
+
+    const validityTerms = composeCommercialTerms({
+      paymentTerms: "Net 152",
+      validity: "21 days",
+      delivery: "",
+      extra: [],
+    });
+    const row = await prisma.quote.findUniqueOrThrow({
+      where: { id: quoteId },
+      select: { termsText: true },
+    });
+    const valid = await patchScalar(
+      { termsText: validityTerms },
+      { termsText: row.termsText },
+      { validity: "" }
+    );
+    expect(valid.status).toBe(200);
+    const merged = parseCommercialTerms(valid.json.termsText as string);
+    expect(merged.paymentTerms).toBe("Net 152");
+    expect(merged.validity).toBe("21 days");
   });
 
   it("merges an alternate client on another field but conflicts on stale base", async () => {

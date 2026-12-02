@@ -4,9 +4,13 @@ import {
   parseCommercialTerms,
 } from "@/lib/quote-commercial";
 import {
+  buildCommercialFieldBases,
   buildQuoteFieldBases,
+  buildQuotePatchEnvelope,
+  detectCommercialFieldConflicts,
   detectQuoteFieldConflicts,
   diffQuoteSavePayload,
+  mergeCommercialTermsSubfields,
   mergeQuotePatchAcknowledgement,
   mergeQuotePatchBaseline,
   shouldIgnoreStaleQuoteSave,
@@ -149,6 +153,46 @@ describe("quote autosave partial patch", () => {
         { introText: "Stale wrong base" }
       )
     ).toEqual(["introText"]);
+  });
+
+  it("merges commercial sub-fields independently for two-tab edits", () => {
+    const base = composeCommercialTerms({
+      paymentTerms: "Against Delivery",
+      validity: "",
+      delivery: "",
+      extra: [],
+    });
+    const tabAPayment = composeCommercialTerms({
+      paymentTerms: "Net 152",
+      validity: "",
+      delivery: "",
+      extra: [],
+    });
+    const tabBValidity = composeCommercialTerms({
+      paymentTerms: "Net 152",
+      validity: "30 days",
+      delivery: "",
+      extra: [],
+    });
+    const bases = buildCommercialFieldBases(base, tabBValidity)!;
+    expect(
+      detectCommercialFieldConflicts(tabAPayment, tabBValidity, bases)
+    ).toEqual([]);
+    const merged = mergeCommercialTermsSubfields(tabAPayment, tabBValidity, {
+      validity: "",
+    });
+    expect(parseCommercialTerms(merged).paymentTerms).toBe("Net 152");
+    expect(parseCommercialTerms(merged).validity).toBe("30 days");
+  });
+
+  it("builds commercialFieldBases only for changed sub-keys", () => {
+    const ack = termsPayload("Net 30", "14 days", "3 days").termsText;
+    const next = termsPayload("Net 45", "14 days", "3 days").termsText;
+    const env = buildQuotePatchEnvelope(
+      { termsText: ack },
+      { termsText: next }
+    );
+    expect(env.commercialFieldBases).toEqual({ paymentTerms: "Net 30" });
   });
 
   it("keeps only the latest delivery after overlapping PATCH baselines", () => {

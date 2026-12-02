@@ -6,6 +6,7 @@ import {
   Suspense,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -98,7 +99,6 @@ import {
   buildLeadsWorkbenchSearchParams,
   kickLeadsWorkbenchListFetches,
   leadsAddressBarSearch,
-  leadsWorkbenchInitialUrlState,
   listFiltersFromWorkbenchState,
   replaceLeadsWorkbenchHistory,
   serializeLeadsListFilters,
@@ -113,6 +113,11 @@ import {
   type LeadsWorkbenchUrlState,
 } from "@/lib/leads/query";
 import { leadListSortNext, type LeadListSort } from "@/lib/leads/sort";
+import {
+  persistLeadsWorkbenchFilterState,
+  resolveLeadsWorkbenchMountState,
+  recordLeadsListBootstrap,
+} from "@/lib/leads/workbench-session";
 
 const SORTABLE_COLUMNS: Partial<Record<LeadColumnId, LeadListSort>> = {
   createdAt: "created",
@@ -217,10 +222,12 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
   const queryClient = useQueryClient();
   const initialUrlRef = useRef<LeadsWorkbenchUrlState | null>(null);
   if (initialUrlRef.current == null) {
-    initialUrlRef.current = leadsWorkbenchInitialUrlState(
+    initialUrlRef.current = resolveLeadsWorkbenchMountState(
+      pathname,
       presetQuery,
       new URLSearchParams(searchParams.toString())
     );
+    persistLeadsWorkbenchFilterState(pathname, initialUrlRef.current);
   }
   const initialUrl = initialUrlRef.current;
   const prevDrawerLeadIdRef = useRef(initialUrl.leadId);
@@ -406,6 +413,7 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
   ]);
 
   function applyUrlState(parsed: LeadsWorkbenchUrlState) {
+    persistLeadsWorkbenchFilterState(pathname, parsed);
     skipFilterPageReset.current = true;
     setIntakeKind(parsed.intakeKind);
     setQ(parsed.q);
@@ -551,6 +559,32 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
   );
   listFiltersRef.current = listFilters;
 
+  useLayoutEffect(() => {
+    const parsed = resolveLeadsWorkbenchMountState(
+      pathname,
+      presetQuery,
+      new URLSearchParams(searchParams.toString())
+    );
+    persistLeadsWorkbenchFilterState(pathname, parsed);
+    const barPreset = parsed.datePreset;
+    const barFrom = parsed.dateFrom;
+    const barTo = parsed.dateTo;
+    if (
+      barPreset !== datePreset ||
+      barFrom !== dateFrom ||
+      barTo !== dateTo ||
+      parsed.q !== debouncedQ
+    ) {
+      applyUrlState(parsed);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- one-shot remount sync from address bar
+  }, []);
+
+  useEffect(() => {
+    const filterKey = serializeLeadsListFilters(listFilters);
+    recordLeadsListBootstrap(pathname, filterKey);
+  }, [pathname, listFilters]);
+
   const activeListFilterKey = serializeLeadsListFilters(listFilters);
   const activeListFilterKeyRef = useRef(activeListFilterKey);
   activeListFilterKeyRef.current = activeListFilterKey;
@@ -612,6 +646,7 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
     },
     meta: { filters: listFilters },
     staleTime: 30_000,
+    refetchOnMount: (query) => query.state.data === undefined,
   });
 
   const rows = listData?.items ?? [];
@@ -1887,6 +1922,10 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
         page: 0,
       }),
       presetQuery
+    );
+    persistLeadsWorkbenchFilterState(
+      pathname,
+      resolveLeadsWorkbenchMountState(pathname, presetQuery)
     );
     setPendingDateScope(nextScope);
     kickLeadsWorkbenchListFetches(

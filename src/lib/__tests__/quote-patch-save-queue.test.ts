@@ -148,6 +148,36 @@ describe("QuotePatchSaveQueue", () => {
     expect(diffQuoteSavePayload(acknowledged, current)).toBeNull();
   });
 
+  it("skips debounce timer while a PATCH is in flight", async () => {
+    let acknowledged = { buyerName: "Buyer", notes: "a" };
+    let current = { ...acknowledged };
+    let patchCalls = 0;
+
+    const queue = new QuotePatchSaveQueue({
+      quoteId: () => "quote_1",
+      buildPayload: () => current,
+      getAcknowledgedBaseline: () => acknowledged,
+      setAcknowledgedBaseline: (value) => {
+        acknowledged = value;
+      },
+      patch: async (body) => {
+        patchCalls += 1;
+        await new Promise((r) => setTimeout(r, 40));
+        acknowledged = { ...acknowledged, ...body };
+        return { ok: true, saved: {} };
+      },
+    });
+
+    current = { ...current, notes: "ab" };
+    void queue.flushNow();
+    await new Promise((r) => setTimeout(r, 5));
+    current = { ...current, notes: "abc" };
+    queue.scheduleDebounced(200);
+    await new Promise((r) => setTimeout(r, 80));
+    expect(patchCalls).toBeLessThanOrEqual(2);
+    expect(acknowledged.notes).toBe("abc");
+  });
+
   it("sends fieldBases with each PATCH", async () => {
     let acknowledged = { buyerName: "Acme", termsText: "old" };
     let current = { ...acknowledged, termsText: "new" };

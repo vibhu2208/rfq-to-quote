@@ -1,3 +1,18 @@
+import {
+  composeCommercialTerms,
+  parseCommercialTerms,
+  type CommercialTerms,
+} from "@/lib/quote-commercial";
+
+export type CommercialSubField = "paymentTerms" | "validity" | "delivery";
+export type CommercialFieldBases = Partial<Record<CommercialSubField, string>>;
+
+const COMMERCIAL_SUB_FIELDS: CommercialSubField[] = [
+  "paymentTerms",
+  "validity",
+  "delivery",
+];
+
 /** Keys eligible for partial quote PATCH (autosave). */
 export const QUOTE_PATCH_KEYS = [
   "buyerName",
@@ -141,6 +156,86 @@ export function buildQuoteFieldBases(
     }
   }
   return bases;
+}
+
+export function buildCommercialFieldBases(
+  acknowledgedTermsText: string | null | undefined,
+  patchTermsText: string | null | undefined,
+  fallbackPayment = "Against Delivery"
+): CommercialFieldBases | undefined {
+  if (patchTermsText == null) return undefined;
+  const ack = parseCommercialTerms(acknowledgedTermsText, fallbackPayment);
+  const next = parseCommercialTerms(patchTermsText, fallbackPayment);
+  const bases: CommercialFieldBases = {};
+  for (const key of COMMERCIAL_SUB_FIELDS) {
+    if (ack[key] !== next[key]) {
+      bases[key] = ack[key];
+    }
+  }
+  return Object.keys(bases).length > 0 ? bases : undefined;
+}
+
+export function mergeCommercialTermsSubfields(
+  existingTermsText: string | null | undefined,
+  patchTermsText: string,
+  commercialFieldBases: CommercialFieldBases,
+  fallbackPayment = "Against Delivery"
+): string {
+  const existing = parseCommercialTerms(existingTermsText, fallbackPayment);
+  const patch = parseCommercialTerms(patchTermsText, fallbackPayment);
+  const merged: CommercialTerms = {
+    paymentTerms: existing.paymentTerms,
+    validity: existing.validity,
+    delivery: existing.delivery,
+    extra: patch.extra.length ? patch.extra : existing.extra,
+  };
+  for (const key of COMMERCIAL_SUB_FIELDS) {
+    if (key in commercialFieldBases) {
+      merged[key] = patch[key];
+    }
+  }
+  return composeCommercialTerms(merged);
+}
+
+export function detectCommercialFieldConflicts(
+  existingTermsText: string | null | undefined,
+  patchTermsText: string,
+  commercialFieldBases: CommercialFieldBases,
+  fallbackPayment = "Against Delivery"
+): CommercialSubField[] {
+  const existing = parseCommercialTerms(existingTermsText, fallbackPayment);
+  const patch = parseCommercialTerms(patchTermsText, fallbackPayment);
+  const conflicts: CommercialSubField[] = [];
+  for (const key of COMMERCIAL_SUB_FIELDS) {
+    if (!(key in commercialFieldBases)) continue;
+    const base = commercialFieldBases[key] ?? "";
+    const db = existing[key];
+    const neu = patch[key];
+    if (neu === db) continue;
+    if (db === base) continue;
+    conflicts.push(key);
+  }
+  return conflicts;
+}
+
+export function buildQuotePatchEnvelope(
+  acknowledged: Record<string, unknown>,
+  patch: Record<string, unknown>,
+  fallbackPayment = "Against Delivery"
+): {
+  fieldBases: Record<string, unknown>;
+  commercialFieldBases?: CommercialFieldBases;
+} {
+  const fieldBases = buildQuoteFieldBases(acknowledged, patch);
+  const commercialFieldBases =
+    typeof patch.termsText === "string"
+      ? buildCommercialFieldBases(
+          acknowledged.termsText as string | undefined,
+          patch.termsText,
+          fallbackPayment
+        )
+      : undefined;
+  return { fieldBases, commercialFieldBases };
 }
 
 /**

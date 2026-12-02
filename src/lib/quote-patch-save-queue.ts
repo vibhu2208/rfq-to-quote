@@ -1,7 +1,6 @@
 import {
-  buildQuoteFieldBases,
+  buildQuotePatchEnvelope,
   diffQuoteSavePayload,
-  mergeQuotePatchBaseline,
   mergeQuotePatchAcknowledgement,
 } from "@/lib/quote-save-patch";
 
@@ -18,8 +17,10 @@ export type QuotePatchSaveQueueDeps = {
   setAcknowledgedBaseline: (value: Record<string, unknown>) => void;
   patch: (
     body: Record<string, unknown>,
-    fieldBases: Record<string, unknown>
+    fieldBases: Record<string, unknown>,
+    commercialFieldBases?: Record<string, string | undefined>
   ) => Promise<QuotePatchSaveResult>;
+  defaultPaymentTerms?: () => string | undefined;
   onExternalConflict?: (message: string) => void;
   onPatchError?: (message?: string) => void;
   onInFlightChange?: (inFlight: boolean) => void;
@@ -34,6 +35,7 @@ export class QuotePatchSaveQueue {
   private inFlight: Promise<boolean> | null = null;
   private drainPromise: Promise<boolean> | null = null;
   private debounceTimer: ReturnType<typeof setTimeout> | null = null;
+  private flushAfterInFlight = false;
   constructor(private readonly deps: QuotePatchSaveQueueDeps) {}
 
   get isInFlight(): boolean {
@@ -41,6 +43,11 @@ export class QuotePatchSaveQueue {
   }
 
   scheduleDebounced(ms = QUOTE_AUTOSAVE_DEBOUNCE_MS): void {
+    if (this.inFlight) {
+      this.flushAfterInFlight = true;
+      this.cancelDebounce();
+      return;
+    }
     if (this.debounceTimer != null) clearTimeout(this.debounceTimer);
     this.debounceTimer = setTimeout(() => {
       this.debounceTimer = null;
@@ -105,15 +112,28 @@ export class QuotePatchSaveQueue {
           continue;
         }
 
-        const fieldBases = buildQuoteFieldBases(acknowledged, patch);
+        const { fieldBases, commercialFieldBases } = buildQuotePatchEnvelope(
+          acknowledged,
+          patch,
+          this.deps.defaultPaymentTerms?.()
+        );
         const sentValues = { ...patch };
 
         this.setInFlight(true);
-        const flight = this.sendOnce(patch, fieldBases, sentValues, acknowledged);
+        const flight = this.sendOnce(
+          patch,
+          fieldBases,
+          commercialFieldBases,
+          sentValues,
+          acknowledged
+        );
         this.inFlight = flight;
         lastOk = await flight;
         this.inFlight = null;
         this.setInFlight(false);
+        if (this.flushAfterInFlight) {
+          this.flushAfterInFlight = false;
+        }
 
         if (!lastOk) break;
       }
@@ -126,10 +146,15 @@ export class QuotePatchSaveQueue {
   private async sendOnce(
     patch: Record<string, unknown>,
     fieldBases: Record<string, unknown>,
+    commercialFieldBases: Record<string, string | undefined> | undefined,
     sentValues: Record<string, unknown>,
     acknowledged: Record<string, unknown>
   ): Promise<boolean> {
-    const result = await this.deps.patch(patch, fieldBases);
+    const result = await this.deps.patch(
+      patch,
+      fieldBases,
+      commercialFieldBases
+    );
 
     if (result.ok) {
       const current = this.deps.buildPayload();
