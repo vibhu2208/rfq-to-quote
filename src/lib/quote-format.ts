@@ -355,13 +355,18 @@ function contactPhoneDigits(value: string): string {
   return value.replace(/\D/g, "");
 }
 
+/** Strip duplicated contact labels so company.phone can be stored as `PH: …`. */
+function stripContactPhoneLabel(value: string): string {
+  return value.replace(/^(?:PH|Mobile)\s*:\s*/i, "").trim();
+}
+
 function dedupeContactPhones(
   entries: Array<{ label: "PH" | "Mobile"; raw?: string | null }>
 ): Array<{ label: "PH" | "Mobile"; value: string }> {
   const out: Array<{ label: "PH" | "Mobile"; value: string }> = [];
   const seen = new Set<string>();
   for (const { label, raw } of entries) {
-    const value = raw?.trim() || "";
+    const value = stripContactPhoneLabel(raw?.trim() || "");
     if (!value) continue;
     const key = contactPhoneDigits(value) || value.toLowerCase();
     if (seen.has(key)) continue;

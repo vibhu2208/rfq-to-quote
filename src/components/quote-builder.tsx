@@ -517,19 +517,20 @@ function dirtySavePayload(
   form: QuoteFormState,
   commercial: CommercialTerms,
   sellerState: string,
-  acknowledged?: Record<string, unknown> | null
+  acknowledged?: Record<string, unknown> | null,
+  options?: { includeFocusedInputs?: boolean }
 ): Record<string, unknown> {
-  const commercialLive = commercialTermsWithFocusedInput(
-    commercial,
-    "quote-commercial"
-  );
+  const includeFocusedInputs = options?.includeFocusedInputs !== false;
+  const commercialLive = includeFocusedInputs
+    ? commercialTermsWithFocusedInput(commercial, "quote-commercial")
+    : commercial;
   const ackLines = Array.isArray(acknowledged?.lineItems)
     ? (acknowledged.lineItems as Array<{ hsnCode?: string | null }>)
     : undefined;
-  const linesLive = lineItemsHsnForAutosave(
-    lineItemsWithFocusedInput(form.lineItems),
-    ackLines
-  );
+  const linesBase = includeFocusedInputs
+    ? lineItemsWithFocusedInput(form.lineItems)
+    : form.lineItems;
+  const linesLive = lineItemsHsnForAutosave(linesBase, ackLines);
   const formLive = { ...form, lineItems: linesLive };
   const calcLive = liveQuoteTotalsFromLines(formLive, sellerState);
   return buildQuoteHydrationBaseline(
@@ -633,6 +634,8 @@ export function QuoteBuilder({
   const [deferredRequirementRawText, setDeferredRequirementRawText] = useState("");
   const formRef = useRef(form);
   formRef.current = form;
+  const sellerStateRef = useRef(sellerState);
+  sellerStateRef.current = sellerState;
   const versionRef = useRef<number | undefined>(initial?.version);
   const updatedAtRef = useRef<string | undefined>(initial?.serverUpdatedAt);
   const lastPatchResponseRef = useRef<Record<string, unknown> | null>(null);
@@ -1312,6 +1315,7 @@ export function QuoteBuilder({
   const suppressAutosaveFromAckRef = useRef(false);
   const lastSavedJsonRef = useRef<string | null>(null);
   const lastAcknowledgedPayloadRef = useRef<Record<string, unknown> | null>(null);
+  const [ackBaselineTick, setAckBaselineTick] = useState(0);
   const saveGenerationRef = useRef(0);
   const hydratedSaveRef = useRef(false);
   const saveChainRef = useRef(Promise.resolve(true));
@@ -1326,7 +1330,7 @@ export function QuoteBuilder({
         dirtySavePayload(
           formRef.current,
           reconciledCommercialRef.current ?? commercialRef.current,
-          sellerState,
+          sellerStateRef.current,
           lastAcknowledgedPayloadRef.current
         ),
       getAcknowledgedBaseline: () => lastAcknowledgedPayloadRef.current,
@@ -1335,11 +1339,11 @@ export function QuoteBuilder({
         const commercial =
           reconciledCommercialRef.current ?? commercialRef.current;
         const json = JSON.stringify(
-          buildQuoteHydrationBaseline(
-            quoteSavePayload(
-              quoteFormStateForSave(formRef.current, commercial),
-              calcRef.current
-            ) as Record<string, unknown>
+          dirtySavePayload(
+            formRef.current,
+            reconciledCommercialRef.current ?? commercialRef.current,
+            sellerStateRef.current,
+            value
           )
         );
         if (
@@ -1348,6 +1352,7 @@ export function QuoteBuilder({
         ) {
           lastSavedJsonRef.current = json;
         }
+        setAckBaselineTick((tick) => tick + 1);
       },
       onInFlightChange: (inFlight) => {
         patchInFlightRef.current = inFlight;
@@ -1359,7 +1364,7 @@ export function QuoteBuilder({
           dirtySavePayload(
             formRef.current,
             reconciledCommercialRef.current ?? commercialRef.current,
-            sellerState,
+            sellerStateRef.current,
             lastAcknowledgedPayloadRef.current
           )
         );
@@ -1717,14 +1722,14 @@ export function QuoteBuilder({
   const savePayloadJson = useMemo(
     () =>
       JSON.stringify(
-        buildQuoteHydrationBaseline(
-          quoteSavePayload(
-            quoteFormStateForSave(form, commercial),
-            calc
-          ) as Record<string, unknown>
+        dirtySavePayload(
+          form,
+          commercial,
+          sellerState,
+          lastAcknowledgedPayloadRef.current
         )
       ),
-    [form, calc, commercial]
+    [form, commercial, sellerState, ackBaselineTick]
   );
   // Dirty only vs last persisted payload — never vs page-load baseline.
   // Matching the initial load after a later save must still trigger a PUT.
@@ -1751,15 +1756,11 @@ export function QuoteBuilder({
       // Loaded form matches server for edits; treat as last saved so mount
       // does not autosave, but later edits (including reverting to this value
       // after a different save) compare only against lastSavedJsonRef.
-      const baseline = buildQuoteHydrationBaseline(
-        quoteSavePayload(
-          quoteFormStateForSave(form, commercial),
-          calc
-        ) as Record<string, unknown>
-      );
+      const baseline = dirtySavePayload(form, commercial, sellerState, null);
       lastAcknowledgedPayloadRef.current = baseline;
       lastSavedJsonRef.current = JSON.stringify(baseline);
       hydratedSaveRef.current = true;
+      setAckBaselineTick((tick) => tick + 1);
       return;
     }
     if (
@@ -1780,11 +1781,11 @@ export function QuoteBuilder({
       if (ack) {
         const commercialForJson =
           reconciledCommercialRef.current ?? commercialRef.current;
-        const hydrated = buildQuoteHydrationBaseline(
-          quoteSavePayload(
-            quoteFormStateForSave(formRef.current, commercialForJson),
-            calcRef.current
-          ) as Record<string, unknown>
+        const hydrated = dirtySavePayload(
+          formRef.current,
+          commercialForJson,
+          sellerStateRef.current,
+          ack
         );
         stillDirty = diffQuoteSavePayload(ack, hydrated) != null;
         if (!stillDirty) {
@@ -1813,7 +1814,6 @@ export function QuoteBuilder({
       return () => window.clearTimeout(timer);
     }
     patchQueueRef.current?.scheduleDebounced(QUOTE_AUTOSAVE_DEBOUNCE_MS);
-    return () => patchQueueRef.current?.cancelDebounce();
   }, [savePayloadJson, saveQuote]);
 
   useEffect(() => {
@@ -1823,7 +1823,7 @@ export function QuoteBuilder({
         dirtySavePayload(
           formRef.current,
           commercialRef.current,
-          sellerState,
+          sellerStateRef.current,
           lastAcknowledgedPayloadRef.current
         )
       );
@@ -1836,8 +1836,9 @@ export function QuoteBuilder({
       const payload = dirtySavePayload(
         formRef.current,
         commercialRef.current,
-        sellerState,
-        ack
+        sellerStateRef.current,
+        ack,
+        { includeFocusedInputs: false }
       );
       const patch = diffQuoteSavePayload(ack, payload);
       if (!patch || Object.keys(patch).length === 0) return;
@@ -1979,7 +1980,7 @@ export function QuoteBuilder({
       if (touchedLineDiscount && f.discountPercent > 0) {
         manualOverrides = { ...manualOverrides, discountAmount: false };
       }
-      return {
+      const next = {
         ...f,
         lineItems,
         ...(touchesLinePricing || (touchedLineDiscount && f.discountPercent > 0)
@@ -1991,6 +1992,8 @@ export function QuoteBuilder({
             }
           : null),
       };
+      formRef.current = next;
+      return next;
     });
   }
 
@@ -3068,7 +3071,13 @@ export function QuoteBuilder({
         </h1>
         <input
           value={form.quoteName}
-          onChange={(e) => setForm((f) => ({ ...f, quoteName: e.target.value }))}
+          onChange={(e) =>
+            setForm((f) => {
+              const next = { ...f, quoteName: e.target.value };
+              formRef.current = next;
+              return next;
+            })
+          }
           placeholder="Quote name"
           aria-label="Quote name"
           className="h-8 min-w-[10rem] flex-1 rounded-md border border-light-green/30 bg-background px-2.5 text-sm outline-none placeholder:text-mid-green/55 focus:border-mid-green sm:max-w-xs"

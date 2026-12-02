@@ -249,6 +249,19 @@ describe("quote footer lines", () => {
       line2: null,
     });
   });
+
+  it("renders a single PH when company.phone already includes a PH label", () => {
+    expect(
+      quoteContactFooterLines({
+        address: "Agra | PH: 0562-4004458",
+        phone: "PH: 0562-4004458",
+        mobile: "9876543210",
+      })
+    ).toEqual({
+      line1: "Address: Agra | PH: 0562-4004458 | Mobile: 9876543210",
+      line2: null,
+    });
+  });
 });
 
 describe("quoteSellerHeader", () => {
