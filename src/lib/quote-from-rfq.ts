@@ -13,6 +13,11 @@ import {
 import { extractRfqItems } from "@/lib/rfq-items";
 import { matchProductsToRfqItems } from "@/lib/product-match";
 import { getWorkspaceCatalogMatchSkipAi } from "@/lib/rfq-workspace-match-cache";
+import { ensureActiveCatalogWarm } from "@/lib/active-catalog";
+import {
+  partialConvertLinesFromStoredSelections,
+  tryConvertLinesFromStoredSelections,
+} from "@/lib/convert-quote-stored-lines";
 import { loadCatalogStockByProductIds } from "@/lib/inventory-stock-lookup";
 import {
   buildConvertLineSelectionFromMatches,
@@ -61,6 +66,8 @@ export type CreateQuoteFromRfqInput = {
   productIds?: string[];
   quantities?: Record<string, number>;
   lines?: QuoteFromRfqLine[];
+  /** Request-body productSelections overlay (drawer / RFQ page) before DB persist finishes. */
+  productSelectionsOverlay?: unknown;
   buyerGstin?: string;
   buyerAddress?: string;
   buyerState?: string;
@@ -359,7 +366,12 @@ export async function createQuoteFromRfq(
       : undefined;
   const rfqSelect = rfqQuoteSelectForInput({ ...input, lines: explicitLines });
   const rfqT0 = performance.now();
-  const loaded = await loadRfqWithDraftForConvert(input.rfqId, rfqSelect, input);
+  const [loaded] = await Promise.all([
+    loadRfqWithDraftForConvert(input.rfqId, rfqSelect, input),
+    explicitLines.length === 0 && productIds.length === 0
+      ? ensureActiveCatalogWarm()
+      : Promise.resolve(),
+  ]);
   if (!loaded) throw new Error("RFQ not found");
   const { rfq, updating, party } = loaded;
   const rfqLoadMs = performance.now() - rfqT0;
@@ -368,23 +380,71 @@ export async function createQuoteFromRfq(
 
   const needsNewNumber = !updating?.quoteNumber;
 
-  const matchT0 = performance.now();
-  const matchPromise =
+  const selectionsSource =
+    input.productSelectionsOverlay !== undefined
+      ? input.productSelectionsOverlay
+      : "productSelections" in rfq
+        ? rfq.productSelections
+        : null;
+  const rfqForStoredLines = {
+    parsedSpecs: rfq.parsedSpecs,
+    rawText:
+      "rawText" in rfq && typeof rfq.rawText === "string" ? rfq.rawText : "",
+    productSelections: selectionsSource,
+  };
+  const storedAutoLines =
     explicitLines.length === 0 && productIds.length === 0
-      ? autoMatchQuoteLines(input.rfqId, { rfq, timings: opts?.timings })
-      : linesNeedingCatalogMatchEarly.length > 0
+      ? tryConvertLinesFromStoredSelections(rfqForStoredLines)
+      : null;
+  const partialStored =
+    storedAutoLines == null && explicitLines.length === 0 && productIds.length === 0
+      ? partialConvertLinesFromStoredSelections(rfqForStoredLines)
+      : null;
+
+  const matchT0 = performance.now();
+  const matchPromise = storedAutoLines
+    ? Promise.resolve(storedAutoLines)
+    : partialStored && partialStored.missingLineIds.length === 0
+      ? Promise.resolve(partialStored.lines)
+      : partialStored && partialStored.missingLineIds.length > 0
         ? autoMatchQuoteLines(input.rfqId, {
-            onlyLineIds: parallelOnlyLineIds,
             rfq,
+            onlyLineIds: partialStored.missingLineIds,
             timings: opts?.timings,
+          }).then((matched) => {
+            const byLine = new Map(
+              matched
+                .filter((line) => line.rfqLineId != null)
+                .map((line) => [line.rfqLineId as number, line])
+            );
+            return [
+              ...partialStored.lines,
+              ...partialStored.missingLineIds
+                .map((id) => byLine.get(id))
+                .filter((line): line is QuoteFromRfqLine => Boolean(line)),
+            ];
           })
-        : Promise.resolve(null);
+      : explicitLines.length === 0 && productIds.length === 0
+        ? autoMatchQuoteLines(input.rfqId, { rfq, timings: opts?.timings })
+        : linesNeedingCatalogMatchEarly.length > 0
+          ? autoMatchQuoteLines(input.rfqId, {
+              onlyLineIds: parallelOnlyLineIds,
+              rfq,
+              timings: opts?.timings,
+            })
+          : Promise.resolve(null);
   const parallelAutoMatch = await matchPromise;
   if (opts?.timings) {
     opts.timings.rfqMs = rfqLoadMs;
     opts.timings.rfqFetchMs = rfqFetchMs;
     opts.timings.rfqDraftMs = rfqDraftMs;
-    opts.timings.matchMs = parallelAutoMatch ? performance.now() - matchT0 : 0;
+    opts.timings.matchMs =
+      storedAutoLines != null ||
+      (partialStored != null && partialStored.missingLineIds.length === 0)
+        ? 0
+        : parallelAutoMatch
+          ? performance.now() - matchT0
+          : 0;
   }
 
   const specs = rfq.parsedSpecs as Record<string, unknown> | null;
@@ -1057,12 +1117,15 @@ export async function autoMatchQuoteLines(
     }));
   if (!rfq) return [];
 
+  await ensureActiveCatalogWarm();
+
   const { itemMatches, matches: overall } = await getWorkspaceCatalogMatchSkipAi(
     rfqId,
     {
       ...rfq,
       rawText: "rawText" in rfq ? rfq.rawText ?? "" : "",
-    }
+    },
+    opts?.onlyLineIds?.length ? { onlyLineNumbers: opts.onlyLineIds } : undefined
   );
   if (opts?.timings) {
     opts.timings.catalogLoadMs = consumeLastCatalogLoadMs();
