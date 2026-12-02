@@ -10,6 +10,7 @@ import {
   quoteListWhere,
   QUOTE_LIST_PAGE_SIZE,
 } from "@/lib/quote-list";
+import { getQuotesNeedsHelpCount } from "@/lib/quotes-list-stats";
 
 export const dynamic = "force-dynamic";
 
@@ -43,6 +44,7 @@ export default async function QuotesPage({ searchParams }: Props) {
         lastReplyIntent: true,
         sentAt: true,
         issuedAt: true,
+        createdAt: true,
         updatedAt: true,
         grandTotal: true,
         _count: { select: { attachments: true } },
@@ -59,7 +61,7 @@ export default async function QuotesPage({ searchParams }: Props) {
       },
     }),
     prisma.quote.count({ where }),
-    prisma.quote.count({ where: { needsAssistance: true } }),
+    getQuotesNeedsHelpCount(),
     prisma.quote.aggregate({ where, _sum: { grandTotal: true } }),
   ]);
 
@@ -84,6 +86,7 @@ export default async function QuotesPage({ searchParams }: Props) {
     lastReplyIntent: q.lastReplyIntent,
     sentAt: q.sentAt?.toISOString() ?? null,
     issuedAt: q.issuedAt?.toISOString() ?? null,
+    createdAt: q.createdAt.toISOString(),
     updatedAt: q.updatedAt.toISOString(),
     grandTotal: decimalToNumber(q.grandTotal),
     attachmentCount: q._count.attachments,
