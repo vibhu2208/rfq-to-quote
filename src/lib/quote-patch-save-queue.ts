@@ -2,6 +2,7 @@ import {
   buildQuotePatchEnvelope,
   diffQuoteSavePayload,
   mergeQuotePatchAcknowledgement,
+  type QuotePatchAckContext,
 } from "@/lib/quote-save-patch";
 
 export const QUOTE_AUTOSAVE_DEBOUNCE_MS = 700;
@@ -24,6 +25,8 @@ export type QuotePatchSaveQueueDeps = {
   onExternalConflict?: (message: string) => void;
   onPatchError?: (message?: string) => void;
   onInFlightChange?: (inFlight: boolean) => void;
+  /** Sync editor state from server-merged PATCH responses before advancing the ack baseline. */
+  onPatchAcknowledged?: (context: QuotePatchAckContext) => void;
 };
 
 /**
@@ -157,9 +160,15 @@ export class QuotePatchSaveQueue {
     );
 
     if (result.ok) {
-      const current = this.deps.buildPayload();
       const serverSaved =
         result.saved && typeof result.saved === "object" ? result.saved : undefined;
+      this.deps.onPatchAcknowledged?.({
+        sent: sentValues,
+        serverSaved,
+        commercialFieldBases,
+        acknowledged,
+      });
+      const current = this.deps.buildPayload();
       const nextAck = mergeQuotePatchAcknowledgement(
         acknowledged,
         sentValues,

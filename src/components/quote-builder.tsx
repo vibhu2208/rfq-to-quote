@@ -162,6 +162,8 @@ import {
   buildQuoteHydrationBaseline,
   buildQuotePatchEnvelope,
   diffQuoteSavePayload,
+  reconcileCommercialTermsFromPatchAck,
+  reconcileScalarsFromPatchAck,
   shouldIgnoreStaleQuoteSave,
 } from "@/lib/quote-save-patch";
 import { gstModeMismatchWarning } from "@/lib/quote-gst-guard";
@@ -1311,6 +1313,7 @@ export function QuoteBuilder({
   }, [form.lineItems]);
 
   const calcRef = useRef(calc);
+  const reconciledCommercialRef = useRef<CommercialTerms | null>(null);
   const lastSavedJsonRef = useRef<string | null>(null);
   const lastAcknowledgedPayloadRef = useRef<Record<string, unknown> | null>(null);
   const saveGenerationRef = useRef(0);
@@ -1323,24 +1326,30 @@ export function QuoteBuilder({
   if (!patchQueueRef.current) {
     patchQueueRef.current = new QuotePatchSaveQueue({
       quoteId: () => formRef.current.id || undefined,
-      buildPayload: () =>
-        buildQuoteHydrationBaseline(
+      buildPayload: () => {
+        const commercial =
+          reconciledCommercialRef.current ?? commercialRef.current;
+        return buildQuoteHydrationBaseline(
           quoteSavePayload(
-            quoteFormStateForSave(formRef.current, commercialRef.current),
+            quoteFormStateForSave(formRef.current, commercial),
             calcRef.current
           ) as Record<string, unknown>
-        ),
+        );
+      },
       getAcknowledgedBaseline: () => lastAcknowledgedPayloadRef.current,
       setAcknowledgedBaseline: (value) => {
         lastAcknowledgedPayloadRef.current = value;
+        const commercial =
+          reconciledCommercialRef.current ?? commercialRef.current;
         const json = JSON.stringify(
           buildQuoteHydrationBaseline(
             quoteSavePayload(
-              quoteFormStateForSave(formRef.current, commercialRef.current),
+              quoteFormStateForSave(formRef.current, commercial),
               calcRef.current
             ) as Record<string, unknown>
           )
         );
+        reconciledCommercialRef.current = null;
         if (
           diffQuoteSavePayload(value, JSON.parse(json) as Record<string, unknown>) ==
           null
@@ -1360,6 +1369,53 @@ export function QuoteBuilder({
       onPatchError: (message) => {
         setSaveError(quoteMoneyErrorMessage(message));
         setMsg("");
+      },
+      onPatchAcknowledged: ({
+        sent,
+        serverSaved,
+        commercialFieldBases,
+      }) => {
+        const localCommercial = commercialRef.current;
+        let nextTermsText: string | undefined;
+        if (
+          typeof sent.termsText === "string" &&
+          typeof serverSaved?.termsText === "string"
+        ) {
+          const reconciled = reconcileCommercialTermsFromPatchAck(
+            localCommercial,
+            sent.termsText,
+            serverSaved.termsText,
+            commercialFieldBases,
+            company.paymentTerms
+          );
+          if (reconciled) {
+            nextTermsText = composeCommercialTerms(reconciled);
+            reconciledCommercialRef.current = reconciled;
+            setCommercialOverride(null);
+          }
+        }
+        const commercialForScalars =
+          reconciledCommercialRef.current ?? commercialRef.current;
+        const localPayload = buildQuoteHydrationBaseline(
+          quoteSavePayload(
+            quoteFormStateForSave(formRef.current, commercialForScalars),
+            calcRef.current
+          ) as Record<string, unknown>
+        );
+        const scalarPatch = reconcileScalarsFromPatchAck(
+          localPayload,
+          sent,
+          serverSaved
+        );
+        if (nextTermsText || scalarPatch) {
+          const next = {
+            ...formRef.current,
+            ...(nextTermsText ? { termsText: nextTermsText } : {}),
+            ...(scalarPatch ?? {}),
+          };
+          formRef.current = next;
+          setForm(next);
+        }
       },
       defaultPaymentTerms: () => company.paymentTerms,
       patch: async (body, fieldBases, commercialFieldBases) => {

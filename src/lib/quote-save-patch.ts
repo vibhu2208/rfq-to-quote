@@ -4,6 +4,13 @@ import {
   type CommercialTerms,
 } from "@/lib/quote-commercial";
 
+export type QuotePatchAckContext = {
+  sent: Record<string, unknown>;
+  serverSaved?: Record<string, unknown>;
+  commercialFieldBases?: CommercialFieldBases;
+  acknowledged: Record<string, unknown>;
+};
+
 export type CommercialSubField = "paymentTerms" | "validity" | "delivery";
 export type CommercialFieldBases = Partial<Record<CommercialSubField, string>>;
 
@@ -296,6 +303,64 @@ export function mergeQuotePatchAcknowledgement(
     next = mergeQuotePatchBaseline(next, { [key]: persisted });
   }
   return buildQuoteHydrationBaseline(next);
+}
+
+function commercialExtrasEqual(a: string[], b: string[]): boolean {
+  return stableJson(a) === stableJson(b);
+}
+
+/**
+ * After a PATCH ack, apply server-merged commercial sub-fields into local editor
+ * state for sub-fields the user has not changed since the request was sent.
+ */
+export function reconcileCommercialTermsFromPatchAck(
+  local: CommercialTerms,
+  sentTermsText: string,
+  serverTermsText: string,
+  _commercialFieldBases?: CommercialFieldBases,
+  fallbackPayment = "Against Delivery"
+): CommercialTerms | null {
+  const sent = parseCommercialTerms(sentTermsText, fallbackPayment);
+  const server = parseCommercialTerms(serverTermsText, fallbackPayment);
+  const next: CommercialTerms = { ...local };
+  let changed = false;
+
+  for (const key of COMMERCIAL_SUB_FIELDS) {
+    if (local[key] === server[key]) continue;
+    if (local[key] !== sent[key]) continue;
+    next[key] = server[key];
+    changed = true;
+  }
+
+  if (
+    commercialExtrasEqual(local.extra, sent.extra) &&
+    !commercialExtrasEqual(server.extra, local.extra)
+  ) {
+    next.extra = server.extra;
+    changed = true;
+  }
+
+  return changed ? next : null;
+}
+
+/** Apply server-merged scalar fields from a PATCH ack (excluding termsText). */
+export function reconcileScalarsFromPatchAck(
+  localPayload: Record<string, unknown>,
+  sent: Record<string, unknown>,
+  serverSaved?: Record<string, unknown>
+): Record<string, unknown> | null {
+  if (!serverSaved) return null;
+  const patch: Record<string, unknown> = {};
+  for (const key of Object.keys(sent)) {
+    if (key === "termsText") continue;
+    if (!(key in serverSaved)) continue;
+    const serverVal = serverSaved[key];
+    const sentVal = sent[key];
+    if (quotePatchFieldValuesEqual(key, serverVal, sentVal)) continue;
+    if (!quotePatchFieldValuesEqual(key, localPayload[key], sentVal)) continue;
+    patch[key] = normalizeQuotePatchFieldValue(key, serverVal);
+  }
+  return Object.keys(patch).length > 0 ? patch : null;
 }
 
 export function detectQuoteFieldConflicts(

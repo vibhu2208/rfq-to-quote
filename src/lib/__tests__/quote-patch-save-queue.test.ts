@@ -4,7 +4,11 @@ import {
   composeCommercialTerms,
   parseCommercialTerms,
 } from "@/lib/quote-commercial";
-import { diffQuoteSavePayload } from "@/lib/quote-save-patch";
+import {
+  buildQuoteHydrationBaseline,
+  diffQuoteSavePayload,
+  reconcileCommercialTermsFromPatchAck,
+} from "@/lib/quote-save-patch";
 
 function termsPayload(payment: string, validity: string, delivery: string) {
   return {
@@ -103,11 +107,11 @@ describe("QuotePatchSaveQueue", () => {
   });
 
   it("runs three sequential PATCHes when baselines advance from responses", async () => {
-    let acknowledged = {
+    let acknowledged = buildQuoteHydrationBaseline({
       buyerName: "Buyer",
       termsText: "t0",
       introText: "",
-    };
+    });
     let current = { ...acknowledged };
     let patchCalls = 0;
 
@@ -176,6 +180,73 @@ describe("QuotePatchSaveQueue", () => {
     await new Promise((r) => setTimeout(r, 80));
     expect(patchCalls).toBeLessThanOrEqual(2);
     expect(acknowledged.notes).toBe("abc");
+  });
+
+  it("does not send a revert PATCH after stale-tab validity edit when server merges payment", async () => {
+    const start = termsPayload("Net 30", "30 days", "7 working days");
+    let acknowledged = buildQuoteHydrationBaseline({
+      buyerName: "Buyer",
+      ...start,
+    });
+    const staleValidityOnly = termsPayload("Net 30", "291 days", "7 working days");
+    let current = buildQuoteHydrationBaseline({
+      buyerName: "Buyer",
+      ...staleValidityOnly,
+    });
+    let patchCalls = 0;
+
+    const queue = new QuotePatchSaveQueue({
+      quoteId: () => "quote_1",
+      buildPayload: () => current,
+      getAcknowledgedBaseline: () => acknowledged,
+      setAcknowledgedBaseline: (value) => {
+        acknowledged = value;
+      },
+      onPatchAcknowledged: ({ sent, serverSaved, commercialFieldBases }) => {
+        if (
+          typeof sent.termsText !== "string" ||
+          typeof serverSaved?.termsText !== "string"
+        ) {
+          return;
+        }
+        const local = parseCommercialTerms(current.termsText as string);
+        const reconciled = reconcileCommercialTermsFromPatchAck(
+          local,
+          sent.termsText,
+          serverSaved.termsText,
+          commercialFieldBases
+        );
+        if (!reconciled) return;
+        current = buildQuoteHydrationBaseline({
+          ...current,
+          ...termsPayload(
+            reconciled.paymentTerms,
+            reconciled.validity,
+            reconciled.delivery
+          ),
+        });
+      },
+      patch: async (body, _fieldBases, commercialFieldBases) => {
+        patchCalls += 1;
+        expect(patchCalls).toBe(1);
+        expect(commercialFieldBases).toEqual({ validity: "30 days" });
+        expect(commercialFieldBases).not.toHaveProperty("paymentTerms");
+        const serverMerged = termsPayload("Net 291", "291 days", "7 working days");
+        return {
+          ok: true,
+          updatedAt: new Date().toISOString(),
+          saved: { ...acknowledged, ...serverMerged },
+        };
+      },
+    });
+
+    const ok = await queue.flushNow();
+    expect(ok).toBe(true);
+    expect(patchCalls).toBe(1);
+    expect(parseCommercialTerms(current.termsText as string).paymentTerms).toBe(
+      "Net 291"
+    );
+    expect(diffQuoteSavePayload(acknowledged, current)).toBeNull();
   });
 
   it("sends fieldBases with each PATCH", async () => {
