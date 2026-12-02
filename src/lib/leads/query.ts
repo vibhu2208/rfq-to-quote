@@ -202,6 +202,11 @@ export function decideLeadsUrlSync(input: {
   return { type: "write" };
 }
 
+export type LeadsListDateScopeFilters = Pick<
+  LeadsListFilters,
+  "datePreset" | "dateFrom" | "dateTo"
+>;
+
 export type LeadsListResponse = {
   items: LeadRow[];
   total: number;
@@ -211,6 +216,8 @@ export type LeadsListResponse = {
     JUNK: number;
     SKIPPED: number;
   };
+  /** Date scope the list payload was queried with (from GET /api/leads). */
+  filters: LeadsListDateScopeFilters;
 };
 
 export const leadsKeys = {
@@ -319,6 +326,7 @@ export async function fetchLeadsList(
     );
   }
   const data = await res.json();
+  const apiFilters = data.filters as LeadsListDateScopeFilters | undefined;
   return {
     items: Array.isArray(data.items) ? data.items : [],
     total: typeof data.total === "number" ? data.total : 0,
@@ -327,6 +335,12 @@ export async function fetchLeadsList(
       REQUIREMENT: data.intakeKindCounts?.REQUIREMENT ?? 0,
       JUNK: data.intakeKindCounts?.JUNK ?? 0,
       SKIPPED: data.intakeKindCounts?.SKIPPED ?? 0,
+    },
+    filters: {
+      datePreset:
+        typeof apiFilters?.datePreset === "string" ? apiFilters.datePreset : "all",
+      dateFrom: typeof apiFilters?.dateFrom === "string" ? apiFilters.dateFrom : "",
+      dateTo: typeof apiFilters?.dateTo === "string" ? apiFilters.dateTo : "",
     },
   };
 }
