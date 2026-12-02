@@ -118,8 +118,20 @@ describe("decideLeadsUrlSync", () => {
       desiredSearch: "q=L-2026-00018",
       lastWrittenSearch: "q=L-2026-00018",
       pendingSearch: null,
+      externalNavigation: true,
     });
     expect(decision.type).toBe("apply-external");
+  });
+
+  it("re-writes when state moved ahead of the address bar during first load", () => {
+    const decision = decideLeadsUrlSync({
+      currentSearch: "",
+      desiredSearch: "datePreset=today",
+      lastWrittenSearch: "datePreset=today",
+      pendingSearch: null,
+      externalNavigation: false,
+    });
+    expect(decision.type).toBe("write");
   });
 
   it("idles once the address bar matches the desired query", () => {

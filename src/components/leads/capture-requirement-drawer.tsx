@@ -15,6 +15,7 @@ import {
   contactFieldsFromClient,
   type ClientHit,
 } from "@/components/client-company-field";
+import type { LeadRow } from "@/components/leads/types";
 import { apiFetch, parseApiJson, userFacingFetchError } from "@/lib/fetch-error";
 import { stabilizeIntakeFile } from "@/lib/intake-file";
 import { leadPhoneFieldError } from "@/lib/lead-phone";
@@ -24,7 +25,7 @@ type IntakeMode = "text" | "document";
 type Props = {
   open: boolean;
   onClose: () => void;
-  onCreated?: (leadId: string) => void | Promise<void>;
+  onCreated?: (lead: LeadRow) => void | Promise<void>;
 };
 
 const ACCEPT =
@@ -53,6 +54,47 @@ function isAcceptedUpload(file: File) {
 function pickClipboardFile(files: FileList | File[]): File | null {
   const list = Array.from(files);
   return list.find(isAcceptedUpload) || list[0] || null;
+}
+
+function leadRowFromCreatePayload(data: Record<string, unknown>): LeadRow | null {
+  if (typeof data.id !== "string") return null;
+  const assigned =
+    data.assignedTo && typeof data.assignedTo === "object"
+      ? (data.assignedTo as LeadRow["assignedTo"])
+      : null;
+  return {
+    id: data.id,
+    leadNumber: String(data.leadNumber ?? ""),
+    channel: String(data.channel ?? "MANUAL"),
+    subject: String(data.subject ?? ""),
+    rawText: String(data.rawText ?? ""),
+    customerName: String(data.customerName ?? ""),
+    customerCompany: String(data.customerCompany ?? ""),
+    customerEmail: String(data.customerEmail ?? ""),
+    customerPhone: String(data.customerPhone ?? ""),
+    category: String(data.category ?? ""),
+    parsedCategory:
+      typeof data.parsedCategory === "string" ? data.parsedCategory : null,
+    leadStage: String(data.leadStage ?? "NEW_LEAD"),
+    priority: String(data.priority ?? "NORMAL"),
+    intakeKind: (data.intakeKind as LeadRow["intakeKind"]) ?? "REQUIREMENT",
+    junkReason: String(data.junkReason ?? ""),
+    stageDetail: String(data.stageDetail ?? ""),
+    expectedValue: (data.expectedValue as string | number | null) ?? null,
+    expectedClosureAt:
+      typeof data.expectedClosureAt === "string" ? data.expectedClosureAt : null,
+    nextFollowUpAt:
+      typeof data.nextFollowUpAt === "string" ? data.nextFollowUpAt : null,
+    slaDueAt: typeof data.slaDueAt === "string" ? data.slaDueAt : null,
+    slaBreachedAt:
+      typeof data.slaBreachedAt === "string" ? data.slaBreachedAt : null,
+    createdAt: String(data.createdAt ?? new Date().toISOString()),
+    updatedAt: String(data.updatedAt ?? new Date().toISOString()),
+    assignedTo: assigned,
+    quotes: [],
+    activities: [],
+    _count: { quotes: 0, messages: 0, followUps: 0, attachments: 0 },
+  };
 }
 
 function fileFromClipboard(e: ClipboardEvent): File | null {
@@ -216,7 +258,8 @@ export function CaptureRequirementDrawer({ open, onClose, onCreated }: Props) {
           return;
         }
 
-        if (onCreated) await onCreated(data.id);
+        const created = leadRowFromCreatePayload(data as Record<string, unknown>);
+        if (onCreated && created) await onCreated(created);
         onClose();
         return;
       }
@@ -289,7 +332,8 @@ export function CaptureRequirementDrawer({ open, onClose, onCreated }: Props) {
 
       forceCreateRef.current = false;
       setForceCreate(false);
-      if (onCreated) await onCreated(data.id);
+      const created = leadRowFromCreatePayload(data as Record<string, unknown>);
+      if (onCreated && created) await onCreated(created);
       onClose();
     } catch (err) {
       setError(userFacingFetchError(err, "Could not capture requirement"));

@@ -2504,6 +2504,8 @@ export default function RfqDetailPage() {
     Record<number, string>
   >({});
   const [extraMatchesByLine, setExtraMatchesByLine] = useState<Record<number, ProductMatch[]>>({});
+  const [workspaceInventoryEnabled, setWorkspaceInventoryEnabled] =
+    useState(true);
   const workspaceProductIds = useMemo(
     () =>
       collectRfqWorkspaceProductIds({
@@ -2524,7 +2526,11 @@ export default function RfqDetailPage() {
   // Defer stock map until core RFQ is on screen so balances don't contend
   // with the RFQ / matches / vendors boot path.
   const { inventoryMap, inventoryLoading } = useInventoryMap(
-    !loading && !!rfq && selectionsSettled && workspaceProductIds.length > 0,
+    workspaceInventoryEnabled &&
+      !loading &&
+      !!rfq &&
+      selectionsSettled &&
+      workspaceProductIds.length > 0,
     workspaceProductIds
   );
   const inventoryMapRef = useRef(inventoryMap);
@@ -3412,6 +3418,7 @@ export default function RfqDetailPage() {
   // Progressive boot: paint core RFQ as soon as it returns; matches/vendors
   // fill section skeletons independently (do not gate Re-parse on them).
   useEffect(() => {
+    setWorkspaceInventoryEnabled(true);
     let cancelled = false;
     const controller = new AbortController();
     rfqBootAbortRef.current = controller;
@@ -3598,10 +3605,15 @@ export default function RfqDetailPage() {
             productSelections: selections ?? null,
           });
           const prefetchKey = stableSortedProductIdsKey(prefetchIds);
-          if (prefetchKey) {
+          if (
+            prefetchKey &&
+            !cancelled &&
+            bootSeq === loadSeqRef.current
+          ) {
             void queryClient.prefetchQuery({
               queryKey: rfqKeys.inventoryBalances(prefetchKey),
-              queryFn: () => fetchInventoryBalancesMap(prefetchKey),
+              queryFn: ({ signal }) =>
+                fetchInventoryBalancesMap(prefetchKey, signal),
               staleTime: 120_000,
             });
           }
@@ -4056,10 +4068,12 @@ export default function RfqDetailPage() {
         setError(CONVERT_QUOTE_FAILED_MESSAGE);
         return;
       }
+      setWorkspaceInventoryEnabled(false);
       loadSeqRef.current += 1;
       vendorLoadSeqRef.current += 1;
       rfqBootAbortRef.current?.abort();
       void queryClient.cancelQueries({ queryKey: rfqKeys.all });
+      void queryClient.cancelQueries({ queryKey: ["inventory", "balances"] });
       router.push(`/quotes/${data.id}`);
       setBusy("");
     } catch (err) {
