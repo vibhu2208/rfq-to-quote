@@ -35,10 +35,12 @@ describe("resolveCatalogProductsForQuote", () => {
     const first = await resolveCatalogProductsForQuote(["p1", "p2"]);
     expect(first.map((p) => p.id)).toEqual(["p1", "p2"]);
 
+    const aggregateAfterWarm = vi.mocked(prisma.product.aggregate).mock.calls.length;
     const findManyCallsAfterWarm = vi.mocked(prisma.product.findMany).mock.calls.length;
     const fromCache = await resolveCatalogProductsForQuote(["p2"]);
     expect(fromCache).toHaveLength(1);
     expect(fromCache[0].id).toBe("p2");
+    expect(vi.mocked(prisma.product.aggregate).mock.calls.length).toBe(aggregateAfterWarm);
     expect(vi.mocked(prisma.product.findMany).mock.calls.length).toBe(findManyCallsAfterWarm);
   });
 

@@ -228,7 +228,8 @@ function NavDropdown({
       setOpen(false);
     }
     function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape") setOpen(false);
+      if (e.key !== "Escape") return;
+      setOpen(false);
     }
     document.addEventListener("mousedown", onPointer);
     document.addEventListener("keydown", onKey);
@@ -359,10 +360,10 @@ export function AppNav({ email: userEmail }: { email: string }) {
       if (!userMenuRef.current?.contains(e.target as Node)) setUserOpen(false);
     }
     function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape") {
-        setUserOpen(false);
-        setMobileOpen(false);
-      }
+      if (e.key !== "Escape") return;
+      if (!userOpen && !mobileOpen) return;
+      setUserOpen(false);
+      setMobileOpen(false);
     }
     document.addEventListener("mousedown", onPointer);
     document.addEventListener("keydown", onKey);
@@ -370,7 +371,7 @@ export function AppNav({ email: userEmail }: { email: string }) {
       document.removeEventListener("mousedown", onPointer);
       document.removeEventListener("keydown", onKey);
     };
-  }, []);
+  }, [userOpen, mobileOpen]);
 
   useEffect(() => {
     document.body.style.overflow = mobileOpen ? "hidden" : "";

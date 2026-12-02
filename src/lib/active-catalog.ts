@@ -138,13 +138,11 @@ export function warmActiveCatalog(): void {
   void ensureActiveCatalogWarm();
 }
 
-/** Quote create paths — resolve ids from the warm catalog (slim select) before hitting Postgres. */
-export async function resolveCatalogProductsForQuote(ids: string[]): Promise<Product[]> {
-  const unique = [...new Set(ids.filter(Boolean))];
-  if (unique.length === 0) return [];
-
-  const catalog = await loadActiveCatalogForMatch();
-  const byId = new Map(catalog.map((p) => [p.id, p]));
+function resolveIdsFromCatalog(products: Product[], unique: string[]): {
+  found: Product[];
+  missing: string[];
+} {
+  const byId = new Map(products.map((p) => [p.id, p]));
   const found: Product[] = [];
   const missing: string[] = [];
   for (const id of unique) {
@@ -152,6 +150,31 @@ export async function resolveCatalogProductsForQuote(ids: string[]): Promise<Pro
     if (product) found.push(product);
     else missing.push(id);
   }
+  return { found, missing };
+}
+
+/** Quote create paths — resolve ids from the warm catalog (slim select) before hitting Postgres. */
+export async function resolveCatalogProductsForQuote(ids: string[]): Promise<Product[]> {
+  const unique = [...new Set(ids.filter(Boolean))];
+  if (unique.length === 0) return [];
+
+  if (cached) {
+    const { found, missing } = resolveIdsFromCatalog(cached.products, unique);
+    if (missing.length === 0) return found;
+
+    const catalog = await loadActiveCatalogForMatch();
+    const retry = resolveIdsFromCatalog(catalog, unique);
+    if (retry.missing.length === 0) return retry.found;
+
+    const extra = await prisma.product.findMany({
+      where: { id: { in: retry.missing } },
+      select: CATALOG_MATCH_SELECT,
+    });
+    return [...retry.found, ...(extra as Product[])];
+  }
+
+  const catalog = await loadActiveCatalogForMatch();
+  const { found, missing } = resolveIdsFromCatalog(catalog, unique);
   if (missing.length === 0) return found;
 
   const extra = await prisma.product.findMany({

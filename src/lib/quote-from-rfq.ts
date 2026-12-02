@@ -735,25 +735,27 @@ export async function createQuoteFromRfq(
             })),
           });
         }
-        for (const line of toUpdate) {
-          await tx.quoteLineItem.update({
-            where: { id: line.id },
-            data: {
-              productId: line.productId,
-              description: line.description,
-              aliasName: line.aliasName,
-              qty: line.qty,
-              unit: line.unit,
-              unitPrice: line.unitPrice,
-              taxRate: line.taxRate,
-              lineTotal: line.lineTotal,
-              sortOrder: line.sortOrder,
-              rfqLineId: line.rfqLineId ?? null,
-              discountPercent: line.discountPercent ?? 0,
-              customItem: Boolean(line.customItem),
-            },
-          });
-        }
+        await Promise.all(
+          toUpdate.map((line) =>
+            tx.quoteLineItem.update({
+              where: { id: line.id! },
+              data: {
+                productId: line.productId,
+                description: line.description,
+                aliasName: line.aliasName,
+                qty: line.qty,
+                unit: line.unit,
+                unitPrice: line.unitPrice,
+                taxRate: line.taxRate,
+                lineTotal: line.lineTotal,
+                sortOrder: line.sortOrder,
+                rfqLineId: line.rfqLineId ?? null,
+                discountPercent: line.discountPercent ?? 0,
+                customItem: Boolean(line.customItem),
+              },
+            })
+          )
+        );
         await persistQuoteLineVendorCosts(tx, created.id, lines);
         lineWriteMs = performance.now() - linesT0;
       } else if (updating) {
