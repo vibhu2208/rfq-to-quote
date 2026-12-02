@@ -128,6 +128,112 @@ describe.runIf(hasDatabase)("patchQuoteScalarsOnly integration", () => {
     expect(merged.validity).toBe("21 days");
   });
 
+  it("keeps payment from tab A when tab B only updates validity with stale payment", async () => {
+    const net30Base = composeCommercialTerms({
+      paymentTerms: "Net 30",
+      validity: "",
+      delivery: "",
+      extra: [],
+    });
+    const reset = await patchScalar(
+      { termsText: net30Base },
+      {
+        termsText: (
+          await prisma.quote.findUniqueOrThrow({
+            where: { id: quoteId },
+            select: { termsText: true },
+          })
+        ).termsText,
+      }
+    );
+    expect(reset.status).toBe(200);
+
+    const net251 = composeCommercialTerms({
+      paymentTerms: "Net 251",
+      validity: "",
+      delivery: "",
+      extra: [],
+    });
+    const tabA = await patchScalar(
+      { termsText: net251 },
+      { termsText: net30Base },
+      { paymentTerms: "Net 30" }
+    );
+    expect(tabA.status).toBe(200);
+    expect(parseCommercialTerms(tabA.json.termsText as string).paymentTerms).toBe(
+      "Net 251"
+    );
+
+    const row = await prisma.quote.findUniqueOrThrow({
+      where: { id: quoteId },
+      select: { termsText: true },
+    });
+    const staleValidityPatch = composeCommercialTerms({
+      paymentTerms: "Net 30",
+      validity: "200",
+      delivery: "",
+      extra: [],
+    });
+    const tabB = await patchScalar(
+      { termsText: staleValidityPatch },
+      { termsText: row.termsText },
+      { validity: "" }
+    );
+    expect(tabB.status).toBe(200);
+    const merged = parseCommercialTerms(tabB.json.termsText as string);
+    expect(merged.paymentTerms).toBe("Net 251");
+    expect(merged.validity).toBe("200");
+  });
+
+  it("returns 409 when two tabs edit the same commercial sub-field", async () => {
+    const base = composeCommercialTerms({
+      paymentTerms: "Net 30",
+      validity: "",
+      delivery: "",
+      extra: [],
+    });
+    const dbBefore = await prisma.quote.findUniqueOrThrow({
+      where: { id: quoteId },
+      select: { termsText: true },
+    });
+    const reset = await patchScalar(
+      { termsText: base },
+      { termsText: dbBefore.termsText }
+    );
+    expect(reset.status).toBe(200);
+
+    const tabPayment = composeCommercialTerms({
+      paymentTerms: "Net 45",
+      validity: "",
+      delivery: "",
+      extra: [],
+    });
+  const ok = await patchScalar(
+      { termsText: tabPayment },
+      { termsText: base },
+      { paymentTerms: "Net 30" }
+    );
+    expect(ok.status).toBe(200);
+
+    const row = await prisma.quote.findUniqueOrThrow({
+      where: { id: quoteId },
+      select: { termsText: true },
+    });
+    const stale = composeCommercialTerms({
+      paymentTerms: "Net 99",
+      validity: "",
+      delivery: "",
+      extra: [],
+    });
+    const conflict = await patchScalar(
+      { termsText: stale },
+      { termsText: row.termsText },
+      { paymentTerms: "Net 30" }
+    );
+    expect(conflict.status).toBe(409);
+    expect(conflict.json.code).toBe("conflict");
+  });
+
   it("merges an alternate client on another field but conflicts on stale base", async () => {
     const row = await prisma.quote.findUniqueOrThrow({
       where: { id: quoteId },
