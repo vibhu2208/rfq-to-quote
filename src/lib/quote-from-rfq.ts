@@ -1,7 +1,11 @@
 import { resolveCatalogProductsForQuote } from "@/lib/active-catalog";
 import { prisma } from "@/lib/prisma";
 import { nextQuoteNumber, decimalToNumber } from "@/lib/quotes";
-import { catalogSellPrice, resolveQuoteUnitPrice } from "@/lib/product-price";
+import {
+  catalogBaseCost,
+  catalogSellPrice,
+  resolveQuoteUnitPrice,
+} from "@/lib/product-price";
 import { extractRfqItems } from "@/lib/rfq-items";
 import { matchProductsToRfqItems } from "@/lib/product-match";
 import { getWorkspaceCatalogMatchSkipAi } from "@/lib/rfq-workspace-match-cache";
@@ -256,6 +260,7 @@ export async function createQuoteFromRfq(
       unit: string;
       offerPrice: unknown;
       lastPrice?: unknown;
+      basePrice?: unknown;
       taxRate: unknown;
     },
     qty: number,
@@ -275,6 +280,7 @@ export async function createQuoteFromRfq(
     }
   ): LineCreate => {
     const unitPrice = resolveQuoteUnitPrice(unitPriceOverride, p);
+    const catalogCost = catalogBaseCost(p);
     const taxRate = decimalToNumber(p.taxRate);
     const presented = quoteLinePresentation({
       clientName: client?.name,
@@ -297,7 +303,9 @@ export async function createQuoteFromRfq(
       costPrice:
         cost?.price != null && Number.isFinite(cost.price) && cost.price > 0
           ? cost.price
-          : null,
+          : catalogCost > 0
+            ? catalogCost
+            : null,
       costVendorName: cost?.vendorName?.trim() || "",
       taxRate,
       lineTotal: round2(qty * unitPrice),
@@ -338,6 +346,14 @@ export async function createQuoteFromRfq(
       return {
         ...line,
         productId: bound.productId,
+        unitPrice:
+          line.unitPrice != null && line.unitPrice > 0
+            ? line.unitPrice
+            : bound.unitPrice,
+        costPrice:
+          line.costPrice != null && line.costPrice > 0
+            ? line.costPrice
+            : bound.costPrice,
       };
     });
   }
@@ -895,6 +911,7 @@ export async function autoMatchQuoteLines(
         basePrice?: unknown;
       };
       const matchCatalogPrice = catalogSellPrice(matchProduct);
+      const matchCatalogCost = catalogBaseCost(matchProduct);
       lines.push({
         productId: bindable.product.id,
         qty,
@@ -906,6 +923,7 @@ export async function autoMatchQuoteLines(
             : matchCatalogPrice > 0
               ? matchCatalogPrice
               : undefined,
+        costPrice: matchCatalogCost > 0 ? matchCatalogCost : undefined,
         rfqLineId: item.requirement.lineNumber,
       });
       continue;
@@ -934,7 +952,13 @@ export async function autoMatchQuoteLines(
       const specs = rfq.parsedSpecs as Record<string, unknown> | null;
       const defaultQty =
         typeof specs?.quantity === "number" && specs.quantity > 0 ? specs.quantity : 1;
-      lines.push({ productId: fallback.product.id, qty: defaultQty });
+      const fallbackProduct = fallback.product as { basePrice?: unknown };
+      const fallbackCost = catalogBaseCost(fallbackProduct);
+      lines.push({
+        productId: fallback.product.id,
+        qty: defaultQty,
+        costPrice: fallbackCost > 0 ? fallbackCost : undefined,
+      });
     }
   }
 
