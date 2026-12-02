@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from "next/server";
+import { after, NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireSession } from "@/lib/api";
 import {
@@ -13,6 +13,7 @@ import {
   invalidateWorkspaceMatchCache,
 } from "@/lib/rfq-workspace-match-cache";
 import { withServerTiming } from "@/lib/server-timing";
+import { refreshRfqConvertSuggestionSnapshot } from "@/lib/convert-quote-suggestion-snapshot";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -49,9 +50,16 @@ export async function GET(req: NextRequest, { params }: Params) {
   if (!rfq) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
   const matchStart = performance.now();
+  const hybrid = await getWorkspaceCatalogMatch(id, rfq, { skipAi });
   const { keywords, requirements, itemMatches, matches, reranked, aiEligible } =
-    await getWorkspaceCatalogMatch(id, rfq, { skipAi });
+    hybrid;
   const matchMs = performance.now() - matchStart;
+
+  if (skipAi) {
+    after(() => {
+      void refreshRfqConvertSuggestionSnapshot(id, rfq, hybrid).catch(() => {});
+    });
+  }
   const catalogMs = consumeLastCatalogLoadMs();
   const totalMs = performance.now() - t0;
 

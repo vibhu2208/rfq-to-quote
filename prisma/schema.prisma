@@ -257,6 +257,8 @@ model Rfq {
   marketplaceFetchedAt DateTime?
   /** User-picked catalog products per requirement line (survives reload). */
   productSelections    Json?
+  /// Workspace weighted-match snapshot for drawer convert (not user selections).
+  convertSuggestionSnapshot Json?
 
   /// CRM lead fields (Rfq row = lead; no duplicate Lead table)
   leadNumber         String       @unique @default(cuid())

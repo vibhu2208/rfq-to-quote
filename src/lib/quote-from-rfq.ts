@@ -12,19 +12,22 @@ import {
 } from "@/lib/product-price";
 import { extractRfqItems } from "@/lib/rfq-items";
 import { matchProductsToRfqItems } from "@/lib/product-match";
-import { getWorkspaceCatalogMatchSkipAi } from "@/lib/rfq-workspace-match-cache";
+import {
+  getWorkspaceCatalogMatchSkipAi,
+  peekWorkspaceWeightedCatalogMatch,
+} from "@/lib/rfq-workspace-match-cache";
+import {
+  buildAutoMatchQuoteLinesFromHybrid,
+  collectStockProductIdsFromItemMatches,
+} from "@/lib/convert-quote-match-lines";
+import { tryConvertLinesFromSuggestionSnapshot } from "@/lib/convert-quote-suggestion-snapshot";
 import { ensureActiveCatalogWarm } from "@/lib/active-catalog";
 import {
   partialConvertLinesFromStoredSelections,
   tryConvertLinesFromStoredSelections,
 } from "@/lib/convert-quote-stored-lines";
 import { loadCatalogStockByProductIds } from "@/lib/inventory-stock-lookup";
-import {
-  buildConvertLineSelectionFromMatches,
-  parseStoredProductSelections,
-  pickConvertCatalogMatch,
-  pickOverallConvertMatch,
-} from "@/lib/convert-quote-auto-bind";
+import { parseStoredProductSelections } from "@/lib/convert-quote-auto-bind";
 import {
   quoteLinePresentation,
   requirementForProduct,
@@ -250,6 +253,7 @@ const RFQ_FOR_QUOTE_SELECT = {
   subject: true,
   rawText: true,
   productSelections: true,
+  convertSuggestionSnapshot: true,
 } as const;
 
 const RFQ_FOR_QUOTE_SELECT_SLIM = {
@@ -267,12 +271,16 @@ const RFQ_FOR_QUOTE_SELECT_SLIM = {
 function rfqQuoteSelectForInput(input: CreateQuoteFromRfqInput) {
   const explicit = input.lines || [];
   const needsRawForMatch = explicit.some((line) => !line.productId && !line.customLine);
+  const drawerConvert =
+    explicit.length === 0 && (input.productIds?.length ?? 0) === 0;
   if (
     explicit.length > 0 &&
     explicit.every((line) => typeof line.rfqLineId === "number") &&
     !needsRawForMatch
   ) {
-    return RFQ_FOR_QUOTE_SELECT_SLIM;
+    return drawerConvert
+      ? { ...RFQ_FOR_QUOTE_SELECT_SLIM, convertSuggestionSnapshot: true }
+      : RFQ_FOR_QUOTE_SELECT_SLIM;
   }
   return RFQ_FOR_QUOTE_SELECT;
 }
@@ -400,10 +408,19 @@ export async function createQuoteFromRfq(
     storedAutoLines == null && explicitLines.length === 0 && productIds.length === 0
       ? partialConvertLinesFromStoredSelections(rfqForStoredLines)
       : null;
+  const snapshotLines =
+    storedAutoLines == null &&
+    explicitLines.length === 0 &&
+    productIds.length === 0 &&
+    parseStoredProductSelections(selectionsSource) == null
+      ? tryConvertLinesFromSuggestionSnapshot(rfq)
+      : null;
 
   const matchT0 = performance.now();
   const matchPromise = storedAutoLines
     ? Promise.resolve(storedAutoLines)
+    : snapshotLines
+      ? Promise.resolve(snapshotLines)
     : partialStored && partialStored.missingLineIds.length === 0
       ? Promise.resolve(partialStored.lines)
       : partialStored && partialStored.missingLineIds.length > 0
@@ -440,6 +457,7 @@ export async function createQuoteFromRfq(
     opts.timings.rfqDraftMs = rfqDraftMs;
     opts.timings.matchMs =
       storedAutoLines != null ||
+      snapshotLines != null ||
       (partialStored != null && partialStored.missingLineIds.length === 0)
         ? 0
         : parallelAutoMatch
@@ -970,20 +988,13 @@ export async function createQuoteFromRfq(
           rfqId: rfq.id,
           notes: "",
           ...header,
-          ...(lines.length > 0
-            ? {
-                lineItems: {
-                  createMany: {
-                    data: quoteLineCreateRows("", lines).map((row) => {
-                      const { quoteId: _q, ...rest } = row;
-                      return rest;
-                    }),
-                  },
-                },
-              }
-            : {}),
         },
       });
+      if (lines.length > 0) {
+        await tx.quoteLineItem.createMany({
+          data: quoteLineCreateRows(created.id, lines),
+        });
+      }
       headerMs = performance.now() - headerT0;
       lineWriteMs = headerMs;
 
@@ -1098,7 +1109,11 @@ export async function autoMatchQuoteLines(
     rfq?: Pick<
       Rfq,
       "updatedAt" | "parsedCategory" | "parsedSpecs" | "subject"
-    > & { rawText?: string | null };
+    > & {
+      rawText?: string | null;
+      productSelections?: unknown;
+      convertSuggestionSnapshot?: unknown;
+    };
     timings?: Pick<CreateQuoteTimings, "catalogLoadMs" | "stockMs">;
   }
 ): Promise<QuoteFromRfqLine[]> {
@@ -1113,127 +1128,75 @@ export async function autoMatchQuoteLines(
         subject: true,
         rawText: true,
         productSelections: true,
+        convertSuggestionSnapshot: true,
       },
     }));
   if (!rfq) return [];
 
+  const partial = Boolean(opts?.onlyLineIds?.length);
+  const storedSelections = parseStoredProductSelections(
+    "productSelections" in rfq ? rfq.productSelections : null
+  );
+
+  if (!partial && !storedSelections) {
+    const peeked = peekWorkspaceWeightedCatalogMatch(rfqId, rfq);
+    if (peeked) {
+      if (opts?.timings) opts.timings.catalogLoadMs = 0;
+      const stockT0 = performance.now();
+      const stockByProduct = await loadCatalogStockByProductIds(
+        collectStockProductIdsFromItemMatches(peeked.itemMatches)
+      );
+      if (opts?.timings) {
+        opts.timings.stockMs = performance.now() - stockT0;
+      }
+      return buildAutoMatchQuoteLinesFromHybrid(peeked.itemMatches, peeked.matches, {
+        productSelections: null,
+        stockLookup: (id) => stockByProduct.get(id),
+        subject: rfq.subject ?? "",
+        parsedSpecs: rfq.parsedSpecs,
+      });
+    }
+
+    const fromDb = tryConvertLinesFromSuggestionSnapshot(rfq);
+    if (fromDb) {
+      if (opts?.timings) {
+        opts.timings.catalogLoadMs = 0;
+        opts.timings.stockMs = 0;
+      }
+      return fromDb;
+    }
+  }
+
   await ensureActiveCatalogWarm();
 
-  const { itemMatches, matches: overall } = await getWorkspaceCatalogMatchSkipAi(
+  const rawText = "rawText" in rfq ? rfq.rawText ?? "" : "";
+  const hybrid = await getWorkspaceCatalogMatchSkipAi(
     rfqId,
-    {
-      ...rfq,
-      rawText: "rawText" in rfq ? rfq.rawText ?? "" : "",
-    },
-    opts?.onlyLineIds?.length ? { onlyLineNumbers: opts.onlyLineIds } : undefined
+    { ...rfq, rawText },
+    partial ? { onlyLineNumbers: opts!.onlyLineIds } : undefined
   );
   if (opts?.timings) {
     opts.timings.catalogLoadMs = consumeLastCatalogLoadMs();
   }
-  const stockIds = itemMatches.flatMap((item) =>
-    item.matches.slice(0, 12).map((match) => match.product.id)
-  );
   const stockT0 = performance.now();
-  const stockByProduct = await loadCatalogStockByProductIds(stockIds);
+  const stockMap = await loadCatalogStockByProductIds(
+    collectStockProductIdsFromItemMatches(hybrid.itemMatches)
+  );
   if (opts?.timings) {
     opts.timings.stockMs = performance.now() - stockT0;
   }
-  const stockLookup = (productId: string) => stockByProduct.get(productId);
 
-  const storedSelections = parseStoredProductSelections(
-    "productSelections" in rfq ? rfq.productSelections : null
-  );
-  const lineSelection = buildConvertLineSelectionFromMatches(
-    itemMatches,
-    storedSelections,
-    stockLookup
-  );
-
-  const lines: QuoteFromRfqLine[] = [];
-  const used = new Set<string>();
-
-  const onlyLines = opts?.onlyLineIds?.length
-    ? new Set(opts.onlyLineIds)
-    : null;
-
-  for (const item of itemMatches) {
-    if (onlyLines && !onlyLines.has(item.requirement.lineNumber)) continue;
-    const qty = item.requirement.quantity > 0 ? item.requirement.quantity : 1;
-    const aliasName = item.requirement.description;
-    const unit = item.requirement.unit;
-    const unitPrice =
-      item.requirement.unitPrice != null && item.requirement.unitPrice > 0
-        ? item.requirement.unitPrice
-        : undefined;
-
-    const candidates = item.matches.filter((match) => !used.has(match.product.id));
-    const bindable = pickConvertCatalogMatch(
-      { ...item, matches: candidates },
-      lineSelection,
-      stockLookup
-    );
-
-    if (bindable) {
-      used.add(bindable.product.id);
-      const matchProduct = bindable.product as {
-        id: string;
-        lastPrice?: number | null;
-        offerPrice?: number;
-        mrp?: unknown;
-        basePrice?: unknown;
-      };
-      const matchCatalogPrice = catalogSellPrice(matchProduct);
-      const matchCatalogCost = catalogBaseCost(matchProduct);
-      lines.push({
-        productId: bindable.product.id,
-        qty,
-        aliasName,
-        unit,
-        unitPrice:
-          unitPrice != null && unitPrice > 0
-            ? unitPrice
-            : matchCatalogPrice > 0
-              ? matchCatalogPrice
-              : undefined,
-        costPrice: matchCatalogCost > 0 ? matchCatalogCost : undefined,
-        rfqLineId: item.requirement.lineNumber,
-      });
-      continue;
+  return buildAutoMatchQuoteLinesFromHybrid(
+    hybrid.itemMatches,
+    hybrid.matches,
+    {
+      productSelections: storedSelections,
+      stockLookup: (id) => stockMap.get(id),
+      onlyLineIds: opts?.onlyLineIds,
+      subject: rfq.subject ?? "",
+      parsedSpecs: rfq.parsedSpecs,
     }
-
-    const top = item.matches[0];
-    lines.push({
-      productId: null,
-      qty,
-      aliasName,
-      unit,
-      unitPrice,
-      rfqLineId: item.requirement.lineNumber,
-      matchWeak: Boolean(top),
-    });
-  }
-
-  if (lines.length === 0 && overall.length > 0) {
-    const fallback = pickOverallConvertMatch(
-      overall,
-      rfq.subject || "",
-      stockLookup
-    );
-    if (fallback) {
-      const specs = rfq.parsedSpecs as Record<string, unknown> | null;
-      const defaultQty =
-        typeof specs?.quantity === "number" && specs.quantity > 0 ? specs.quantity : 1;
-      const fallbackProduct = fallback.product as { basePrice?: unknown };
-      const fallbackCost = catalogBaseCost(fallbackProduct);
-      lines.push({
-        productId: fallback.product.id,
-        qty: defaultQty,
-        costPrice: fallbackCost > 0 ? fallbackCost : undefined,
-      });
-    }
-  }
-
-  return lines;
+  );
 }
 
 export type ExtractedQuoteItem = {
