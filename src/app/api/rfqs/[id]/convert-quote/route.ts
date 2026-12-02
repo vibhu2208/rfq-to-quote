@@ -7,6 +7,7 @@ import {
   markRfqQuoted,
   previewSyncDraftQuoteFromRfq,
   QuoteLineValidationError,
+  runDeferredConvertSnapshotPersist,
 } from "@/lib/quote-from-rfq";
 import { dedupeConvertLinesByRfqLineId } from "@/lib/convert-quote-lines";
 import { persistRfqProductSelections } from "@/lib/rfq-product-selections-persist";
@@ -168,9 +169,12 @@ export async function POST(req: NextRequest, { params }: Params) {
     const totalMs = performance.now() - requestT0;
     const persistMs = timings.txMs || workMs;
 
-    after(() => {
-      void markRfqQuoted(id).catch(() => {});
-      void logQuoteGeneratedActivity({
+    after(async () => {
+      await runDeferredConvertSnapshotPersist(timings).catch((err) => {
+        console.error("[convert-quote] deferred snapshot failed", err);
+      });
+      await markRfqQuoted(id).catch(() => {});
+      await logQuoteGeneratedActivity({
         rfqId: id,
         quoteId: quote.id,
         quoteNumber: quote.quoteNumber,

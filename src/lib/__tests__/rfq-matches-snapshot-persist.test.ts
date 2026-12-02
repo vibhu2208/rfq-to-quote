@@ -75,7 +75,12 @@ const {
 
 vi.mock("next/server", async (importOriginal) => {
   const actual = await importOriginal<typeof import("next/server")>();
-  return { ...actual, after: (fn: () => void) => fn() };
+  return {
+    ...actual,
+    after: async (fn: () => unknown) => {
+      await fn();
+    },
+  };
 });
 
 vi.mock("@/lib/prisma", () => ({
@@ -322,6 +327,7 @@ describe("GET /api/rfqs/[id]/matches persists convert snapshot (workspace path)"
     expect(convertRes.status).toBe(201);
     expect(getWorkspaceCatalogMatchSkipAi).toHaveBeenCalledTimes(1);
     expect(getWorkspaceCatalogMatch).not.toHaveBeenCalled();
+    expect(executeRaw).toHaveBeenCalledTimes(1);
     const timing = convertRes.headers.get("Server-Timing") ?? "";
     expect(timing).toContain("snap;dur=");
     expect(timing).toMatch(/src;dur=\d+;desc="hybrid"/);
