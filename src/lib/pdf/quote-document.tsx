@@ -3,7 +3,9 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { Document, Page, Text, View, StyleSheet, Image, pdf } from "@react-pdf/renderer";
 import { amountInWords, round2 } from "@/lib/accounting/money";
+import { getCompanyConfig } from "@/lib/company";
 import { formatQuoteTaxAnalysis } from "@/lib/quote-tax-analysis";
+import { calculateQuoteTotals } from "@/lib/tax";
 import { quotePreviewQtyTotal } from "@/lib/quote-preview-display";
 import {
   QUOTE_CLOSING,
@@ -396,20 +398,26 @@ function QuoteDocument({ data }: { data: QuotePdfData }) {
   const signPhone = contactPhone ? contactPhone.replace(/^\+91\s*/, "").trim() : "";
   const words = amountInWords(data.grandTotal, "").replace(/\s+/g, " ").trim();
   const gstSplit = quoteGstSplitFromAmounts(data);
+  const companyConfig = getCompanyConfig();
+  const calc = calculateQuoteTotals({
+    lines: data.lineItems.map((line) => ({
+      qty: line.qty,
+      unitPrice: line.unitPrice,
+      taxRate: line.taxRate,
+      discountPercent: line.discountPercent ?? 0,
+    })),
+    withGst: data.withGst,
+    buyerState: data.buyerState,
+    sellerState: companyConfig.sellerState,
+    deliveryCharge: data.deliveryCharge,
+    discountAmount: data.discountAmount,
+    discountPercent: data.discountPercent ?? 0,
+    otherTaxAmount: data.otherTaxAmount,
+  });
   const taxAnalysis = formatQuoteTaxAnalysis({
     calc: {
-      lineTotals: [],
-      subtotal: data.subtotal,
-      discountAmount: data.discountAmount,
-      taxable: taxableAmount,
-      gstAmount: data.gstAmount,
-      cgstAmount: data.cgstAmount,
-      sgstAmount: data.sgstAmount,
-      igstAmount: data.igstAmount,
-      gstSplit,
-      otherTaxAmount: data.otherTaxAmount,
-      deliveryCharge: data.deliveryCharge,
-      grandTotal: data.grandTotal,
+      ...calc,
+      gstSplit: calc.gstSplit ?? gstSplit,
     },
     withGst,
     lines: data.lineItems.map((line) => ({

@@ -1,7 +1,9 @@
 import {
+  aggregateGstFromTaxableByRate,
   igstFromTaxable,
   intraStateGstFromTaxable,
   round2,
+  sumTaxableByRate,
 } from "@/lib/accounting/money";
 import { getStateCode } from "@/lib/accounting/states";
 
@@ -52,6 +54,8 @@ export type DocumentTaxResult = {
   cgstAmount: number;
   sgstAmount: number;
   igstAmount: number;
+  /** Total GST amount per statutory rate bucket `[rate%, tax]`. */
+  gstByRate: Array<[number, number]>;
   gstSplit: "CGST_SGST" | "IGST" | "NONE";
   grandTotal: number;
   ruleVersion: string;
@@ -176,18 +180,11 @@ export function calculateDocumentTotals(input: DocumentTaxInput): DocumentTaxRes
   const freightTaxable = input.freightTaxable !== false;
   const freightTaxRate = Number(input.freightTaxRate ?? 18);
   let freightTaxAmount = 0;
-  let freightCgst = 0;
-  let freightSgst = 0;
-  let freightIgst = 0;
   if (freightAmount > 0 && freightTaxable && split !== "NONE") {
     if (split === "CGST_SGST") {
-      const half = intraStateGstFromTaxable(freightAmount, freightTaxRate);
-      freightCgst = half.cgstAmount;
-      freightSgst = half.sgstAmount;
-      freightTaxAmount = half.taxAmount;
+      freightTaxAmount = intraStateGstFromTaxable(freightAmount, freightTaxRate).taxAmount;
     } else {
       freightTaxAmount = igstFromTaxable(freightAmount, freightTaxRate);
-      freightIgst = freightTaxAmount;
     }
   }
 
@@ -196,10 +193,17 @@ export function calculateDocumentTotals(input: DocumentTaxInput): DocumentTaxRes
     baseLines.reduce((s, l) => s + l.lineDiscount, 0) + headerDiscount
   );
   const taxable = round2(lines.reduce((s, l) => s + l.taxableValue, 0) + (freightTaxable ? freightAmount : 0));
-  const cgstAmount = round2(lines.reduce((s, l) => s + l.cgstAmount, 0) + freightCgst);
-  const sgstAmount = round2(lines.reduce((s, l) => s + l.sgstAmount, 0) + freightSgst);
-  const igstAmount = round2(lines.reduce((s, l) => s + l.igstAmount, 0) + freightIgst);
-  const gstAmount = round2(cgstAmount + sgstAmount + igstAmount);
+  const taxableBuckets = sumTaxableByRate([
+    ...lines.map((l) => ({ taxRate: l.taxRate, taxable: l.taxableValue })),
+    ...(freightTaxable && freightAmount > 0
+      ? [{ taxRate: freightTaxRate, taxable: freightAmount }]
+      : []),
+  ]);
+  const aggregated = aggregateGstFromTaxableByRate(taxableBuckets, split);
+  const cgstAmount = aggregated.cgstAmount;
+  const sgstAmount = aggregated.sgstAmount;
+  const igstAmount = aggregated.igstAmount;
+  const gstAmount = aggregated.gstAmount;
   const grandTotal = round2(
     lines.reduce((s, l) => s + l.taxableValue, 0) + freightAmount + gstAmount
   );
@@ -215,6 +219,7 @@ export function calculateDocumentTotals(input: DocumentTaxInput): DocumentTaxRes
     cgstAmount,
     sgstAmount,
     igstAmount,
+    gstByRate: aggregated.gstByRate,
     gstSplit: split,
     grandTotal,
     ruleVersion,

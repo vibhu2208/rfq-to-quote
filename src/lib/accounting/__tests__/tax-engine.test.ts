@@ -84,6 +84,78 @@ describe("calculateDocumentTotals", () => {
     expect(result.cgstAmount).toBe(283.95);
     expect(result.sgstAmount).toBe(283.95);
     expect(result.gstAmount).toBe(567.9);
+    expect(result.grandTotal).toBe(3722.9);
+  });
+
+  it("aggregates GST by rate after pro-rata flat discount (3155 @ 18%)", () => {
+    const result = calculateDocumentTotals({
+      lines: [
+        { qty: 1, unitPrice: 100.03, taxRate: 18 },
+        { qty: 1, unitPrice: 102, taxRate: 18 },
+        { qty: 1, unitPrice: 3297.97, taxRate: 18 },
+      ],
+      sellerStateCode: "09",
+      placeOfSupplyCode: "09",
+      withGst: true,
+      headerDiscountAmount: 345,
+    });
+    expect(result.subtotal).toBe(3500);
+    expect(result.taxable).toBe(3155);
+    expect(result.cgstAmount).toBe(283.95);
+    expect(result.sgstAmount).toBe(283.95);
+    expect(result.gstAmount).toBe(567.9);
+    expect(result.grandTotal).toBe(3722.9);
+  });
+
+  it("aggregates GST at 3105 taxable (qty-style subtotal 3450 − 345)", () => {
+    const result = calculateDocumentTotals({
+      lines: [{ qty: 5, unitPrice: 690, taxRate: 18 }],
+      sellerStateCode: "09",
+      placeOfSupplyCode: "09",
+      withGst: true,
+      headerDiscountAmount: 345,
+    });
+    expect(result.taxable).toBe(3105);
+    expect(result.cgstAmount).toBe(279.45);
+    expect(result.sgstAmount).toBe(279.45);
+    expect(result.grandTotal).toBe(3663.9);
+  });
+
+  it("computes each rate bucket once for mixed GST rates", () => {
+    const result = calculateDocumentTotals({
+      lines: [
+        { qty: 1, unitPrice: 1000, taxRate: 18 },
+        { qty: 1, unitPrice: 1000, taxRate: 12 },
+      ],
+      sellerStateCode: "29",
+      placeOfSupplyCode: "29",
+      withGst: true,
+    });
+    expect(result.cgstAmount).toBe(150);
+    expect(result.sgstAmount).toBe(150);
+    expect(result.gstAmount).toBe(300);
+    expect(result.gstByRate).toEqual([
+      [12, 120],
+      [18, 180],
+    ]);
+  });
+
+  it("allocates uneven three-line flat discount without CGST/SGST drift", () => {
+    const result = calculateDocumentTotals({
+      lines: [
+        { qty: 1, unitPrice: 1333.33, taxRate: 18 },
+        { qty: 1, unitPrice: 1083.33, taxRate: 18 },
+        { qty: 1, unitPrice: 1083.34, taxRate: 18 },
+      ],
+      sellerStateCode: "09",
+      placeOfSupplyCode: "09",
+      withGst: true,
+      headerDiscountAmount: 345,
+    });
+    expect(result.taxable).toBe(3155);
+    expect(result.cgstAmount).toBe(283.95);
+    expect(result.sgstAmount).toBe(283.95);
+    expect(result.grandTotal).toBe(3722.9);
   });
 
   it("excludes freight tax when freightTaxable is false", () => {

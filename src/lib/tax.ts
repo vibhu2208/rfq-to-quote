@@ -97,6 +97,8 @@ export type QuoteCalcResult = {
   sgstAmount: number;
   igstAmount: number;
   gstSplit: "CGST_SGST" | "IGST" | "NONE";
+  /** Total GST per rate bucket — same basis as header CGST/SGST/IGST. */
+  gstByRate: Array<[number, number]>;
   otherTaxAmount: number;
   deliveryCharge: number;
   grandTotal: number;
@@ -201,6 +203,7 @@ export function calculateQuoteTotals(input: QuoteCalcInput): QuoteCalcResult {
   let cgstAmount = 0;
   let sgstAmount = 0;
   let igstAmount = 0;
+  let gstByRate: Array<[number, number]> = [];
   let grandTotalFromCalc: number | null = null;
 
   if (overrides.gstAmount && prev.gstAmount != null) {
@@ -243,6 +246,7 @@ export function calculateQuoteTotals(input: QuoteCalcInput): QuoteCalcResult {
     cgstAmount = calc.cgstAmount;
     sgstAmount = calc.sgstAmount;
     igstAmount = calc.igstAmount;
+    gstByRate = calc.gstByRate;
     // Keep label + amounts on the same determination.
     gstSplit = calc.gstSplit;
     grandTotalFromCalc = round2(calc.grandTotal + otherTaxAmount);
@@ -267,6 +271,7 @@ export function calculateQuoteTotals(input: QuoteCalcInput): QuoteCalcResult {
     sgstAmount,
     igstAmount,
     gstSplit,
+    gstByRate,
     otherTaxAmount,
     deliveryCharge,
     grandTotal,
