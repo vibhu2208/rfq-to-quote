@@ -119,7 +119,10 @@ export async function POST(req: NextRequest, { params }: Params) {
     const timings = {
       rfqMs: 0,
       matchMs: 0,
+      catalogLoadMs: 0,
+      stockMs: 0,
       productsMs: 0,
+      draftLinesMs: 0,
       quoteNumberMs: 0,
       totalsMs: 0,
       txMs: 0,
@@ -164,7 +167,10 @@ export async function POST(req: NextRequest, { params }: Params) {
       {
         rfq: timings.rfqMs,
         match: timings.matchMs,
+        catalog: timings.catalogLoadMs,
+        stock: timings.stockMs,
         products: timings.productsMs,
+        draftLines: timings.draftLinesMs,
         quoteNum: timings.quoteNumberMs,
         totals: timings.totalsMs,
         persist: persistMs,

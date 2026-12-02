@@ -75,6 +75,14 @@ describe("quoteListWhere", () => {
       { updatedAt: "desc" },
       { id: "asc" },
     ]);
+    expect(quoteListOrderBy(parseQuoteListFilters({ sort: "number", dir: "desc" }))).toEqual([
+      { createdAt: "desc" },
+      { id: "asc" },
+    ]);
+    expect(quoteListOrderBy(parseQuoteListFilters({ sort: "number", dir: "asc" }))).toEqual([
+      { createdAt: "asc" },
+      { id: "asc" },
+    ]);
     expect(quoteListSortQuery(parseQuoteListFilters({}), "updated")).toBe(
       "/quotes?sort=updated&dir=desc"
     );
