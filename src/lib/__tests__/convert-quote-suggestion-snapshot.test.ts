@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   buildConvertSuggestionSnapshot,
+  convertSuggestionSnapshotIsCurrent,
   tryConvertLinesFromSuggestionSnapshot,
 } from "@/lib/convert-quote-suggestion-snapshot";
 import { activeCatalogFingerprint } from "@/lib/active-catalog";
@@ -94,6 +95,24 @@ describe("convert suggestion snapshot", () => {
         unitPrice: 1100,
       }),
     ]);
+  });
+
+  it("detects a current snapshot for skip-write on cache-hit /matches", () => {
+    const snapshot = buildConvertSuggestionSnapshot(updatedAt, [
+      { productId: "p-1", rfqLineId: 1, qty: 1, unitPrice: 10 },
+    ]);
+    expect(
+      convertSuggestionSnapshotIsCurrent({
+        updatedAt,
+        convertSuggestionSnapshot: snapshot,
+      })
+    ).toBe(true);
+    expect(
+      convertSuggestionSnapshotIsCurrent({
+        updatedAt,
+        convertSuggestionSnapshot: null,
+      })
+    ).toBe(false);
   });
 
   it("rejects snapshot when rfq updatedAt changed", () => {

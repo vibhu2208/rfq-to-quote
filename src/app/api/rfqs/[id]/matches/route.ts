@@ -1,4 +1,4 @@
-import { after, NextRequest, NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireSession } from "@/lib/api";
 import {
@@ -43,6 +43,7 @@ export async function GET(req: NextRequest, { params }: Params) {
       parsedSpecs: true,
       subject: true,
       rawText: true,
+      convertSuggestionSnapshot: true,
     },
   });
   const rfqMs = performance.now() - rfqStart;
@@ -55,11 +56,7 @@ export async function GET(req: NextRequest, { params }: Params) {
     hybrid;
   const matchMs = performance.now() - matchStart;
 
-  if (skipAi) {
-    after(() => {
-      void refreshRfqConvertSuggestionSnapshot(id, rfq, hybrid).catch(() => {});
-    });
-  }
+  await refreshRfqConvertSuggestionSnapshot(id, rfq, hybrid);
   const catalogMs = consumeLastCatalogLoadMs();
   const totalMs = performance.now() - t0;
 

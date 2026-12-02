@@ -20,7 +20,10 @@ import {
   buildAutoMatchQuoteLinesFromHybrid,
   collectStockProductIdsFromItemMatches,
 } from "@/lib/convert-quote-match-lines";
-import { tryConvertLinesFromSuggestionSnapshot } from "@/lib/convert-quote-suggestion-snapshot";
+import {
+  refreshRfqConvertSuggestionSnapshot,
+  tryConvertLinesFromSuggestionSnapshot,
+} from "@/lib/convert-quote-suggestion-snapshot";
 import { ensureActiveCatalogWarm } from "@/lib/active-catalog";
 import {
   partialConvertLinesFromStoredSelections,
@@ -180,6 +183,7 @@ export type ConvertMatchSource =
   | "snapshot"
   | "cache"
   | "hybrid"
+  | "lines"
   | "none";
 
 export type CreateQuoteTimings = {
@@ -480,6 +484,8 @@ export async function createQuoteFromRfq(
         opts.timings.convertSrc = "selections";
       } else if (parallelAutoMatch) {
         opts.timings.convertSrc = "hybrid";
+      } else if (explicitLines.length > 0 || productIds.length > 0) {
+        opts.timings.convertSrc = "lines";
       } else {
         opts.timings.convertSrc = "none";
       }
@@ -1173,12 +1179,18 @@ export async function autoMatchQuoteLines(
       if (opts?.timings) {
         opts.timings.stockMs = performance.now() - stockT0;
       }
-      return buildAutoMatchQuoteLinesFromHybrid(peeked.itemMatches, peeked.matches, {
-        productSelections: null,
-        stockLookup: (id) => stockByProduct.get(id),
-        subject: rfq.subject ?? "",
-        parsedSpecs: rfq.parsedSpecs,
-      });
+      const cachedLines = buildAutoMatchQuoteLinesFromHybrid(
+        peeked.itemMatches,
+        peeked.matches,
+        {
+          productSelections: null,
+          stockLookup: (id) => stockByProduct.get(id),
+          subject: rfq.subject ?? "",
+          parsedSpecs: rfq.parsedSpecs,
+        }
+      );
+      await refreshRfqConvertSuggestionSnapshot(rfqId, rfq, peeked);
+      return cachedLines;
     }
 
     const fromDb = tryConvertLinesFromSuggestionSnapshot(rfq);
@@ -1212,7 +1224,7 @@ export async function autoMatchQuoteLines(
     opts.timings.stockMs = performance.now() - stockT0;
   }
 
-  return buildAutoMatchQuoteLinesFromHybrid(
+  const lines = buildAutoMatchQuoteLinesFromHybrid(
     hybrid.itemMatches,
     hybrid.matches,
     {
@@ -1223,6 +1235,12 @@ export async function autoMatchQuoteLines(
       parsedSpecs: rfq.parsedSpecs,
     }
   );
+
+  if (!partial && !storedSelections) {
+    await refreshRfqConvertSuggestionSnapshot(rfqId, rfq, hybrid);
+  }
+
+  return lines;
 }
 
 export type ExtractedQuoteItem = {

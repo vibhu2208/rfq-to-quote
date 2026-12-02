@@ -132,39 +132,58 @@ export function tryConvertLinesFromSuggestionSnapshot(
   return parsed.lines.map((line) => ({ ...line }));
 }
 
+export function convertSuggestionSnapshotIsCurrent(
+  rfq: RfqSnapshotCarrier
+): boolean {
+  return tryConvertLinesFromSuggestionSnapshot(rfq) != null;
+}
+
 export async function persistRfqConvertSuggestionSnapshot(
   rfqId: string,
   snapshot: ConvertSuggestionSnapshot
 ): Promise<void> {
-  await prisma.$executeRaw`
+  const rows = await prisma.$executeRaw`
     UPDATE "Rfq"
     SET "convertSuggestionSnapshot" = ${JSON.stringify(snapshot)}::jsonb,
         "updatedAt" = "updatedAt"
     WHERE id = ${rfqId}
       AND "updatedAt" = ${snapshot.rfqUpdatedAt}::timestamptz
   `;
+  if (rows === 0) {
+    console.warn(
+      `[convert-snapshot] rfq=${rfqId} persist skipped (updatedAt mismatch)`
+    );
+  }
 }
 
-/** After /matches — store drawer-convert lines without touching productSelections. */
+async function buildSnapshotLinesFromHybrid(
+  rfq: RfqSnapshotCarrier,
+  hybrid: HybridCatalogMatchResult
+): Promise<QuoteFromRfqLine[]> {
+  const stockIds = collectStockProductIdsFromItemMatches(hybrid.itemMatches);
+  const stockByProduct = await loadCatalogStockByProductIds(stockIds);
+  const stockLookup = (productId: string) => stockByProduct.get(productId);
+  return buildAutoMatchQuoteLinesFromHybrid(hybrid.itemMatches, hybrid.matches, {
+    productSelections: null,
+    stockLookup,
+    subject: rfq.subject ?? "",
+    parsedSpecs: rfq.parsedSpecs,
+  });
+}
+
+/** After /matches or hybrid drawer convert — store lines without touching productSelections. */
 export async function refreshRfqConvertSuggestionSnapshot(
   rfqId: string,
   rfq: RfqSnapshotCarrier,
   hybrid: HybridCatalogMatchResult
 ): Promise<void> {
-  const stockIds = collectStockProductIdsFromItemMatches(hybrid.itemMatches);
-  const stockByProduct = await loadCatalogStockByProductIds(stockIds);
-  const stockLookup = (productId: string) => stockByProduct.get(productId);
-  const lines = buildAutoMatchQuoteLinesFromHybrid(
-    hybrid.itemMatches,
-    hybrid.matches,
-    {
-      productSelections: null,
-      stockLookup,
-      subject: rfq.subject ?? "",
-      parsedSpecs: rfq.parsedSpecs,
-    }
-  );
-  if (lines.length === 0) return;
-  const snapshot = buildConvertSuggestionSnapshot(rfq.updatedAt, lines);
-  await persistRfqConvertSuggestionSnapshot(rfqId, snapshot);
+  if (convertSuggestionSnapshotIsCurrent(rfq)) return;
+  try {
+    const lines = await buildSnapshotLinesFromHybrid(rfq, hybrid);
+    if (lines.length === 0) return;
+    const snapshot = buildConvertSuggestionSnapshot(rfq.updatedAt, lines);
+    await persistRfqConvertSuggestionSnapshot(rfqId, snapshot);
+  } catch (err) {
+    console.error(`[convert-snapshot] rfq=${rfqId} persist failed`, err);
+  }
 }
