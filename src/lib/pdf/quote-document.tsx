@@ -27,6 +27,7 @@ import {
   quoteBankDetailsLines,
   quoteContactFooterLines,
   quoteIntro,
+  quoteSellerHeader,
   quoteSignatoryName,
 } from "@/lib/quote-format";
 
@@ -78,6 +79,30 @@ const styles = StyleSheet.create({
     width: 595.28,
     height: 80.2,
     objectFit: "fill",
+  },
+  sellerHeader: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    marginBottom: 8,
+    paddingBottom: 6,
+    borderBottomWidth: 0.5,
+    borderBottomColor: BORDER,
+    gap: 8,
+  },
+  sellerLogo: {
+    width: 56,
+    height: 40,
+    objectFit: "contain",
+  },
+  sellerName: {
+    fontSize: 11,
+    fontFamily: "Helvetica-Bold",
+    marginBottom: 2,
+  },
+  sellerText: {
+    fontSize: 9,
+    lineHeight: 1.35,
+    marginBottom: 1,
   },
   headerRow: {
     flexDirection: "row",
@@ -368,6 +393,7 @@ export type QuotePdfData = {
     bankIfsc?: string;
     bankAccount?: string;
     bankAccountType?: string;
+    logoUrl?: string;
   };
   lineItems: Array<{
     description: string;
@@ -452,6 +478,7 @@ function QuoteDocument({ data }: { data: QuotePdfData }) {
     phone: data.buyerPhone,
     gstin: data.buyerGstin,
   });
+  const seller = quoteSellerHeader(data.company);
 
   const descCol = showHsn
     ? withGst
@@ -469,6 +496,28 @@ function QuoteDocument({ data }: { data: QuotePdfData }) {
           <Image src={letterheadSrc()} style={styles.letterhead} />
         </View>
 
+        {seller.name || seller.address || seller.gstin ? (
+          <View style={styles.sellerHeader}>
+            {seller.logoSrc?.startsWith("/") ? (
+              <Image
+                src={loadJpeg(seller.logoSrc.replace(/^\//, ""))}
+                style={styles.sellerLogo}
+              />
+            ) : seller.logoSrc ? (
+              <Image src={seller.logoSrc} style={styles.sellerLogo} />
+            ) : null}
+            <View style={{ flex: 1 }}>
+              {seller.name ? <Text style={styles.sellerName}>{seller.name}</Text> : null}
+              {seller.address ? <Text style={styles.sellerText}>{seller.address}</Text> : null}
+              {seller.gstin ? (
+                <Text style={[styles.sellerText, { fontFamily: "Helvetica-Bold" }]}>
+                  Seller GSTIN: {seller.gstin}
+                </Text>
+              ) : null}
+            </View>
+          </View>
+        ) : null}
+
         <View style={styles.headerRow}>
           <View style={styles.toCol}>
             <Text style={styles.toLabel}>To,</Text>
@@ -477,13 +526,12 @@ function QuoteDocument({ data }: { data: QuotePdfData }) {
               <Text style={styles.buyerText}>{data.buyerName}</Text>
             ) : null}
             {data.buyerAddress ? <Text style={styles.buyerText}>{data.buyerAddress}</Text> : null}
-            {buyerContact.lead || buyerContact.gstin ? (
+            {buyerContact.lead ? (
+              <Text style={styles.buyerText}>{buyerContact.lead}</Text>
+            ) : null}
+            {buyerContact.gstin ? (
               <Text style={styles.buyerText}>
-                {buyerContact.lead}
-                {buyerContact.lead && buyerContact.gstin ? "  " : ""}
-                {buyerContact.gstin ? (
-                  <Text style={styles.gstinInline}>GSTIN: {buyerContact.gstin}</Text>
-                ) : null}
+                <Text style={styles.gstinInline}>Buyer GSTIN: {buyerContact.gstin}</Text>
               </Text>
             ) : null}
             {data.buyerEmail ? <Text style={styles.buyerText}>Email: {data.buyerEmail}</Text> : null}
@@ -491,11 +539,6 @@ function QuoteDocument({ data }: { data: QuotePdfData }) {
           <Text style={styles.quoteTitle}>Quotation</Text>
           <View style={styles.detailsCol}>
             <View style={styles.detailsInner}>
-              {data.company.gstin ? (
-                <Text style={styles.gstinBold}>GSTIN: {data.company.gstin}</Text>
-              ) : (
-                <Text style={styles.gstinBold} />
-              )}
               <View style={styles.detailRow}>
                 <Text style={styles.detailLabel}>Ref No:</Text>
                 <Text style={styles.detailValue}>{data.quoteNumber}</Text>

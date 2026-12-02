@@ -325,7 +325,53 @@ export function quoteBuyerContactLine(input: {
   gstin?: string | null;
 }): string {
   const { lead, gstin } = quoteBuyerContactParts(input);
-  return [lead, gstin ? `GSTIN: ${gstin}` : ""].filter(Boolean).join("  ");
+  return [lead, gstin ? `Buyer GSTIN: ${gstin}` : ""].filter(Boolean).join("  ");
+}
+
+export type QuoteSellerHeader = {
+  name: string;
+  address: string;
+  gstin: string;
+  logoSrc?: string;
+};
+
+/** Seller block at the top of quote preview/PDF (org company settings). */
+export function quoteSellerHeader(company: {
+  name?: string | null;
+  address?: string | null;
+  gstin?: string | null;
+  logoUrl?: string | null;
+}): QuoteSellerHeader {
+  const logo = company.logoUrl?.trim();
+  return {
+    name: company.name?.trim() || "",
+    address: (company.address || "").trim(),
+    gstin: (company.gstin || "").trim(),
+    logoSrc: logo || undefined,
+  };
+}
+
+function contactPhoneDigits(value: string): string {
+  return value.replace(/\D/g, "");
+}
+
+function dedupeContactPhones(
+  phone?: string | null,
+  mobile?: string | null
+): Array<{ label: "PH" | "Mobile"; value: string }> {
+  const out: Array<{ label: "PH" | "Mobile"; value: string }> = [];
+  const seen = new Set<string>();
+  const push = (label: "PH" | "Mobile", raw?: string | null) => {
+    const value = raw?.trim() || "";
+    if (!value) return;
+    const key = contactPhoneDigits(value) || value.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push({ label, value });
+  };
+  push("PH", phone);
+  push("Mobile", mobile);
+  return out;
 }
 
 export const DEFAULT_QUOTE_TAGLINE = "ENABLING IT   |   ISO 9001:2015";
@@ -417,14 +463,23 @@ export function quoteContactFooterLines(company: {
   address = fromWeb.remainder;
   if (!website && fromWeb.value) website = fromWeb.value;
 
+  const fromPh = peelContactField(address, /(?:^|\|\s*)PH:\s*([^|]+)/i);
+  address = fromPh.remainder;
+  const peeledPhone = fromPh.value;
+
   if (/^Address:\s*/i.test(address)) {
     address = address.replace(/^Address:\s*/i, "").trim();
   }
 
+  const phoneParts = dedupeContactPhones(
+    company.phone?.trim() || peeledPhone,
+    company.mobile
+  ).map(
+    ({ label, value }) => `${label}: ${value}`
+  );
   const primary = [
     address ? `Address: ${address}` : null,
-    company.phone ? `PH: ${company.phone}` : null,
-    company.mobile ? `Mobile: ${company.mobile}` : null,
+    ...phoneParts,
   ].filter(Boolean);
   const digital = [
     email ? `Email: ${email}` : null,

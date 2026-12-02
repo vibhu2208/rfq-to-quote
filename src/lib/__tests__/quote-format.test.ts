@@ -11,6 +11,7 @@ import {
   quoteGstSplitFromAmounts,
   quoteBankDetailsLines,
   quoteContactFooterLines,
+  quoteSellerHeader,
   quoteShowHsn,
   quoteShowUnit,
   todayQuoteDateIso,
@@ -133,7 +134,7 @@ describe("quoteBuyerContactLine", () => {
         phone: "9999900000",
         gstin: "23AAAAA0000A1Z5",
       })
-    ).toBe("Madhya Pradesh  M: 9999900000  GSTIN: 23AAAAA0000A1Z5");
+    ).toBe("Madhya Pradesh  M: 9999900000  Buyer GSTIN: 23AAAAA0000A1Z5");
   });
 
   it("returns nothing when state, phone, and GSTIN are all blank", () => {
@@ -208,6 +209,49 @@ describe("quote footer lines", () => {
     ).toEqual({
       line1: "Address: Sector 62, Noida | PH: 0120-1234567",
       line2: "Email: sales@example.com | Website: www.example.com",
+    });
+  });
+
+  it("dedupes identical phone and mobile in the footer", () => {
+    expect(
+      quoteContactFooterLines({
+        address: "Agra",
+        phone: "0562-4004458",
+        mobile: "0562-4004458",
+      })
+    ).toEqual({
+      line1: "Address: Agra | PH: 0562-4004458",
+      line2: null,
+    });
+  });
+
+  it("peels embedded PH from address so it is not repeated", () => {
+    expect(
+      quoteContactFooterLines({
+        address: "Agra | PH: 0562-4004458",
+        phone: "0562-4004458",
+      })
+    ).toEqual({
+      line1: "Address: Agra | PH: 0562-4004458",
+      line2: null,
+    });
+  });
+});
+
+describe("quoteSellerHeader", () => {
+  it("maps company settings onto seller header fields", () => {
+    expect(
+      quoteSellerHeader({
+        name: "Transoft Infotech",
+        address: "Agra, UP",
+        gstin: "09AABCT1234A1Z5",
+        logoUrl: "/brand-logo.jpeg",
+      })
+    ).toEqual({
+      name: "Transoft Infotech",
+      address: "Agra, UP",
+      gstin: "09AABCT1234A1Z5",
+      logoSrc: "/brand-logo.jpeg",
     });
   });
 });

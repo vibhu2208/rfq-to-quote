@@ -18,6 +18,7 @@ import {
   quoteBankDetailsLines,
   quoteContactFooterLines,
   quoteIntro,
+  quoteSellerHeader,
   quoteSignatoryName,
   quoteShowHsn,
   quoteShowUnit,
@@ -48,6 +49,7 @@ export type QuotePreviewCompany = {
   signatory?: string;
   tagline?: string;
   services?: string;
+  logoUrl?: string;
   paymentTerms?: string;
   bankName?: string;
   bankBranch?: string;
@@ -211,6 +213,7 @@ export function QuotePreviewModal({
     phone: buyer.phone,
     gstin: buyer.gstin,
   });
+  const seller = quoteSellerHeader(company);
   const includeHsn = quoteShowHsn(showHsn);
   const includeUnit = quoteShowUnit(showUnit);
   const tableCols = quoteTableColCount(withGst, includeHsn);
@@ -264,6 +267,32 @@ export function QuotePreviewModal({
           />
 
           <div className="flex flex-1 flex-col pb-10 pl-9 pr-5 sm:pl-14 sm:pr-7">
+          {seller.name || seller.address || seller.gstin ? (
+            <div
+              className="mb-3 flex gap-3 border-b border-slate-200 pb-3"
+              data-testid="quote-seller-header"
+            >
+              {seller.logoSrc ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={seller.logoSrc}
+                  alt=""
+                  className="h-12 w-auto max-w-[7rem] object-contain"
+                />
+              ) : null}
+              <div className="min-w-0 text-[12px] leading-relaxed text-black">
+                {seller.name ? (
+                  <p className="text-[14px] font-bold text-dark-primary">{seller.name}</p>
+                ) : null}
+                {seller.address ? (
+                  <p className="whitespace-pre-line">{seller.address}</p>
+                ) : null}
+                {seller.gstin ? (
+                  <p className="font-bold">Seller GSTIN: {seller.gstin}</p>
+                ) : null}
+              </div>
+            </div>
+          ) : null}
           <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-start gap-x-3">
             <EditableBlock
               section="buyer"
@@ -282,13 +311,12 @@ export function QuotePreviewModal({
               ) : (
                 <p className="italic text-slate-400">Add buyer details…</p>
               )}
-              {buyerContact.lead || buyerContact.gstin ? (
-                <p className="text-[#0000FF]">
-                  {buyerContact.lead}
-                  {buyerContact.lead && buyerContact.gstin ? "  " : ""}
-                  {buyerContact.gstin ? (
-                    <span className="font-bold">GSTIN: {buyerContact.gstin}</span>
-                  ) : null}
+              {buyerContact.lead ? (
+                <p className="text-[#0000FF]">{buyerContact.lead}</p>
+              ) : null}
+              {buyerContact.gstin ? (
+                <p className="font-bold text-[#0000FF]">
+                  Buyer GSTIN: {buyerContact.gstin}
                 </p>
               ) : null}
               {buyer.email ? <p className="text-[#0000FF]">Email: {buyer.email}</p> : null}
@@ -301,11 +329,6 @@ export function QuotePreviewModal({
               label="date and ref no"
               className="mt-2 w-[13rem] justify-self-end px-1.5 py-1 text-left leading-6"
             >
-              {company.gstin ? (
-                <p className="mb-2 font-bold">GSTIN: {company.gstin}</p>
-              ) : (
-                <p className="mb-2 h-5">&nbsp;</p>
-              )}
               <div className="grid grid-cols-[4.75rem_1fr] gap-x-2 gap-y-2">
                 <span>Ref No:</span>
                 <span>{quoteNumber || "DRAFT"}</span>
