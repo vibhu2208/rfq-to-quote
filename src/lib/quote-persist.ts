@@ -181,6 +181,24 @@ function quoteScalarClientField(
   return row[key];
 }
 
+type QuoteLinePatch = NonNullable<QuoteUpdateBody["lineItems"]>[number];
+
+/** Reuse persisted line row ids when the client PATCH omits them (autosave payloads). */
+export function bindQuoteLineIdsFromExisting(
+  patchLines: QuoteLinePatch[],
+  existingLines: Array<{ id: string; sortOrder: number }>
+): QuoteLinePatch[] {
+  const idBySort = new Map(existingLines.map((l) => [l.sortOrder, l.id] as const));
+  const idByIndex = existingLines.map((l) => l.id);
+  return patchLines.map((line, i) => {
+    const trimmed = line.id?.trim();
+    if (trimmed) return line;
+    const sortOrder = line.sortOrder ?? i;
+    const id = idBySort.get(sortOrder) ?? idByIndex[i];
+    return id ? { ...line, id } : line;
+  });
+}
+
 export function quotePatchTouchesLinesOrMoney(data: QuoteUpdateBody): boolean {
   if (data.lineItems !== undefined) return true;
   return (
@@ -606,6 +624,7 @@ export async function persistQuoteFullUpdate(id: string, data: QuoteUpdateBody) 
       ),
       del AS (
         DELETE FROM "QuoteLineItem" WHERE "quoteId" IN (SELECT id FROM upd)
+        RETURNING id
       ),
       ins AS (
         INSERT INTO "QuoteLineItem" (
@@ -635,6 +654,7 @@ export async function persistQuoteFullUpdate(id: string, data: QuoteUpdateBody) 
           COALESCE((e->>'lineTotal')::numeric, 0),
           COALESCE((e->>'sortOrder')::int, 0)
         FROM jsonb_array_elements(${linesJson}::jsonb) AS e
+        CROSS JOIN (SELECT count(*)::int AS n FROM del) AS _line_delete_done
         WHERE EXISTS (SELECT 1 FROM upd)
           AND jsonb_array_length(${linesJson}::jsonb) > 0
       )
@@ -763,8 +783,9 @@ export async function mergeQuotePatchWithExisting(
     gstAmount: patch.gstAmount ?? Number(existing.gstAmount ?? 0),
     grandTotal: patch.grandTotal ?? Number(existing.grandTotal ?? 0),
     lineItems:
-      patch.lineItems ??
-      existing.lineItems.map((li) => ({
+      patch.lineItems != null
+        ? bindQuoteLineIdsFromExisting(patch.lineItems, existing.lineItems)
+        : existing.lineItems.map((li) => ({
         id: li.id,
         productId: li.productId,
         description: li.description,
