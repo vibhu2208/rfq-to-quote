@@ -74,6 +74,18 @@ describe("calculateDocumentTotals", () => {
     expect(result.grandTotal).toBe(1298);
   });
 
+  it("splits CGST and SGST equally from taxable at half rate each", () => {
+    const result = calculateDocumentTotals({
+      lines: [{ qty: 1, unitPrice: 3155, taxRate: 18 }],
+      sellerStateCode: "29",
+      placeOfSupplyCode: "29",
+      withGst: true,
+    });
+    expect(result.cgstAmount).toBe(283.95);
+    expect(result.sgstAmount).toBe(283.95);
+    expect(result.gstAmount).toBe(567.9);
+  });
+
   it("excludes freight tax when freightTaxable is false", () => {
     const result = calculateDocumentTotals({
       lines: [{ qty: 1, unitPrice: 1000, taxRate: 18 }],

@@ -85,6 +85,7 @@ import type { LeadIntakeFilter } from "@/lib/leads/filters";
 import {
   LEADS_PAGE_SIZE,
   buildLeadsWorkbenchSearchParams,
+  clampLeadsPageIndex,
   decideLeadsUrlSync,
   fetchLeadListCounts,
   fetchLeadSavedViews,
@@ -598,6 +599,12 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
   const listPending = isFetching || (isLoading && rows.length > 0);
   const countsPending = countsFetching || (isLoading && !countsData);
 
+  useEffect(() => {
+    if (countsPending || loading) return;
+    const clamped = clampLeadsPageIndex(page, total, LEADS_PAGE_SIZE);
+    if (clamped !== page) setPage(clamped);
+  }, [page, total, countsPending, loading]);
+
   const { data: users = [] } = useQuery({
     queryKey: leadsKeys.users(),
     queryFn: fetchLeadUsers,
@@ -654,9 +661,13 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
   );
 
   const load = useCallback(async () => {
-    await queryClient.invalidateQueries({ queryKey: leadsKeys.all });
+    const key = listFiltersRef.current;
     await refetch();
-    await queryClient.refetchQueries({ queryKey: leadsKeys.lists() });
+    if (key) {
+      await queryClient.invalidateQueries({
+        queryKey: [...leadsKeys.list(key), "stage-counts"],
+      });
+    }
   }, [queryClient, refetch]);
 
   async function pollInbox() {
@@ -2406,7 +2417,7 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
             title: "Requirement created",
             tone: "success",
           });
-          setPage(1);
+          setPage(0);
           await load();
           setDrawerLeadId(id);
         }}

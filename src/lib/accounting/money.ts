@@ -8,6 +8,25 @@ export function round2(n: number): number {
   return Math.round((n + Number.EPSILON) * 100) / 100;
 }
 
+/** Intra-state GST: each half from taxable × (rate/2), total = CGST + SGST. */
+export function intraStateGstFromTaxable(
+  taxable: number,
+  taxRatePercent: number
+): { cgstAmount: number; sgstAmount: number; taxAmount: number } {
+  const halfRate = taxRatePercent / 2;
+  const cgstAmount = round2((taxable * halfRate) / 100);
+  const sgstAmount = round2((taxable * halfRate) / 100);
+  return {
+    cgstAmount,
+    sgstAmount,
+    taxAmount: round2(cgstAmount + sgstAmount),
+  };
+}
+
+export function igstFromTaxable(taxable: number, taxRatePercent: number): number {
+  return round2((taxable * taxRatePercent) / 100);
+}
+
 /** Clamp a non-negative money amount into the quote unit-price column range. */
 export function clampQuoteUnitPrice(n: number, fallback = 0): number {
   if (!Number.isFinite(n) || n < 0) return fallback;

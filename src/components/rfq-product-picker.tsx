@@ -107,9 +107,16 @@ export function useInventoryMap(
       ? {}
       : (data ?? {});
 
+  const ids = productIds ?? [];
+  const inventorySettled =
+    !fetchEnabled ||
+    ids.length === 0 ||
+    (data != null &&
+      ids.every((id) => Object.prototype.hasOwnProperty.call(data, id)));
+
   return {
     inventoryMap,
-    inventoryLoading: fetchEnabled && (isLoading || isFetching) && !data,
+    inventoryLoading: fetchEnabled && (isLoading || isFetching || !inventorySettled),
   };
 }
 

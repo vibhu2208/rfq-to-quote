@@ -1,4 +1,8 @@
-import { round2 } from "@/lib/accounting/money";
+import {
+  igstFromTaxable,
+  intraStateGstFromTaxable,
+  round2,
+} from "@/lib/accounting/money";
 import { getStateCode } from "@/lib/accounting/states";
 
 export const TAX_RULE_VERSION = "gst-domestic-goods-v1";
@@ -119,11 +123,13 @@ export function calculateDocumentTotals(input: DocumentTaxInput): DocumentTaxRes
     let igst = 0;
     let taxAmount = 0;
     if (split !== "NONE") {
-      taxAmount = round2((taxableValue * l.taxRate) / 100);
       if (split === "CGST_SGST") {
-        cgst = round2(taxAmount / 2);
-        sgst = round2(taxAmount - cgst);
+        const half = intraStateGstFromTaxable(taxableValue, l.taxRate);
+        cgst = half.cgstAmount;
+        sgst = half.sgstAmount;
+        taxAmount = half.taxAmount;
       } else {
+        taxAmount = igstFromTaxable(taxableValue, l.taxRate);
         igst = taxAmount;
       }
     }
@@ -148,12 +154,14 @@ export function calculateDocumentTotals(input: DocumentTaxInput): DocumentTaxRes
     last.lineDiscount = round2(last.lineDiscount + headerDiff);
     last.taxableValue = round2(Math.max(0, last.taxableValue - headerDiff));
     if (split !== "NONE") {
-      last.taxAmount = round2((last.taxableValue * last.taxRate) / 100);
       if (split === "CGST_SGST") {
-        last.cgstAmount = round2(last.taxAmount / 2);
-        last.sgstAmount = round2(last.taxAmount - last.cgstAmount);
+        const half = intraStateGstFromTaxable(last.taxableValue, last.taxRate);
+        last.cgstAmount = half.cgstAmount;
+        last.sgstAmount = half.sgstAmount;
+        last.taxAmount = half.taxAmount;
         last.igstAmount = 0;
       } else {
+        last.taxAmount = igstFromTaxable(last.taxableValue, last.taxRate);
         last.igstAmount = last.taxAmount;
         last.cgstAmount = 0;
         last.sgstAmount = 0;
@@ -172,11 +180,13 @@ export function calculateDocumentTotals(input: DocumentTaxInput): DocumentTaxRes
   let freightSgst = 0;
   let freightIgst = 0;
   if (freightAmount > 0 && freightTaxable && split !== "NONE") {
-    freightTaxAmount = round2((freightAmount * freightTaxRate) / 100);
     if (split === "CGST_SGST") {
-      freightCgst = round2(freightTaxAmount / 2);
-      freightSgst = round2(freightTaxAmount - freightCgst);
+      const half = intraStateGstFromTaxable(freightAmount, freightTaxRate);
+      freightCgst = half.cgstAmount;
+      freightSgst = half.sgstAmount;
+      freightTaxAmount = half.taxAmount;
     } else {
+      freightTaxAmount = igstFromTaxable(freightAmount, freightTaxRate);
       freightIgst = freightTaxAmount;
     }
   }

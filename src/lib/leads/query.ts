@@ -3,6 +3,24 @@ import type { LeadIntakeFilter } from "@/lib/leads/filters";
 
 export const LEADS_PAGE_SIZE = 50;
 
+/** 0-based page index from the URL (`page=0` is first). */
+export function parseLeadsPageParam(raw: string | null | undefined): number {
+  const n = Number(raw ?? "0");
+  if (!Number.isFinite(n)) return 0;
+  return Math.max(0, Math.floor(n));
+}
+
+/** Clamp an out-of-range page index (e.g. stale `?page=1` on a single-page list). */
+export function clampLeadsPageIndex(
+  page: number,
+  total: number,
+  pageSize: number = LEADS_PAGE_SIZE
+): number {
+  if (total <= 0) return 0;
+  const maxPage = Math.max(0, Math.ceil(total / pageSize) - 1);
+  return Math.min(Math.max(parseLeadsPageParam(String(page)), 0), maxPage);
+}
+
 export type LeadsListFilters = {
   take?: number;
   skip?: number;
@@ -80,9 +98,7 @@ export function parseLeadsWorkbenchSearchParams(
       ? (intakeRaw as LeadIntakeFilter)
       : defaultWorkbenchIntakeKind(presetQuery);
 
-  const pageRaw = Number(params.get("page") || "0");
-  const page =
-    Number.isFinite(pageRaw) && pageRaw > 0 ? Math.floor(pageRaw) : 0;
+  const page = parseLeadsPageParam(params.get("page"));
   const leadId = params.get("leadId")?.trim() || null;
 
   return {

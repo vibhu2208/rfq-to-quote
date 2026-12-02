@@ -220,6 +220,57 @@ describe("restoreVisibleLineSelection", () => {
     expect(selection[1]).toBeUndefined();
   });
 
+  it("keeps suggested picks with mixed saved + suggested when stock resolves to zero", () => {
+    const hdmi = match("151455", 99, "HDMI CABLE 3M", "HDMI cable 3 meter");
+    const switch16 = match("151900", 88, "16 PORT SWITCH", "16 port gigabit switch");
+    const keyboard = match("151794", 120, "USB KEYBOARD", "USB keyboard");
+    const items = [
+      {
+        lineNumber: 1,
+        requirementText: "HDMI cable 3m",
+        matches: [hdmi],
+      },
+      {
+        lineNumber: 2,
+        requirementText: "16-port switch",
+        matches: [switch16],
+      },
+      {
+        lineNumber: 3,
+        requirementText: "USB keyboard",
+        matches: [keyboard],
+      },
+    ];
+    const initial = restoreVisibleLineSelection({
+      saved: { 3: "151794" },
+      items,
+      extraIdsByLine: {},
+      autoWhenEmpty: true,
+      confirmedLines: new Set([3]),
+      stockLookup: () => undefined,
+    });
+    expect(initial[3]).toBe("151794");
+    expect(initial[1]).toBe("151455");
+    expect(initial[2]).toBe("151900");
+
+    const afterStock = restoreVisibleLineSelection({
+      saved: initial,
+      items,
+      extraIdsByLine: {},
+      autoWhenEmpty: true,
+      confirmedLines: new Set([3]),
+      stockLookup: () => 0,
+    });
+    expect(afterStock).toEqual(initial);
+    expect(
+      workspaceSelectionCounts({
+        items,
+        lineSelection: afterStock,
+        selectionSource: { 1: "auto", 2: "auto", 3: "manual" },
+      })
+    ).toEqual({ saved: 1, suggested: 2, unmapped: 0 });
+  });
+
   it("keeps suggested picks when stock loads as zero after initial render", () => {
     const hdmi = match("151455", 99, "HDMI CABLE 3M", "HDMI cable 3 meter");
     const switch16 = match("151900", 88, "16 PORT SWITCH", "16 port gigabit switch");

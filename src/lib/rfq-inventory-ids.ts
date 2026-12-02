@@ -39,3 +39,14 @@ export function collectRfqWorkspaceProductIds(input: {
   }
   return [...ids];
 }
+
+/** True when the balances map has an explicit entry for every requested product id. */
+export function inventoryMapCoversProductIds(
+  productIds: readonly string[],
+  map: Record<string, number>
+): boolean {
+  if (productIds.length === 0) return true;
+  return productIds.every((id) =>
+    Object.prototype.hasOwnProperty.call(map, id)
+  );
+}
