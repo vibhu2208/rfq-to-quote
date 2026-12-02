@@ -382,6 +382,30 @@ function stripContactPhoneLabel(value: string): string {
   return value.replace(/^(?:PH|Mobile)\s*:\s*/i, "").trim();
 }
 
+/** Split a stored phone/mobile field that already contains `|`-joined contact segments. */
+function appendContactPhoneEntries(
+  entries: Array<{ label: "PH" | "Mobile"; raw?: string | null }>,
+  defaultLabel: "PH" | "Mobile",
+  raw?: string | null
+) {
+  if (!raw?.trim()) return;
+  const segments = raw
+    .split("|")
+    .map((part) => part.trim())
+    .filter(Boolean);
+  if (segments.length <= 1) {
+    entries.push({ label: defaultLabel, raw });
+    return;
+  }
+  for (const segment of segments) {
+    const ph = segment.match(/^PH:\s*(.+)$/i);
+    const mobile = segment.match(/^Mobile:\s*(.+)$/i);
+    if (ph?.[1]) entries.push({ label: "PH", raw: ph[1] });
+    else if (mobile?.[1]) entries.push({ label: "Mobile", raw: mobile[1] });
+    else entries.push({ label: defaultLabel, raw: segment });
+  }
+}
+
 function dedupeContactPhones(
   entries: Array<{ label: "PH" | "Mobile"; raw?: string | null }>
 ): Array<{ label: "PH" | "Mobile"; value: string }> {
@@ -520,12 +544,8 @@ export function quoteContactFooterLines(company: {
   for (const peeled of peeledPh.phones) {
     phoneEntries.push({ label: "PH", raw: peeled });
   }
-  if (company.phone?.trim()) {
-    phoneEntries.push({ label: "PH", raw: company.phone });
-  }
-  if (company.mobile?.trim()) {
-    phoneEntries.push({ label: "Mobile", raw: company.mobile });
-  }
+  appendContactPhoneEntries(phoneEntries, "PH", company.phone);
+  appendContactPhoneEntries(phoneEntries, "Mobile", company.mobile);
   const phoneParts = dedupeContactPhones(phoneEntries).map(
     ({ label, value }) => `${label}: ${value}`
   );

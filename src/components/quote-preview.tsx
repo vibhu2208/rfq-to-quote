@@ -16,6 +16,7 @@ import {
   quoteBuyerContactParts,
   quoteLineDetails,
   quoteBankDetailsLines,
+  dedupePipeSeparatedContactLine,
   quoteContactFooterLines,
   quoteIntro,
   quoteSellerHeader,
@@ -194,6 +195,8 @@ export function QuotePreviewModal({
   const signPhone = (company.mobile || company.phone || "").replace(/^\+91\s*/, "").trim();
   const bankLines = quoteBankDetailsLines(company);
   const contactLines = quoteContactFooterLines(company);
+  const contactFooterLine1 =
+    dedupePipeSeparatedContactLine(contactLines.line1) ?? contactLines.line1;
   const words = amountInWords(calc.grandTotal, "").replace(/\s+/g, " ").trim();
   const taxAnalysis = formatQuoteTaxAnalysis({
     calc,
@@ -221,7 +224,7 @@ export function QuotePreviewModal({
 
   return (
     <div
-      className="fixed inset-x-0 bottom-0 top-12 z-50 flex items-center justify-center bg-dark-primary/45 px-3 py-4 sm:px-6"
+      className="fixed inset-x-0 bottom-0 top-28 z-50 flex items-center justify-center bg-dark-primary/45 px-3 py-4 sm:px-6"
       onClick={onClose}
     >
       <div
@@ -588,8 +591,10 @@ export function QuotePreviewModal({
             {bankLines.line2 ? (
               <p className="text-center">{bankLines.line2}</p>
             ) : null}
-            {contactLines.line1 ? (
-              <p className="mt-1 text-center">{contactLines.line1}</p>
+            {contactFooterLine1 ? (
+              <p className="mt-1 text-center" data-testid="quote-preview-contact-line1">
+                {contactFooterLine1}
+              </p>
             ) : null}
             {contactLines.line2 ? (
               <p className="text-center">{contactLines.line2}</p>
