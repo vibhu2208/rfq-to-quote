@@ -10,6 +10,7 @@ import {
   MasterDetailDialog,
   masterDetailEscapeShouldClose,
   masterDetailPanelHorizontalBounds,
+  masterDetailReleasePointerEventsLock,
 } from "@/components/master-detail-dialog";
 import { MASTER_DETAIL_DIALOG_Z } from "@/components/ui/dialog";
 
@@ -81,6 +82,74 @@ function Harness({
   );
 }
 
+function ClientDetailHarness() {
+  const [open, setOpen] = useState(false);
+  const [detailLoaded, setDetailLoaded] = useState(false);
+  const [relatedLoaded, setRelatedLoaded] = useState(false);
+
+  useEffect(() => {
+    if (!open) {
+      setDetailLoaded(false);
+      setRelatedLoaded(false);
+      return;
+    }
+    const detailTimer = setTimeout(() => setDetailLoaded(true), 0);
+    const relatedTimer = setTimeout(() => setRelatedLoaded(true), 5);
+    return () => {
+      clearTimeout(detailTimer);
+      clearTimeout(relatedTimer);
+    };
+  }, [open]);
+
+  return (
+    <div>
+      <button type="button" onClick={() => setOpen(true)}>
+        Open client
+      </button>
+      <MasterDetailDialog
+        open={open}
+        title="Client C-0003"
+        kind="client"
+        data={
+          detailLoaded
+            ? {
+                ClientID: "C-0003",
+                ClientName: "Acme",
+                ClientPhone1: "999",
+                ClientEmail: "a@example.com",
+              }
+            : {}
+        }
+        loading={!detailLoaded}
+        onClose={() => setOpen(false)}
+      >
+        <section data-testid="client-related-work" className="mb-3 text-xs">
+          {relatedLoaded ? "Quotes and leads loaded" : "Loading related work…"}
+        </section>
+        <label className="block text-sm">
+          Contact name
+          <input
+            data-testid="contact-name"
+            placeholder="Contact name"
+            className="mt-1 w-full rounded border px-2 py-1"
+            onKeyDown={(e) => {
+              if (e.key === "Escape") {
+                e.stopPropagation();
+              }
+            }}
+          />
+        </label>
+      </MasterDetailDialog>
+    </div>
+  );
+}
+
+function assertNoDismissLeaks() {
+  masterDetailReleasePointerEventsLock();
+  expect(document.querySelectorAll('[data-testid="master-detail-overlay"]').length).toBe(0);
+  expect(document.body.style.pointerEvents).not.toBe("none");
+}
+
 describe("MasterDetailDialog panel layout", () => {
   it("at 1280×800 the panel spans x 256–1024 (48rem cap, centered)", () => {
     expect(MASTER_DETAIL_PANEL_MAX_REM).toBe(48);
@@ -105,6 +174,37 @@ describe("MasterDetailDialog dismiss", () => {
     await user.click(input);
     await user.keyboard("{Escape}");
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("client detail content: overlay click and Escape work after six reopen cycles", async () => {
+    const user = userEvent.setup();
+    render(<ClientDetailHarness />);
+
+    for (let cycle = 0; cycle < 6; cycle++) {
+      await user.click(screen.getByRole("button", { name: "Open client" }));
+      await waitFor(() => {
+        expect(screen.getByRole("dialog")).toBeTruthy();
+      });
+      await waitFor(() => {
+        expect(screen.getByTestId("client-related-work").textContent).toContain("loaded");
+      });
+
+      const overlay = screen.getByTestId("master-detail-overlay");
+      await user.pointer({ target: overlay, keys: "[MouseLeft]" });
+      expect(screen.queryByRole("dialog")).toBeNull();
+      assertNoDismissLeaks();
+
+      await user.click(screen.getByRole("button", { name: "Open client" }));
+      await waitFor(() => {
+        expect(screen.getByRole("dialog")).toBeTruthy();
+      });
+
+      const input = screen.getByTestId("contact-name");
+      await user.click(input);
+      await user.keyboard("{Escape}");
+      expect(screen.queryByRole("dialog")).toBeNull();
+      assertNoDismissLeaks();
+    }
   });
 
   it("outside pointer-down and Escape still dismiss after three reopen cycles", async () => {
