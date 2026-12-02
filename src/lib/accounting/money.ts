@@ -8,23 +8,87 @@ export function round2(n: number): number {
   return Math.round((n + Number.EPSILON) * 100) / 100;
 }
 
+/** Whole rupees → integer paise (half-up). */
+export function toPaise(rupees: number): number {
+  return Math.round(round2(rupees) * 100);
+}
+
+export function fromPaise(paise: number): number {
+  return paise / 100;
+}
+
 /** Intra-state GST: each half from taxable × (rate/2), total = CGST + SGST. */
 export function intraStateGstFromTaxable(
   taxable: number,
   taxRatePercent: number
 ): { cgstAmount: number; sgstAmount: number; taxAmount: number } {
-  const halfRate = taxRatePercent / 2;
-  const cgstAmount = round2((taxable * halfRate) / 100);
-  const sgstAmount = round2((taxable * halfRate) / 100);
+  const taxablePaise = toPaise(taxable);
+  const halfTaxPaise = Math.round((taxablePaise * taxRatePercent) / 200);
+  const cgstAmount = fromPaise(halfTaxPaise);
+  const sgstAmount = fromPaise(halfTaxPaise);
   return {
     cgstAmount,
     sgstAmount,
-    taxAmount: round2(cgstAmount + sgstAmount),
+    taxAmount: fromPaise(halfTaxPaise * 2),
   };
 }
 
 export function igstFromTaxable(taxable: number, taxRatePercent: number): number {
-  return round2((taxable * taxRatePercent) / 100);
+  const taxablePaise = toPaise(taxable);
+  return fromPaise(Math.round((taxablePaise * taxRatePercent) / 100));
+}
+
+export type GstSplitMode = "CGST_SGST" | "IGST" | "NONE";
+
+/** Group taxable values by GST rate (rupees, 2 dp). */
+export function sumTaxableByRate(
+  buckets: Array<{ taxRate: number; taxable: number }>
+): Map<number, number> {
+  const byRate = new Map<number, number>();
+  for (const { taxRate, taxable } of buckets) {
+    const rate = Number(taxRate);
+    if (rate <= 0 || taxable <= 0) continue;
+    byRate.set(rate, round2((byRate.get(rate) || 0) + taxable));
+  }
+  return byRate;
+}
+
+/**
+ * Statutory document GST: one rounded tax computation per rate bucket (not per line sum).
+ */
+export function aggregateGstFromTaxableByRate(
+  taxableByRate: Map<number, number>,
+  split: GstSplitMode
+): {
+  cgstAmount: number;
+  sgstAmount: number;
+  igstAmount: number;
+  gstAmount: number;
+  gstByRate: Array<[number, number]>;
+} {
+  let cgstAmount = 0;
+  let sgstAmount = 0;
+  let igstAmount = 0;
+  const gstByRate: Array<[number, number]> = [];
+
+  const rates = [...taxableByRate.keys()].sort((a, b) => a - b);
+  for (const rate of rates) {
+    const taxable = taxableByRate.get(rate) || 0;
+    if (taxable <= 0) continue;
+    if (split === "CGST_SGST") {
+      const half = intraStateGstFromTaxable(taxable, rate);
+      cgstAmount = round2(cgstAmount + half.cgstAmount);
+      sgstAmount = round2(sgstAmount + half.sgstAmount);
+      gstByRate.push([rate, half.taxAmount]);
+    } else if (split === "IGST") {
+      const igst = igstFromTaxable(taxable, rate);
+      igstAmount = round2(igstAmount + igst);
+      gstByRate.push([rate, igst]);
+    }
+  }
+
+  const gstAmount = round2(cgstAmount + sgstAmount + igstAmount);
+  return { cgstAmount, sgstAmount, igstAmount, gstAmount, gstByRate };
 }
 
 /** Clamp a non-negative money amount into the quote unit-price column range. */

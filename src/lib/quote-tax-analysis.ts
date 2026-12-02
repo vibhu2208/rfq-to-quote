@@ -58,7 +58,12 @@ export function buildQuoteTaxAnalysisInput(input: {
   const gstBuckets = new Map<number, number>();
   const productLines = productLinesForTax(input.lines);
 
-  if (input.withGst) {
+  if (input.withGst && input.calc.gstByRate.length > 0) {
+    for (const [rate, tax] of input.calc.gstByRate) {
+      if (rate <= 0 || tax <= 0) continue;
+      gstBuckets.set(rate, round2(tax));
+    }
+  } else if (input.withGst) {
     for (const line of input.lines) {
       const tax = lineTaxAmount(line, true);
       if (line.taxRate <= 0 || tax <= 0) continue;
