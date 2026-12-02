@@ -1,14 +1,17 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useTransition } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { Money, StatusBadge } from "@/components/ui";
 import { QuoteRowActions } from "@/components/quote-row-actions";
 import { formatQuoteListUpdated } from "@/lib/quote-format";
 import {
   quoteListExportHref,
+  quoteListNextSort,
   quoteListQuery,
   quoteListSortQuery,
+  sortQuoteListRows,
   type QuoteListFilters,
   type QuoteListSort,
 } from "@/lib/quote-list";
@@ -26,11 +29,13 @@ function SortHeader({
   label,
   filters,
   align,
+  onSort,
 }: {
   column: QuoteListSort;
   label: string;
   filters: QuoteListFilters;
   align?: "right";
+  onSort: (column: QuoteListSort) => void;
 }) {
   const defaultUpdatedDesc = !filters.sort && column === "updated";
   const active = filters.sort === column || defaultUpdatedDesc;
@@ -39,10 +44,11 @@ function SortHeader({
   return (
     <th
       className={`px-3 py-2 font-medium ${align === "right" ? "text-right" : ""}`}
-      aria-sort={active ? (filters.dir === "asc" ? "ascending" : "descending") : "none"}
+      aria-sort={active ? (dir === "asc" ? "ascending" : "descending") : "none"}
     >
-      <Link
-        href={quoteListSortQuery(filters, column)}
+      <button
+        type="button"
+        onClick={() => onSort(column)}
         className={`inline-flex items-center gap-0.5 hover:text-dark-primary ${
           align === "right" ? "w-full justify-end" : ""
         }`}
@@ -50,7 +56,7 @@ function SortHeader({
       >
         {label}
         <span className="text-[10px]">{arrow || " ↕"}</span>
-      </Link>
+      </button>
     </th>
   );
 }
@@ -72,6 +78,7 @@ export type QuotesListRow = {
   issuedAt: string | null;
   updatedAt: string;
   grandTotal: number;
+  createdAt: string;
   attachmentCount: number;
   lines: Array<{
     aliasName: string;
@@ -105,11 +112,52 @@ export function QuotesListTable({
   toRow: number;
   pageCount: number;
 }) {
+  const router = useRouter();
+  const [, startRouterTransition] = useTransition();
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [bulkBusy, setBulkBusy] = useState(false);
   const [bulkError, setBulkError] = useState("");
+  const [optimisticSort, setOptimisticSort] = useState<{
+    sort: QuoteListSort;
+    dir: "asc" | "desc";
+  } | null>(null);
 
-  const allSelected = quotes.length > 0 && quotes.every((q) => selected.has(q.id));
+  const displayFilters = useMemo((): QuoteListFilters => {
+    if (!optimisticSort) return filters;
+    return { ...filters, sort: optimisticSort.sort, dir: optimisticSort.dir, page: 1 };
+  }, [filters, optimisticSort]);
+
+  const displayQuotes = useMemo(() => {
+    if (!optimisticSort) return quotes;
+    const serverCaughtUp =
+      filters.sort === optimisticSort.sort &&
+      filters.dir === optimisticSort.dir &&
+      filters.page === 1;
+    if (serverCaughtUp) return quotes;
+    return sortQuoteListRows(quotes, displayFilters);
+  }, [quotes, filters, optimisticSort, displayFilters]);
+
+  useEffect(() => {
+    if (!optimisticSort) return;
+    const serverCaughtUp =
+      filters.sort === optimisticSort.sort &&
+      filters.dir === optimisticSort.dir &&
+      filters.page === 1;
+    if (serverCaughtUp) {
+      setOptimisticSort(null);
+    }
+  }, [filters, optimisticSort]);
+
+  function handleSort(column: QuoteListSort) {
+    const { sort, dir } = quoteListNextSort(filters, column);
+    setOptimisticSort({ sort, dir });
+    const href = quoteListSortQuery(filters, column);
+    startRouterTransition(() => {
+      router.replace(href, { scroll: false });
+    });
+  }
+
+  const allSelected = displayQuotes.length > 0 && displayQuotes.every((q) => selected.has(q.id));
   const someSelected = selected.size > 0;
 
   const exportHref = useMemo(() => {
@@ -122,7 +170,7 @@ export function QuotesListTable({
 
   function toggleAll() {
     if (allSelected) setSelected(new Set());
-    else setSelected(new Set(quotes.map((q) => q.id)));
+    else setSelected(new Set(displayQuotes.map((q) => q.id)));
   }
 
   function toggleOne(id: string) {
@@ -193,12 +241,13 @@ export function QuotesListTable({
       ) : null}
 
       <QuotesTableBody
-        quotes={quotes}
-        filters={filters}
+        quotes={displayQuotes}
+        filters={displayFilters}
         allSelected={allSelected}
         toggleAll={toggleAll}
         toggleOne={toggleOne}
         selected={selected}
+        onSort={handleSort}
       />
 
       {total > 0 ? (
@@ -241,6 +290,7 @@ function QuotesTableBody({
   toggleAll,
   toggleOne,
   selected,
+  onSort,
 }: {
   quotes: QuotesListRow[];
   filters: QuoteListFilters;
@@ -248,6 +298,7 @@ function QuotesTableBody({
   toggleAll: () => void;
   toggleOne: (id: string) => void;
   selected: Set<string>;
+  onSort: (column: QuoteListSort) => void;
 }) {
   const empty = quotes.length === 0;
   return (
@@ -280,6 +331,7 @@ function QuotesTableBody({
                 label={column.label}
                 filters={filters}
                 align={column.align}
+                onSort={onSort}
               />
             ))}
             <th className="px-2 py-2 text-right font-medium">Actions</th>

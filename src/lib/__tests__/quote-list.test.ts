@@ -7,8 +7,11 @@ import {
   quoteListHasFilters,
   quoteListOrderBy,
   quoteListQuery,
+  quoteListNextSort,
   quoteListSortQuery,
   quoteListWhere,
+  sortQuoteListRows,
+  type QuoteListRowSortable,
 } from "@/lib/quote-list";
 
 describe("quoteListWhere", () => {
@@ -110,6 +113,66 @@ describe("quoteListWhere", () => {
         { status: { in: ["SENT", "VIEWED"] } },
         { updatedAt: { gte: new Date("2026-11-01T00:00:00") } },
       ],
+    });
+  });
+});
+
+describe("sortQuoteListRows", () => {
+  const rows: QuoteListRowSortable[] = [
+    {
+      id: "c",
+      quoteNumber: "Q-3",
+      buyerCompany: "Beta",
+      buyerName: "",
+      status: "SENT",
+      updatedAt: "2026-01-03T00:00:00.000Z",
+      grandTotal: 200,
+      createdAt: "2026-01-03T00:00:00.000Z",
+    },
+    {
+      id: "a",
+      quoteNumber: "Q-1",
+      buyerCompany: "Alpha",
+      buyerName: "",
+      status: "DRAFT",
+      updatedAt: "2026-01-01T00:00:00.000Z",
+      grandTotal: 50,
+      createdAt: "2026-01-01T00:00:00.000Z",
+    },
+    {
+      id: "b",
+      quoteNumber: "Q-2",
+      buyerCompany: "Acme",
+      buyerName: "Bob",
+      status: "ACCEPTED",
+      updatedAt: "2026-01-02T00:00:00.000Z",
+      grandTotal: 150,
+      createdAt: "2026-01-02T00:00:00.000Z",
+    },
+  ];
+
+  it("sorts totals descending with stable id tie-break", () => {
+    const sorted = sortQuoteListRows(rows, { sort: "total", dir: "desc" }).map((r) => r.id);
+    expect(sorted).toEqual(["c", "b", "a"]);
+  });
+
+  it("sorts buyer ascending using company or name", () => {
+    const sorted = sortQuoteListRows(rows, { sort: "buyer", dir: "asc" }).map((r) => r.id);
+    expect(sorted).toEqual(["b", "a", "c"]);
+  });
+
+  it("defaults to updated desc when no sort param", () => {
+    const sorted = sortQuoteListRows(rows, { sort: "", dir: "asc" }).map((r) => r.id);
+    expect(sorted).toEqual(["c", "b", "a"]);
+  });
+
+  it("quoteListNextSort toggles direction when the column is already active", () => {
+    expect(quoteListNextSort(parseQuoteListFilters({ sort: "total", dir: "desc" }), "total")).toEqual(
+      { sort: "total", dir: "asc" }
+    );
+    expect(quoteListNextSort(parseQuoteListFilters({}), "updated")).toEqual({
+      sort: "updated",
+      dir: "desc",
     });
   });
 });

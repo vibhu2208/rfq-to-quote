@@ -166,11 +166,11 @@ export function quoteListOrderBy(
   }
 }
 
-/** Next sort link for a column header. Text columns start ascending; amounts and dates start descending. */
-export function quoteListSortQuery(
-  f: QuoteListFilters,
+/** Next sort/direction when a column header is activated (toggle when already active). */
+export function quoteListNextSort(
+  f: Pick<QuoteListFilters, "sort" | "dir">,
   column: QuoteListSort
-): string {
+): { sort: QuoteListSort; dir: "asc" | "desc" } {
   const active = f.sort === column;
   const implicitUpdatedDesc = !f.sort && column === "updated";
   const dir: "asc" | "desc" = !active
@@ -180,7 +180,81 @@ export function quoteListSortQuery(
     : implicitUpdatedDesc || f.dir === "asc"
       ? "desc"
       : "asc";
-  return quoteListQuery({ ...f, sort: column, dir, page: 1 });
+  return { sort: column, dir };
+}
+
+/** Next sort link for a column header. Text columns start ascending; amounts and dates start descending. */
+export function quoteListSortQuery(
+  f: QuoteListFilters,
+  column: QuoteListSort
+): string {
+  const { sort, dir } = quoteListNextSort(f, column);
+  return quoteListQuery({ ...f, sort, dir, page: 1 });
+}
+
+export type QuoteListRowSortable = {
+  id: string;
+  quoteNumber: string;
+  buyerCompany: string;
+  buyerName: string;
+  status: string;
+  updatedAt: string;
+  grandTotal: number;
+  /** Matches server “number” sort (`orderBy: createdAt`). */
+  createdAt?: string;
+};
+
+function compareQuoteListRows(
+  a: QuoteListRowSortable,
+  b: QuoteListRowSortable,
+  sort: QuoteListSort,
+  dir: "asc" | "desc"
+): number {
+  const sign = dir === "asc" ? 1 : -1;
+  let cmp = 0;
+
+  switch (sort) {
+    case "number": {
+      const ta = a.createdAt ? Date.parse(a.createdAt) : 0;
+      const tb = b.createdAt ? Date.parse(b.createdAt) : 0;
+      cmp = ta - tb;
+      if (cmp === 0) cmp = a.quoteNumber.localeCompare(b.quoteNumber, undefined, { numeric: true });
+      break;
+    }
+    case "buyer": {
+      const left = (a.buyerCompany || a.buyerName || "").toLocaleLowerCase();
+      const right = (b.buyerCompany || b.buyerName || "").toLocaleLowerCase();
+      cmp = left.localeCompare(right);
+      break;
+    }
+    case "status":
+      cmp = a.status.localeCompare(b.status);
+      if (cmp === 0) cmp = Date.parse(b.updatedAt) - Date.parse(a.updatedAt);
+      break;
+    case "total":
+      cmp = a.grandTotal - b.grandTotal;
+      if (cmp === 0) cmp = Date.parse(b.updatedAt) - Date.parse(a.updatedAt);
+      break;
+    case "updated":
+      cmp = Date.parse(a.updatedAt) - Date.parse(b.updatedAt);
+      break;
+    default:
+      cmp = Date.parse(a.updatedAt) - Date.parse(b.updatedAt);
+      break;
+  }
+
+  if (cmp === 0) cmp = a.id.localeCompare(b.id);
+  return cmp * sign;
+}
+
+/** Client-side sort for the current page rows (optimistic UI before the server list returns). */
+export function sortQuoteListRows<T extends QuoteListRowSortable>(
+  rows: T[],
+  f: Pick<QuoteListFilters, "sort" | "dir">
+): T[] {
+  const sort = (f.sort || "updated") as QuoteListSort;
+  const dir = f.sort ? f.dir : "desc";
+  return [...rows].sort((a, b) => compareQuoteListRows(a, b, sort, dir));
 }
 
 export function quoteListExportHref(f: Partial<QuoteListFilters>): string {
