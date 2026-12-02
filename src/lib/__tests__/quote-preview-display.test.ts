@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   buildQuotePreviewTableLines,
+  formatQuotePreviewTotalQty,
   quoteLineTaxAmount,
   quotePreviewQtyTotal,
   quotePreviewTableTotalTax,
@@ -61,5 +62,28 @@ describe("quote preview display totals", () => {
     );
     expect(rows.some((r) => r.key === "__freight__")).toBe(true);
     expect(quotePreviewQtyTotal(rows)).toBe(1);
+  });
+
+  it("sums numeric quantities and formats the total row label", () => {
+    const rows = [
+      { qty: 1, unit: "nos" },
+      { qty: 4, unit: "nos" },
+      { qty: 2, unit: "nos" },
+    ];
+    expect(quotePreviewQtyTotal(rows)).toBe(7);
+    expect(formatQuotePreviewTotalQty(quotePreviewQtyTotal(rows))).toBe("7");
+  });
+
+  it("coerces string qty values when summing", () => {
+    const rows = [
+      { qty: "1" as unknown as number, unit: "nos" },
+      { qty: "4" as unknown as number, unit: "nos" },
+    ];
+    expect(quotePreviewQtyTotal(rows)).toBe(5);
+  });
+
+  it("leaves the total qty blank when the sum is not a valid number", () => {
+    expect(formatQuotePreviewTotalQty(Number.NaN)).toBe("");
+    expect(formatQuotePreviewTotalQty(0)).toBe("");
   });
 });

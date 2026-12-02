@@ -2,7 +2,7 @@ import Link from "next/link";
 import { prisma } from "@/lib/prisma";
 import { Money, StatusBadge } from "@/components/ui";
 import { decimalToNumber } from "@/lib/quotes";
-import { computeLeadKpis } from "@/lib/leads/kpis";
+import { getDashboardLeadKpis } from "@/lib/dashboard/stats-cache";
 import { LEAD_STAGE_LABELS } from "@/lib/leads/constants";
 import { dashboardDrilldowns } from "@/lib/dashboard-links";
 import { getDefaultOrganisationId } from "@/lib/accounting/context";
@@ -24,6 +24,9 @@ import {
 
 const PIPELINE_STATUSES = PIPELINE_QUOTE_STATUSES;
 const WON_STATUSES = WON_QUOTE_STATUSES;
+
+export const dynamic = "force-dynamic";
+export const revalidate = 0;
 
 function formatLabel(status: string) {
   return status.replaceAll("_", " ").toLowerCase();
@@ -107,7 +110,7 @@ export default async function DashboardPage() {
       _sum: { grandTotal: true },
     }),
     prisma.quote.count({ where: { createdAt: { gte: weekAgo } } }),
-    computeLeadKpis({}, { profile: "dashboard" }),
+    getDashboardLeadKpis(),
   ]);
   const pipelineValue = decimalToNumber(pipelineAgg._sum.grandTotal);
   const wonValue = decimalToNumber(wonAgg._sum.grandTotal);

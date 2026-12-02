@@ -28,7 +28,9 @@ import { effectiveUnitPrice } from "@/lib/quote-discount";
 import { formatQuoteTaxAnalysis } from "@/lib/quote-tax-analysis";
 import {
   buildQuotePreviewTableLines,
+  formatQuotePreviewTotalQty,
   quoteLineTaxAmount,
+  quotePreviewQtyByUnit,
   quotePreviewQtyTotal,
   quotePreviewTableTotalTax,
 } from "@/lib/quote-preview-display";
@@ -181,14 +183,10 @@ export function QuotePreviewModal({
   const displayTerms = termsText?.trim() || defaultQuoteTerms(company.paymentTerms);
   const displayClosing = closingText?.trim() || QUOTE_CLOSING;
   const displayLines = buildQuotePreviewTableLines(lineItems, calc, withGst);
-  const productLines = displayLines.filter((l) => l.key !== "__freight__");
   const totalQty = quotePreviewQtyTotal(displayLines);
-  const qtyByUnit = new Map<string, number>();
-  for (const line of productLines) {
-    const unit = (line.unit || "pcs").trim().toLowerCase() || "pcs";
-    qtyByUnit.set(unit, (qtyByUnit.get(unit) || 0) + line.qty);
-  }
+  const qtyByUnit = quotePreviewQtyByUnit(displayLines);
   const mixedUnits = qtyByUnit.size > 1;
+  const totalQtyLabel = formatQuotePreviewTotalQty(totalQty);
   const totalTax = quotePreviewTableTotalTax(calc, withGst);
   const signatory = quoteSignatoryName(company.signatory);
   const signPhone = (company.mobile || company.phone || "").replace(/^\+91\s*/, "").trim();
@@ -486,7 +484,7 @@ export function QuotePreviewModal({
                         ))}
                       </span>
                     ) : (
-                      totalQty
+                      totalQtyLabel
                     )}
                   </td>
                   {withGst ? (

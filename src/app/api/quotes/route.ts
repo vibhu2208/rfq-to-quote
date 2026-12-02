@@ -10,6 +10,7 @@ import {
 } from "@/lib/tax";
 import { decimalToNumber, nextQuoteNumber } from "@/lib/quotes";
 import { parseQuoteDate } from "@/lib/quote-format";
+import { revalidateDashboardStats } from "@/lib/dashboard/stats-cache";
 import { persistQuoteLineVendorCosts } from "@/lib/quote-line-cost-persist";
 import { MAX_QUOTE_MONEY } from "@/lib/accounting/money";
 import {
@@ -280,5 +281,6 @@ export async function POST(req: NextRequest) {
     }))
   );
 
+  revalidateDashboardStats();
   return NextResponse.json(quote, { status: 201 });
 }
