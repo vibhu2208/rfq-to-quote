@@ -32,6 +32,8 @@ export type HybridCatalogMatchInput = {
   parsedSpecs?: unknown;
   subject?: string;
   rawText?: string;
+  /** When set, match only these RFQ requirement line numbers (convert partial reuse). */
+  onlyLineNumbers?: number[];
 };
 
 export type CatalogRetrievalPhase = {
@@ -47,7 +49,11 @@ export function retrieveCatalogMatchPhase(
   input: HybridCatalogMatchInput,
   prebuiltContext?: CatalogMatchContext
 ): CatalogRetrievalPhase {
-  const requirements = extractRfqItems(input.parsedSpecs, input.rawText);
+  let requirements = extractRfqItems(input.parsedSpecs, input.rawText);
+  if (input.onlyLineNumbers?.length) {
+    const only = new Set(input.onlyLineNumbers);
+    requirements = requirements.filter((r) => only.has(r.lineNumber));
+  }
   const keywords = extractKeywords(input);
 
   const retrieved =

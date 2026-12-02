@@ -73,6 +73,7 @@ async function getDrawerLead(id: string) {
       category: true,
       parsedCategory: true,
       parsedSpecs: true,
+      productSelections: true,
       parseConfidence: true,
       parseError: true,
       leadStage: true,

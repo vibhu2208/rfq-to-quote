@@ -12,6 +12,7 @@ import { dedupeConvertLinesByRfqLineId } from "@/lib/convert-quote-lines";
 import { persistRfqProductSelections } from "@/lib/rfq-product-selections-persist";
 import type { ProductSelectionsPayload } from "@/lib/rfq-product-selections-payload";
 import { withServerTiming } from "@/lib/server-timing";
+import { ensureActiveCatalogWarm } from "@/lib/active-catalog";
 import { Prisma } from "@prisma/client";
 
 type Params = { params: Promise<{ id: string }> };
@@ -107,6 +108,7 @@ export async function POST(req: NextRequest, { params }: Params) {
       rfqId: id,
       productIds,
       quantities,
+      productSelectionsOverlay: productSelections,
       lines:
         lines.length > 0
           ? lines.map((line) => ({
@@ -147,16 +149,19 @@ export async function POST(req: NextRequest, { params }: Params) {
       txCostsMs: 0,
       txRefetchMs: 0,
     };
+    const needsDrawerMatch =
+      lines.length === 0 && productIds.length === 0 && !preview;
     const workT0 = performance.now();
     const quote = await Promise.all([
       productSelections && !preview
         ? persistRfqProductSelections(id, productSelections)
         : Promise.resolve(),
+      needsDrawerMatch ? ensureActiveCatalogWarm() : Promise.resolve(),
       createQuoteFromRfq(
         syncDraft ? { ...createInput, syncDraft: true } : createInput,
         { timings }
       ),
-    ]).then(([, created]) => created);
+    ]).then(([, , created]) => created);
     const workMs = performance.now() - workT0;
     const totalMs = performance.now() - requestT0;
     const persistMs = timings.txMs || workMs;

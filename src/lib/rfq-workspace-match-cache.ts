@@ -83,19 +83,29 @@ export async function getWorkspaceCatalogMatch(
     | "subject"
     | "rawText"
   >,
-  options: { skipAi: boolean }
+  options: { skipAi: boolean; onlyLineNumbers?: number[] }
 ): Promise<HybridCatalogMatchResult> {
   const products = await loadActiveCatalogForMatch();
   const matchContext = getActiveCatalogMatchContext() ?? undefined;
   const catalogFingerprint = activeCatalogFingerprint();
   const updatedAt = rfqStamp(rfq);
-  const entry = getCatalogEntry(rfqId, updatedAt, catalogFingerprint);
+  const partialOnly = options.onlyLineNumbers?.length
+    ? [...options.onlyLineNumbers].sort((a, b) => a - b).join(",")
+    : "";
+  const entry = getCatalogEntry(
+    rfqId,
+    updatedAt,
+    partialOnly
+      ? `${catalogFingerprint}\0partial:${partialOnly}`
+      : catalogFingerprint
+  );
 
   const input: HybridCatalogMatchInput = {
     parsedCategory: rfq.parsedCategory,
     parsedSpecs: rfq.parsedSpecs,
     subject: rfq.subject,
     rawText: rfq.rawText,
+    onlyLineNumbers: options.onlyLineNumbers,
   };
 
   if (!entry.retrieval) {
@@ -180,9 +190,13 @@ export async function getWorkspaceCatalogMatchSkipAi(
     | "parsedSpecs"
     | "subject"
     | "rawText"
-  >
+  >,
+  options?: { onlyLineNumbers?: number[] }
 ): Promise<HybridCatalogMatchResult> {
-  return getWorkspaceCatalogMatch(rfqId, rfq, { skipAi: true });
+  return getWorkspaceCatalogMatch(rfqId, rfq, {
+    skipAi: true,
+    onlyLineNumbers: options?.onlyLineNumbers,
+  });
 }
 
 /** Bypass cache (tests) — full hybrid in one shot. */

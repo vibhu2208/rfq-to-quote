@@ -183,6 +183,7 @@ type LeadDetail = {
   category: string;
   parsedCategory: string | null;
   parsedSpecs: unknown;
+  productSelections?: unknown;
   parseConfidence: number | null;
   parseError: string | null;
   leadStage: string;
@@ -586,6 +587,12 @@ export function LeadDetailDrawer({
     try {
       const res = await fetch(`/api/rfqs/${leadId}/convert-quote`, {
         method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(
+          lead?.productSelections != null
+            ? { productSelections: lead.productSelections }
+            : {}
+        ),
       });
       const data = (await res.json().catch(() => ({}))) as {
         id?: string;
