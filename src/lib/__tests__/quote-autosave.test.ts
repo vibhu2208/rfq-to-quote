@@ -108,16 +108,47 @@ describe("quote autosave partial patch", () => {
     });
   });
 
-  it("does not ack fields the user changed during PATCH", () => {
-    const ack = { termsText: "a" };
+  it("advances ack from server after PATCH even when the user kept typing", () => {
+    const ack = { termsText: "a", introText: "" };
     const sent = { termsText: "ab" };
     const current = { termsText: "abc" };
-    const next = mergeQuotePatchAcknowledgement(ack, sent, current);
-    expect(next.termsText).toBe("a");
-    const settled = mergeQuotePatchAcknowledgement(ack, sent, {
+    const next = mergeQuotePatchAcknowledgement(ack, sent, current, {
       termsText: "ab",
     });
-    expect(settled.termsText).toBe("ab");
+    expect(next.termsText).toBe("ab");
+    expect(next.introText).toBe("");
+  });
+
+  it("treats null and empty string as equal for conflict checks", () => {
+    expect(
+      detectQuoteFieldConflicts(
+        { introText: null },
+        { introText: "hello" },
+        { introText: "" }
+      )
+    ).toEqual([]);
+  });
+
+  it("allows merge when another tab left a field unchanged", () => {
+    const existing = {
+      buyerName: "Acme",
+      termsText: "Updated by tab 1",
+      introText: "",
+    };
+    expect(
+      detectQuoteFieldConflicts(
+        existing,
+        { introText: "New intro" },
+        { introText: "" }
+      )
+    ).toEqual([]);
+    expect(
+      detectQuoteFieldConflicts(
+        existing,
+        { introText: "Conflict" },
+        { introText: "Stale wrong base" }
+      )
+    ).toEqual(["introText"]);
   });
 
   it("keeps only the latest delivery after overlapping PATCH baselines", () => {

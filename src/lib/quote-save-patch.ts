@@ -37,6 +37,57 @@ function stableJson(value: unknown): string {
   return JSON.stringify(value ?? null);
 }
 
+/** Canonical comparison for field-level PATCH conflict checks. */
+export function normalizeQuotePatchFieldValue(
+  key: string,
+  value: unknown
+): unknown {
+  if (value == null) return null;
+
+  if (value instanceof Date) {
+    value = value.toISOString();
+  }
+
+  const asObj = value as { toString?: () => string; constructor?: { name?: string } };
+  if (
+    typeof value === "object" &&
+    asObj.constructor?.name === "Decimal" &&
+    typeof asObj.toString === "function"
+  ) {
+    value = Number(asObj.toString());
+  }
+
+  if (key === "quoteDate" && typeof value === "string") {
+    const datePart = value.trim().slice(0, 10);
+    return /^\d{4}-\d{2}-\d{2}$/.test(datePart) ? datePart : value.trim();
+  }
+
+  if (key === "buyerGstin" && typeof value === "string") {
+    const trimmed = value.trim().toUpperCase();
+    return trimmed === "" ? null : trimmed;
+  }
+
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    return trimmed === "" ? null : trimmed;
+  }
+
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (typeof value === "boolean") return value;
+  return value;
+}
+
+export function quotePatchFieldValuesEqual(
+  key: string,
+  a: unknown,
+  b: unknown
+): boolean {
+  return (
+    stableJson(normalizeQuotePatchFieldValue(key, a)) ===
+    stableJson(normalizeQuotePatchFieldValue(key, b))
+  );
+}
+
 /**
  * Build a partial save body containing only fields that differ from the last persisted payload.
  */
@@ -93,19 +144,21 @@ export function buildQuoteFieldBases(
 }
 
 /**
- * After a successful PATCH, advance ack only for fields the user has not changed
- * since this request was sent (current still equals sent value).
+ * After a successful PATCH, advance per-field ack from the server (or sent values)
+ * so the next fieldBases match what is actually persisted — including when the
+ * user kept typing during the in-flight request.
  */
 export function mergeQuotePatchAcknowledgement(
   acknowledged: Record<string, unknown>,
   sent: Record<string, unknown>,
-  current: Record<string, unknown>
+  _current: Record<string, unknown>,
+  serverSaved?: Record<string, unknown>
 ): Record<string, unknown> {
   let next = { ...acknowledged };
   for (const key of Object.keys(sent)) {
-    if (stableJson(current[key]) === stableJson(sent[key])) {
-      next = mergeQuotePatchBaseline(next, { [key]: sent[key] });
-    }
+    const persisted =
+      serverSaved && key in serverSaved ? serverSaved[key] : sent[key];
+    next = mergeQuotePatchBaseline(next, { [key]: persisted });
   }
   return next;
 }
@@ -122,11 +175,8 @@ export function detectQuoteFieldConflicts(
     const dbVal = existing[key];
     const baseVal = fieldBases[key];
     const newVal = patch[key];
-    const dbS = stableJson(dbVal);
-    const baseS = stableJson(baseVal);
-    const newS = stableJson(newVal);
-    if (dbS === newS) continue;
-    if (dbS === baseS) continue;
+    if (quotePatchFieldValuesEqual(key, dbVal, newVal)) continue;
+    if (quotePatchFieldValuesEqual(key, dbVal, baseVal)) continue;
     conflicts.push(key);
   }
   return conflicts;

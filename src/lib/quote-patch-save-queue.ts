@@ -133,10 +133,13 @@ export class QuotePatchSaveQueue {
 
     if (result.ok) {
       const current = this.deps.buildPayload();
+      const serverSaved =
+        result.saved && typeof result.saved === "object" ? result.saved : undefined;
       const nextAck = mergeQuotePatchAcknowledgement(
         acknowledged,
         sentValues,
-        current
+        current,
+        serverSaved
       );
       this.deps.setAcknowledgedBaseline(nextAck);
       return true;
