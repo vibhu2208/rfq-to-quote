@@ -154,8 +154,12 @@ import {
   rfqMentionsWarranty,
   type CommercialTerms,
 } from "@/lib/quote-commercial";
-import { QuotePatchSaveQueue } from "@/lib/quote-patch-save-queue";
 import {
+  QuotePatchSaveQueue,
+  QUOTE_AUTOSAVE_DEBOUNCE_MS,
+} from "@/lib/quote-patch-save-queue";
+import {
+  buildQuoteFieldBases,
   diffQuoteSavePayload,
   shouldIgnoreStaleQuoteSave,
 } from "@/lib/quote-save-patch";
@@ -579,10 +583,8 @@ export function QuoteBuilder({
   formRef.current = form;
   const versionRef = useRef<number | undefined>(initial?.version);
   const updatedAtRef = useRef<string | undefined>(initial?.serverUpdatedAt);
-  const lastReceivedUpdatedAtRef = useRef<string | undefined>(
-    initial?.serverUpdatedAt
-  );
   const lastPatchResponseRef = useRef<Record<string, unknown> | null>(null);
+  const patchInFlightRef = useRef(false);
   const linePriceBasisRef = useRef<Record<string, number>>(
     Object.fromEntries(
       (initial || emptyQuote()).lineItems.map((line) => [line.key, line.unitPrice])
@@ -1276,7 +1278,6 @@ export function QuoteBuilder({
   const calcRef = useRef(calc);
   const lastSavedJsonRef = useRef<string | null>(null);
   const lastAcknowledgedPayloadRef = useRef<Record<string, unknown> | null>(null);
-  const lastSentBaselineRef = useRef<Record<string, unknown> | null>(null);
   const saveGenerationRef = useRef(0);
   const hydratedSaveRef = useRef(false);
   const saveChainRef = useRef(Promise.resolve(true));
@@ -1295,26 +1296,22 @@ export function QuoteBuilder({
       getAcknowledgedBaseline: () => lastAcknowledgedPayloadRef.current,
       setAcknowledgedBaseline: (value) => {
         lastAcknowledgedPayloadRef.current = value;
+        const json = JSON.stringify(
+          quoteSavePayload(
+            quoteFormStateForSave(formRef.current, commercialRef.current),
+            calcRef.current
+          )
+        );
+        if (
+          diffQuoteSavePayload(value, JSON.parse(json) as Record<string, unknown>) ==
+          null
+        ) {
+          lastSavedJsonRef.current = json;
+        }
       },
-      getSentBaseline: () => lastSentBaselineRef.current,
-      setSentBaseline: (value) => {
-        lastSentBaselineRef.current = value;
-      },
-      getUpdatedAt: () => updatedAtRef.current,
-      setUpdatedAt: (value) => {
-        updatedAtRef.current = value;
-      },
-      getLastReceivedUpdatedAt: () => lastReceivedUpdatedAtRef.current,
-      setLastReceivedUpdatedAt: (value) => {
-        lastReceivedUpdatedAtRef.current = value;
-      },
-      refetchUpdatedAt: async () => {
-        const id = formRef.current.id;
-        if (!id) return undefined;
-        const res = await fetch(`/api/quotes/${id}`);
-        if (!res.ok) return undefined;
-        const quote = await res.json().catch(() => null);
-        return typeof quote?.updatedAt === "string" ? quote.updatedAt : undefined;
+      onInFlightChange: (inFlight) => {
+        patchInFlightRef.current = inFlight;
+        setSaving(inFlight || savingRef.current);
       },
       onExternalConflict: (message) => {
         conflictHoldRef.current = true;
@@ -1325,23 +1322,22 @@ export function QuoteBuilder({
         setSaveError(quoteMoneyErrorMessage(message));
         setMsg("");
       },
-      patch: async (body) => {
+      patch: async (body, fieldBases) => {
         const id = formRef.current.id;
         if (!id) return { ok: false, status: 400 };
         const res = await fetch(`/api/quotes/${id}`, {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(body),
+          body: JSON.stringify({ ...body, fieldBases }),
         });
         if (res.status === 409) {
           const err = await res.json().catch(() => ({}));
-          const serverUpdatedAt =
-            typeof err.updatedAt === "string" ? err.updatedAt : undefined;
           return {
             ok: false,
             status: 409,
             error: typeof err.error === "string" ? err.error : undefined,
-            serverUpdatedAt,
+            serverUpdatedAt:
+              typeof err.updatedAt === "string" ? err.updatedAt : undefined,
           };
         }
         if (!res.ok) {
@@ -1356,6 +1352,9 @@ export function QuoteBuilder({
         lastPatchResponseRef.current = saved;
         if (typeof saved.version === "number") {
           versionRef.current = saved.version;
+        }
+        if (typeof saved.updatedAt === "string") {
+          updatedAtRef.current = saved.updatedAt;
         }
         return {
           ok: true,
@@ -1407,16 +1406,16 @@ export function QuoteBuilder({
             !forceSaveRef.current &&
             typeof versionRef.current === "number";
           const generationAtRequest = saveGenerationRef.current;
-          const diffBaseline = lastSentBaselineRef.current ?? lastAcknowledgedPayloadRef.current;
+          const ackBaseline = lastAcknowledgedPayloadRef.current;
           const partialBody =
-            isEdit && !status && diffBaseline
-              ? diffQuoteSavePayload(diffBaseline, payload as Record<string, unknown>)
+            isEdit && !status && ackBaseline
+              ? diffQuoteSavePayload(ackBaseline, payload as Record<string, unknown>)
               : null;
           const usePatch =
             isEdit && !status && partialBody != null && Object.keys(partialBody).length > 0;
 
           if (usePatch) {
-            const patchOk = await patchQueueRef.current!.enqueue();
+            const patchOk = await patchQueueRef.current!.flushNow();
             forceSaveRef.current = false;
             if (!patchOk) {
               return false;
@@ -1426,24 +1425,6 @@ export function QuoteBuilder({
               generationAtRequest,
               saveGenerationRef.current
             );
-            if (!staleResponse) {
-              const latestPayload = quoteSavePayload(
-                quoteFormStateForSave(formRef.current, commercialRef.current),
-                calcRef.current,
-                status
-              );
-              const latestJson = JSON.stringify(latestPayload);
-              const ack = lastAcknowledgedPayloadRef.current;
-              const stillDirty = ack
-                ? diffQuoteSavePayload(
-                    ack,
-                    latestPayload as Record<string, unknown>
-                  )
-                : null;
-              if (!stillDirty) {
-                lastSavedJsonRef.current = latestJson;
-              }
-            }
             setMsg("");
             setSaveError("");
             setNotice("");
@@ -1498,9 +1479,6 @@ export function QuoteBuilder({
 
           const method = isEdit ? "PUT" : "POST";
           const bodyPayload = payload;
-          if (isEdit) {
-            lastSentBaselineRef.current = payload as Record<string, unknown>;
-          }
           const res = await fetch(
             isEdit ? `/api/quotes/${snapshot.id}` : "/api/quotes",
             {
@@ -1539,7 +1517,6 @@ export function QuoteBuilder({
           }
           if (typeof saved.updatedAt === "string") {
             updatedAtRef.current = saved.updatedAt;
-            lastReceivedUpdatedAtRef.current = saved.updatedAt;
           }
           const staleResponse = shouldIgnoreStaleQuoteSave(
             generationAtRequest,
@@ -1549,7 +1526,6 @@ export function QuoteBuilder({
             lastSavedJsonRef.current = json;
             const acknowledged = payload as Record<string, unknown>;
             lastAcknowledgedPayloadRef.current = acknowledged;
-            lastSentBaselineRef.current = acknowledged;
           }
           setMsg("");
           setSaveError("");
@@ -1604,7 +1580,7 @@ export function QuoteBuilder({
         return false;
       } finally {
         savingRef.current = false;
-        setSaving(false);
+        setSaving(patchInFlightRef.current);
       }
     };
 
@@ -1640,19 +1616,23 @@ export function QuoteBuilder({
         calc
       ) as Record<string, unknown>;
       lastAcknowledgedPayloadRef.current = baseline;
-      lastSentBaselineRef.current = baseline;
       hydratedSaveRef.current = true;
       return;
     }
     saveGenerationRef.current += 1;
     if (conflictHoldRef.current) return;
     if (savePayloadJson === lastSavedJsonRef.current) {
+      patchQueueRef.current?.cancelDebounce();
       return;
     }
-    const timer = window.setTimeout(() => {
-      void saveQuote();
-    }, 300);
-    return () => window.clearTimeout(timer);
+    if (!formRef.current.id) {
+      const timer = window.setTimeout(() => {
+        void saveQuote();
+      }, QUOTE_AUTOSAVE_DEBOUNCE_MS);
+      return () => window.clearTimeout(timer);
+    }
+    patchQueueRef.current?.scheduleDebounced(QUOTE_AUTOSAVE_DEBOUNCE_MS);
+    return () => patchQueueRef.current?.cancelDebounce();
   }, [savePayloadJson, saveQuote]);
 
   useEffect(() => {
@@ -1665,15 +1645,39 @@ export function QuoteBuilder({
       );
       return hydratedSaveRef.current && json !== lastSavedJsonRef.current;
     };
+    const sendKeepalivePatch = () => {
+      const id = formRef.current.id;
+      const ack = lastAcknowledgedPayloadRef.current;
+      if (!id || !ack) return;
+      const payload = quoteSavePayload(
+        quoteFormStateForSave(formRef.current, commercialRef.current),
+        calcRef.current
+      ) as Record<string, unknown>;
+      const patch = diffQuoteSavePayload(ack, payload);
+      if (!patch || Object.keys(patch).length === 0) return;
+      const fieldBases = buildQuoteFieldBases(ack, patch);
+      void fetch(`/api/quotes/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...patch, fieldBases }),
+        keepalive: true,
+      });
+    };
     const flush = () => {
       if (!isDirty()) return;
-      void saveQuote();
+      if (formRef.current.id) {
+        void patchQueueRef.current?.flushNow();
+      } else {
+        void saveQuote();
+      }
     };
     const onVisibility = () => {
       if (document.visibilityState === "hidden") flush();
     };
     const onBeforeUnload = (e: BeforeUnloadEvent) => {
-      if (!isDirty() && !savingRef.current) return;
+      const dirty = isDirty();
+      if (!dirty && !savingRef.current && !patchInFlightRef.current) return;
+      if (dirty && formRef.current.id) sendKeepalivePatch();
       e.preventDefault();
       e.returnValue = "";
     };
@@ -2370,6 +2374,9 @@ export function QuoteBuilder({
       setForm((f) => ({ ...f, termsText: composeCommercialTerms(prev) }));
       return prev;
     });
+    queueMicrotask(() => {
+      void patchQueueRef.current?.flushNow();
+    });
   }
   const destinationLabel =
     sendChannel === "EMAIL" ? "Email address" : "WhatsApp number";
@@ -2912,7 +2919,9 @@ export function QuoteBuilder({
             type="button"
             onClick={() => {
               void (async () => {
-                if (hasPendingSave || savingRef.current) {
+                if (formRef.current.id) {
+                  await patchQueueRef.current?.waitUntilClean();
+                } else if (hasPendingSave || savingRef.current) {
                   await saveQuote();
                 }
                 setPreviewSection(null);

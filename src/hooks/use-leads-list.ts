@@ -7,6 +7,7 @@ import {
   serializeLeadsListFilters,
   type LeadsListFilters,
 } from "@/lib/leads/query";
+import { leadsListDateScopeMatchesFilters } from "@/lib/leads/date-scope-pending";
 
 function dateScopeKey(f: LeadsListFilters) {
   return `${f.datePreset || "all"}|${f.dateFrom || ""}|${f.dateTo || ""}`;
@@ -23,6 +24,8 @@ export function shouldKeepLeadsListPlaceholder(
   if (
     prev.intakeKind !== next.intakeKind ||
     prev.stage !== next.stage ||
+    prev.priority !== next.priority ||
+    prev.channel !== next.channel ||
     prev.q !== next.q
   ) {
     return false;
@@ -30,11 +33,27 @@ export function shouldKeepLeadsListPlaceholder(
   return true;
 }
 
-export function useLeadsList(filters: LeadsListFilters, enabled = true) {
+export type LeadsListStaleCheck = () => string;
+
+export function useLeadsList(
+  filters: LeadsListFilters,
+  enabled = true,
+  getActiveFilterKey?: LeadsListStaleCheck
+) {
   const filterKey = serializeLeadsListFilters(filters);
   return useQuery({
     queryKey: leadsKeys.list(filters),
-    queryFn: ({ signal }) => fetchLeadsList(filters, signal),
+    queryFn: async ({ signal }) => {
+      const requestKey = filterKey;
+      const data = await fetchLeadsList(filters, signal);
+      if (getActiveFilterKey && getActiveFilterKey() !== requestKey) {
+        throw new DOMException("Stale leads list filters", "AbortError");
+      }
+      if (!leadsListDateScopeMatchesFilters(data.filters, filters)) {
+        throw new DOMException("Stale leads list response scope", "AbortError");
+      }
+      return data;
+    },
     placeholderData: (previousData, previousQuery) => {
       const prevKey = previousQuery?.queryKey?.[2];
       if (typeof prevKey !== "string" || prevKey !== filterKey) {

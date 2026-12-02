@@ -303,18 +303,32 @@ export type LeadsListQueryClient = {
 /** Start list + stage-count requests immediately (bypasses stale cache / same query key). */
 export function kickLeadsWorkbenchListFetches(
   queryClient: LeadsListQueryClient,
-  listFilters: LeadsListFilters
+  listFilters: LeadsListFilters,
+  isFilterKeyCurrent?: (expectedKey: string) => boolean
 ): void {
   const listKey = leadsKeys.list(listFilters);
   const countsKey = leadCountsFilterKey(listFilters);
+  const expectedKey = serializeLeadsListFilters(listFilters);
   void queryClient.fetchQuery({
     queryKey: listKey,
-    queryFn: ({ signal }) => fetchLeadsList(listFilters, signal),
+    queryFn: async ({ signal }) => {
+      const data = await fetchLeadsList(listFilters, signal);
+      if (isFilterKeyCurrent && !isFilterKeyCurrent(expectedKey)) {
+        throw new DOMException("Stale leads list filters", "AbortError");
+      }
+      return data;
+    },
     staleTime: 0,
   });
   void queryClient.fetchQuery({
     queryKey: [...listKey, "stage-counts"],
-    queryFn: ({ signal }) => fetchLeadListCounts(countsKey, signal),
+    queryFn: async ({ signal }) => {
+      const data = await fetchLeadListCounts(countsKey, signal);
+      if (isFilterKeyCurrent && !isFilterKeyCurrent(expectedKey)) {
+        throw new DOMException("Stale leads counts filters", "AbortError");
+      }
+      return data;
+    },
     staleTime: 0,
   });
 }

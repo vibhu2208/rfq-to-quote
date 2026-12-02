@@ -77,3 +77,57 @@ export function shouldIgnoreStaleQuoteSave(
 ): boolean {
   return currentGeneration !== generationAtRequest;
 }
+
+/** Per-field base values (last server-acknowledged) sent with PATCH for conflict checks. */
+export function buildQuoteFieldBases(
+  acknowledged: Record<string, unknown>,
+  patch: Record<string, unknown>
+): Record<string, unknown> {
+  const bases: Record<string, unknown> = {};
+  for (const key of Object.keys(patch)) {
+    if ((QUOTE_PATCH_KEYS as readonly string[]).includes(key)) {
+      bases[key] = acknowledged[key];
+    }
+  }
+  return bases;
+}
+
+/**
+ * After a successful PATCH, advance ack only for fields the user has not changed
+ * since this request was sent (current still equals sent value).
+ */
+export function mergeQuotePatchAcknowledgement(
+  acknowledged: Record<string, unknown>,
+  sent: Record<string, unknown>,
+  current: Record<string, unknown>
+): Record<string, unknown> {
+  let next = { ...acknowledged };
+  for (const key of Object.keys(sent)) {
+    if (stableJson(current[key]) === stableJson(sent[key])) {
+      next = mergeQuotePatchBaseline(next, { [key]: sent[key] });
+    }
+  }
+  return next;
+}
+
+export function detectQuoteFieldConflicts(
+  existing: Record<string, unknown>,
+  patch: Record<string, unknown>,
+  fieldBases: Record<string, unknown> | undefined
+): string[] {
+  if (!fieldBases || Object.keys(fieldBases).length === 0) return [];
+  const conflicts: string[] = [];
+  for (const key of Object.keys(patch)) {
+    if (!(key in fieldBases)) continue;
+    const dbVal = existing[key];
+    const baseVal = fieldBases[key];
+    const newVal = patch[key];
+    const dbS = stableJson(dbVal);
+    const baseS = stableJson(baseVal);
+    const newS = stableJson(newVal);
+    if (dbS === newS) continue;
+    if (dbS === baseS) continue;
+    conflicts.push(key);
+  }
+  return conflicts;
+}
