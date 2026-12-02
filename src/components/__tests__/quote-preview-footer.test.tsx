@@ -96,6 +96,28 @@ describe("QuotePreviewModal footer", () => {
     calc,
   };
 
+  it("renders preview modal contact line once when phone env carries duplicated PH segments", () => {
+    cleanup();
+    render(
+      <QuotePreviewModal
+        {...baseProps}
+        company={{
+          name: "Transoft",
+          address: "Agra",
+          gstin: "",
+          email: "",
+          phone: duplicatePhones,
+          mobile: "+91 9837066344",
+        }}
+      />
+    );
+    const footer = screen.getByTestId("quote-preview-contact-line1");
+    expect(footer.textContent).toBe(
+      "Address: Agra | PH: 0562-4004458 | Mobile: +91 9837066344"
+    );
+    expect((footer.textContent ?? "").match(/PH: 0562-4004458/g)?.length).toBe(1);
+  });
+
   it.each([
     { label: "address", company: { address: duplicatePhones, phone: "", mobile: "", name: "T", gstin: "", email: "" } },
     { label: "phone", company: { address: "", phone: duplicatePhones, mobile: "", name: "T", gstin: "", email: "" } },

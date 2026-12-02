@@ -176,7 +176,8 @@ import {
 } from "@/lib/quote-save-patch";
 import {
   clearQuoteUnloadSaveMarker,
-  readQuoteUnloadSaveMarker,
+  parseValidatedUnloadSavePayload,
+  tryReadQuoteUnloadSaveMarker,
   writeQuoteUnloadSaveMarker,
 } from "@/lib/quote-unload-save-marker";
 import {
@@ -738,19 +739,9 @@ export function QuoteBuilder({
   const router = useRouter();
   const { toast } = useToast();
   const [aliasSnapshot, setAliasSnapshot] = useState<Record<string, string> | null>(null);
-  const [form, setForm] = useState<QuoteFormState>(() => {
-    const base = withDocumentDefaults(initial || emptyQuote(), company);
-    const quoteId = initial?.id;
-    if (!quoteId) return base;
-    const marker = readQuoteUnloadSaveMarker(quoteId);
-    if (!marker) return base;
-    try {
-      const payload = JSON.parse(marker.payloadJson) as Record<string, unknown>;
-      return applyQuoteUnloadSavePayload(base, payload);
-    } catch {
-      return base;
-    }
-  });
+  const [form, setForm] = useState<QuoteFormState>(() =>
+    withDocumentDefaults(initial || emptyQuote(), company)
+  );
   const [commercialOverride, setCommercialOverride] =
     useState<CommercialTerms | null>(null);
   const [deferredRequirementRawText, setDeferredRequirementRawText] = useState("");
@@ -1965,17 +1956,15 @@ export function QuoteBuilder({
         null
       );
       const marker =
-        quoteId != null ? readQuoteUnloadSaveMarker(quoteId) : null;
-      let baselineForm = form;
+        quoteId != null ? tryReadQuoteUnloadSaveMarker(quoteId) : null;
+      let baselineForm = serverBaselineForm;
       if (marker && quoteId) {
         try {
-          const markerPayload = JSON.parse(
-            marker.payloadJson
-          ) as Record<string, unknown>;
-          if (JSON.stringify(markerPayload) === JSON.stringify(serverPayload)) {
+          const markerPayload = parseValidatedUnloadSavePayload(marker.payloadJson);
+          if (!markerPayload) {
             clearQuoteUnloadSaveMarker();
-          } else {
-            baselineForm = serverBaselineForm;
+          } else if (JSON.stringify(markerPayload) === JSON.stringify(serverPayload)) {
+            clearQuoteUnloadSaveMarker();
           }
         } catch {
           clearQuoteUnloadSaveMarker();
@@ -2028,11 +2017,21 @@ export function QuoteBuilder({
   useEffect(() => {
     const quoteId = initial?.id;
     if (!quoteId || unloadMarkerBootRef.current) return;
-    const marker = readQuoteUnloadSaveMarker(quoteId);
-    if (!marker) return;
     unloadMarkerBootRef.current = true;
+    let marker: ReturnType<typeof tryReadQuoteUnloadSaveMarker> = null;
     try {
-      const payload = JSON.parse(marker.payloadJson) as Record<string, unknown>;
+      marker = tryReadQuoteUnloadSaveMarker(quoteId);
+    } catch {
+      clearQuoteUnloadSaveMarker();
+      return;
+    }
+    if (!marker) return;
+    try {
+      const payload = parseValidatedUnloadSavePayload(marker.payloadJson);
+      if (!payload) {
+        clearQuoteUnloadSaveMarker();
+        return;
+      }
       const serverBaseline = savePayloadFromState(
         withDocumentDefaults(initial!, company),
         commercial,
@@ -4052,7 +4051,7 @@ export function QuoteBuilder({
               id="quote-line-table"
               className="min-w-0 scroll-mt-32 rounded-xl bg-white/80 shadow-[0_4px_16px_rgba(11,43,38,0.06)]"
             >
-              <div className="sticky top-28 z-30 flex flex-wrap items-center gap-2 border-b border-light-green/20 bg-white/95 px-3 py-1.5 backdrop-blur-sm">
+              <div className="flex flex-wrap items-center gap-2 border-b border-light-green/20 bg-white px-3 py-1.5">
                 <h2 className="text-sm font-semibold text-dark-primary">
                   Line items
                   <span className="ml-1.5 font-normal text-mid-green">

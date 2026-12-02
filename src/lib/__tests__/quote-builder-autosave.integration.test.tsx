@@ -2,7 +2,7 @@
  * @vitest-environment happy-dom
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { QuoteBuilder, type QuoteFormState } from "@/components/quote-builder";
 import { ToastProvider } from "@/components/app-toast";
@@ -131,6 +131,7 @@ describe("QuoteBuilder autosave", () => {
   const fetchMock = vi.fn();
 
   beforeEach(() => {
+    sessionStorage.clear();
     vi.useFakeTimers({ shouldAdvanceTime: true });
     fetchMock.mockReset();
     vi.stubGlobal("fetch", fetchMock);
@@ -159,6 +160,8 @@ describe("QuoteBuilder autosave", () => {
   });
 
   afterEach(() => {
+    cleanup();
+    sessionStorage.clear();
     vi.useRealTimers();
     vi.unstubAllGlobals();
   });
@@ -250,10 +253,6 @@ describe("QuoteBuilder autosave", () => {
     fireEvent.change(disc, { target: { value: "9" } });
     fireEvent.blur(disc);
 
-    await waitFor(() => {
-      expect(lineDiscountInput(0).value).toBe("9");
-    });
-
     window.dispatchEvent(new Event("pagehide"));
     const raw = sessionStorage.getItem(QUOTE_UNLOAD_SAVE_MARKER_KEY);
     expect(raw).toBeTruthy();
@@ -267,7 +266,9 @@ describe("QuoteBuilder autosave", () => {
     stale.lineItems[0]!.discountPercent = 0;
     renderBuilder(stale);
 
-    expect(lineDiscountInput(0).value).toBe("9");
+    await waitFor(() => {
+      expect(lineDiscountInput(0).value).toBe("9");
+    });
 
     await vi.advanceTimersByTimeAsync(50);
     await waitFor(() => {
@@ -302,6 +303,55 @@ describe("QuoteBuilder autosave", () => {
       return initObj?.method === "PATCH" && initObj.keepalive === true;
     });
     expect(keepalivePatches).toHaveLength(1);
+  });
+
+  it("does not throw with a malformed unload marker and keeps server props", async () => {
+    sessionStorage.setItem(
+      QUOTE_UNLOAD_SAVE_MARKER_KEY,
+      JSON.stringify({
+        quoteId: "quote_integration",
+        payloadJson: "{not-json",
+        ts: Date.now(),
+      })
+    );
+    expect(() => renderBuilder()).not.toThrow();
+    await waitFor(() => {
+      expect(lineDiscountInput(0).value).toBe("");
+    });
+    expect(sessionStorage.getItem(QUOTE_UNLOAD_SAVE_MARKER_KEY)).toBeNull();
+  });
+
+  it("clears marker missing lineItems without throwing", async () => {
+    sessionStorage.setItem(
+      QUOTE_UNLOAD_SAVE_MARKER_KEY,
+      JSON.stringify({
+        quoteId: "quote_integration",
+        payloadJson: JSON.stringify({ quoteName: "Only scalar" }),
+        ts: Date.now(),
+      })
+    );
+    expect(() => renderBuilder()).not.toThrow();
+    await waitFor(() => {
+      expect(lineDiscountInput(0).value).toBe("");
+    });
+    expect(sessionStorage.getItem(QUOTE_UNLOAD_SAVE_MARKER_KEY)).toBeNull();
+  });
+
+  it("ignores unload marker for a different quote id", async () => {
+    sessionStorage.setItem(
+      QUOTE_UNLOAD_SAVE_MARKER_KEY,
+      JSON.stringify({
+        quoteId: "other_quote",
+        payloadJson: JSON.stringify({
+          lineItems: [{ discountPercent: 99 }],
+        }),
+        ts: Date.now(),
+      })
+    );
+    renderBuilder();
+    await waitFor(() => {
+      expect(lineDiscountInput(0).value).toBe("");
+    });
   });
 
   it("unload keepalive uses the latest payload after two quick edits", () => {

@@ -43,3 +43,30 @@ export function clearQuoteUnloadSaveMarker(): void {
     // ignore
   }
 }
+
+/** Parse unload payload after keepalive save; rejects malformed or partial JSON. */
+export function parseValidatedUnloadSavePayload(
+  payloadJson: string
+): Record<string, unknown> | null {
+  if (!payloadJson?.trim()) return null;
+  try {
+    const parsed: unknown = JSON.parse(payloadJson);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+    const record = parsed as Record<string, unknown>;
+    if (!Array.isArray(record.lineItems)) return null;
+    return record;
+  } catch {
+    return null;
+  }
+}
+
+export function tryReadQuoteUnloadSaveMarker(
+  quoteId: string,
+  maxAgeMs = QUOTE_UNLOAD_SAVE_MAX_AGE_MS
+): QuoteUnloadSaveMarker | null {
+  try {
+    return readQuoteUnloadSaveMarker(quoteId, maxAgeMs);
+  } catch {
+    return null;
+  }
+}
