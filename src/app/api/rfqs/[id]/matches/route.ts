@@ -47,7 +47,7 @@ export async function GET(req: NextRequest, { params }: Params) {
   const snapshotFastPath =
     skipAi && !refresh && convertSuggestionSnapshotIsCurrent(rfq);
 
-  let hybrid: HybridCatalogMatchResult;
+  let hybrid: HybridCatalogMatchResult | undefined = undefined;
   let matchMs = 0;
   let snapMs = 0;
   let matchSrc: string | undefined;
