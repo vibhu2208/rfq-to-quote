@@ -225,6 +225,42 @@ describe("quoteListCsv", () => {
   });
 });
 
+describe("resolveQuoteListUrlEcho", () => {
+  it("acks our own navigation without touching inputs", async () => {
+    const { resolveQuoteListUrlEcho } = await import("@/lib/quote-list-debounced-nav");
+    expect(
+      resolveQuoteListUrlEcho(
+        parseQuoteListFilters({ q: "acme" }),
+        { q: "acme", client: "", min: "", max: "" },
+        { generation: 2, href: "/quotes?q=acme" },
+        2
+      )
+    ).toBe("ack_own");
+  });
+
+  it("recommits when a stale navigation echo arrives", async () => {
+    const { resolveQuoteListUrlEcho, quoteListHrefForTextFilters } = await import(
+      "@/lib/quote-list-debounced-nav"
+    );
+    const filters = parseQuoteListFilters({ q: "QA bugfinder" });
+    const href = quoteListHrefForTextFilters(filters, {
+      q: "r87",
+      client: "",
+      min: "",
+      max: "",
+    });
+    expect(
+      resolveQuoteListUrlEcho(
+        parseQuoteListFilters({ q: "QA bugfinder" }),
+        { q: "r87", client: "", min: "", max: "" },
+        { generation: 1, href: "/quotes?q=QA+bugfinder" },
+        3
+      )
+    ).toBe("stale_recommit");
+    expect(href).toContain("q=r87");
+  });
+});
+
 describe("shouldSyncDebouncedQuoteFilterFromUrl", () => {
   it("rejects a late echo while the user typed ahead of debounce", () => {
     expect(

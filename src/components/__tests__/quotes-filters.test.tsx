@@ -6,10 +6,11 @@ import { cleanup, render, screen, fireEvent, act } from "@testing-library/react"
 import { QuotesFilters } from "@/components/quotes-filters";
 import { parseQuoteListFilters } from "@/lib/quote-list";
 
+const replace = vi.fn();
 const push = vi.fn();
 
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push }),
+  useRouter: () => ({ replace, push }),
 }));
 
 vi.mock("next/link", () => ({
@@ -34,6 +35,7 @@ function baseFilters() {
 describe("QuotesFilters search", () => {
   beforeEach(() => {
     vi.useFakeTimers();
+    replace.mockClear();
     push.mockClear();
   });
 
@@ -52,7 +54,7 @@ describe("QuotesFilters search", () => {
     act(() => {
       vi.advanceTimersByTime(350);
     });
-    expect(push).toHaveBeenCalledWith(
+    expect(replace).toHaveBeenCalledWith(
       expect.stringContaining("q=QA+bugfinder")
     );
 
@@ -80,7 +82,7 @@ describe("QuotesFilters search", () => {
     act(() => {
       vi.advanceTimersByTime(350);
     });
-    expect(push).toHaveBeenLastCalledWith(expect.stringContaining("q=r87"));
+    expect(replace).toHaveBeenLastCalledWith(expect.stringContaining("q=r87"));
 
     rerender(
       <QuotesFilters
@@ -90,6 +92,37 @@ describe("QuotesFilters search", () => {
       />
     );
     expect(search.value).toBe("r87");
+  });
+
+  it("survives a very late stale URL echo after clear then retype", () => {
+    const { rerender } = render(
+      <QuotesFilters filters={baseFilters()} total={0} needsHelpCount={0} />
+    );
+    const search = screen.getByLabelText("Search quotes") as HTMLInputElement;
+
+    fireEvent.change(search, { target: { value: "QA bugfinder" } });
+    act(() => {
+      vi.advanceTimersByTime(350);
+    });
+
+    fireEvent.change(search, { target: { value: "" } });
+    act(() => {
+      vi.advanceTimersByTime(3500);
+    });
+    fireEvent.change(search, { target: { value: "r87" } });
+    act(() => {
+      vi.advanceTimersByTime(350);
+    });
+
+    rerender(
+      <QuotesFilters
+        filters={parseQuoteListFilters({ q: "QA bugfinder" })}
+        total={0}
+        needsHelpCount={0}
+      />
+    );
+    expect(search.value).toBe("r87");
+    expect(replace).toHaveBeenLastCalledWith(expect.stringContaining("q=r87"));
   });
 
   it("drops q from the URL when the search box is cleared", () => {
@@ -105,6 +138,29 @@ describe("QuotesFilters search", () => {
     act(() => {
       vi.advanceTimersByTime(350);
     });
-    expect(push).toHaveBeenCalledWith("/quotes");
+    expect(replace).toHaveBeenCalledWith("/quotes");
+  });
+
+  it("syncs the search box from the URL on browser back/forward (popstate)", () => {
+    render(
+      <QuotesFilters
+        filters={parseQuoteListFilters({ q: "r87" })}
+        total={0}
+        needsHelpCount={0}
+      />
+    );
+    const search = screen.getByLabelText("Search quotes") as HTMLInputElement;
+
+    fireEvent.change(search, { target: { value: "r88" } });
+    act(() => {
+      vi.advanceTimersByTime(350);
+    });
+    expect(search.value).toBe("r88");
+
+    window.history.replaceState({}, "", "/quotes?q=r87");
+    act(() => {
+      fireEvent.popState(window, new PopStateEvent("popstate"));
+    });
+    expect(search.value).toBe("r87");
   });
 });

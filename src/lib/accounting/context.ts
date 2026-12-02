@@ -11,12 +11,30 @@ export type OrgContext = {
   organisationName: string;
 };
 
-let cachedOrgId: { id: string; at: number } | null = null;
-let cachedOrgContext: { value: OrgContext; at: number } | null = null;
+type OrgContextCacheStore = {
+  cachedOrgId: { id: string; at: number } | null;
+  cachedOrgContext: { value: OrgContext; at: number } | null;
+};
+
+const ORG_CONTEXT_CACHE_KEY = "__quoteflowOrgContextCache";
+
+function orgContextStore(): OrgContextCacheStore {
+  const g = globalThis as typeof globalThis & {
+    [ORG_CONTEXT_CACHE_KEY]?: OrgContextCacheStore;
+  };
+  if (!g[ORG_CONTEXT_CACHE_KEY]) {
+    g[ORG_CONTEXT_CACHE_KEY] = {
+      cachedOrgId: null,
+      cachedOrgContext: null,
+    };
+  }
+  return g[ORG_CONTEXT_CACHE_KEY];
+}
 
 /** Fast org id lookup for autocomplete and other hot paths. */
 export async function getDefaultOrganisationId(): Promise<string> {
-  if (cachedOrgId && Date.now() - cachedOrgId.at < 60_000) return cachedOrgId.id;
+  const store = orgContextStore();
+  if (store.cachedOrgId && Date.now() - store.cachedOrgId.at < 60_000) return store.cachedOrgId.id;
   const organisation = await prisma.organisation.findUnique({
     where: { code: "DEFAULT" },
     select: { id: true },
@@ -24,14 +42,15 @@ export async function getDefaultOrganisationId(): Promise<string> {
   if (!organisation) {
     throw new Error("DEFAULT organisation not seeded. Run npm run db:seed");
   }
-  cachedOrgId = { id: organisation.id, at: Date.now() };
+  store.cachedOrgId = { id: organisation.id, at: Date.now() };
   return organisation.id;
 }
 
 /** Loads the seeded DEFAULT organisation and primary GST / warehouse. */
 export async function getDefaultOrgContext(): Promise<OrgContext> {
-  if (cachedOrgContext && Date.now() - cachedOrgContext.at < 60_000) {
-    return cachedOrgContext.value;
+  const store = orgContextStore();
+  if (store.cachedOrgContext && Date.now() - store.cachedOrgContext.at < 60_000) {
+    return store.cachedOrgContext.value;
   }
 
   const organisation = await prisma.organisation.findUnique({
@@ -77,8 +96,8 @@ export async function getDefaultOrgContext(): Promise<OrgContext> {
     warehouseId: warehouse.id,
     organisationName: organisation.name,
   };
-  cachedOrgContext = { value, at: Date.now() };
-  cachedOrgId = { id: organisation.id, at: Date.now() };
+  store.cachedOrgContext = { value, at: Date.now() };
+  store.cachedOrgId = { id: organisation.id, at: Date.now() };
   return value;
 }
 
