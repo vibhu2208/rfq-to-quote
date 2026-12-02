@@ -13,56 +13,12 @@ import { leadPhoneZodOptional } from "@/lib/lead-phone";
 import { revalidateDashboardStats } from "@/lib/dashboard/stats-cache";
 import { createRfqWithMessage, parseAndUpdateRfq } from "@/lib/rfq";
 import { withServerTiming } from "@/lib/server-timing";
+import { leadListSelect } from "@/lib/leads/list-select";
 import {
   leadListOrderBy,
   parseLeadListSort,
   parseLeadListSortDir,
 } from "@/lib/leads/sort";
-
-/** Slim list projection — table cells only, no parse/marketplace blobs. */
-const leadListSelect = {
-  id: true,
-  leadNumber: true,
-  channel: true,
-  subject: true,
-  rawText: true,
-  customerName: true,
-  customerCompany: true,
-  customerEmail: true,
-  customerPhone: true,
-  category: true,
-  parsedCategory: true,
-  leadStage: true,
-  priority: true,
-  intakeKind: true,
-  junkReason: true,
-  stageDetail: true,
-  expectedValue: true,
-  expectedClosureAt: true,
-  nextFollowUpAt: true,
-  slaDueAt: true,
-  slaBreachedAt: true,
-  createdAt: true,
-  updatedAt: true,
-  assignedTo: { select: { id: true, name: true, email: true } },
-  quotes: {
-    select: {
-      id: true,
-      quoteNumber: true,
-      quoteName: true,
-      status: true,
-      grandTotal: true,
-      version: true,
-      createdAt: true,
-      sentAt: true,
-    },
-    orderBy: { createdAt: "desc" as const },
-    take: 5,
-  },
-  _count: {
-    select: { quotes: true, messages: true, followUps: true, attachments: true },
-  },
-};
 
 function truncate(text: string, max: number) {
   if (!text || text.length <= max) return text || "";
@@ -296,8 +252,16 @@ export async function POST(req: NextRequest) {
     process.env.OPENROUTER_API_KEY && d.requirement.trim()
   );
 
+  const createBreakdown = {
+    sourceRefMs: 0,
+    leadNumberMs: 0,
+    writeMs: 0,
+    activityMs: 0,
+    assignMs: 0,
+    refetchMs: 0,
+  };
   const createT0 = performance.now();
-  const rfq = await createRfqWithMessage({
+  const created = await createRfqWithMessage({
     channel: d.channel,
     sourceRef: `${d.channel.toLowerCase()}-${Date.now()}`,
     subject: d.subject || `Lead: ${d.requirement.slice(0, 80)}`,
@@ -307,7 +271,9 @@ export async function POST(req: NextRequest) {
     customerEmail: d.customerEmail,
     customerPhone: d.customerPhone,
     autoParse: false,
-    deferSideEffects: true,
+    skipSourceRefDedupe: true,
+    returnSelect: leadListSelect,
+    timingsSink: createBreakdown,
     category: d.category,
     priority: d.priority,
     referralSource: d.referralSource,
@@ -317,16 +283,13 @@ export async function POST(req: NextRequest) {
       : null,
     assignedToUserId: d.assignedToUserId || null,
   });
-  const created = await prisma.rfq.findUniqueOrThrow({
-    where: { id: rfq.id },
-    select: leadListSelect,
-  });
   timings.createMs = performance.now() - createT0;
   timings.patchMs = 0;
 
+  const leadId = (created as { id: string }).id;
   if (shouldAutoParse) {
     after(() =>
-      void parseAndUpdateRfq(rfq.id).catch((err) => {
+      void parseAndUpdateRfq(leadId).catch((err) => {
         console.warn(
           "[leads:create] background parse failed",
           err instanceof Error ? err.message : err
@@ -343,6 +306,12 @@ export async function POST(req: NextRequest) {
     body: timings.parseBodyMs,
     duplicate: timings.duplicateMs,
     create: timings.createMs,
+    createSrcRef: createBreakdown.sourceRefMs,
+    createLeadNo: createBreakdown.leadNumberMs,
+    createWrite: createBreakdown.writeMs,
+    createActivity: createBreakdown.activityMs,
+    createAssign: createBreakdown.assignMs,
+    createRefetch: createBreakdown.refetchMs,
     patch: timings.patchMs,
     parse: 0,
     total: timings.totalMs,

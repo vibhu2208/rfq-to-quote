@@ -119,7 +119,6 @@ export function QuoteRowActions({
   }
 
   function openPreview() {
-    if (!guardExport()) return;
     setPreviewOpen(true);
   }
 
