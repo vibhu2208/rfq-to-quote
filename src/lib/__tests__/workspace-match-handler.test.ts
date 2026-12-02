@@ -10,6 +10,7 @@ import { sortMatchesByScore } from "@/lib/rfq-workspace";
 
 vi.mock("@/lib/active-catalog", () => ({
   loadActiveCatalogForMatch: vi.fn(),
+  getCatalogProductsForWorkspaceMatch: vi.fn(),
   getActiveCatalogMatchContext: vi.fn(),
   activeCatalogFingerprint: vi.fn(() => "fixture"),
   ensureActiveCatalogWarm: vi.fn(),
@@ -216,12 +217,21 @@ function withNoiseCatalog(size: number): Product[] {
   return rows;
 }
 
+function mockWorkspaceCatalog(products: Product[]) {
+  const ctx = buildCatalogMatchContext(products);
+  return import("@/lib/active-catalog").then((activeCatalog) => {
+    vi.mocked(activeCatalog.loadActiveCatalogForMatch).mockResolvedValue(products);
+    vi.mocked(activeCatalog.getCatalogProductsForWorkspaceMatch).mockResolvedValue({
+      products,
+      matchContext: ctx,
+    });
+    vi.mocked(activeCatalog.getActiveCatalogMatchContext).mockReturnValue(ctx);
+  });
+}
+
 describe("getWorkspaceCatalogMatch handler path", () => {
   beforeEach(async () => {
-    const activeCatalog = await import("@/lib/active-catalog");
-    const ctx = buildCatalogMatchContext(goldenFixture);
-    vi.mocked(activeCatalog.loadActiveCatalogForMatch).mockResolvedValue(goldenFixture);
-    vi.mocked(activeCatalog.getActiveCatalogMatchContext).mockReturnValue(ctx);
+    await mockWorkspaceCatalog(goldenFixture);
     invalidateWorkspaceMatchCache("rfq-1");
   });
 
@@ -239,10 +249,7 @@ describe("getWorkspaceCatalogMatch handler path", () => {
     expect(first.itemMatches[0]?.matches[0]?.product.code).toBe("151097");
 
     const noisy = withNoiseCatalog(2800);
-    const noisyCtx = buildCatalogMatchContext(noisy);
-    const activeCatalog = await import("@/lib/active-catalog");
-    vi.mocked(activeCatalog.loadActiveCatalogForMatch).mockResolvedValue(noisy);
-    vi.mocked(activeCatalog.getActiveCatalogMatchContext).mockReturnValue(noisyCtx);
+    await mockWorkspaceCatalog(noisy);
     invalidateWorkspaceMatchCache("rfq-1");
 
     const second = await getWorkspaceCatalogMatch("rfq-noisy", rfq, { skipAi: true });
@@ -274,10 +281,7 @@ describe("getWorkspaceCatalogMatch handler path", () => {
         sourceProductId: "147656",
       },
     ];
-    const ctx = buildCatalogMatchContext(extra);
-    const activeCatalog = await import("@/lib/active-catalog");
-    vi.mocked(activeCatalog.loadActiveCatalogForMatch).mockResolvedValue(extra);
-    vi.mocked(activeCatalog.getActiveCatalogMatchContext).mockReturnValue(ctx);
+    await mockWorkspaceCatalog(extra);
     invalidateWorkspaceMatchCache("rack-golden");
     const rfq = {
       updatedAt: new Date("2026-01-01T00:00:00.000Z"),
@@ -331,10 +335,7 @@ describe("getWorkspaceCatalogMatch handler path", () => {
         sourceProductId: "154051",
       },
     ];
-    const ctx = buildCatalogMatchContext(extra);
-    const activeCatalog = await import("@/lib/active-catalog");
-    vi.mocked(activeCatalog.loadActiveCatalogForMatch).mockResolvedValue(extra);
-    vi.mocked(activeCatalog.getActiveCatalogMatchContext).mockReturnValue(ctx);
+    await mockWorkspaceCatalog(extra);
     invalidateWorkspaceMatchCache("rack-io");
     const rfq = {
       updatedAt: new Date("2026-01-03T00:00:00.000Z"),
@@ -382,10 +383,7 @@ describe("getWorkspaceCatalogMatch handler path", () => {
         sourceProductId: "154051",
       },
     ];
-    const ctx = buildCatalogMatchContext(extra);
-    const activeCatalog = await import("@/lib/active-catalog");
-    vi.mocked(activeCatalog.loadActiveCatalogForMatch).mockResolvedValue(extra);
-    vi.mocked(activeCatalog.getActiveCatalogMatchContext).mockReturnValue(ctx);
+    await mockWorkspaceCatalog(extra);
     invalidateWorkspaceMatchCache("rack-bare");
     const rfq = {
       updatedAt: new Date("2026-01-04T00:00:00.000Z"),
@@ -434,10 +432,7 @@ describe("getWorkspaceCatalogMatch handler path", () => {
         sourceProductId: "151900",
       },
     ];
-    const ctx = buildCatalogMatchContext(extra);
-    const activeCatalog = await import("@/lib/active-catalog");
-    vi.mocked(activeCatalog.loadActiveCatalogForMatch).mockResolvedValue(extra);
-    vi.mocked(activeCatalog.getActiveCatalogMatchContext).mockReturnValue(ctx);
+    await mockWorkspaceCatalog(extra);
     invalidateWorkspaceMatchCache("cat6-golden");
     const rfq = {
       updatedAt: new Date("2026-01-02T00:00:00.000Z"),

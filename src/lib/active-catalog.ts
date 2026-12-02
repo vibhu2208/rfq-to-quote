@@ -88,15 +88,16 @@ async function refreshActiveCatalog(fingerprint: string): Promise<CachedCatalog>
 
 /** Reuse the active catalog across RFQ match/quote requests until products change. */
 export async function loadActiveCatalogForMatch(): Promise<Product[]> {
+  if (cached) {
+    return cached.products;
+  }
+
   const agg = await prisma.product.aggregate({
     where: { active: true },
     _max: { updatedAt: true },
     _count: { _all: true },
   });
   const fingerprint = `${agg._count._all}:${agg._max.updatedAt?.toISOString() ?? "none"}`;
-  if (cached?.fingerprint === fingerprint) {
-    return cached.products;
-  }
 
   if (loadInFlight) {
     const entry = await loadInFlight;
@@ -136,6 +137,27 @@ function ensureActiveCatalogWarmBody(): Promise<void> {
 /** Shared boot warm — first caller awaits the same in-flight load. */
 export function ensureActiveCatalogWarm(): Promise<void> {
   return ensureActiveCatalogWarmBody();
+}
+
+/**
+ * Hybrid /matches convert paths — prefer in-memory warm catalog (no Postgres)
+ * before falling back to {@link loadActiveCatalogForMatch}.
+ */
+export async function getCatalogProductsForWorkspaceMatch(): Promise<{
+  products: Product[];
+  matchContext: CatalogMatchContext | null;
+}> {
+  const warm = peekActiveCatalogProducts();
+  if (warm) {
+    return { products: warm, matchContext: getActiveCatalogMatchContext() };
+  }
+  await ensureActiveCatalogWarm();
+  const afterWarm = peekActiveCatalogProducts();
+  if (afterWarm) {
+    return { products: afterWarm, matchContext: getActiveCatalogMatchContext() };
+  }
+  const products = await loadActiveCatalogForMatch();
+  return { products, matchContext: getActiveCatalogMatchContext() };
 }
 
 /** Non-blocking warm for cold Render instances / after deploy. */

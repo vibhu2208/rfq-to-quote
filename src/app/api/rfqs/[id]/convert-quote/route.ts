@@ -14,6 +14,7 @@ import { persistRfqProductSelections } from "@/lib/rfq-product-selections-persis
 import type { ProductSelectionsPayload } from "@/lib/rfq-product-selections-payload";
 import { withServerTiming } from "@/lib/server-timing";
 import { ensureActiveCatalogWarm } from "@/lib/active-catalog";
+import { invalidateQuoteListCaches } from "@/lib/quotes-list-stats-cache";
 import { Prisma } from "@prisma/client";
 
 type Params = { params: Promise<{ id: string }> };
@@ -162,7 +163,7 @@ export async function POST(req: NextRequest, { params }: Params) {
       needsDrawerMatch ? ensureActiveCatalogWarm() : Promise.resolve(),
       createQuoteFromRfq(
         syncDraft ? { ...createInput, syncDraft: true } : createInput,
-        { timings }
+        { timings, deferListCacheInvalidation: true }
       ),
     ]).then(([, , created]) => created);
     const workMs = performance.now() - workT0;
@@ -170,6 +171,7 @@ export async function POST(req: NextRequest, { params }: Params) {
     const persistMs = timings.txMs || workMs;
 
     after(async () => {
+      invalidateQuoteListCaches();
       await runDeferredConvertSnapshotPersist(timings).catch((err) => {
         console.error("[convert-quote] deferred snapshot failed", err);
       });

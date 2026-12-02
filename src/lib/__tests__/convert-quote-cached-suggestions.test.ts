@@ -13,6 +13,19 @@ vi.mock("@/lib/inventory-stock-lookup", () => ({
   loadCatalogStockByProductIds: vi.fn(async () => new Map<string, number>()),
 }));
 
+vi.mock("@/lib/accounting/context", () => ({
+  getDefaultOrgContext: vi.fn(async () => ({
+    organisationId: "org1",
+    warehouseId: "wh1",
+    legalEntityId: "le1",
+    gstRegistrationId: "gst1",
+    gstin: "",
+    stateCode: "09",
+    tradeName: "Test",
+    organisationName: "Test",
+  })),
+}));
+
 vi.mock("@/lib/rfq-workspace-match-cache", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/rfq-workspace-match-cache")>();
   return {
