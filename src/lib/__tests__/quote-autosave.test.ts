@@ -5,6 +5,7 @@ import {
 } from "@/lib/quote-commercial";
 import {
   diffQuoteSavePayload,
+  mergeQuotePatchBaseline,
   shouldIgnoreStaleQuoteSave,
 } from "@/lib/quote-save-patch";
 
@@ -78,5 +79,40 @@ describe("quote autosave partial patch", () => {
       true
     );
     expect(parseCommercialTerms(prev.termsText as string).delivery).toBe("10 days");
+  });
+
+  it("keeps only the latest delivery after overlapping PATCH baselines", () => {
+    const acknowledged = {
+      buyerName: "Buyer",
+      termsText: composeCommercialTerms({
+        paymentTerms: "Against Delivery",
+        validity: "30 days",
+        delivery: "4 days",
+        extra: [],
+      }),
+    };
+    let sent: Record<string, unknown> = { ...acknowledged };
+
+    const paymentPatch = diffQuoteSavePayload(sent, {
+      ...acknowledged,
+      ...termsPayload("Net 15", "30 days", "4 days"),
+    })!;
+    sent = mergeQuotePatchBaseline(sent, paymentPatch);
+
+    const deliveryPatch = diffQuoteSavePayload(sent, {
+      ...acknowledged,
+      ...termsPayload("Net 15", "30 days", "5 days"),
+    })!;
+    expect(deliveryPatch).toEqual({
+      termsText: composeCommercialTerms({
+        paymentTerms: "Net 15",
+        validity: "30 days",
+        delivery: "5 days",
+        extra: [],
+      }),
+    });
+    expect(parseCommercialTerms(deliveryPatch.termsText as string).delivery).toBe(
+      "5 days"
+    );
   });
 });

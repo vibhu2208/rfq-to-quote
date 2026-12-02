@@ -59,6 +59,7 @@ export function QuoteRowActions({
   const [emailOpen, setEmailOpen] = useState(false);
   const [whatsAppOpen, setWhatsAppOpen] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
+  const [previewUpdatedAt, setPreviewUpdatedAt] = useState(quote.updatedAt);
   const [attachOpen, setAttachOpen] = useState(false);
   const [attached, setAttached] = useState(attachmentCount);
   const [sendTo, setSendTo] = useState(quote.buyerEmail);
@@ -119,7 +120,18 @@ export function QuoteRowActions({
     }
   }
 
-  function openPreview() {
+  async function openPreview() {
+    try {
+      const res = await fetch(`/api/quotes/${encodeURIComponent(quote.id)}`, {
+        cache: "no-store",
+      });
+      if (res.ok) {
+        const data = (await res.json()) as { updatedAt?: string };
+        if (data.updatedAt) setPreviewUpdatedAt(data.updatedAt);
+      }
+    } catch {
+      // Fall back to the list row timestamp.
+    }
     setPreviewOpen(true);
   }
 
@@ -312,7 +324,7 @@ export function QuoteRowActions({
           quoteId={quote.id}
           quoteNumber={quote.quoteNumber}
           quoteName={quote.quoteName}
-          quoteUpdatedAt={quote.updatedAt}
+          quoteUpdatedAt={previewUpdatedAt}
           open={previewOpen}
           onClose={() => setPreviewOpen(false)}
         />

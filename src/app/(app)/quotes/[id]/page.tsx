@@ -117,6 +117,7 @@ export default async function EditQuotePage({ params }: Props) {
     closingText: quote.closingText || "",
     status: quote.status === "DRAFT" ? "DRAFT" : "SENT",
     version: quote.version,
+    serverUpdatedAt: quote.updatedAt.toISOString(),
     manualOverrides: (quote.manualOverrides as ManualOverrides) || {},
     subtotal: decimalToNumber(quote.subtotal),
     gstAmount: decimalToNumber(quote.gstAmount),

@@ -85,11 +85,9 @@ export function CaptureRequirementDrawer({ open, onClose, onCreated }: Props) {
   const [partyId, setPartyId] = useState("");
   const [copied, setCopied] = useState(false);
   const [publicUrl, setPublicUrl] = useState("/request");
-  const [duplicateLead, setDuplicateLead] = useState<{
-    id: string;
-    leadNumber: string;
-    customerName: string;
-  } | null>(null);
+  const [duplicateMatches, setDuplicateMatches] = useState<
+    Array<{ id: string; leadNumber: string; customerName: string }>
+  >([]);
   const [forceCreate, setForceCreate] = useState(false);
   const forceCreateRef = useRef(false);
 
@@ -102,7 +100,7 @@ export function CaptureRequirementDrawer({ open, onClose, onCreated }: Props) {
     if (!open) return;
     setError("");
     setLoading(false);
-    setDuplicateLead(null);
+    setDuplicateMatches([]);
     setForceCreate(false);
     forceCreateRef.current = false;
   }, [open]);
@@ -171,7 +169,7 @@ export function CaptureRequirementDrawer({ open, onClose, onCreated }: Props) {
     setError("");
     setPhoneError("");
     const force = forceCreate || forceCreateRef.current;
-    if (!force) setDuplicateLead(null);
+    if (!force) setDuplicateMatches([]);
     const trimmedPhone = phone.trim();
     const nextPhoneError = leadPhoneFieldError(trimmedPhone);
     if (nextPhoneError) {
@@ -253,10 +251,19 @@ export function CaptureRequirementDrawer({ open, onClose, onCreated }: Props) {
           leadNumber: string;
           customerName: string;
         };
+        duplicates?: Array<{
+          id: string;
+          leadNumber: string;
+          customerName: string;
+        }>;
       }>(res, "Could not capture requirement");
 
       if (res.status === 409 && data.duplicate) {
-        setDuplicateLead(data.duplicate);
+        const matches =
+          data.duplicates && data.duplicates.length > 0
+            ? data.duplicates.slice(0, 3)
+            : [data.duplicate];
+        setDuplicateMatches(matches);
         setForceCreate(false);
         forceCreateRef.current = false;
         return;
@@ -641,21 +648,25 @@ export function CaptureRequirementDrawer({ open, onClose, onCreated }: Props) {
               </>
             )}
 
-            {duplicateLead ? (
+            {duplicateMatches.length > 0 ? (
               <div className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-2 text-xs text-amber-950">
-                <p>
-                  Possible duplicate:{" "}
-                  <Link
-                    href={`/leads?leadId=${encodeURIComponent(duplicateLead.id)}`}
-                    className="font-semibold underline"
-                  >
-                    {duplicateLead.leadNumber}
-                  </Link>{" "}
-                  ({duplicateLead.customerName})
-                </p>
+                <p className="font-medium">Possible duplicate{duplicateMatches.length > 1 ? "s" : ""}:</p>
+                <ul className="mt-1 space-y-0.5">
+                  {duplicateMatches.map((dup) => (
+                    <li key={dup.id}>
+                      <Link
+                        href={`/leads?leadId=${encodeURIComponent(dup.id)}`}
+                        className="font-semibold underline"
+                      >
+                        {dup.leadNumber}
+                      </Link>{" "}
+                      ({dup.customerName})
+                    </li>
+                  ))}
+                </ul>
                 <div className="mt-2 flex flex-wrap gap-2">
                   <Link
-                    href={`/leads?leadId=${encodeURIComponent(duplicateLead.id)}`}
+                    href={`/leads?leadId=${encodeURIComponent(duplicateMatches[0].id)}`}
                     className="inline-flex h-8 items-center rounded-full bg-white px-3 font-medium text-dark-primary ring-1 ring-dark-primary/15"
                   >
                     Open lead
@@ -684,7 +695,7 @@ export function CaptureRequirementDrawer({ open, onClose, onCreated }: Props) {
 
             <button
               type="submit"
-              disabled={loading || Boolean(duplicateLead && !forceCreate)}
+              disabled={loading || Boolean(duplicateMatches.length > 0 && !forceCreate)}
               className="h-10 w-full rounded-full bg-dark-primary text-sm font-medium text-background hover:bg-dark-secondary disabled:opacity-60"
             >
               {loading

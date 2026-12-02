@@ -284,6 +284,9 @@ export async function createQuoteFromRfq(
     typeof specs?.quantity === "number" && specs.quantity > 0 ? specs.quantity : 1;
 
   const needsNewNumber = !updating?.quoteNumber;
+  const quoteNumberPromise = needsNewNumber
+    ? nextQuoteNumber()
+    : Promise.resolve(updating!.quoteNumber);
 
   type LineCreate = {
     productId: string | null;
@@ -769,9 +772,7 @@ export async function createQuoteFromRfq(
   let costsMs = 0;
 
   const quoteNumberT0 = performance.now();
-  const allocatedNumber = needsNewNumber
-    ? await nextQuoteNumber()
-    : updating!.quoteNumber;
+  const allocatedNumber = await quoteNumberPromise;
   if (opts?.timings && needsNewNumber) {
     opts.timings.quoteNumberMs = performance.now() - quoteNumberT0;
   }

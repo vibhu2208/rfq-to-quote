@@ -8,17 +8,35 @@ export function formatLeadNumber(prefix: string, maxSuffix: number | null | unde
   return `${prefix}${String(seq).padStart(5, "0")}`;
 }
 
+export function leadNumberYearUpperBound(prefix: string): string {
+  const match = /^L-(\d{4})-$/.exec(prefix);
+  if (!match) return `${prefix}\uffff`;
+  const year = Number(match[1]);
+  return `L-${year + 1}-`;
+}
+
+export function leadNumberSuffix(leadNumber: string): number | null {
+  const match = /(\d{5})$/.exec(leadNumber.trim());
+  if (!match) return null;
+  const n = Number(match[1]);
+  return Number.isFinite(n) ? n : null;
+}
+
+/** Index-friendly: range on leadNumber, no MAX scan over CAST(RIGHT(...)). */
 async function maxLeadSuffixForPrefix(
   client: LeadNumberClient,
   prefix: string
 ): Promise<number | null> {
-  const pattern = `${prefix}%`;
-  const rows = await client.$queryRaw<{ max_suffix: number | null }[]>`
-    SELECT MAX(CAST(RIGHT("leadNumber", 5) AS INTEGER)) AS max_suffix
+  const upper = leadNumberYearUpperBound(prefix);
+  const rows = await client.$queryRaw<{ leadNumber: string }[]>`
+    SELECT "leadNumber"
     FROM "Rfq"
-    WHERE "leadNumber" LIKE ${pattern}
+    WHERE "leadNumber" >= ${prefix} AND "leadNumber" < ${upper}
+    ORDER BY "leadNumber" DESC
+    LIMIT 1
   `;
-  return rows[0]?.max_suffix ?? null;
+  if (!rows[0]?.leadNumber) return null;
+  return leadNumberSuffix(rows[0].leadNumber);
 }
 
 export async function nextLeadNumber(

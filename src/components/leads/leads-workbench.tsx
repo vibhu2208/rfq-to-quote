@@ -613,11 +613,13 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
   const loading = isLoading && rows.length === 0;
   const listPending = isFetching || (isLoading && rows.length > 0);
   const countsPending = countsFetching || (isLoading && !countsData);
-  const dateFilterPending = dateScopeLoading && (listPending || countsPending);
+  const scopeDataPending = listPending || countsPending;
 
   useEffect(() => {
-    if (!dateFilterPending) setDateScopeLoading(false);
-  }, [dateFilterPending]);
+    if (dateScopeLoading && !scopeDataPending) {
+      setDateScopeLoading(false);
+    }
+  }, [dateScopeLoading, scopeDataPending]);
 
   useEffect(() => {
     if (countsPending || loading) return;
@@ -1774,7 +1776,7 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
             {title}
           </h1>
           <span className="hidden shrink-0 text-sm tabular-nums text-mid-green sm:inline">
-            {loading || dateFilterPending
+            {loading || dateScopeLoading
               ? "…"
               : `${total} ${
                   intakeKind === "JUNK" || intakeKind === "SKIPPED"
@@ -1856,10 +1858,10 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
                     selected
                       ? "bg-dark-secondary/[0.08] text-dark-primary"
                       : "text-mid-green hover:text-dark-primary"
-                  } ${selected && dateFilterPending ? "animate-pulse opacity-70" : ""}`}
-                  aria-busy={selected && dateFilterPending ? true : undefined}
+                  } ${selected && dateScopeLoading ? "animate-pulse opacity-70" : ""}`}
+                  aria-busy={selected && dateScopeLoading ? true : undefined}
                 >
-                  {selected && dateFilterPending ? "…" : preset.label}
+                  {selected && dateScopeLoading ? "…" : preset.label}
                 </button>
               </div>
             );
@@ -2038,7 +2040,7 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
       <LeadProcessBar
         activeStage={stage}
         stageCounts={stageCounts}
-        countsPending={countsPending || listPending || dateFilterPending}
+        countsPending={countsPending || listPending || dateScopeLoading}
         onSelect={(next) => {
           setStage(next);
           // All = every lead including Email + WhatsApp — clear source filter

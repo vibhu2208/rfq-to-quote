@@ -78,6 +78,7 @@ import {
   workspaceSelectionCounts,
 } from "@/lib/rfq-workspace";
 import { structureEmailBodyForDisplay } from "@/lib/email-text";
+import { catalogSellPrice } from "@/lib/product-price";
 import {
   clearRecoreDraft,
   clearRecoreDraftsForRfq,
@@ -5307,16 +5308,32 @@ export default function RfqDetailPage() {
                             });
                             if (kind === "unmapped") return null;
                             const isSuggested = kind === "suggested";
+                            const selectedId = lineSelection[item.lineNumber];
+                            const pickedProduct = selectedId
+                              ? combinedMatches.find((m) => m.product.id === selectedId)?.product
+                              : undefined;
+                            const noCatalogPrice =
+                              pickedProduct != null && catalogSellPrice(pickedProduct) <= 0;
                             return (
-                              <span
-                                className={`rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${
-                                  isSuggested
-                                    ? "bg-amber-100 text-amber-900"
-                                    : "bg-mid-green/20 text-dark-primary"
-                                }`}
-                              >
-                                {isSuggested ? "Suggested" : "Saved"}
-                              </span>
+                              <>
+                                <span
+                                  className={`rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${
+                                    isSuggested
+                                      ? "bg-amber-100 text-amber-900"
+                                      : "bg-mid-green/20 text-dark-primary"
+                                  }`}
+                                >
+                                  {isSuggested ? "Suggested" : "Saved"}
+                                </span>
+                                {noCatalogPrice ? (
+                                  <span
+                                    className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-900"
+                                    title="This catalog SKU has no list/offer/MRP price"
+                                  >
+                                    No catalog price
+                                  </span>
+                                ) : null}
+                              </>
                             );
                           })()}
                           <Link
