@@ -271,6 +271,28 @@ describe("quote autosave partial patch", () => {
     });
   });
 
+  it("remains dirty versus ack when server ack lacks a term field still in the editor", () => {
+    const acknowledged = mergeQuotePatchAcknowledgement(
+      {
+        buyerName: "Buyer",
+        ...termsPayload("Net 15", "14 days", ""),
+      },
+      termsPayload("Net 15", "14 days", ""),
+      {
+        buyerName: "Buyer",
+        ...termsPayload("Net 15", "14 days", "10 days"),
+      },
+      termsPayload("Net 15", "14 days", "")
+    );
+    const editor = {
+      buyerName: "Buyer",
+      ...termsPayload("Net 15", "14 days", "10 days"),
+    };
+    expect(diffQuoteSavePayload(acknowledged, editor)).toEqual(
+      termsPayload("Net 15", "14 days", "10 days")
+    );
+  });
+
   it("keeps only the latest delivery after overlapping PATCH baselines", () => {
     const acknowledged = {
       buyerName: "Buyer",

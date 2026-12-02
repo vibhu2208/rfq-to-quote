@@ -1397,7 +1397,15 @@ export function QuoteBuilder({
           if (reconciled) {
             nextTermsText = composeCommercialTerms(reconciled);
             reconciledCommercialRef.current = reconciled;
-            setCommercialOverride(null);
+            const localStillDiffers =
+              localCommercial.paymentTerms !== reconciled.paymentTerms ||
+              localCommercial.validity !== reconciled.validity ||
+              localCommercial.delivery !== reconciled.delivery ||
+              JSON.stringify(localCommercial.extra) !==
+                JSON.stringify(reconciled.extra);
+            if (!localStillDiffers) {
+              setCommercialOverride(null);
+            }
           }
         }
         const commercialForScalars =
@@ -1764,6 +1772,7 @@ export function QuoteBuilder({
       suppressAutosaveFromAckRef.current = false;
       patchQueueRef.current?.cancelDebounce();
       const ack = lastAcknowledgedPayloadRef.current;
+      let stillDirty = false;
       if (ack) {
         const commercialForJson =
           reconciledCommercialRef.current ?? commercialRef.current;
@@ -1773,9 +1782,13 @@ export function QuoteBuilder({
             calcRef.current
           ) as Record<string, unknown>
         );
-        if (diffQuoteSavePayload(ack, hydrated) == null) {
+        stillDirty = diffQuoteSavePayload(ack, hydrated) != null;
+        if (!stillDirty) {
           lastSavedJsonRef.current = JSON.stringify(hydrated);
         }
+      }
+      if (stillDirty && formRef.current.id) {
+        patchQueueRef.current?.scheduleDebounced(QUOTE_AUTOSAVE_DEBOUNCE_MS);
       }
       return;
     }
@@ -2523,10 +2536,7 @@ export function QuoteBuilder({
     setCommercialOverride((prev) => {
       if (!prev) return prev;
       setForm((f) => ({ ...f, termsText: composeCommercialTerms(prev) }));
-      return prev;
-    });
-    queueMicrotask(() => {
-      void patchQueueRef.current?.flushNow();
+      return null;
     });
   }
   const destinationLabel =

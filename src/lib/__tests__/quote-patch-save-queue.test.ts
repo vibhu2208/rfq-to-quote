@@ -355,6 +355,48 @@ describe("QuotePatchSaveQueue", () => {
     expect(seenBases).toEqual({ termsText: "old" });
   });
 
+  it("sends a follow-up PATCH when typing continues during a slow in-flight terms PATCH", async () => {
+    let acknowledged = buildQuoteHydrationBaseline({
+      buyerName: "Buyer",
+      ...termsPayload("Against Delivery", "", ""),
+    });
+    let current = { ...acknowledged };
+    let patchCalls = 0;
+
+    const queue = new QuotePatchSaveQueue({
+      quoteId: () => "quote_1",
+      buildPayload: () => current,
+      getAcknowledgedBaseline: () => acknowledged,
+      setAcknowledgedBaseline: (value) => {
+        acknowledged = value;
+      },
+      patch: async (body) => {
+        patchCalls += 1;
+        await new Promise((r) => setTimeout(r, 50));
+        acknowledged = { ...acknowledged, ...body };
+        return {
+          ok: true,
+          updatedAt: new Date().toISOString(),
+          saved: { ...acknowledged, ...body },
+        };
+      },
+    });
+
+    current = { ...current, ...termsPayload("Net 15", "14 days", "") };
+    void queue.flushNow();
+    await new Promise((r) => setTimeout(r, 10));
+    current = { ...current, ...termsPayload("Net 15", "14 days", "10 days") };
+    void queue.scheduleDebounced(0);
+
+    const ok = await queue.flushNow();
+    expect(ok).toBe(true);
+    expect(patchCalls).toBeLessThanOrEqual(2);
+    expect(
+      parseCommercialTerms(acknowledged.termsText as string).delivery
+    ).toBe("10 days");
+    expect(diffQuoteSavePayload(acknowledged, current)).toBeNull();
+  });
+
   it("coalesces five rapid field edits into at most two PATCHes while one is in flight", async () => {
     let acknowledged = buildQuoteHydrationBaseline({
       buyerName: "Buyer",
