@@ -38,6 +38,7 @@ import {
 } from "@/lib/quote-line-alias";
 import { bulkUpdateQuoteLineItems } from "@/lib/quote-line-bulk-update";
 import { touchQuoteUpdatedAtSql } from "@/lib/quote-touch";
+import { invalidateQuoteListCaches } from "@/lib/quotes-list-stats-cache";
 import {
   QuoteLineValidationError,
   sanitizeQuoteLinesForCreate,
@@ -1143,6 +1144,7 @@ export async function createQuoteFromRfq(
     opts.timings.txRefetchMs = 0;
   }
 
+  invalidateQuoteListCaches();
   return quote;
 }
 

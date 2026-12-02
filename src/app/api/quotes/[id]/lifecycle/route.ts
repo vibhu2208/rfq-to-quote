@@ -5,6 +5,7 @@ import { requireUserId } from "@/lib/api/session-user";
 import { prisma } from "@/lib/prisma";
 import { checkQuoteEmailThread } from "@/lib/gmail-imap";
 import { getQuoteLifecycle, sendQuoteFollowUpEmail } from "@/lib/quote-thread";
+import { invalidateQuoteListCaches } from "@/lib/quotes-list-stats-cache";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -49,6 +50,7 @@ export async function POST(req: NextRequest, { params }: Params) {
       where: { id },
       data: { needsAssistance: false, assistanceReason: "" },
     });
+    invalidateQuoteListCaches();
     const lifecycle = await getQuoteLifecycle(id);
     return NextResponse.json({ ok: true, lifecycle });
   }

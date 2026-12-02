@@ -1,7 +1,13 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
+const invalidateQuoteListCaches = vi.fn();
+
 vi.mock("@/lib/dashboard/stats-cache", () => ({
   revalidateDashboardStats: () => {},
+}));
+
+vi.mock("@/lib/quotes-list-stats-cache", () => ({
+  invalidateQuoteListCaches: (...args: unknown[]) => invalidateQuoteListCaches(...args),
 }));
 
 import {

@@ -19,6 +19,7 @@ import {
   stripCompanySignature,
 } from "@/lib/ai/knowledge";
 import { emailBodyFromParts } from "@/lib/email-text";
+import { invalidateQuoteListCaches } from "@/lib/quotes-list-stats-cache";
 
 const QUOTE_NUMBER_RE = /\b(Q-\d{4}-\d+)\b/i;
 const QREF_RE = /\[QREF[:\-]([^\]]+)\]/i;
@@ -510,6 +511,7 @@ export async function handleQuoteReplyEmail(
     }
   }
 
+  invalidateQuoteListCaches();
   return {
     handled: true,
     quoteId: quote.id,
@@ -640,6 +642,7 @@ export async function sendQuoteFollowUpEmail(input: {
     }).catch((err) => console.error("captureHumanQa failed:", err));
   }
 
+  invalidateQuoteListCaches();
   return {
     ok: true,
     quoteNumber: quote.quoteNumber,

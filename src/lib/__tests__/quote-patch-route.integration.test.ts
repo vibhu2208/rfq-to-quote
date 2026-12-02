@@ -6,6 +6,10 @@ vi.mock("@/lib/dashboard/stats-cache", () => ({
   revalidateDashboardStats: () => {},
 }));
 
+vi.mock("@/lib/quotes-list-stats-cache", () => ({
+  invalidateQuoteListCaches: () => {},
+}));
+
 vi.mock("@/lib/api", () => ({
   requireSession: vi.fn(async () => ({
     session: { user: { id: "integration-user" } },
