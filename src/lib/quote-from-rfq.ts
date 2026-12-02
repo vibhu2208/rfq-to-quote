@@ -271,6 +271,62 @@ const DRAFT_QUOTE_FOR_CONVERT_SELECT = {
   buyerState: true,
 } as const;
 
+const PARTY_FOR_CONVERT_SELECT = {
+  id: true,
+  legalName: true,
+  tradeName: true,
+  gstin: true,
+  billingAddress: {
+    select: {
+      state: true,
+      addressLine1: true,
+      city: true,
+    },
+  },
+} as const;
+
+/** One round-trip: RFQ fields, linked client (party), and optional newest draft quote. */
+async function loadRfqWithDraftForConvert(
+  rfqId: string,
+  rfqSelect: ReturnType<typeof rfqQuoteSelectForInput>,
+  input: Pick<CreateQuoteFromRfqInput, "updateQuoteId" | "syncDraft">
+) {
+  const needDraft = Boolean(input.updateQuoteId || input.syncDraft);
+  const row = await prisma.rfq.findUnique({
+    where: { id: rfqId },
+    select: {
+      ...rfqSelect,
+      party: { select: PARTY_FOR_CONVERT_SELECT },
+      ...(needDraft
+        ? {
+            quotes: {
+              where: input.updateQuoteId
+                ? { id: input.updateQuoteId, status: "DRAFT" }
+                : { status: "DRAFT" },
+              orderBy: { createdAt: "desc" },
+              take: 1,
+              select: DRAFT_QUOTE_FOR_CONVERT_SELECT,
+            },
+          }
+        : {}),
+    },
+  });
+  if (!row) return null;
+  type RowParty = {
+    gstin: string | null;
+    billingAddress: {
+      state: string;
+      addressLine1: string;
+      city: string;
+    } | null;
+  } | null;
+  const party = row.party as RowParty;
+  const quoteRows = "quotes" in row ? row.quotes : undefined;
+  const updating = needDraft ? quoteRows?.[0] ?? null : null;
+  const { quotes: _quotes, party: _party, ...rfq } = row;
+  return { rfq, updating, party };
+}
+
 export async function createQuoteFromRfq(
   input: CreateQuoteFromRfqInput,
   opts?: { timings?: CreateQuoteTimings }
@@ -289,46 +345,12 @@ export async function createQuoteFromRfq(
       : undefined;
   const rfqSelect = rfqQuoteSelectForInput({ ...input, lines: explicitLines });
   const rfqT0 = performance.now();
-  let rfqFetchMs = 0;
-  let rfqDraftMs = 0;
-  const rfqPromise = (async () => {
-    const t0 = performance.now();
-    const row = await prisma.rfq.findUnique({
-      where: { id: input.rfqId },
-      select: rfqSelect,
-    });
-    rfqFetchMs = performance.now() - t0;
-    return row;
-  })();
-  const draftPromise = (async () => {
-    if (input.updateQuoteId) {
-      const t0 = performance.now();
-      const row = await prisma.quote.findFirst({
-        where: {
-          id: input.updateQuoteId,
-          rfqId: input.rfqId,
-          status: "DRAFT",
-        },
-        select: DRAFT_QUOTE_FOR_CONVERT_SELECT,
-      });
-      rfqDraftMs = performance.now() - t0;
-      return row;
-    }
-    if (input.syncDraft) {
-      const t0 = performance.now();
-      const row = await prisma.quote.findFirst({
-        where: { rfqId: input.rfqId, status: "DRAFT" },
-        orderBy: { createdAt: "desc" },
-        select: DRAFT_QUOTE_FOR_CONVERT_SELECT,
-      });
-      rfqDraftMs = performance.now() - t0;
-      return row;
-    }
-    return null;
-  })();
-  const [rfq, updating] = await Promise.all([rfqPromise, draftPromise]);
-  if (!rfq) throw new Error("RFQ not found");
+  const loaded = await loadRfqWithDraftForConvert(input.rfqId, rfqSelect, input);
+  if (!loaded) throw new Error("RFQ not found");
+  const { rfq, updating, party } = loaded;
   const rfqLoadMs = performance.now() - rfqT0;
+  const rfqFetchMs = rfqLoadMs;
+  const rfqDraftMs = 0;
 
   const needsNewNumberEarly = !updating?.quoteNumber;
   const quoteNumberPromise = needsNewNumberEarly
@@ -831,9 +853,21 @@ export async function createQuoteFromRfq(
     buyerCompany: rfq.customerCompany,
     buyerEmail: rfq.customerEmail,
     buyerPhone: rfq.customerPhone,
-    buyerGstin: input.buyerGstin || updating?.buyerGstin || "",
-    buyerAddress: input.buyerAddress || updating?.buyerAddress || "",
-    buyerState: input.buyerState || updating?.buyerState || "",
+    buyerGstin:
+      input.buyerGstin ||
+      updating?.buyerGstin ||
+      party?.gstin?.trim() ||
+      "",
+    buyerAddress:
+      input.buyerAddress ||
+      updating?.buyerAddress ||
+      party?.billingAddress?.addressLine1?.trim() ||
+      "",
+    buyerState:
+      input.buyerState ||
+      updating?.buyerState ||
+      party?.billingAddress?.state?.trim() ||
+      "",
     withGst: true,
     subtotal,
     gstAmount,

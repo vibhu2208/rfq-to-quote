@@ -188,6 +188,12 @@ export default function ClientsPage() {
     void load();
   }, [load]);
 
+  function closeDetail() {
+    detailOpenEpochRef.current += 1;
+    setDetail(null);
+    setDetailLoading(false);
+  }
+
   async function openDetail(client: Client) {
     const epoch = ++detailOpenEpochRef.current;
     setDetail(client);
@@ -202,12 +208,6 @@ export default function ClientsPage() {
         setDetailLoading(false);
       }
     }
-  }
-
-  function closeDetail() {
-    detailOpenEpochRef.current += 1;
-    setDetail(null);
-    setDetailLoading(false);
   }
 
   function openGstLookup(client: Client) {

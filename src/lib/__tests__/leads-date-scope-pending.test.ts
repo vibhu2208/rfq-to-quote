@@ -13,12 +13,33 @@ describe("leadsDateFilterPending", () => {
 
   it("clears when displayed scope matches pending selection", () => {
     expect(
-      leadsDateFilterPending("last7||", "last7||", "last7||")
+      leadsDateFilterPending("last7||", "last7||", "last7||", {
+        scopeLoading: false,
+        listMatchesSelection: true,
+      })
     ).toBe(false);
   });
 
   it("is pending immediately after click before displayed scope updates", () => {
     expect(leadsDateFilterPending("today||", "all||", "today||")).toBe(true);
+  });
+
+  it("stays pending when re-selecting All time while stale list is still loading", () => {
+    expect(
+      leadsDateFilterPending("all||", "all||", "all||", {
+        scopeLoading: true,
+        listMatchesSelection: false,
+      })
+    ).toBe(true);
+  });
+
+  it("stays pending when selected and displayed keys match but payload is stale", () => {
+    expect(
+      leadsDateFilterPending(null, "all||", "all||", {
+        scopeLoading: true,
+        listMatchesSelection: false,
+      })
+    ).toBe(true);
   });
 });
 
