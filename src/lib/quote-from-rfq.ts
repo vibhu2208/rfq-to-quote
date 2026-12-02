@@ -14,7 +14,12 @@ import { extractRfqItems } from "@/lib/rfq-items";
 import { matchProductsToRfqItems } from "@/lib/product-match";
 import { getWorkspaceCatalogMatchSkipAi } from "@/lib/rfq-workspace-match-cache";
 import { loadCatalogStockByProductIds } from "@/lib/inventory-stock-lookup";
-import { firstWorkspaceAutoBindMatch } from "@/lib/rfq-workspace";
+import {
+  buildConvertLineSelectionFromMatches,
+  parseStoredProductSelections,
+  pickConvertCatalogMatch,
+  pickOverallConvertMatch,
+} from "@/lib/convert-quote-auto-bind";
 import {
   quoteLinePresentation,
   requirementForProduct,
@@ -237,6 +242,7 @@ const RFQ_FOR_QUOTE_SELECT = {
   parsedCategory: true,
   subject: true,
   rawText: true,
+  productSelections: true,
 } as const;
 
 const RFQ_FOR_QUOTE_SELECT_SLIM = {
@@ -1046,6 +1052,7 @@ export async function autoMatchQuoteLines(
         parsedSpecs: true,
         subject: true,
         rawText: true,
+        productSelections: true,
       },
     }));
   if (!rfq) return [];
@@ -1070,6 +1077,15 @@ export async function autoMatchQuoteLines(
   }
   const stockLookup = (productId: string) => stockByProduct.get(productId);
 
+  const storedSelections = parseStoredProductSelections(
+    "productSelections" in rfq ? rfq.productSelections : null
+  );
+  const lineSelection = buildConvertLineSelectionFromMatches(
+    itemMatches,
+    storedSelections,
+    stockLookup
+  );
+
   const lines: QuoteFromRfqLine[] = [];
   const used = new Set<string>();
 
@@ -1086,11 +1102,13 @@ export async function autoMatchQuoteLines(
       item.requirement.unitPrice != null && item.requirement.unitPrice > 0
         ? item.requirement.unitPrice
         : undefined;
-    const reqText = [item.requirement.brand, item.requirement.description]
-      .filter(Boolean)
-      .join(" ");
+
     const candidates = item.matches.filter((match) => !used.has(match.product.id));
-    const bindable = firstWorkspaceAutoBindMatch(candidates, reqText, stockLookup);
+    const bindable = pickConvertCatalogMatch(
+      { ...item, matches: candidates },
+      lineSelection,
+      stockLookup
+    );
 
     if (bindable) {
       used.add(bindable.product.id);
@@ -1121,7 +1139,6 @@ export async function autoMatchQuoteLines(
     }
 
     const top = item.matches[0];
-    // Keep the RFQ line unbound so the trader can pick from suggestions.
     lines.push({
       productId: null,
       qty,
@@ -1134,7 +1151,7 @@ export async function autoMatchQuoteLines(
   }
 
   if (lines.length === 0 && overall.length > 0) {
-    const fallback = firstWorkspaceAutoBindMatch(
+    const fallback = pickOverallConvertMatch(
       overall,
       rfq.subject || "",
       stockLookup

@@ -145,6 +145,21 @@ export function shouldIgnoreStaleQuoteSave(
 }
 
 /** Per-field base values (last server-acknowledged) sent with PATCH for conflict checks. */
+/** Baseline after load — same normalization as server field-level conflict checks. */
+export function buildQuoteHydrationBaseline(
+  payload: Record<string, unknown>
+): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const key of Object.keys(payload)) {
+    if ((QUOTE_PATCH_KEYS as readonly string[]).includes(key)) {
+      out[key] = normalizeQuotePatchFieldValue(key, payload[key]);
+    } else {
+      out[key] = payload[key];
+    }
+  }
+  return out;
+}
+
 export function buildQuoteFieldBases(
   acknowledged: Record<string, unknown>,
   patch: Record<string, unknown>

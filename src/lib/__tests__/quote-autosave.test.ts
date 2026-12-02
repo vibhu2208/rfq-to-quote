@@ -185,6 +185,23 @@ describe("quote autosave partial patch", () => {
     expect(parseCommercialTerms(merged).validity).toBe("30 days");
   });
 
+  it("PATCH envelope contains only dirty scalar keys and commercial sub-keys", () => {
+    const ack = {
+      buyerName: "Buyer",
+      introText: "",
+      ...termsPayload("Net 30", "", ""),
+    };
+    const patch = diffQuoteSavePayload(ack, {
+      ...ack,
+      ...termsPayload("Net 30", "14 days", ""),
+    })!;
+    expect(Object.keys(patch)).toEqual(["termsText"]);
+    const env = buildQuotePatchEnvelope(ack, patch);
+    expect(env.fieldBases).toEqual({ termsText: ack.termsText });
+    expect(env.commercialFieldBases).toEqual({ validity: "" });
+    expect(env.commercialFieldBases).not.toHaveProperty("paymentTerms");
+  });
+
   it("builds commercialFieldBases only for changed sub-keys", () => {
     const ack = termsPayload("Net 30", "14 days", "3 days").termsText;
     const next = termsPayload("Net 45", "14 days", "3 days").termsText;

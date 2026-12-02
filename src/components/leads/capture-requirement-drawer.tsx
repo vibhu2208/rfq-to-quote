@@ -147,6 +147,51 @@ export function CaptureRequirementDrawer({ open, onClose, onCreated }: Props) {
     forceCreateRef.current = false;
   }, [open]);
 
+  useEffect(() => {
+    if (!open) return;
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape") onClose();
+    }
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [open, onClose]);
+
+  useEffect(() => {
+    if (!open || forceCreate) return;
+    const trimmedPhone = phone.trim();
+    const trimmedEmail = email.trim();
+    const trimmedCompany = company.trim();
+    if (!trimmedPhone && !trimmedEmail) {
+      setDuplicateMatches([]);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      const params = new URLSearchParams();
+      if (trimmedPhone) params.set("phone", trimmedPhone);
+      if (trimmedEmail) params.set("email", trimmedEmail);
+      if (trimmedCompany) params.set("company", trimmedCompany);
+      void apiFetch(`/api/leads/check-duplicate?${params.toString()}`)
+        .then(async (res) => {
+          const data = (await res.json().catch(() => ({}))) as {
+            duplicates?: Array<{
+              id: string;
+              leadNumber: string;
+              customerName: string;
+            }>;
+          };
+          if (!res.ok) return;
+          const matches = data.duplicates ?? [];
+          setDuplicateMatches(matches);
+          if (matches.length === 0) {
+            setForceCreate(false);
+            forceCreateRef.current = false;
+          }
+        })
+        .catch(() => undefined);
+    }, 400);
+    return () => window.clearTimeout(timer);
+  }, [open, phone, email, company, forceCreate]);
+
   function applyClient(client: ClientHit | null) {
     if (!client) {
       setPartyId("");

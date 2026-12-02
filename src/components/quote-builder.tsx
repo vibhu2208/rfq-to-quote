@@ -159,6 +159,7 @@ import {
   QUOTE_AUTOSAVE_DEBOUNCE_MS,
 } from "@/lib/quote-patch-save-queue";
 import {
+  buildQuoteHydrationBaseline,
   buildQuotePatchEnvelope,
   diffQuoteSavePayload,
   shouldIgnoreStaleQuoteSave,
@@ -1635,7 +1636,12 @@ export function QuoteBuilder({
   const savePayloadJson = useMemo(
     () =>
       JSON.stringify(
-        quoteSavePayload(quoteFormStateForSave(form, commercial), calc)
+        buildQuoteHydrationBaseline(
+          quoteSavePayload(
+            quoteFormStateForSave(form, commercial),
+            calc
+          ) as Record<string, unknown>
+        )
       ),
     [form, calc, commercial]
   );
@@ -1650,12 +1656,14 @@ export function QuoteBuilder({
       // Loaded form matches server for edits; treat as last saved so mount
       // does not autosave, but later edits (including reverting to this value
       // after a different save) compare only against lastSavedJsonRef.
-      lastSavedJsonRef.current = savePayloadJson;
-      const baseline = quoteSavePayload(
-        quoteFormStateForSave(form, commercial),
-        calc
-      ) as Record<string, unknown>;
+      const baseline = buildQuoteHydrationBaseline(
+        quoteSavePayload(
+          quoteFormStateForSave(form, commercial),
+          calc
+        ) as Record<string, unknown>
+      );
       lastAcknowledgedPayloadRef.current = baseline;
+      lastSavedJsonRef.current = JSON.stringify(baseline);
       hydratedSaveRef.current = true;
       return;
     }
