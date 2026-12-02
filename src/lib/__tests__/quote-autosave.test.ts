@@ -4,7 +4,10 @@ import {
   parseCommercialTerms,
 } from "@/lib/quote-commercial";
 import {
+  buildQuoteFieldBases,
+  detectQuoteFieldConflicts,
   diffQuoteSavePayload,
+  mergeQuotePatchAcknowledgement,
   mergeQuotePatchBaseline,
   shouldIgnoreStaleQuoteSave,
 } from "@/lib/quote-save-patch";
@@ -79,6 +82,42 @@ describe("quote autosave partial patch", () => {
       true
     );
     expect(parseCommercialTerms(prev.termsText as string).delivery).toBe("10 days");
+  });
+
+  it("detects external field conflict but allows own-tab advance", () => {
+    const existing = { buyerName: "Acme", termsText: "Net 30" };
+    const bases = { termsText: "Net 30" };
+    expect(
+      detectQuoteFieldConflicts(existing, { termsText: "Net 15" }, bases)
+    ).toEqual([]);
+    expect(
+      detectQuoteFieldConflicts(
+        { buyerName: "Acme", termsText: "Other tab" },
+        { termsText: "Net 15" },
+        bases
+      )
+    ).toEqual(["termsText"]);
+  });
+
+  it("builds field bases only for patched keys", () => {
+    const ack = { buyerName: "A", termsText: "t0" };
+    const patch = { termsText: "t1", buyerName: "B" };
+    expect(buildQuoteFieldBases(ack, patch)).toEqual({
+      buyerName: "A",
+      termsText: "t0",
+    });
+  });
+
+  it("does not ack fields the user changed during PATCH", () => {
+    const ack = { termsText: "a" };
+    const sent = { termsText: "ab" };
+    const current = { termsText: "abc" };
+    const next = mergeQuotePatchAcknowledgement(ack, sent, current);
+    expect(next.termsText).toBe("a");
+    const settled = mergeQuotePatchAcknowledgement(ack, sent, {
+      termsText: "ab",
+    });
+    expect(settled.termsText).toBe("ab");
   });
 
   it("keeps only the latest delivery after overlapping PATCH baselines", () => {

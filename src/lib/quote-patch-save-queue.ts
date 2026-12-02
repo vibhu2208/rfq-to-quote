@@ -1,7 +1,11 @@
 import {
+  buildQuoteFieldBases,
   diffQuoteSavePayload,
   mergeQuotePatchBaseline,
+  mergeQuotePatchAcknowledgement,
 } from "@/lib/quote-save-patch";
+
+export const QUOTE_AUTOSAVE_DEBOUNCE_MS = 700;
 
 export type QuotePatchSaveResult =
   | { ok: true; updatedAt?: string; saved: Record<string, unknown> }
@@ -12,144 +16,141 @@ export type QuotePatchSaveQueueDeps = {
   buildPayload: () => Record<string, unknown>;
   getAcknowledgedBaseline: () => Record<string, unknown> | null;
   setAcknowledgedBaseline: (value: Record<string, unknown>) => void;
-  getSentBaseline: () => Record<string, unknown> | null;
-  setSentBaseline: (value: Record<string, unknown> | null) => void;
-  getUpdatedAt: () => string | undefined;
-  setUpdatedAt: (value: string) => void;
-  getLastReceivedUpdatedAt: () => string | undefined;
-  setLastReceivedUpdatedAt: (value: string) => void;
-  patch: (body: Record<string, unknown>) => Promise<QuotePatchSaveResult>;
-  refetchUpdatedAt: () => Promise<string | undefined>;
+  patch: (
+    body: Record<string, unknown>,
+    fieldBases: Record<string, unknown>
+  ) => Promise<QuotePatchSaveResult>;
   onExternalConflict?: (message: string) => void;
   onPatchError?: (message?: string) => void;
+  onInFlightChange?: (inFlight: boolean) => void;
 };
 
-export function isOwnTabQuoteConflict(
-  expectedSent: string | undefined,
-  serverUpdatedAt: string | undefined,
-  lastReceivedInTab: string | undefined
-): boolean {
-  if (!serverUpdatedAt) return false;
-  if (lastReceivedInTab && serverUpdatedAt === lastReceivedInTab) return true;
-  if (expectedSent && serverUpdatedAt !== expectedSent && lastReceivedInTab) {
-    const sentMs = Date.parse(expectedSent);
-    const serverMs = Date.parse(serverUpdatedAt);
-    const tabMs = Date.parse(lastReceivedInTab);
-    if (
-      Number.isFinite(sentMs) &&
-      Number.isFinite(serverMs) &&
-      Number.isFinite(tabMs) &&
-      serverMs > sentMs &&
-      serverMs === tabMs
-    ) {
-      return true;
-    }
-  }
-  return false;
-}
-
 /**
- * Serializes partial quote PATCH autosaves: at most one in flight, merges dirty
- * fields into the next request, and advances expectedUpdatedAt from responses.
+ * Coalesced quote PATCH autosave: at most one request in flight; when it
+ * completes, if the editor is still dirty versus the last ack, send one PATCH
+ * with all current dirty fields (latest values from buildPayload).
  */
 export class QuotePatchSaveQueue {
-  private tail: Promise<boolean> = Promise.resolve(true);
-
+  private inFlight: Promise<boolean> | null = null;
+  private drainPromise: Promise<boolean> | null = null;
+  private debounceTimer: ReturnType<typeof setTimeout> | null = null;
   constructor(private readonly deps: QuotePatchSaveQueueDeps) {}
 
+  get isInFlight(): boolean {
+    return this.inFlight != null;
+  }
+
+  scheduleDebounced(ms = QUOTE_AUTOSAVE_DEBOUNCE_MS): void {
+    if (this.debounceTimer != null) clearTimeout(this.debounceTimer);
+    this.debounceTimer = setTimeout(() => {
+      this.debounceTimer = null;
+      void this.flushNow();
+    }, ms);
+  }
+
+  cancelDebounce(): void {
+    if (this.debounceTimer != null) {
+      clearTimeout(this.debounceTimer);
+      this.debounceTimer = null;
+    }
+  }
+
+  /** Flush immediately (blur, preview, navigation). */
+  flushNow(): Promise<boolean> {
+    this.cancelDebounce();
+    return this.enqueue();
+  }
+
+  /** Wait until there is no dirty state and nothing in flight. */
+  async waitUntilClean(): Promise<boolean> {
+    const dirty = this.isDirty();
+    if (!dirty && !this.inFlight) return true;
+    return this.enqueue();
+  }
+
   enqueue(): Promise<boolean> {
-    const run = this.tail.then(() => this.drain());
-    this.tail = run.then(
-      () => true,
-      () => true
-    );
-    return run;
+    if (!this.drainPromise) {
+      this.drainPromise = this.drain();
+    }
+    return this.drainPromise;
+  }
+
+  private isDirty(): boolean {
+    const ack = this.deps.getAcknowledgedBaseline();
+    if (!ack) return false;
+  const current = this.deps.buildPayload();
+    const patch = diffQuoteSavePayload(ack, current);
+    return patch != null && Object.keys(patch).length > 0;
+  }
+
+  private setInFlight(active: boolean) {
+    this.deps.onInFlightChange?.(active);
   }
 
   private async drain(): Promise<boolean> {
-    for (;;) {
-      const quoteId = this.deps.quoteId();
-      const acknowledged = this.deps.getAcknowledgedBaseline();
-      if (!quoteId || !acknowledged) return true;
+    let lastOk = true;
+    try {
+      for (;;) {
+        const quoteId = this.deps.quoteId();
+        const acknowledged = this.deps.getAcknowledgedBaseline();
+        if (!quoteId || !acknowledged) break;
 
-      const flushPayload = this.deps.buildPayload();
-      const diffBase = this.deps.getSentBaseline() ?? acknowledged;
-      const patch = diffQuoteSavePayload(diffBase, flushPayload);
-      if (!patch || Object.keys(patch).length === 0) return true;
+        const current = this.deps.buildPayload();
+        const patch = diffQuoteSavePayload(acknowledged, current);
+        if (!patch || Object.keys(patch).length === 0) break;
 
-      const optimisticSent = mergeQuotePatchBaseline(diffBase, patch);
-      this.deps.setSentBaseline(optimisticSent);
+        if (this.inFlight) {
+          lastOk = await this.inFlight;
+          if (!lastOk) break;
+          continue;
+        }
 
-      const sent = await this.sendOnce(patch);
-      if (!sent.ok) {
-        this.deps.setSentBaseline(this.deps.getAcknowledgedBaseline());
-        return false;
+        const fieldBases = buildQuoteFieldBases(acknowledged, patch);
+        const sentValues = { ...patch };
+
+        this.setInFlight(true);
+        const flight = this.sendOnce(patch, fieldBases, sentValues, acknowledged);
+        this.inFlight = flight;
+        lastOk = await flight;
+        this.inFlight = null;
+        this.setInFlight(false);
+
+        if (!lastOk) break;
       }
-
-      if (typeof sent.updatedAt === "string") {
-        this.deps.setUpdatedAt(sent.updatedAt);
-        this.deps.setLastReceivedUpdatedAt(sent.updatedAt);
-      }
-
-      const ackAfterPatch = mergeQuotePatchBaseline(
-        this.deps.getAcknowledgedBaseline() ?? diffBase,
-        patch
-      );
-      this.deps.setAcknowledgedBaseline(ackAfterPatch);
-      this.deps.setSentBaseline(ackAfterPatch);
-
-      const remaining = diffQuoteSavePayload(ackAfterPatch, this.deps.buildPayload());
-      if (!remaining) return true;
+    } finally {
+      this.drainPromise = null;
     }
+    return lastOk;
   }
 
   private async sendOnce(
     patch: Record<string, unknown>,
-    allowRetry = true
-  ): Promise<{ ok: true; updatedAt?: string } | { ok: false }> {
-    const expectedUpdatedAt = this.deps.getUpdatedAt();
-    const body: Record<string, unknown> = { ...patch };
-    if (expectedUpdatedAt) body.expectedUpdatedAt = expectedUpdatedAt;
-
-    const result = await this.deps.patch(body);
+    fieldBases: Record<string, unknown>,
+    sentValues: Record<string, unknown>,
+    acknowledged: Record<string, unknown>
+  ): Promise<boolean> {
+    const result = await this.deps.patch(patch, fieldBases);
 
     if (result.ok) {
-      return { ok: true, updatedAt: result.updatedAt };
+      const current = this.deps.buildPayload();
+      const nextAck = mergeQuotePatchAcknowledgement(
+        acknowledged,
+        sentValues,
+        current
+      );
+      this.deps.setAcknowledgedBaseline(nextAck);
+      return true;
     }
 
-    if (result.status !== 409) {
-      this.deps.onPatchError?.(result.error);
-      return { ok: false };
+    if (result.status === 409) {
+      this.deps.onExternalConflict?.(
+        result.error ??
+          "This quote was saved in another tab. Reload before saving."
+      );
+      return false;
     }
 
-    if (!allowRetry) {
-      if (result.status === 409) {
-        this.deps.onExternalConflict?.(
-          result.error ??
-            "This quote was saved in another tab. Reload before saving."
-        );
-      }
-      return { ok: false };
-    }
-
-    const lastReceived = this.deps.getLastReceivedUpdatedAt();
-    let serverUpdatedAt = result.serverUpdatedAt;
-    if (
-      isOwnTabQuoteConflict(expectedUpdatedAt, serverUpdatedAt, lastReceived)
-    ) {
-      if (!serverUpdatedAt) {
-        serverUpdatedAt = await this.deps.refetchUpdatedAt();
-      }
-      if (serverUpdatedAt) {
-        this.deps.setUpdatedAt(serverUpdatedAt);
-      }
-      const retry = await this.sendOnce(patch, false);
-      return retry.ok ? retry : { ok: false };
-    }
-
-    this.deps.onExternalConflict?.(
-      result.error ?? "This quote was saved in another tab. Reload before saving."
-    );
-    return { ok: false };
+    this.deps.onPatchError?.(result.error);
+    return false;
   }
 }

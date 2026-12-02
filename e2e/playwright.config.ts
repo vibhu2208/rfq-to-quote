@@ -27,7 +27,7 @@ export default defineConfig({
         timeout: 180_000,
         env: {
           ...process.env,
-          DEV_API_DELAY_MS: process.env.DEV_API_DELAY_MS ?? "2000",
+          DEV_API_DELAY_MS: process.env.DEV_API_DELAY_MS ?? "1300",
         },
       },
 });

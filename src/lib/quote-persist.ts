@@ -22,6 +22,7 @@ import {
   quoteLineSellPriceSchema,
 } from "@/lib/quote-line-zod";
 import { MAX_QUOTE_MONEY } from "@/lib/accounting/money";
+import { detectQuoteFieldConflicts } from "@/lib/quote-save-patch";
 
 const moneyAmount = z.coerce.number().nonnegative().max(MAX_QUOTE_MONEY);
 
@@ -76,6 +77,8 @@ export const quoteUpdateSchema = z.object({
   expectedVersion: z.number().int().positive().optional(),
   /** ISO timestamp; must match Quote.updatedAt when provided (optimistic concurrency). */
   expectedUpdatedAt: z.string().min(1).optional(),
+  /** Last acked value per patched field — enables field-level conflict detection. */
+  fieldBases: z.record(z.string(), z.unknown()).optional(),
   subtotal: moneyAmount.optional(),
   gstAmount: moneyAmount.optional(),
   grandTotal: moneyAmount.optional(),
@@ -126,12 +129,78 @@ export function quotePatchTouchesLinesOrMoney(data: QuoteUpdateBody): boolean {
 export async function patchQuoteScalarsOnly(id: string, data: QuoteUpdateBody) {
   const expectedVersion = data.expectedVersion ?? null;
   const expectedUpdatedAt = data.expectedUpdatedAt
-  ? new Date(data.expectedUpdatedAt)
+    ? new Date(data.expectedUpdatedAt)
     : null;
-  const patch: Record<string, unknown> = { updatedAt: new Date() };
+  const fieldBases = data.fieldBases;
+  const scalarPatch: Record<string, unknown> = {};
   for (const key of scalarPatchKeys) {
     const value = data[key as keyof QuoteUpdateBody];
     if (value !== undefined) {
+      scalarPatch[key] = value;
+    }
+  }
+
+  const useFieldBases =
+    fieldBases != null && Object.keys(fieldBases).length > 0;
+
+  if (useFieldBases) {
+    const existingRow = await prisma.quote.findUnique({
+      where: { id },
+      select: {
+        buyerName: true,
+        buyerCompany: true,
+        buyerEmail: true,
+        buyerPhone: true,
+        buyerState: true,
+        buyerAddress: true,
+        buyerGstin: true,
+        withGst: true,
+        showHsn: true,
+        showUnit: true,
+        gstMode: true,
+        notes: true,
+        quoteNumber: true,
+        quoteName: true,
+        introText: true,
+        termsText: true,
+        closingText: true,
+        issuedAt: true,
+        status: true,
+        version: true,
+        updatedAt: true,
+      },
+    });
+    if (!existingRow) {
+      return NextResponse.json({ error: "Not found" }, { status: 404 });
+    }
+
+    const existing: Record<string, unknown> = {
+      ...existingRow,
+      quoteDate: existingRow.issuedAt?.toISOString?.() ?? "",
+    };
+
+    const conflicts = detectQuoteFieldConflicts(
+      existing,
+      scalarPatch,
+      fieldBases
+    );
+    if (conflicts.length > 0) {
+      return NextResponse.json(
+        {
+          error:
+            "This quote was saved in another tab. Reload before saving so that version is not overwritten.",
+          code: "conflict",
+          fields: conflicts,
+          updatedAt: existingRow.updatedAt.toISOString(),
+        },
+        { status: 409 }
+      );
+    }
+
+    const patch: Record<string, unknown> = { updatedAt: new Date() };
+    for (const key of scalarPatchKeys) {
+      const value = scalarPatch[key];
+      if (value === undefined) continue;
       if (key === "buyerGstin" && typeof value === "string") {
         patch.buyerGstin = value.trim().toUpperCase();
       } else if (key === "quoteDate" && typeof value === "string") {
@@ -142,53 +211,87 @@ export async function patchQuoteScalarsOnly(id: string, data: QuoteUpdateBody) {
         patch[key] = value;
       }
     }
-  }
 
-  if (data.status === "SENT" && !patch.sentAt) {
-    const prior = await prisma.quote.findUnique({
-      where: { id },
-      select: { sentAt: true },
-    });
-    if (prior && !prior.sentAt) {
-      patch.sentAt = new Date();
-    }
-  }
-
-  const updated = await prisma.quote.updateMany({
-    where: {
-      id,
-      ...(expectedVersion != null ? { version: expectedVersion } : {}),
-      ...(expectedUpdatedAt != null ? { updatedAt: expectedUpdatedAt } : {}),
-    },
-    data: {
-      ...patch,
-      version: { increment: 1 },
-    },
-  });
-
-  if (updated.count === 0) {
-    const existing = await prisma.quote.findUnique({
-      where: { id },
-      select: { version: true, updatedAt: true },
-    });
-    if (existing) {
-      const versionMismatch =
-        data.expectedVersion != null && existing.version !== data.expectedVersion;
-      const updatedAtMismatch =
-        expectedUpdatedAt != null &&
-        existing.updatedAt.getTime() !== expectedUpdatedAt.getTime();
-      if (versionMismatch || updatedAtMismatch) {
-        return NextResponse.json(
-          {
-            error:
-              "This quote was saved in another tab. Reload before saving so that version is not overwritten.",
-            code: "conflict",
-          },
-          { status: 409 }
-        );
+    if (data.status === "SENT" && !patch.sentAt) {
+      const prior = await prisma.quote.findUnique({
+        where: { id },
+        select: { sentAt: true },
+      });
+      if (prior && !prior.sentAt) {
+        patch.sentAt = new Date();
       }
     }
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+
+    await prisma.quote.update({
+      where: { id },
+      data: {
+        ...patch,
+        version: { increment: 1 },
+      },
+    });
+  } else {
+    const patch: Record<string, unknown> = { updatedAt: new Date() };
+    for (const key of scalarPatchKeys) {
+      const value = scalarPatch[key];
+      if (value === undefined) continue;
+      if (key === "buyerGstin" && typeof value === "string") {
+        patch.buyerGstin = value.trim().toUpperCase();
+      } else if (key === "quoteDate" && typeof value === "string") {
+        patch.issuedAt = parseQuoteDate(value);
+      } else if (key === "status") {
+        patch.status = value;
+      } else {
+        patch[key] = value;
+      }
+    }
+
+    if (data.status === "SENT" && !patch.sentAt) {
+      const prior = await prisma.quote.findUnique({
+        where: { id },
+        select: { sentAt: true },
+      });
+      if (prior && !prior.sentAt) {
+        patch.sentAt = new Date();
+      }
+    }
+
+    const updated = await prisma.quote.updateMany({
+      where: {
+        id,
+        ...(expectedVersion != null ? { version: expectedVersion } : {}),
+        ...(expectedUpdatedAt != null ? { updatedAt: expectedUpdatedAt } : {}),
+      },
+      data: {
+        ...patch,
+        version: { increment: 1 },
+      },
+    });
+
+    if (updated.count === 0) {
+      const existing = await prisma.quote.findUnique({
+        where: { id },
+        select: { version: true, updatedAt: true },
+      });
+      if (existing) {
+        const versionMismatch =
+          data.expectedVersion != null && existing.version !== data.expectedVersion;
+        const updatedAtMismatch =
+          expectedUpdatedAt != null &&
+          existing.updatedAt.getTime() !== expectedUpdatedAt.getTime();
+        if (versionMismatch || updatedAtMismatch) {
+          return NextResponse.json(
+            {
+              error:
+                "This quote was saved in another tab. Reload before saving so that version is not overwritten.",
+              code: "conflict",
+              updatedAt: existing.updatedAt.toISOString(),
+            },
+            { status: 409 }
+          );
+        }
+      }
+      return NextResponse.json({ error: "Not found" }, { status: 404 });
+    }
   }
 
   const quote = await prisma.quote.findUniqueOrThrow({

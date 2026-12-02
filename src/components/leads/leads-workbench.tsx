@@ -493,7 +493,11 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
         { ...parsed, debouncedQ: parsed.q, openRfq: parsed.openRfq },
         presetQuery
       );
-      kickLeadsWorkbenchListFetches(queryClient, { ...filters, skip: 0 });
+      kickLeadsWorkbenchListFetches(
+        queryClient,
+        { ...filters, skip: 0 },
+        isListFilterKeyCurrent
+      );
     }
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
@@ -547,12 +551,21 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
   );
   listFiltersRef.current = listFilters;
 
+  const activeListFilterKey = serializeLeadsListFilters(listFilters);
+  const activeListFilterKeyRef = useRef(activeListFilterKey);
+  activeListFilterKeyRef.current = activeListFilterKey;
+
+  const isListFilterKeyCurrent = useCallback(
+    (expectedKey: string) => activeListFilterKeyRef.current === expectedKey,
+    []
+  );
+
   const {
     data: listData,
     isLoading,
     isFetching,
     refetch,
-  } = useLeadsList(listFilters);
+  } = useLeadsList(listFilters, true, () => activeListFilterKeyRef.current);
 
   const countsFilterKey = useMemo(
     () => ({
@@ -576,7 +589,14 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
   const listFilterKey = serializeLeadsListFilters(listFilters);
   const { data: countsData, isFetching: countsFetching } = useQuery({
     queryKey: [...leadsKeys.list(listFilters), "stage-counts"],
-    queryFn: ({ signal }) => fetchLeadListCounts(countsFilterKey, signal),
+    queryFn: async ({ signal }) => {
+      const expectedKey = listFilterKey;
+      const data = await fetchLeadListCounts(countsFilterKey, signal);
+      if (activeListFilterKeyRef.current !== expectedKey) {
+        throw new DOMException("Stale leads counts filters", "AbortError");
+      }
+      return data;
+    },
     placeholderData: (previousData, previousQuery) => {
       const prevKey = previousQuery?.queryKey?.[2];
       if (typeof prevKey !== "string" || prevKey !== listFilterKey) {
@@ -1754,7 +1774,8 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
     setPendingDateScope(nextScope);
     kickLeadsWorkbenchListFetches(
       queryClient,
-      leadsListFiltersForDateChange({ datePreset: "all", page: 0 })
+      leadsListFiltersForDateChange({ datePreset: "all", page: 0 }),
+      isListFilterKeyCurrent
     );
     setChannel("");
     setCategory("");
@@ -1804,7 +1825,8 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
           dateFrom: from,
           dateTo: to,
           page: 0,
-        })
+        }),
+        isListFilterKeyCurrent
       );
       setDateFrom(from);
       setDateTo(to);
@@ -1824,7 +1846,8 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
       setPendingDateScope(nextScope);
       kickLeadsWorkbenchListFetches(
         queryClient,
-        leadsListFiltersForDateChange({ datePreset: "all", page: 0 })
+        leadsListFiltersForDateChange({ datePreset: "all", page: 0 }),
+        isListFilterKeyCurrent
       );
       setDateFrom("");
       setDateTo("");
@@ -1868,7 +1891,8 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
     setPendingDateScope(nextScope);
     kickLeadsWorkbenchListFetches(
       queryClient,
-      leadsListFiltersForDateChange({ datePreset: preset, page: 0 })
+      leadsListFiltersForDateChange({ datePreset: preset, page: 0 }),
+      isListFilterKeyCurrent
     );
     setDatePreset(preset);
     setDateFrom("");
