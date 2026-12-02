@@ -221,9 +221,7 @@ export async function createQuoteFromRfq(
   const defaultQty =
     typeof specs?.quantity === "number" && specs.quantity > 0 ? specs.quantity : 1;
 
-  const quoteNumberPromise = updating?.quoteNumber
-    ? Promise.resolve(updating.quoteNumber)
-    : nextQuoteNumber();
+  const needsNewNumber = !updating?.quoteNumber;
 
   type LineCreate = {
     productId: string | null;
@@ -665,14 +663,17 @@ export async function createQuoteFromRfq(
   const grandTotal = round2(subtotal + gstAmount);
   if (opts?.timings) opts.timings.totalsMs = performance.now() - totalsT0;
 
-  const quoteNumberT0 = performance.now();
-  const quoteNumber = await quoteNumberPromise;
-  if (opts?.timings) opts.timings.quoteNumberMs = performance.now() - quoteNumberT0;
-
   const txT0 = performance.now();
   let lineWriteMs = 0;
   const quote = await prisma.$transaction(
     async (tx) => {
+      const quoteNumberT0 = performance.now();
+      const allocatedNumber = needsNewNumber
+        ? await nextQuoteNumber(tx)
+        : updating!.quoteNumber;
+      if (opts?.timings && needsNewNumber) {
+        opts.timings.quoteNumberMs = performance.now() - quoteNumberT0;
+      }
       const header = {
         buyerName: rfq.customerName,
         buyerCompany: rfq.customerCompany,
@@ -696,7 +697,7 @@ export async function createQuoteFromRfq(
           })
         : await tx.quote.create({
             data: {
-              quoteNumber,
+              quoteNumber: allocatedNumber,
               status: "DRAFT",
               rfqId: rfq.id,
               notes: "",
@@ -756,7 +757,6 @@ export async function createQuoteFromRfq(
             })
           )
         );
-        await persistQuoteLineVendorCosts(tx, created.id, lines);
         lineWriteMs = performance.now() - linesT0;
       } else if (updating) {
         const linesT0 = performance.now();
@@ -778,7 +778,6 @@ export async function createQuoteFromRfq(
               customItem: Boolean(line.customItem ?? !line.productId),
             })),
           });
-          await persistQuoteLineVendorCosts(tx, created.id, lines);
         }
         lineWriteMs = performance.now() - linesT0;
       } else if (lines.length > 0) {
@@ -799,16 +798,23 @@ export async function createQuoteFromRfq(
             customItem: Boolean(line.customItem ?? !line.productId),
           })),
         });
-        await persistQuoteLineVendorCosts(tx, created.id, lines);
         lineWriteMs = performance.now() - linesT0;
       }
 
-      await tx.rfq.update({
+      const rfqQuoted = tx.rfq.update({
         where: { id: rfq.id },
         data: { status: "QUOTED" },
       });
+      if (lines.length > 0) {
+        await Promise.all([
+          persistQuoteLineVendorCosts(tx, created.id, lines),
+          rfqQuoted,
+        ]);
+      } else {
+        await rfqQuoted;
+      }
 
-      return created;
+      return { ...created, quoteNumber: created.quoteNumber || allocatedNumber };
     },
     { maxWait: 10_000, timeout: 20_000 }
   );

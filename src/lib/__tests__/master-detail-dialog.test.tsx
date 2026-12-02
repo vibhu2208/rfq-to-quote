@@ -1,10 +1,10 @@
 /**
  * @vitest-environment happy-dom
  */
-import { describe, expect, it, vi } from "vitest";
-import { render, screen, within } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
+import { useEffect, useState } from "react";
+import { render, screen, within, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useState } from "react";
 import {
   MASTER_DETAIL_PANEL_MAX_REM,
   MasterDetailDialog,
@@ -12,35 +12,65 @@ import {
 } from "@/components/master-detail-dialog";
 
 function Harness({
-  withInput = false,
-  extraChildren,
+  withContactInput = false,
 }: {
-  withInput?: boolean;
-  extraChildren?: React.ReactNode;
+  withContactInput?: boolean;
 }) {
   const [open, setOpen] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [loaded, setLoaded] = useState(false);
+
+  useEffect(() => {
+    if (!open) {
+      setLoading(true);
+      setLoaded(false);
+      return;
+    }
+    const t = setTimeout(() => {
+      setLoading(false);
+      setLoaded(true);
+    }, 0);
+    return () => clearTimeout(t);
+  }, [open]);
+
   return (
     <div>
       <button type="button" onClick={() => setOpen(true)}>
         Open detail
       </button>
-      {open ? (
-        <MasterDetailDialog
-          open={open}
-          title="Client"
-          kind="client"
-          data={{}}
-          onClose={() => setOpen(false)}
-        >
-          {withInput ? (
-            <label>
-              Contact name
-              <input data-testid="contact-name" />
-            </label>
-          ) : null}
-          {extraChildren}
-        </MasterDetailDialog>
-      ) : null}
+      <MasterDetailDialog
+        open={open}
+        title="Client"
+        kind="client"
+        data={
+          loaded
+            ? {
+                a: 1,
+                b: 2,
+                c: 3,
+                d: 4,
+                e: 5,
+                f: 6,
+              }
+            : {}
+        }
+        loading={loading}
+        onClose={() => setOpen(false)}
+      >
+        {withContactInput ? (
+          <label>
+            Contact name
+            <input data-testid="contact-name" placeholder="Contact name" />
+          </label>
+        ) : null}
+        {loaded ? (
+          <div data-testid="grown-content" className="space-y-2">
+            {Array.from({ length: 12 }, (_, i) => (
+              <p key={i}>Master field block {i + 1}</p>
+            ))}
+          </div>
+        ) : null}
+      </MasterDetailDialog>
     </div>
   );
 }
@@ -56,35 +86,14 @@ describe("MasterDetailDialog panel layout", () => {
 });
 
 describe("MasterDetailDialog dismiss", () => {
-  it("closes on Escape, pointer-down outside, and stays open on inside click", async () => {
+  it("closes on Escape after data loads, including when contact input is focused", async () => {
     const user = userEvent.setup();
-
-    render(<Harness />);
+    render(<Harness withContactInput />);
     await user.click(screen.getByRole("button", { name: "Open detail" }));
 
-    const dialog = screen.getByRole("dialog");
-    expect(dialog).toBeTruthy();
-
-    dialog.focus();
-    await user.keyboard("{Escape}");
-    expect(screen.queryByRole("dialog")).toBeNull();
-
-    await user.click(screen.getByRole("button", { name: "Open detail" }));
-    const overlay = document.querySelector("[data-radix-dialog-overlay]");
-    expect(overlay).toBeTruthy();
-    await user.pointer({ target: overlay!, keys: "[MouseLeft]" });
-    expect(screen.queryByRole("dialog")).toBeNull();
-
-    await user.click(screen.getByRole("button", { name: "Open detail" }));
-    const dialog2 = screen.getByRole("dialog");
-    await user.click(within(dialog2).getByText("Show empty fields"));
-    expect(screen.getByRole("dialog")).toBeTruthy();
-  });
-
-  it("closes on Escape when contact name input is focused", async () => {
-    const user = userEvent.setup();
-    render(<Harness withInput />);
-    await user.click(screen.getByRole("button", { name: "Open detail" }));
+    await waitFor(() => {
+      expect(screen.getByTestId("grown-content")).toBeTruthy();
+    });
 
     const input = screen.getByTestId("contact-name");
     await user.click(input);
@@ -92,23 +101,36 @@ describe("MasterDetailDialog dismiss", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 
-  it("outside dismiss and Escape still work after reopening", async () => {
+  it("outside pointer-down and Escape still dismiss after three reopen cycles", async () => {
     const user = userEvent.setup();
     render(<Harness />);
 
-    for (let i = 0; i < 2; i++) {
+    for (let cycle = 0; cycle < 3; cycle++) {
       await user.click(screen.getByRole("button", { name: "Open detail" }));
+      await waitFor(() => {
+        expect(screen.getByRole("dialog")).toBeTruthy();
+      });
+
+      const overlay = document.querySelector("[data-radix-dialog-overlay]");
+      expect(overlay).toBeTruthy();
+      await user.pointer({ target: overlay!, keys: "[MouseLeft]" });
+      expect(screen.queryByRole("dialog")).toBeNull();
+
+      await user.click(screen.getByRole("button", { name: "Open detail" }));
+      await waitFor(() => {
+        expect(screen.getByRole("dialog")).toBeTruthy();
+      });
       await user.keyboard("{Escape}");
       expect(screen.queryByRole("dialog")).toBeNull();
     }
+  });
 
+  it("does not close when clicking inside the panel", async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
     await user.click(screen.getByRole("button", { name: "Open detail" }));
-    const overlay = document.querySelector("[data-radix-dialog-overlay]");
-    await user.pointer({ target: overlay!, keys: "[MouseLeft]" });
-    expect(screen.queryByRole("dialog")).toBeNull();
-
-    await user.click(screen.getByRole("button", { name: "Open detail" }));
-    await user.keyboard("{Escape}");
-    expect(screen.queryByRole("dialog")).toBeNull();
+    const dialog = screen.getByRole("dialog");
+    await user.click(within(dialog).getByText("Show empty fields"));
+    expect(screen.getByRole("dialog")).toBeTruthy();
   });
 });

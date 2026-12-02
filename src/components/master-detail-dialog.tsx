@@ -36,7 +36,7 @@ export function MasterDetailDialog({
   data,
   actions,
   children,
-  open = true,
+  open,
   onClose,
 }: {
   title: string;
@@ -47,7 +47,7 @@ export function MasterDetailDialog({
   data: unknown;
   actions?: ReactNode;
   children?: ReactNode;
-  open?: boolean;
+  open: boolean;
   onClose: () => void;
 }) {
   const [showEmpty, setShowEmpty] = useState(false);

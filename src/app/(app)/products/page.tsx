@@ -504,23 +504,37 @@ export default function ProductsPage() {
         </div>
       ) : null}
 
-      {detail ? (
-        <MasterDetailDialog
-          kind="product"
-          title={detail.name}
-          subtitle={[detail.sourceProductId || detail.code, detail.category]
-            .filter(Boolean)
-            .join(" · ")}
-          badge={detail.gstTaxName || (detail.taxRate != null ? `GST ${detail.taxRate}%` : null)}
-          loading={detailLoading}
-          data={{
-            ...(hasMasterFields(detail.masterData)
-              ? detail.masterData
-              : productMasterFallback(detail)),
-            LastPrice: detail.lastPrice != null ? detail.lastPrice : "",
-          }}
-          onClose={() => setDetail(null)}
-          actions={
+      <MasterDetailDialog
+        open={detail !== null}
+        kind="product"
+        title={detail?.name ?? ""}
+        subtitle={
+          detail
+            ? [detail.sourceProductId || detail.code, detail.category]
+                .filter(Boolean)
+                .join(" · ")
+            : undefined
+        }
+        badge={
+          detail
+            ? detail.gstTaxName ||
+              (detail.taxRate != null ? `GST ${detail.taxRate}%` : null)
+            : null
+        }
+        loading={detailLoading}
+        data={
+          detail
+            ? {
+                ...(hasMasterFields(detail.masterData)
+                  ? detail.masterData
+                  : productMasterFallback(detail)),
+                LastPrice: detail.lastPrice != null ? detail.lastPrice : "",
+              }
+            : {}
+        }
+        onClose={() => setDetail(null)}
+        actions={
+          detail ? (
             <button
               type="button"
               onClick={() => {
@@ -532,9 +546,9 @@ export default function ProductsPage() {
               <Pencil className="h-3.5 w-3.5" strokeWidth={1.5} />
               Edit
             </button>
-          }
-        />
-      ) : null}
+          ) : undefined
+        }
+      />
 
       {modalOpen ? (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-dark-primary/40 px-4">

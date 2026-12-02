@@ -1,22 +1,37 @@
+import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 
-export async function nextQuoteNumber(): Promise<string> {
+export function formatNextQuoteNumber(
+  prefix: string,
+  maxSuffix: number | null | undefined
+): string {
+  const seq = (maxSuffix ?? 0) + 1;
+  return `${prefix}${String(seq).padStart(4, "0")}`;
+}
+
+type QuoteNumberClient = Prisma.TransactionClient | typeof prisma;
+
+async function maxQuoteSuffixForPrefix(
+  client: QuoteNumberClient,
+  prefix: string
+): Promise<number | null> {
+  const pattern = `${prefix}%`;
+  const rows = await client.$queryRaw<{ max_suffix: number | null }[]>`
+    SELECT MAX(CAST(RIGHT("quoteNumber", 4) AS INTEGER)) AS max_suffix
+    FROM "Quote"
+    WHERE "quoteNumber" LIKE ${pattern}
+  `;
+  return rows[0]?.max_suffix ?? null;
+}
+
+export async function nextQuoteNumber(
+  tx?: Prisma.TransactionClient
+): Promise<string> {
   const year = new Date().getFullYear();
   const prefix = `Q-${year}-`;
-  const latest = await prisma.quote.findFirst({
-    where: { quoteNumber: { startsWith: prefix } },
-    orderBy: { quoteNumber: "desc" },
-    select: { quoteNumber: true },
-  });
-
-  let seq = 1;
-  if (latest?.quoteNumber) {
-    const part = latest.quoteNumber.split("-").pop();
-    const n = Number(part);
-    if (!Number.isNaN(n)) seq = n + 1;
-  }
-
-  return `${prefix}${String(seq).padStart(4, "0")}`;
+  const client = tx ?? prisma;
+  const maxSuffix = await maxQuoteSuffixForPrefix(client, prefix);
+  return formatNextQuoteNumber(prefix, maxSuffix);
 }
 
 export function decimalToNumber(v: unknown): number {
