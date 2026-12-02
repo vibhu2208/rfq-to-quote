@@ -69,5 +69,6 @@ export function useLeadsList(
     },
     meta: { filters },
     enabled,
+    refetchOnMount: (query) => query.state.data === undefined,
   });
 }

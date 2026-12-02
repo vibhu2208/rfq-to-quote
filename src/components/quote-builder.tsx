@@ -159,7 +159,7 @@ import {
   QUOTE_AUTOSAVE_DEBOUNCE_MS,
 } from "@/lib/quote-patch-save-queue";
 import {
-  buildQuoteFieldBases,
+  buildQuotePatchEnvelope,
   diffQuoteSavePayload,
   shouldIgnoreStaleQuoteSave,
 } from "@/lib/quote-save-patch";
@@ -486,6 +486,39 @@ function quoteFormStateForSave(
     ...state,
     termsText: composeCommercialTerms(commercialTerms),
   };
+}
+
+function commercialTermsWithFocusedInput(
+  base: CommercialTerms,
+  rootId: string
+): CommercialTerms {
+  const live = { ...base };
+  const root = document.getElementById(rootId);
+  const el = document.activeElement;
+  if (root && el instanceof HTMLInputElement && root.contains(el)) {
+    const inputs = [...root.querySelectorAll("input")];
+    const idx = inputs.indexOf(el);
+    if (idx === 0) live.paymentTerms = el.value;
+    else if (idx === 1) live.validity = el.value;
+    else if (idx === 2) live.delivery = el.value;
+  }
+  return live;
+}
+
+function dirtySavePayload(
+  form: QuoteFormState,
+  commercial: CommercialTerms,
+  calc: ReturnType<typeof calculateQuoteTotals>,
+  fallbackPayment?: string
+): Record<string, unknown> {
+  const commercialLive = commercialTermsWithFocusedInput(
+    commercial,
+    "quote-commercial"
+  );
+  return quoteSavePayload(
+    quoteFormStateForSave(form, commercialLive),
+    calc
+  ) as Record<string, unknown>;
 }
 
 function quoteSavePayload(
@@ -1322,13 +1355,20 @@ export function QuoteBuilder({
         setSaveError(quoteMoneyErrorMessage(message));
         setMsg("");
       },
-      patch: async (body, fieldBases) => {
+      defaultPaymentTerms: () => company.paymentTerms,
+      patch: async (body, fieldBases, commercialFieldBases) => {
         const id = formRef.current.id;
         if (!id) return { ok: false, status: 400 };
         const res = await fetch(`/api/quotes/${id}`, {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ ...body, fieldBases }),
+          body: JSON.stringify({
+            ...body,
+            fieldBases,
+            ...(commercialFieldBases
+              ? { commercialFieldBases }
+              : {}),
+          }),
         });
         if (res.status === 409) {
           const err = await res.json().catch(() => ({}));
@@ -1637,29 +1677,42 @@ export function QuoteBuilder({
 
   useEffect(() => {
     const isDirty = () => {
+      if (!hydratedSaveRef.current) return false;
       const json = JSON.stringify(
-        quoteSavePayload(
-          quoteFormStateForSave(formRef.current, commercialRef.current),
-          calcRef.current
+        dirtySavePayload(
+          formRef.current,
+          commercialRef.current,
+          calcRef.current,
+          company.paymentTerms
         )
       );
-      return hydratedSaveRef.current && json !== lastSavedJsonRef.current;
+      return json !== lastSavedJsonRef.current;
     };
     const sendKeepalivePatch = () => {
       const id = formRef.current.id;
       const ack = lastAcknowledgedPayloadRef.current;
       if (!id || !ack) return;
-      const payload = quoteSavePayload(
-        quoteFormStateForSave(formRef.current, commercialRef.current),
-        calcRef.current
-      ) as Record<string, unknown>;
+      const payload = dirtySavePayload(
+        formRef.current,
+        commercialRef.current,
+        calcRef.current,
+        company.paymentTerms
+      );
       const patch = diffQuoteSavePayload(ack, payload);
       if (!patch || Object.keys(patch).length === 0) return;
-      const fieldBases = buildQuoteFieldBases(ack, patch);
+      const { fieldBases, commercialFieldBases } = buildQuotePatchEnvelope(
+        ack,
+        patch,
+        company.paymentTerms
+      );
       void fetch(`/api/quotes/${id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...patch, fieldBases }),
+        body: JSON.stringify({
+          ...patch,
+          fieldBases,
+          ...(commercialFieldBases ? { commercialFieldBases } : {}),
+        }),
         keepalive: true,
       });
     };
@@ -1672,7 +1725,13 @@ export function QuoteBuilder({
       }
     };
     const onVisibility = () => {
-      if (document.visibilityState === "hidden") flush();
+      if (document.visibilityState !== "hidden") return;
+      if (isDirty() && formRef.current.id) sendKeepalivePatch();
+      else flush();
+    };
+    const onPageHide = () => {
+      if (isDirty() && formRef.current.id) sendKeepalivePatch();
+      else flush();
     };
     const onBeforeUnload = (e: BeforeUnloadEvent) => {
       const dirty = isDirty();
@@ -1682,14 +1741,14 @@ export function QuoteBuilder({
       e.returnValue = "";
     };
     document.addEventListener("visibilitychange", onVisibility);
-    window.addEventListener("pagehide", flush);
+    window.addEventListener("pagehide", onPageHide);
     window.addEventListener("beforeunload", onBeforeUnload);
     return () => {
       document.removeEventListener("visibilitychange", onVisibility);
-      window.removeEventListener("pagehide", flush);
+      window.removeEventListener("pagehide", onPageHide);
       window.removeEventListener("beforeunload", onBeforeUnload);
     };
-  }, [saveQuote]);
+  }, [saveQuote, company.paymentTerms]);
 
   function rememberLines() {
     const snap = formRef.current.lineItems.map((line) => ({ ...line }));

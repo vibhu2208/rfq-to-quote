@@ -22,7 +22,12 @@ import {
   quoteLineSellPriceSchema,
 } from "@/lib/quote-line-zod";
 import { MAX_QUOTE_MONEY } from "@/lib/accounting/money";
-import { detectQuoteFieldConflicts } from "@/lib/quote-save-patch";
+import {
+  detectCommercialFieldConflicts,
+  detectQuoteFieldConflicts,
+  mergeCommercialTermsSubfields,
+  type CommercialFieldBases,
+} from "@/lib/quote-save-patch";
 import { formatQuoteInstant } from "@/lib/quote-format";
 
 const moneyAmount = z.coerce.number().nonnegative().max(MAX_QUOTE_MONEY);
@@ -80,6 +85,14 @@ export const quoteUpdateSchema = z.object({
   expectedUpdatedAt: z.string().min(1).optional(),
   /** Last acked value per patched field — enables field-level conflict detection. */
   fieldBases: z.record(z.string(), z.unknown()).optional(),
+  /** Per commercial sub-field bases when termsText changes (payment / validity / delivery). */
+  commercialFieldBases: z
+    .object({
+      paymentTerms: z.string().optional(),
+      validity: z.string().optional(),
+      delivery: z.string().optional(),
+    })
+    .optional(),
   subtotal: moneyAmount.optional(),
   gstAmount: moneyAmount.optional(),
   grandTotal: moneyAmount.optional(),
@@ -191,6 +204,9 @@ export async function patchQuoteScalarsOnly(id: string, data: QuoteUpdateBody) {
     ? new Date(data.expectedUpdatedAt)
     : null;
   const fieldBases = data.fieldBases;
+  const commercialFieldBases = data.commercialFieldBases as
+    | CommercialFieldBases
+    | undefined;
   const scalarPatch: Record<string, unknown> = {};
   for (const key of scalarPatchKeys) {
     const value = data[key as keyof QuoteUpdateBody];
@@ -236,11 +252,42 @@ export async function patchQuoteScalarsOnly(id: string, data: QuoteUpdateBody) {
     const existing: Record<string, unknown> =
       quoteScalarRowToPatchExisting(existingRow);
 
-    const conflicts = detectQuoteFieldConflicts(
-      existing,
-      scalarPatch,
-      fieldBases
-    );
+    const patchForConflict = { ...scalarPatch };
+    const basesForConflict = fieldBases ? { ...fieldBases } : {};
+    const termsSubConflicts: string[] = [];
+    if (
+      typeof scalarPatch.termsText === "string" &&
+      commercialFieldBases &&
+      Object.keys(commercialFieldBases).length > 0
+    ) {
+      const subConflicts = detectCommercialFieldConflicts(
+        String(existing.termsText ?? ""),
+        scalarPatch.termsText,
+        commercialFieldBases
+      );
+      if (subConflicts.length > 0) {
+        termsSubConflicts.push(
+          ...subConflicts.map((k) => `commercial.${k}`)
+        );
+      } else {
+        scalarPatch.termsText = mergeCommercialTermsSubfields(
+          String(existing.termsText ?? ""),
+          scalarPatch.termsText,
+          commercialFieldBases
+        );
+      }
+      delete patchForConflict.termsText;
+      delete basesForConflict.termsText;
+    }
+
+    const conflicts = [
+      ...termsSubConflicts,
+      ...detectQuoteFieldConflicts(
+        existing,
+        patchForConflict,
+        basesForConflict
+      ),
+    ];
     if (conflicts.length > 0) {
       return NextResponse.json(
         {
