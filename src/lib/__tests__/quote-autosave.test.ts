@@ -6,6 +6,7 @@ import {
 import {
   buildCommercialFieldBases,
   buildQuoteFieldBases,
+  buildQuoteHydrationBaseline,
   buildQuotePatchEnvelope,
   detectCommercialFieldConflicts,
   detectQuoteFieldConflicts,
@@ -13,6 +14,7 @@ import {
   mergeCommercialTermsSubfields,
   mergeQuotePatchAcknowledgement,
   mergeQuotePatchBaseline,
+  reconcileCommercialTermsFromPatchAck,
   resolveCommercialFieldBasesForTermsPatch,
   shouldIgnoreStaleQuoteSave,
 } from "@/lib/quote-save-patch";
@@ -221,6 +223,52 @@ describe("quote autosave partial patch", () => {
       { termsText: next }
     );
     expect(env.commercialFieldBases).toEqual({ paymentTerms: "Net 30" });
+  });
+
+  it("reconciles stale-tab payment from server-merged termsText after validity-only PATCH", () => {
+    const start = termsPayload("Net 30", "30 days", "7 working days");
+    const localSent = termsPayload("Net 30", "291 days", "7 working days");
+    const serverMerged = termsPayload("Net 291", "291 days", "7 working days");
+
+    const local = parseCommercialTerms(localSent.termsText);
+    const reconciled = reconcileCommercialTermsFromPatchAck(
+      local,
+      localSent.termsText,
+      serverMerged.termsText,
+      { validity: "30 days" }
+    );
+    expect(reconciled).not.toBeNull();
+    expect(reconciled!.paymentTerms).toBe("Net 291");
+    expect(reconciled!.validity).toBe("291 days");
+
+    let acknowledged = buildQuoteHydrationBaseline({
+      buyerName: "Buyer",
+      ...start,
+    });
+    const sentPatch = localSent;
+    const serverSaved = serverMerged;
+    const nextAck = mergeQuotePatchAcknowledgement(
+      acknowledged,
+      sentPatch,
+      acknowledged,
+      serverSaved
+    );
+    const reconciledPayload = {
+      ...acknowledged,
+      ...termsPayload(
+        reconciled!.paymentTerms,
+        reconciled!.validity,
+        reconciled!.delivery
+      ),
+    };
+    expect(diffQuoteSavePayload(nextAck, reconciledPayload)).toBeNull();
+    const strayPaymentPatch = diffQuoteSavePayload(nextAck, {
+      ...reconciledPayload,
+      ...termsPayload("Net 30", "291 days", "7 working days"),
+    });
+    expect(strayPaymentPatch).toEqual({
+      termsText: termsPayload("Net 30", "291 days", "7 working days").termsText,
+    });
   });
 
   it("keeps only the latest delivery after overlapping PATCH baselines", () => {
