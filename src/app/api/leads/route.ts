@@ -253,73 +253,96 @@ export async function POST(req: NextRequest) {
     refetchMs: 0,
   };
 
-  const insertLead = async () => {
-    const createT0 = performance.now();
-    const created = await prisma.$transaction(async (tx) => {
-      const leadNoT0 = performance.now();
-      const leadNumber = await nextLeadNumber(tx);
-      leadNumberAllocMs = performance.now() - leadNoT0;
-      createBreakdown.leadNumberMs = leadNumberAllocMs;
-      return createRfqWithMessage({
-        leadNumber,
-        channel: d.channel,
-        sourceRef: `${d.channel.toLowerCase()}-${Date.now()}`,
-        subject: d.subject || `Lead: ${d.requirement.slice(0, 80)}`,
-        rawText: d.requirement,
-        customerName: d.customerName,
-        customerCompany: d.customerCompany,
-        customerEmail: d.customerEmail,
-        customerPhone: d.customerPhone,
-        autoParse: false,
-        deferSideEffects: true,
-        skipSourceRefDedupe: true,
-        returnSelect: d.assignedToUserId
-          ? leadCreateResponseSelect
-          : { ...leadCreateResponseSelect, assignedTo: undefined },
-        timingsSink: createBreakdown,
-        category: d.category,
-        priority: d.priority,
-        referralSource: d.referralSource,
-        expectedValue: d.expectedValue ?? null,
-        expectedClosureAt: d.expectedClosureAt
-          ? new Date(d.expectedClosureAt)
-          : null,
-        assignedToUserId: d.assignedToUserId || null,
-        db: tx,
-      });
-    });
-    timings.createMs = performance.now() - createT0;
-    return created;
+  const createParams = {
+    channel: d.channel,
+    sourceRef: `${d.channel.toLowerCase()}-${Date.now()}`,
+    subject: d.subject || `Lead: ${d.requirement.slice(0, 80)}`,
+    rawText: d.requirement,
+    customerName: d.customerName,
+    customerCompany: d.customerCompany,
+    customerEmail: d.customerEmail,
+    customerPhone: d.customerPhone,
+    autoParse: false,
+    deferSideEffects: true,
+    skipSourceRefDedupe: true,
+    returnSelect: d.assignedToUserId
+      ? leadCreateResponseSelect
+      : { ...leadCreateResponseSelect, assignedTo: undefined },
+    timingsSink: createBreakdown,
+    category: d.category,
+    priority: d.priority,
+    referralSource: d.referralSource,
+    expectedValue: d.expectedValue ?? null,
+    expectedClosureAt: d.expectedClosureAt
+      ? new Date(d.expectedClosureAt)
+      : null,
+    assignedToUserId: d.assignedToUserId || null,
   };
-
-  if (!skipDuplicate) {
-    const dupT0 = performance.now();
-    const dupes = await findDuplicateLeads({
-      email: d.customerEmail,
-      phone: d.customerPhone,
-      take: 3,
-    });
-    duplicateMs = performance.now() - dupT0;
-    timings.duplicateMs = duplicateMs;
-    if (dupes.length) {
-      return NextResponse.json(
-        {
-          error: "Possible duplicate lead",
-          duplicate: dupes[0],
-          duplicates: dupes,
-        },
-        { status: 409 }
-      );
-    }
-  } else {
-    timings.duplicateMs = 0;
-  }
 
   const shouldAutoParse = Boolean(
     process.env.OPENROUTER_API_KEY && d.requirement.trim()
   );
 
-  const created = await insertLead();
+  const created = await (async () => {
+    const createT0 = performance.now();
+    if (!skipDuplicate) {
+      const dupT0 = performance.now();
+      const txOut = await prisma.$transaction(async (tx) => {
+        const leadNoT0 = performance.now();
+        const [dupes, leadNumber] = await Promise.all([
+          findDuplicateLeads({
+            email: d.customerEmail,
+            phone: d.customerPhone,
+            take: 3,
+            client: tx,
+          }),
+          nextLeadNumber(tx),
+        ]);
+        leadNumberAllocMs = performance.now() - leadNoT0;
+        createBreakdown.leadNumberMs = leadNumberAllocMs;
+        if (dupes.length) {
+          return { ok: false as const, dupes };
+        }
+        const row = await createRfqWithMessage({
+          ...createParams,
+          leadNumber,
+          db: tx,
+        });
+        return { ok: true as const, row };
+      });
+      duplicateMs = performance.now() - dupT0;
+      timings.duplicateMs = duplicateMs;
+      if (!txOut.ok) {
+        return NextResponse.json(
+          {
+            error: "Possible duplicate lead",
+            duplicate: txOut.dupes[0],
+            duplicates: txOut.dupes,
+          },
+          { status: 409 }
+        );
+      }
+      timings.createMs = performance.now() - createT0;
+      return txOut.row;
+    }
+
+    timings.duplicateMs = 0;
+    const row = await prisma.$transaction(async (tx) => {
+      const leadNoT0 = performance.now();
+      const leadNumber = await nextLeadNumber(tx);
+      leadNumberAllocMs = performance.now() - leadNoT0;
+      createBreakdown.leadNumberMs = leadNumberAllocMs;
+      return createRfqWithMessage({
+        ...createParams,
+        leadNumber,
+        db: tx,
+      });
+    });
+    timings.createMs = performance.now() - createT0;
+    return row;
+  })();
+
+  if (created instanceof NextResponse) return created;
   timings.patchMs = 0;
 
   const leadId = created.id;

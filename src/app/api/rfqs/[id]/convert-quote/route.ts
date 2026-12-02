@@ -9,6 +9,8 @@ import {
   QuoteLineValidationError,
 } from "@/lib/quote-from-rfq";
 import { dedupeConvertLinesByRfqLineId } from "@/lib/convert-quote-lines";
+import { persistRfqProductSelections } from "@/lib/rfq-product-selections-persist";
+import type { ProductSelectionsPayload } from "@/lib/rfq-product-selections-payload";
 import { withServerTiming } from "@/lib/server-timing";
 import { Prisma } from "@prisma/client";
 
@@ -37,6 +39,7 @@ const bodySchema = z.object({
     .optional(),
   syncDraft: z.boolean().optional(),
   preview: z.boolean().optional(),
+  productSelections: z.unknown().optional(),
 });
 
 /**
@@ -68,6 +71,7 @@ export async function POST(req: NextRequest, { params }: Params) {
   }> = [];
   let syncDraft = false;
   let preview = false;
+  let productSelections: ProductSelectionsPayload | undefined;
   try {
     const json = await req.json().catch(() => ({}));
     const parsed = bodySchema.safeParse(json);
@@ -76,6 +80,10 @@ export async function POST(req: NextRequest, { params }: Params) {
       quantities = parsed.data.quantities || {};
       syncDraft = Boolean(parsed.data.syncDraft);
       preview = Boolean(parsed.data.preview);
+      if (parsed.data.productSelections) {
+        productSelections =
+          parsed.data.productSelections as unknown as ProductSelectionsPayload;
+      }
       lines = dedupeConvertLinesByRfqLineId(
         (parsed.data.lines || []).map((line) => ({
           productId: line.productId?.trim() || null,
@@ -140,10 +148,15 @@ export async function POST(req: NextRequest, { params }: Params) {
       txRefetchMs: 0,
     };
     const workT0 = performance.now();
-    const quote = await createQuoteFromRfq(
-      syncDraft ? { ...createInput, syncDraft: true } : createInput,
-      { timings }
-    );
+    const quote = await Promise.all([
+      productSelections && !preview
+        ? persistRfqProductSelections(id, productSelections)
+        : Promise.resolve(),
+      createQuoteFromRfq(
+        syncDraft ? { ...createInput, syncDraft: true } : createInput,
+        { timings }
+      ),
+    ]).then(([, created]) => created);
     const workMs = performance.now() - workT0;
     const totalMs = performance.now() - requestT0;
     const persistMs = timings.txMs || workMs;

@@ -97,8 +97,10 @@ import {
   buildLeadsWorkbenchSearchParams,
   clampLeadsPageIndex,
   decideLeadsUrlSync,
+  kickLeadsWorkbenchListFetches,
   leadsAddressBarSearch,
-  replaceLeadsWorkbenchHistory,
+  listFiltersFromWorkbenchState,
+  pushLeadsWorkbenchHistory,
   fetchLeadListCounts,
   fetchLeadSavedViews,
   fetchLeadUsers,
@@ -436,10 +438,23 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
   useEffect(() => {
     function onPop() {
       externalNavRef.current = true;
+      const search = leadsAddressBarSearch();
+      const parsed = parseLeadsWorkbenchSearchParams(
+        new URLSearchParams(search),
+        presetQuery
+      );
+      applyUrlState(parsed);
+      urlSyncRef.current = search;
+      urlPendingRef.current = null;
+      const filters = listFiltersFromWorkbenchState(
+        { ...parsed, debouncedQ: parsed.q, openRfq: parsed.openRfq },
+        presetQuery
+      );
+      kickLeadsWorkbenchListFetches(queryClient, { ...filters, skip: 0 });
     }
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
-  }, []);
+  }, [presetQuery, queryClient]);
 
   useEffect(() => {
     const current = leadsAddressBarSearch() || searchParams.toString();
@@ -513,7 +528,7 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
       router.push(href, { scroll: false });
     } else {
       urlPendingRef.current = null;
-      replaceLeadsWorkbenchHistory(pathname, desired);
+      pushLeadsWorkbenchHistory(pathname, desired);
     }
   }, [
     intakeKind,
@@ -1729,13 +1744,49 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
     slaStatus,
   ].filter(Boolean).length;
 
+  function leadsListFiltersForDateChange(patch: {
+    datePreset: string;
+    dateFrom?: string;
+    dateTo?: string;
+    page?: number;
+  }): LeadsListFilters {
+    const base = listFiltersRef.current;
+    return listFiltersFromWorkbenchState(
+      {
+        intakeKind,
+        q,
+        debouncedQ,
+        stage,
+        priority,
+        channel,
+        assignee,
+        category,
+        datePreset: patch.datePreset,
+        dateFrom: patch.dateFrom ?? "",
+        dateTo: patch.dateTo ?? "",
+        slaStatus,
+        page: patch.page ?? 0,
+        leadId: drawerLeadId,
+        openRfq,
+        sort: sortCol,
+        dir: sortDir,
+      },
+      presetQuery
+    );
+  }
+
   function clearAllColumnFilters() {
+    const nextScope = leadsDateScopeKey("all", "", "");
+    setPendingDateScope(nextScope);
+    kickLeadsWorkbenchListFetches(
+      queryClient,
+      leadsListFiltersForDateChange({ datePreset: "all", page: 0 })
+    );
     setChannel("");
     setCategory("");
     setStage("");
     setPriority("");
     setAssignee("");
-    setPendingDateScope(leadsDateScopeKey("all", "", ""));
     setDatePreset("all");
     setDateFrom("");
     setDateTo("");
@@ -1747,6 +1798,7 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
     setShowCustomRange(false);
     setHeaderFilter(null);
     setSelectedViewId("");
+    queueMicrotask(() => setPage(0));
   }
 
   function applyCustomDateRange() {
@@ -1759,17 +1811,35 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
     }
     setDateRangeError("");
     if (from || to) {
-      setPendingDateScope(leadsDateScopeKey("custom", from, to));
+      const nextScope = leadsDateScopeKey("custom", from, to);
+      setPendingDateScope(nextScope);
+      kickLeadsWorkbenchListFetches(
+        queryClient,
+        leadsListFiltersForDateChange({
+          datePreset: "custom",
+          dateFrom: from,
+          dateTo: to,
+          page: 0,
+        })
+      );
       setDateFrom(from);
       setDateTo(to);
       setDatePreset("custom");
     } else {
-      setPendingDateScope(leadsDateScopeKey("all", "", ""));
+      const nextScope = leadsDateScopeKey("all", "", "");
+      setPendingDateScope(nextScope);
+      kickLeadsWorkbenchListFetches(
+        queryClient,
+        leadsListFiltersForDateChange({ datePreset: "all", page: 0 })
+      );
       setDateFrom("");
       setDateTo("");
       if (datePreset === "custom") setDatePreset("all");
     }
-    setShowCustomRange(false);
+    queueMicrotask(() => {
+      setPage(0);
+      setShowCustomRange(false);
+    });
   }
 
   const toolbarDatePresets = [
@@ -1792,13 +1862,20 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
     }
     const nextScope = leadsDateScopeKey(preset, "", "");
     setPendingDateScope(nextScope);
+    kickLeadsWorkbenchListFetches(
+      queryClient,
+      leadsListFiltersForDateChange({ datePreset: preset, page: 0 })
+    );
     setDatePreset(preset);
     setDateFrom("");
     setDateTo("");
     setDraftDateFrom("");
     setDraftDateTo("");
     setDateRangeError("");
-    setShowCustomRange(false);
+    queueMicrotask(() => {
+      setPage(0);
+      setShowCustomRange(false);
+    });
   }
 
   const visibleColumns = useMemo(
@@ -1903,10 +1980,6 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
                 ) : null}
                 <button
                   type="button"
-                  onPointerDown={(event) => {
-                    if (event.button !== 0) return;
-                    if (preset.value !== "custom") selectToolbarDatePreset(preset.value);
-                  }}
                   onClick={() => selectToolbarDatePreset(preset.value)}
                   className={`rounded-full px-2.5 py-1.5 font-medium transition ${
                     selected
