@@ -2,6 +2,7 @@ import type { Rfq } from "@prisma/client";
 import {
   activeCatalogFingerprint,
   getActiveCatalogMatchContext,
+  getCatalogProductsForWorkspaceMatch,
   loadActiveCatalogForMatch,
 } from "@/lib/active-catalog";
 import {
@@ -99,8 +100,9 @@ export async function getWorkspaceCatalogMatch(
   >,
   options: { skipAi: boolean; onlyLineNumbers?: number[] }
 ): Promise<HybridCatalogMatchResult> {
-  const products = await loadActiveCatalogForMatch();
-  const matchContext = getActiveCatalogMatchContext() ?? undefined;
+  const { products, matchContext: warmContext } =
+    await getCatalogProductsForWorkspaceMatch();
+  const matchContext = warmContext ?? getActiveCatalogMatchContext() ?? undefined;
   const catalogFingerprint = activeCatalogFingerprint();
   const updatedAt = rfqStamp(rfq);
   const partialOnly = options.onlyLineNumbers?.length

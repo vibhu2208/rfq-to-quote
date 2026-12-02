@@ -4,15 +4,17 @@ import { getDefaultOrgContext } from "@/lib/accounting/context";
 
 /** On-hand qty for auto-bind (RFQ quote paths), aligned with /api/inventory/balances?map=1. */
 export async function loadCatalogStockByProductIds(
-  productIds: string[]
+  productIds: string[],
+  opts?: { warehouseId?: string }
 ): Promise<Map<string, number>> {
   const ids = [...new Set(productIds.filter(Boolean))];
   if (ids.length === 0) return new Map();
 
-  const ctx = await getDefaultOrgContext();
+  const warehouseId =
+    opts?.warehouseId ?? (await getDefaultOrgContext()).warehouseId;
   const rows = await prisma.stockBalance.findMany({
     where: {
-      warehouseId: ctx.warehouseId,
+      warehouseId,
       productId: { in: ids },
       product: { active: true, productType: "GOODS" },
     },

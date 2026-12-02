@@ -73,6 +73,10 @@ const {
   };
 });
 
+vi.mock("@/lib/quotes-list-stats-cache", () => ({
+  invalidateQuoteListCaches: vi.fn(),
+}));
+
 vi.mock("next/server", async (importOriginal) => {
   const actual = await importOriginal<typeof import("next/server")>();
   return {
@@ -201,6 +205,19 @@ const { loadCatalogStockByProductIds } = vi.hoisted(() => ({
 
 vi.mock("@/lib/inventory-stock-lookup", () => ({
   loadCatalogStockByProductIds,
+}));
+
+vi.mock("@/lib/accounting/context", () => ({
+  getDefaultOrgContext: vi.fn(async () => ({
+    organisationId: "org1",
+    warehouseId: "wh1",
+    legalEntityId: "le1",
+    gstRegistrationId: "gst1",
+    gstin: "",
+    stateCode: "09",
+    tradeName: "Test",
+    organisationName: "Test",
+  })),
 }));
 
 vi.mock("@/lib/server-timing", async (importOriginal) => {

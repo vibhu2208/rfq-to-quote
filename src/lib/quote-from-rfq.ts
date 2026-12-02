@@ -31,6 +31,7 @@ import {
   tryConvertLinesFromStoredSelections,
 } from "@/lib/convert-quote-stored-lines";
 import { loadCatalogStockByProductIds } from "@/lib/inventory-stock-lookup";
+import { getDefaultOrgContext } from "@/lib/accounting/context";
 import { parseStoredProductSelections } from "@/lib/convert-quote-auto-bind";
 import {
   quoteLinePresentation,
@@ -400,7 +401,7 @@ async function loadRfqWithDraftForConvert(
 
 export async function createQuoteFromRfq(
   input: CreateQuoteFromRfqInput,
-  opts?: { timings?: CreateQuoteTimings }
+  opts?: { timings?: CreateQuoteTimings; deferListCacheInvalidation?: boolean }
 ) {
   const productIds = input.productIds || [];
   const quantities = input.quantities || {};
@@ -1144,7 +1145,9 @@ export async function createQuoteFromRfq(
     opts.timings.txRefetchMs = 0;
   }
 
-  invalidateQuoteListCaches();
+  if (!opts?.deferListCacheInvalidation) {
+    invalidateQuoteListCaches();
+  }
   return quote;
 }
 
@@ -1209,8 +1212,10 @@ export async function autoMatchQuoteLines(
         opts.timings.convertSrc = "cache";
       }
       const stockT0 = performance.now();
+      const { warehouseId } = await getDefaultOrgContext();
       const stockByProduct = await loadCatalogStockByProductIds(
-        collectStockProductIdsFromItemMatches(peeked.itemMatches)
+        collectStockProductIdsFromItemMatches(peeked.itemMatches),
+        { warehouseId }
       );
       if (opts?.timings) {
         opts.timings.stockMs = performance.now() - stockT0;
@@ -1247,9 +1252,8 @@ export async function autoMatchQuoteLines(
     }
   }
 
-  await ensureActiveCatalogWarm();
-
   const rawText = "rawText" in rfq ? rfq.rawText ?? "" : "";
+  const orgCtxPromise = getDefaultOrgContext();
   const hybrid = await getWorkspaceCatalogMatchSkipAi(
     rfqId,
     { ...rfq, rawText },
@@ -1260,8 +1264,10 @@ export async function autoMatchQuoteLines(
     opts.timings.convertSrc = "hybrid";
   }
   const stockT0 = performance.now();
+  const { warehouseId } = await orgCtxPromise;
   const stockMap = await loadCatalogStockByProductIds(
-    collectStockProductIdsFromItemMatches(hybrid.itemMatches)
+    collectStockProductIdsFromItemMatches(hybrid.itemMatches),
+    { warehouseId }
   );
   if (opts?.timings) {
     opts.timings.stockMs = performance.now() - stockT0;
