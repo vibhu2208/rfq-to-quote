@@ -120,6 +120,7 @@ export default function ClientsPage() {
   const [detail, setDetail] = useState<Client | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [gstLookup, setGstLookup] = useState<Client | null>(null);
+  const detailRequestRef = useRef(0);
 
   const debouncedQRef = useRef(debouncedQ);
   useEffect(() => {
@@ -187,15 +188,25 @@ export default function ClientsPage() {
     void load();
   }, [load]);
 
+  function closeDetail() {
+    detailRequestRef.current += 1;
+    setDetail(null);
+    setDetailLoading(false);
+  }
+
   async function openDetail(client: Client) {
+    const requestId = (detailRequestRef.current += 1);
     setDetail(client);
     setDetailLoading(true);
     try {
       const res = await fetch(`/api/parties/${client.id}`);
       const data = await res.json();
+      if (requestId !== detailRequestRef.current) return;
       if (res.ok) setDetail(data);
     } finally {
-      setDetailLoading(false);
+      if (requestId === detailRequestRef.current) {
+        setDetailLoading(false);
+      }
     }
   }
 
@@ -504,7 +515,7 @@ export default function ClientsPage() {
               ? normalizeClientMasterForDisplay(detail.masterData, detail)
               : clientMasterFallback(detail)
           }
-          onClose={() => setDetail(null)}
+          onClose={closeDetail}
           actions={
             <button
               type="button"

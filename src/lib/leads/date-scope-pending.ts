@@ -32,15 +32,36 @@ export function leadsListDateScopeMatchesFilters(
   );
 }
 
+/**
+ * True when the toolbar should show "…" instead of stale counts/labels.
+ *
+ * `displayedScope` is the date scope last reflected in list payloads (`dataDateScope`).
+ * `selectedScope` is the chip the user picked. When they match but a fetch is still
+ * in flight for stale payload (e.g. re-selecting All time while a Today request resolves),
+ * `scopeLoading && !listMatchesSelection` keeps the ellipsis visible.
+ */
 export function leadsDateFilterPending(
   pendingScope: string | null,
   displayedScope: string | null,
-  selectedScope: string
-): boolean {
-  if (pendingScope !== null) {
-    if (displayedScope === null) return true;
-    return pendingScope !== displayedScope;
+  selectedScope: string,
+  opts?: {
+    scopeLoading?: boolean;
+    listMatchesSelection?: boolean;
   }
-  if (displayedScope === null) return false;
-  return selectedScope !== displayedScope;
+): boolean {
+  const scopeLoading = Boolean(opts?.scopeLoading);
+  const listMatchesSelection = opts?.listMatchesSelection !== false;
+
+  if (selectedScope !== (displayedScope ?? "")) return true;
+
+  if (scopeLoading && !listMatchesSelection) return true;
+
+  if (pendingScope !== null) {
+    if (pendingScope !== selectedScope) return true;
+    if (displayedScope === null) return true;
+    if (pendingScope !== displayedScope) return true;
+    if (scopeLoading && !listMatchesSelection) return true;
+  }
+
+  return false;
 }

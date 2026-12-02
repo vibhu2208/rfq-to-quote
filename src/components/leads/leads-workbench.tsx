@@ -625,10 +625,18 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
     setDataDateScope(leadsDateScopeKeyFromFilters(listData.filters));
   }, [scopeDataPending, listData, listFilters]);
 
+  const listMatchesSelectedDateScope = Boolean(
+    listData && leadsListDateScopeMatchesFilters(listData.filters, listFilters)
+  );
+
   const dateFilterPending = leadsDateFilterPending(
     pendingDateScope,
     dataDateScope,
-    selectedDateScope
+    selectedDateScope,
+    {
+      scopeLoading: scopeDataPending,
+      listMatchesSelection: listMatchesSelectedDateScope,
+    }
   );
 
   useEffect(() => {
@@ -1763,6 +1771,26 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
     { value: "custom", label: "Custom range" },
   ] as const;
 
+  function selectToolbarDatePreset(
+    preset: (typeof toolbarDatePresets)[number]["value"]
+  ) {
+    if (preset === "custom") {
+      setDraftDateFrom(dateFrom);
+      setDraftDateTo(dateTo);
+      setShowCustomRange((v) => !v);
+      return;
+    }
+    const nextScope = leadsDateScopeKey(preset, "", "");
+    setPendingDateScope(nextScope);
+    setDatePreset(preset);
+    setDateFrom("");
+    setDateTo("");
+    setDraftDateFrom("");
+    setDraftDateTo("");
+    setDateRangeError("");
+    setShowCustomRange(false);
+  }
+
   const visibleColumns = useMemo(
     () => visibleLeadColumns(columns),
     [columns]
@@ -1865,18 +1893,11 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
                 ) : null}
                 <button
                   type="button"
-                  onClick={() => {
-                    if (preset.value === "custom") {
-                      setDraftDateFrom(dateFrom);
-                      setDraftDateTo(dateTo);
-                      setShowCustomRange((v) => !v);
-                      return;
-                    }
-                    const nextScope = leadsDateScopeKey(preset.value, "", "");
-                    setPendingDateScope(nextScope);
-                    setDatePreset(preset.value);
-                    setShowCustomRange(false);
+                  onPointerDown={(event) => {
+                    if (event.button !== 0) return;
+                    if (preset.value !== "custom") selectToolbarDatePreset(preset.value);
                   }}
+                  onClick={() => selectToolbarDatePreset(preset.value)}
                   className={`rounded-full px-2.5 py-1.5 font-medium transition ${
                     selected
                       ? "bg-dark-secondary/[0.08] text-dark-primary"

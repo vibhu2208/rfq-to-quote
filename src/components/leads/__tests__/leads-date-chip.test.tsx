@@ -23,7 +23,10 @@ function InteractiveDateChip() {
   const [fetching, setFetching] = useState(false);
 
   const selectedScope = leadsDateScopeKey(selected, "", "");
-  const pending = leadsDateFilterPending(pendingScope, dataScope, selectedScope);
+  const pending = leadsDateFilterPending(pendingScope, dataScope, selectedScope, {
+    scopeLoading: fetching,
+    listMatchesSelection: !fetching && pendingScope === null,
+  });
 
   useEffect(() => {
     if (!fetching && pendingScope && pendingScope === selectedScope) {
