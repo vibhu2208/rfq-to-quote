@@ -2,6 +2,7 @@ import {
   Prisma,
   type LeadIntakeKind,
   type LeadPriority,
+  type LeadStage,
   type RfqChannel,
   type RfqStatus,
 } from "@prisma/client";
@@ -74,8 +75,21 @@ export type CreateRfqInput = {
   expectedValue?: number | null;
   expectedClosureAt?: Date | null;
   assignedToUserId?: string | null;
-  /** When true, activity log and assignment rules run in after() (manual lead create). */
-  deferSideEffects?: boolean;
+  /** Skip sourceRef dedupe (manual intake uses unique refs). */
+  skipSourceRefDedupe?: boolean;
+  /** Prisma select for the create response (avoids a follow-up fetch). */
+  returnSelect?: Prisma.RfqSelect;
+  /** Filled with create-phase Server-Timing breakdown when provided. */
+  timingsSink?: CreateRfqTimingsSink;
+};
+
+export type CreateRfqTimingsSink = {
+  sourceRefMs: number;
+  leadNumberMs: number;
+  writeMs: number;
+  activityMs: number;
+  assignMs: number;
+  refetchMs: number;
 };
 
 function marketplaceFromEmail(from: string): boolean {
@@ -100,111 +114,153 @@ export async function createRfqWithMessage(input: CreateRfqInput) {
     (!isJunk && Boolean(process.env.OPENROUTER_API_KEY));
 
   // Deduplicate by sourceRef (email Message-ID / webhook id)
-  if (input.sourceRef) {
+  const sourceRefT0 = performance.now();
+  if (input.sourceRef && !input.skipSourceRefDedupe) {
     const existing = await prisma.rfq.findFirst({
       where: { sourceRef: input.sourceRef },
       include: { messages: { orderBy: { createdAt: "asc" } } },
     });
+    if (input.timingsSink) {
+      input.timingsSink.sourceRefMs = performance.now() - sourceRefT0;
+    }
     if (existing) return existing;
+  } else if (input.timingsSink) {
+    input.timingsSink.sourceRefMs = performance.now() - sourceRefT0;
   }
 
+  const leadNumberT0 = performance.now();
   const leadNumber = await nextLeadNumber();
+  if (input.timingsSink) {
+    input.timingsSink.leadNumberMs = performance.now() - leadNumberT0;
+  }
   const now = new Date();
   const junkReason = (input.junkReason || "").trim();
 
   const priority = input.priority ?? (isJunk ? "LOW" : "MEDIUM");
 
-  const rfq = await prisma.rfq.create({
-    data: {
-      channel: input.channel,
-      sourceRef: input.sourceRef || "",
-      subject: input.subject || "",
-      rawText: input.rawText,
-      rawAttachments: (input.rawAttachments || []) as Prisma.InputJsonValue,
-      customerName: input.customerName || "",
-      customerPhone: input.customerPhone || "",
-      customerEmail: input.customerEmail || "",
-      customerCompany: input.customerCompany || "",
-      status: isJunk ? "CLOSED" : "NEW",
-      leadNumber,
-      leadStage: isJunk ? "DISQUALIFIED" : "NEW_LEAD",
-      priority,
-      category: input.category ?? "",
-      referralSource: input.referralSource ?? "",
-      expectedValue: input.expectedValue ?? null,
-      expectedClosureAt: input.expectedClosureAt ?? null,
-      assignedToUserId: input.assignedToUserId ?? null,
-      intakeKind,
-      junkReason,
-      disqualifyReason: isJunk
-        ? junkReason ||
-          (intakeKind === "JUNK"
-            ? "Junk / promotional mail"
-            : "Skipped — not a clear requirement")
-        : "",
-      slaDueAt: isJunk ? null : addHours(now, DEFAULT_SLA_HOURS),
-      messages: {
-        create: {
-          direction: "IN",
-          channel: input.channel,
-          body: input.rawText,
-          meta: {
-            subject: input.subject || "",
-            sourceRef: input.sourceRef || "",
-            intakeKind,
-            junkReason,
-          },
-        },
-      },
-      stageHistory: {
-        create: {
-          fromStage: null,
-          toStage: isJunk ? "DISQUALIFIED" : "NEW_LEAD",
-          reason: isJunk
-            ? junkReason || "Stored for junk review"
-            : "Lead created",
+  const createData = {
+    channel: input.channel,
+    sourceRef: input.sourceRef || "",
+    subject: input.subject || "",
+    rawText: input.rawText,
+    rawAttachments: (input.rawAttachments || []) as Prisma.InputJsonValue,
+    customerName: input.customerName || "",
+    customerPhone: input.customerPhone || "",
+    customerEmail: input.customerEmail || "",
+    customerCompany: input.customerCompany || "",
+    status: (isJunk ? "CLOSED" : "NEW") as RfqStatus,
+    leadNumber,
+    leadStage: (isJunk ? "DISQUALIFIED" : "NEW_LEAD") as LeadStage,
+    priority,
+    category: input.category ?? "",
+    referralSource: input.referralSource ?? "",
+    expectedValue: input.expectedValue ?? null,
+    expectedClosureAt: input.expectedClosureAt ?? null,
+    assignedToUserId: input.assignedToUserId ?? null,
+    intakeKind,
+    junkReason,
+    disqualifyReason: isJunk
+      ? junkReason ||
+        (intakeKind === "JUNK"
+          ? "Junk / promotional mail"
+          : "Skipped — not a clear requirement")
+      : "",
+    slaDueAt: isJunk ? null : addHours(now, DEFAULT_SLA_HOURS),
+    messages: {
+      create: {
+        direction: "IN" as const,
+        channel: input.channel,
+        body: input.rawText,
+        meta: {
+          subject: input.subject || "",
+          sourceRef: input.sourceRef || "",
+          intakeKind,
+          junkReason,
         },
       },
     },
-    include: { messages: true },
+    stageHistory: {
+      create: {
+        fromStage: null,
+        toStage: (isJunk ? "DISQUALIFIED" : "NEW_LEAD") as LeadStage,
+        reason: isJunk
+          ? junkReason || "Stored for junk review"
+          : "Lead created",
+      },
+    },
+  };
+
+  const writeT0 = performance.now();
+  const created = input.returnSelect
+    ? await prisma.rfq.create({
+        data: createData,
+        select: input.returnSelect,
+      })
+    : await prisma.rfq.create({
+        data: createData,
+        include: { messages: true },
+      });
+  if (input.timingsSink) {
+    input.timingsSink.writeMs = performance.now() - writeT0;
+  }
+
+  const rfqId = (created as { id: string }).id;
+
+  const activityT0 = performance.now();
+  await logLeadActivity({
+    rfqId,
+    type: isJunk ? "OTHER" : "LEAD_CREATED",
+    title: isJunk
+      ? `${intakeKind === "JUNK" ? "Junk" : "Skipped"} mail stored for review`
+      : `Lead ${leadNumber} created`,
+    body: input.subject || input.rawText.slice(0, 200),
+    meta: { channel: input.channel, intakeKind, junkReason },
   });
+  if (input.timingsSink) {
+    input.timingsSink.activityMs = performance.now() - activityT0;
+  }
 
-  const logCreate = () =>
-    logLeadActivity({
-      rfqId: rfq.id,
-      type: isJunk ? "OTHER" : "LEAD_CREATED",
-      title: isJunk
-        ? `${intakeKind === "JUNK" ? "Junk" : "Skipped"} mail stored for review`
-        : `Lead ${leadNumber} created`,
-      body: input.subject || input.rawText.slice(0, 200),
-      meta: { channel: input.channel, intakeKind, junkReason },
-    });
-
-  const runAssignmentRules = () =>
-    applyAssignmentRules({ rfqId: rfq.id }).catch(() => undefined);
-
-  if (input.deferSideEffects) {
-    const { after } = await import("next/server");
-    after(() => {
-      void logCreate();
-      if (!isJunk && !input.assignedToUserId) {
-        void runAssignmentRules();
+  let result: typeof created = created;
+  if (!isJunk && !input.assignedToUserId) {
+    const assignT0 = performance.now();
+    try {
+      const assigned = await applyAssignmentRules({ rfqId });
+      if (input.timingsSink) {
+        input.timingsSink.assignMs = performance.now() - assignT0;
       }
-    });
-  } else {
-    await logCreate();
-    if (!isJunk && !input.assignedToUserId) {
-      try {
-        await applyAssignmentRules({ rfqId: rfq.id });
-      } catch {
-        // Assignment rules are best-effort on intake
+      if (
+        assigned.assignedToUserId &&
+        input.returnSelect
+      ) {
+        const refetchT0 = performance.now();
+        result = await prisma.rfq.findUniqueOrThrow({
+          where: { id: rfqId },
+          select: input.returnSelect,
+        });
+        if (input.timingsSink) {
+          input.timingsSink.refetchMs = performance.now() - refetchT0;
+        }
+      } else if (input.timingsSink) {
+        input.timingsSink.refetchMs = 0;
       }
+    } catch (err) {
+      if (input.timingsSink) {
+        input.timingsSink.assignMs = performance.now() - assignT0;
+        input.timingsSink.refetchMs = 0;
+      }
+      console.warn(
+        "[rfq:create] assignment rules failed",
+        err instanceof Error ? err.message : err
+      );
     }
+  } else if (input.timingsSink) {
+    input.timingsSink.assignMs = 0;
+    input.timingsSink.refetchMs = 0;
   }
 
   if (autoParse && input.rawText.trim()) {
     try {
-      return await parseAndUpdateRfq(rfq.id);
+      return await parseAndUpdateRfq(rfqId);
     } catch {
       const heuristic = parseRfqHeuristic(input.rawText, input.subject);
       const normalized = normalizeParsedItemCategories(
@@ -225,7 +281,7 @@ export async function createRfqWithMessage(input: CreateRfqInput) {
           ? null
           : "AI parsing is temporarily unavailable. Used heuristic fallback — use Re-parse when AI is available.";
       return prisma.rfq.update({
-        where: { id: rfq.id },
+        where: { id: rfqId },
         data: {
           parsedCategory: normalized.productCategory,
           parsedSpecs: {
@@ -246,8 +302,12 @@ export async function createRfqWithMessage(input: CreateRfqInput) {
     }
   }
 
+  if (input.returnSelect) {
+    return result;
+  }
+
   return prisma.rfq.findUniqueOrThrow({
-    where: { id: rfq.id },
+    where: { id: rfqId },
     include: { messages: { orderBy: { createdAt: "asc" } } },
   });
 }
