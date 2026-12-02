@@ -19,6 +19,23 @@ const duplicateSelect = {
   createdAt: true,
 } as const;
 
+type DuplicateRow = {
+  id: string;
+  leadNumber: string;
+  customerName: string;
+  customerCompany: string;
+  customerEmail: string;
+  customerPhone: string;
+  leadStage: string;
+  createdAt: Date;
+};
+
+function sortDuplicatesOldestFirst(rows: DuplicateRow[], take: number) {
+  return [...rows]
+    .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
+    .slice(0, take);
+}
+
 export async function findDuplicateLeads(input: {
   email?: string;
   phone?: string;
@@ -28,39 +45,38 @@ export async function findDuplicateLeads(input: {
 }) {
   const emailNorm = normalizeLeadEmailNorm(input.email);
   const phoneNorm = normalizeLeadPhoneNorm(input.phone);
-  const take = input.take ?? 10;
+  const take = Math.min(input.take ?? 3, 10);
   const baseWhere = {
     archivedAt: null,
     ...(input.excludeId ? { id: { not: input.excludeId } } : {}),
   };
 
-  const indexed =
-    emailNorm || phoneNorm
-      ? await Promise.all([
-          phoneNorm
-            ? prisma.rfq.findFirst({
-                where: { ...baseWhere, customerPhoneNorm: phoneNorm },
-                orderBy: { createdAt: "desc" },
-                select: duplicateSelect,
-              })
-            : Promise.resolve(null),
-          emailNorm
-            ? prisma.rfq.findFirst({
-                where: { ...baseWhere, customerEmailNorm: emailNorm },
-                orderBy: { createdAt: "desc" },
-                select: duplicateSelect,
-              })
-            : Promise.resolve(null),
-        ])
-      : [null, null];
+  const indexed = await Promise.all([
+    phoneNorm
+      ? prisma.rfq.findMany({
+          where: { ...baseWhere, customerPhoneNorm: phoneNorm },
+          orderBy: { createdAt: "asc" },
+          take,
+          select: duplicateSelect,
+        })
+      : Promise.resolve([] as DuplicateRow[]),
+    emailNorm
+      ? prisma.rfq.findMany({
+          where: { ...baseWhere, customerEmailNorm: emailNorm },
+          orderBy: { createdAt: "asc" },
+          take,
+          select: duplicateSelect,
+        })
+      : Promise.resolve([] as DuplicateRow[]),
+  ]);
 
-  const byId = new Map<string, (typeof indexed)[number] & object>();
-  for (const row of indexed) {
-    if (row) byId.set(row.id, row);
+  const byId = new Map<string, DuplicateRow>();
+  for (const row of indexed.flat()) {
+    byId.set(row.id, row);
   }
 
   if (!input.company?.trim()) {
-    return [...byId.values()].slice(0, take);
+    return sortDuplicatesOldestFirst([...byId.values()], take);
   }
 
   const companyNorm = normalizeCompany(input.company);
@@ -70,10 +86,10 @@ export async function findDuplicateLeads(input: {
       customerCompany: { equals: companyNorm, mode: "insensitive" },
       ...(byId.size ? { id: { notIn: [...byId.keys()] } } : {}),
     },
-    take: Math.max(0, take - byId.size),
-    orderBy: { createdAt: "desc" },
+    take,
+    orderBy: { createdAt: "asc" },
     select: duplicateSelect,
   });
   for (const row of companyHits) byId.set(row.id, row);
-  return [...byId.values()].slice(0, take);
+  return sortDuplicatesOldestFirst([...byId.values()], take);
 }

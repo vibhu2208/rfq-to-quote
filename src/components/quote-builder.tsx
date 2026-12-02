@@ -154,6 +154,10 @@ import {
   rfqMentionsWarranty,
   type CommercialTerms,
 } from "@/lib/quote-commercial";
+import {
+  diffQuoteSavePayload,
+  shouldIgnoreStaleQuoteSave,
+} from "@/lib/quote-save-patch";
 import { gstModeMismatchWarning } from "@/lib/quote-gst-guard";
 import {
   grossLineSubtotal,
@@ -1241,6 +1245,8 @@ export function QuoteBuilder({
 
   const calcRef = useRef(calc);
   const lastSavedJsonRef = useRef<string | null>(null);
+  const lastSavedPayloadRef = useRef<Record<string, unknown> | null>(null);
+  const saveGenerationRef = useRef(0);
   const hydratedSaveRef = useRef(false);
   const saveChainRef = useRef(Promise.resolve(true));
   const savingRef = useRef(false);
@@ -1282,14 +1288,28 @@ export function QuoteBuilder({
             isEdit &&
             !forceSaveRef.current &&
             typeof versionRef.current === "number";
-          const res = await fetch(isEdit ? `/api/quotes/${snapshot.id}` : "/api/quotes", {
-            method: isEdit ? "PUT" : "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              ...payload,
-              ...(sendVersion ? { expectedVersion: versionRef.current } : {}),
-            }),
-          });
+          const generationAtRequest = saveGenerationRef.current;
+          const partialBody =
+            isEdit && !status && lastSavedPayloadRef.current
+              ? diffQuoteSavePayload(lastSavedPayloadRef.current, payload)
+              : null;
+          const usePatch =
+            isEdit && !status && partialBody != null && Object.keys(partialBody).length > 0;
+          const method = isEdit ? (usePatch ? "PATCH" : "PUT") : "POST";
+          const bodyPayload = usePatch
+            ? partialBody
+            : payload;
+          const res = await fetch(
+            isEdit ? `/api/quotes/${snapshot.id}` : "/api/quotes",
+            {
+              method,
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                ...bodyPayload,
+                ...(sendVersion ? { expectedVersion: versionRef.current } : {}),
+              }),
+            }
+          );
           forceSaveRef.current = false;
 
           if (res.status === 409) {
@@ -1312,40 +1332,57 @@ export function QuoteBuilder({
           }
 
           const saved = await res.json();
-          lastSavedJsonRef.current = json;
+          const staleResponse = shouldIgnoreStaleQuoteSave(
+            generationAtRequest,
+            saveGenerationRef.current
+          );
+          if (!staleResponse) {
+            lastSavedJsonRef.current = json;
+            lastSavedPayloadRef.current = payload as Record<string, unknown>;
+          }
           setMsg("");
           setSaveError("");
           setNotice("");
           setConflict(false);
           conflictHoldRef.current = false;
-          const nextStatus: QuoteFormState["status"] =
-            saved.status === "SENT" ? "SENT" : snapshot.status;
-          const nextVersion =
-            typeof saved.version === "number" ? saved.version : versionRef.current;
-          if (typeof nextVersion === "number") versionRef.current = nextVersion;
-          const next: QuoteFormState = {
-            ...formRef.current,
-            id: saved.id || snapshot.id,
-            quoteNumber: saved.quoteNumber || snapshot.quoteNumber,
-            status: nextStatus,
-            version: nextVersion,
-          };
-          formRef.current = next;
-          if (
-            next.id !== snapshot.id ||
-            next.quoteNumber !== snapshot.quoteNumber ||
-            next.status !== snapshot.status
-          ) {
-            setForm(next);
-          }
-          if (!isEdit && next.id && window.location.pathname.startsWith("/quotes/new")) {
-            window.history.replaceState(window.history.state, "", `/quotes/${next.id}`);
+          if (!staleResponse) {
+            const nextStatus: QuoteFormState["status"] =
+              saved.status === "SENT" ? "SENT" : formRef.current.status;
+            const nextVersion =
+              typeof saved.version === "number" ? saved.version : versionRef.current;
+            if (typeof nextVersion === "number") versionRef.current = nextVersion;
+            const next: QuoteFormState = {
+              ...formRef.current,
+              id: saved.id || formRef.current.id,
+              quoteNumber: saved.quoteNumber || formRef.current.quoteNumber,
+              status: nextStatus,
+              version: nextVersion,
+            };
+            formRef.current = next;
+            if (
+              next.id !== snapshot.id ||
+              next.quoteNumber !== snapshot.quoteNumber ||
+              next.status !== snapshot.status
+            ) {
+              setForm(next);
+            }
+            if (
+              !isEdit &&
+              next.id &&
+              window.location.pathname.startsWith("/quotes/new")
+            ) {
+              window.history.replaceState(
+                window.history.state,
+                "",
+                `/quotes/${next.id}`
+              );
+            }
           }
 
           const latest = JSON.stringify(
             quoteSavePayload(formRef.current, calcRef.current, status)
           );
-          if (latest === json) return true;
+          if (latest === lastSavedJsonRef.current) return true;
         }
       } catch {
         setSaveError("Save failed");
@@ -1380,9 +1417,14 @@ export function QuoteBuilder({
       // does not autosave, but later edits (including reverting to this value
       // after a different save) compare only against lastSavedJsonRef.
       lastSavedJsonRef.current = savePayloadJson;
+      lastSavedPayloadRef.current = quoteSavePayload(
+        form,
+        calc
+      ) as Record<string, unknown>;
       hydratedSaveRef.current = true;
       return;
     }
+    saveGenerationRef.current += 1;
     if (conflictHoldRef.current) return;
     if (savePayloadJson === lastSavedJsonRef.current) {
       return;

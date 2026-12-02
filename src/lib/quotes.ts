@@ -11,17 +11,35 @@ export function formatNextQuoteNumber(
 
 type QuoteNumberClient = Prisma.TransactionClient | typeof prisma;
 
+export function quoteNumberYearUpperBound(prefix: string): string {
+  const match = /^Q-(\d{4})-$/.exec(prefix);
+  if (!match) return `${prefix}\uffff`;
+  const year = Number(match[1]);
+  return `Q-${year + 1}-`;
+}
+
+export function quoteNumberSuffix(quoteNumber: string): number | null {
+  const match = /(\d{4})$/.exec(quoteNumber.trim());
+  if (!match) return null;
+  const n = Number(match[1]);
+  return Number.isFinite(n) ? n : null;
+}
+
+/** Index-friendly: range on quoteNumber, no MAX scan over CAST(RIGHT(...)). */
 async function maxQuoteSuffixForPrefix(
   client: QuoteNumberClient,
   prefix: string
 ): Promise<number | null> {
-  const pattern = `${prefix}%`;
-  const rows = await client.$queryRaw<{ max_suffix: number | null }[]>`
-    SELECT MAX(CAST(RIGHT("quoteNumber", 4) AS INTEGER)) AS max_suffix
+  const upper = quoteNumberYearUpperBound(prefix);
+  const rows = await client.$queryRaw<{ quoteNumber: string }[]>`
+    SELECT "quoteNumber"
     FROM "Quote"
-    WHERE "quoteNumber" LIKE ${pattern}
+    WHERE "quoteNumber" >= ${prefix} AND "quoteNumber" < ${upper}
+    ORDER BY "quoteNumber" DESC
+    LIMIT 1
   `;
-  return rows[0]?.max_suffix ?? null;
+  if (!rows[0]?.quoteNumber) return null;
+  return quoteNumberSuffix(rows[0].quoteNumber);
 }
 
 export async function nextQuoteNumber(
