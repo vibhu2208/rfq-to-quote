@@ -565,7 +565,7 @@ export function finalizeParsedItemsForRfq(
 /** Stable hash of requirement line ids, text, qty, and unit — not RFQ row metadata. */
 export function rfqRequirementsFingerprint(rfq: {
   parsedSpecs?: unknown;
-  rawText?: string;
+  rawText?: string | null;
 }): string {
   const items = extractRfqItems(rfq.parsedSpecs, rfq.rawText ?? "");
   const canonical = items
