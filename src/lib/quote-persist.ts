@@ -16,7 +16,7 @@ import {
   sanitizeQuoteLinesForCreate,
 } from "@/lib/quote-line-sanitize";
 import { filterPlaceholderQuoteLines } from "@/lib/quote-line-content";
-import { persistQuoteLineVendorCosts } from "@/lib/quote-line-cost-persist";
+import { scheduleQuotePatchRevalidation } from "@/lib/quote-patch-instrumentation";
 import {
   quoteLineCostPriceSchema,
   quoteLineQtySchema,
@@ -502,12 +502,62 @@ export async function patchQuoteScalarsOnly(id: string, data: QuoteUpdateBody) {
     }
   }
 
-  revalidateDashboardStats();
-  invalidateQuoteListCaches();
+  scheduleQuotePatchRevalidation(revalidateDashboardStats, invalidateQuoteListCaches);
   return NextResponse.json(responseBody);
 }
 
-export async function persistQuoteFullUpdate(id: string, data: QuoteUpdateBody) {
+export type PersistQuoteFullUpdateOptions = {
+  /** When false, only quote scalar/money columns are written (no line table work). */
+  touchLineItems?: boolean;
+  /** Original PATCH body — used to shape a slim JSON response. */
+  responsePatch?: QuoteUpdateBody;
+};
+
+function buildSlimQuotePatchJson(
+  row: {
+    id: string;
+    quoteNumber: string;
+    status: string;
+    version: number;
+    updatedAt: Date;
+    subtotal?: unknown;
+    gstAmount?: unknown;
+    grandTotal?: unknown;
+  },
+  data: QuoteUpdateBody,
+  responsePatch?: QuoteUpdateBody
+) {
+  const body: Record<string, unknown> = {
+    id: row.id,
+    quoteNumber: row.quoteNumber,
+    status: row.status,
+    version: row.version,
+    updatedAt: row.updatedAt.toISOString(),
+    subtotal: Number(row.subtotal ?? data.subtotal ?? 0),
+    gstAmount: Number(row.gstAmount ?? data.gstAmount ?? 0),
+    grandTotal: Number(row.grandTotal ?? data.grandTotal ?? 0),
+  };
+  const patch = responsePatch ?? data;
+  for (const key of scalarPatchKeys) {
+    if (patch[key as keyof QuoteUpdateBody] !== undefined) {
+      body[key] =
+        key === "quoteDate" && data.quoteDate !== undefined
+          ? data.quoteDate
+          : patch[key as keyof QuoteUpdateBody];
+    }
+  }
+  if (patch.lineItems !== undefined) {
+    body.lineItems = patch.lineItems;
+  }
+  return body;
+}
+
+export async function persistQuoteFullUpdate(
+  id: string,
+  data: QuoteUpdateBody,
+  options?: PersistQuoteFullUpdateOptions
+) {
+  const touchLineItems = options?.touchLineItems !== false;
   const company = getCompanyConfig();
   let lineItems = filterPlaceholderQuoteLines(data.lineItems ?? []);
   const overrides = stripAdjustmentAmountOverrides(
@@ -598,115 +648,187 @@ export async function persistQuoteFullUpdate(id: string, data: QuoteUpdateBody) 
 
   try {
     const expectedVersion = data.expectedVersion ?? null;
-    const rows = await prisma.$queryRaw<
-      Array<{ id: string; quoteNumber: string; status: string; version: number }>
-    >`
-      WITH upd AS (
-        UPDATE "Quote"
-        SET
-          "buyerName" = COALESCE(${data.buyerName}, "buyerName"),
-          "buyerCompany" = COALESCE(${data.buyerCompany}, "buyerCompany"),
-          "buyerEmail" = COALESCE(${data.buyerEmail}, "buyerEmail"),
-          "buyerPhone" = COALESCE(${data.buyerPhone}, "buyerPhone"),
-          "buyerState" = COALESCE(${data.buyerState}, "buyerState"),
-          "buyerAddress" = COALESCE(${data.buyerAddress}, "buyerAddress"),
-          "buyerGstin" = COALESCE(${data.buyerGstin?.trim().toUpperCase() ?? null}, "buyerGstin"),
-          "withGst" = COALESCE(${data.withGst}, "withGst"),
-          "showHsn" = COALESCE(${data.showHsn}, "showHsn"),
-          "gstMode" = COALESCE(${data.gstMode}, "gstMode"),
-          "subtotal" = ${calc.subtotal},
-          "gstAmount" = ${calc.gstAmount},
-          "cgstAmount" = ${calc.cgstAmount},
-          "sgstAmount" = ${calc.sgstAmount},
-          "igstAmount" = ${calc.igstAmount},
-          "otherTaxAmount" = ${calc.otherTaxAmount},
-          "otherTaxLabel" = COALESCE(${data.otherTaxLabel}, "otherTaxLabel"),
-          "deliveryCharge" = ${calc.deliveryCharge},
-          "discountAmount" = ${calc.discountAmount},
-          "discountPercent" = COALESCE(${data.discountPercent}, "discountPercent"),
-          "grandTotal" = ${calc.grandTotal},
-          "manualOverrides" = ${JSON.stringify(overrides)}::jsonb,
-          "notes" = COALESCE(${data.notes}, "notes"),
-          "quoteNumber" = COALESCE(NULLIF(${nextNumber}, ''), "quoteNumber"),
-          "quoteName" = COALESCE(${data.quoteName}, "quoteName"),
-          "introText" = COALESCE(${data.introText}, "introText"),
-          "termsText" = COALESCE(${data.termsText}, "termsText"),
-          "closingText" = COALESCE(${data.closingText}, "closingText"),
-          "issuedAt" = COALESCE(${issuedAt}, "issuedAt"),
-          "status" = CASE
-            WHEN ${status}::text IS NULL THEN "status"
-            ELSE CAST(${status} AS "QuoteStatus")
-          END,
-          "sentAt" = CASE
-            WHEN ${status}::text = 'SENT' AND "sentAt" IS NULL THEN NOW()
-            ELSE "sentAt"
-          END,
-          "version" = "version" + 1,
-          "updatedAt" = NOW()
-        WHERE id = ${id}
-          AND (
-            ${expectedVersion}::int IS NULL
-            OR "version" = ${expectedVersion}::int
+    type QuotePatchRow = {
+      id: string;
+      quoteNumber: string;
+      status: string;
+      version: number;
+      updatedAt: Date;
+      subtotal: unknown;
+      gstAmount: unknown;
+      grandTotal: unknown;
+    };
+
+  const rows = touchLineItems
+    ? await prisma.$queryRaw<QuotePatchRow[]>`
+        WITH upd AS (
+          UPDATE "Quote"
+          SET
+            "buyerName" = COALESCE(${data.buyerName}, "buyerName"),
+            "buyerCompany" = COALESCE(${data.buyerCompany}, "buyerCompany"),
+            "buyerEmail" = COALESCE(${data.buyerEmail}, "buyerEmail"),
+            "buyerPhone" = COALESCE(${data.buyerPhone}, "buyerPhone"),
+            "buyerState" = COALESCE(${data.buyerState}, "buyerState"),
+            "buyerAddress" = COALESCE(${data.buyerAddress}, "buyerAddress"),
+            "buyerGstin" = COALESCE(${data.buyerGstin?.trim().toUpperCase() ?? null}, "buyerGstin"),
+            "withGst" = COALESCE(${data.withGst}, "withGst"),
+            "showHsn" = COALESCE(${data.showHsn}, "showHsn"),
+            "gstMode" = COALESCE(${data.gstMode}, "gstMode"),
+            "subtotal" = ${calc.subtotal},
+            "gstAmount" = ${calc.gstAmount},
+            "cgstAmount" = ${calc.cgstAmount},
+            "sgstAmount" = ${calc.sgstAmount},
+            "igstAmount" = ${calc.igstAmount},
+            "otherTaxAmount" = ${calc.otherTaxAmount},
+            "otherTaxLabel" = COALESCE(${data.otherTaxLabel}, "otherTaxLabel"),
+            "deliveryCharge" = ${calc.deliveryCharge},
+            "discountAmount" = ${calc.discountAmount},
+            "discountPercent" = COALESCE(${data.discountPercent}, "discountPercent"),
+            "grandTotal" = ${calc.grandTotal},
+            "manualOverrides" = ${JSON.stringify(overrides)}::jsonb,
+            "notes" = COALESCE(${data.notes}, "notes"),
+            "quoteNumber" = COALESCE(NULLIF(${nextNumber}, ''), "quoteNumber"),
+            "quoteName" = COALESCE(${data.quoteName}, "quoteName"),
+            "introText" = COALESCE(${data.introText}, "introText"),
+            "termsText" = COALESCE(${data.termsText}, "termsText"),
+            "closingText" = COALESCE(${data.closingText}, "closingText"),
+            "issuedAt" = COALESCE(${issuedAt}, "issuedAt"),
+            "status" = CASE
+              WHEN ${status}::text IS NULL THEN "status"
+              ELSE CAST(${status} AS "QuoteStatus")
+            END,
+            "sentAt" = CASE
+              WHEN ${status}::text = 'SENT' AND "sentAt" IS NULL THEN NOW()
+              ELSE "sentAt"
+            END,
+            "version" = "version" + 1,
+            "updatedAt" = NOW()
+          WHERE id = ${id}
+            AND (
+              ${expectedVersion}::int IS NULL
+              OR "version" = ${expectedVersion}::int
+            )
+          RETURNING id, "quoteNumber", status::text AS status, version, "updatedAt",
+            "subtotal", "gstAmount", "grandTotal"
+        ),
+        del AS (
+          DELETE FROM "QuoteLineItem" li
+          WHERE li."quoteId" IN (SELECT id FROM upd)
+            AND (
+              jsonb_array_length(${linesJson}::jsonb) = 0
+              OR li.id NOT IN (
+                SELECT NULLIF(btrim(e->>'id'), '')
+                FROM jsonb_array_elements(${linesJson}::jsonb) AS e
+                WHERE NULLIF(btrim(e->>'id'), '') IS NOT NULL
+              )
+            )
+          RETURNING id
+        ),
+        ins AS (
+          INSERT INTO "QuoteLineItem" (
+            "id", "quoteId", "productId", "description", "aliasName",
+            "qty", "unit", "unitPrice", "costPrice", "costVendorName",
+            "discountPercent", "warrantyQty", "warrantyUnit", "warrantyService",
+            "taxRate", "hsnCode", "customItem", "lineTotal", "sortOrder"
           )
-        RETURNING id, "quoteNumber", status, version
-      ),
-      del AS (
-        DELETE FROM "QuoteLineItem" WHERE "quoteId" IN (SELECT id FROM upd)
-        RETURNING id
-      ),
-      ins AS (
-        INSERT INTO "QuoteLineItem" (
-          "id", "quoteId", "productId", "description", "aliasName",
-          "qty", "unit", "unitPrice", "costPrice", "costVendorName",
-          "discountPercent", "warrantyQty", "warrantyUnit", "warrantyService",
-          "taxRate", "hsnCode", "customItem", "lineTotal", "sortOrder"
+          SELECT
+            COALESCE(NULLIF(e->>'id', ''), replace(gen_random_uuid()::text, '-', '')),
+            (SELECT id FROM upd),
+            NULLIF(e->>'productId', ''),
+            COALESCE(e->>'description', ''),
+            COALESCE(e->>'aliasName', ''),
+            COALESCE((e->>'qty')::numeric, 0),
+            COALESCE(e->>'unit', 'nos'),
+            COALESCE((e->>'unitPrice')::numeric, 0),
+            NULLIF(e->>'costPrice', '')::numeric,
+            COALESCE(e->>'costVendorName', ''),
+            COALESCE((e->>'discountPercent')::numeric, 0),
+            COALESCE((e->>'warrantyQty')::int, 0),
+            COALESCE(e->>'warrantyUnit', 'years'),
+            COALESCE(e->>'warrantyService', ''),
+            COALESCE((e->>'taxRate')::numeric, 18),
+            COALESCE(e->>'hsnCode', ''),
+            COALESCE((e->>'customItem')::boolean, false),
+            COALESCE((e->>'lineTotal')::numeric, 0),
+            COALESCE((e->>'sortOrder')::int, 0)
+          FROM jsonb_array_elements(${linesJson}::jsonb) AS e
+          WHERE EXISTS (SELECT 1 FROM upd)
+            AND jsonb_array_length(${linesJson}::jsonb) > 0
+          ON CONFLICT ("id") DO UPDATE SET
+            "quoteId" = EXCLUDED."quoteId",
+            "productId" = EXCLUDED."productId",
+            "description" = EXCLUDED."description",
+            "aliasName" = EXCLUDED."aliasName",
+            "qty" = EXCLUDED."qty",
+            "unit" = EXCLUDED."unit",
+            "unitPrice" = EXCLUDED."unitPrice",
+            "costPrice" = EXCLUDED."costPrice",
+            "costVendorName" = EXCLUDED."costVendorName",
+            "discountPercent" = EXCLUDED."discountPercent",
+            "warrantyQty" = EXCLUDED."warrantyQty",
+            "warrantyUnit" = EXCLUDED."warrantyUnit",
+            "warrantyService" = EXCLUDED."warrantyService",
+            "taxRate" = EXCLUDED."taxRate",
+            "hsnCode" = EXCLUDED."hsnCode",
+            "customItem" = EXCLUDED."customItem",
+            "lineTotal" = EXCLUDED."lineTotal",
+            "sortOrder" = EXCLUDED."sortOrder"
         )
-        SELECT
-          COALESCE(NULLIF(e->>'id', ''), replace(gen_random_uuid()::text, '-', '')),
-          (SELECT id FROM upd),
-          NULLIF(e->>'productId', ''),
-          COALESCE(e->>'description', ''),
-          COALESCE(e->>'aliasName', ''),
-          COALESCE((e->>'qty')::numeric, 0),
-          COALESCE(e->>'unit', 'nos'),
-          COALESCE((e->>'unitPrice')::numeric, 0),
-          NULLIF(e->>'costPrice', '')::numeric,
-          COALESCE(e->>'costVendorName', ''),
-          COALESCE((e->>'discountPercent')::numeric, 0),
-          COALESCE((e->>'warrantyQty')::int, 0),
-          COALESCE(e->>'warrantyUnit', 'years'),
-          COALESCE(e->>'warrantyService', ''),
-          COALESCE((e->>'taxRate')::numeric, 18),
-          COALESCE(e->>'hsnCode', ''),
-          COALESCE((e->>'customItem')::boolean, false),
-          COALESCE((e->>'lineTotal')::numeric, 0),
-          COALESCE((e->>'sortOrder')::int, 0)
-        FROM jsonb_array_elements(${linesJson}::jsonb) AS e
-        CROSS JOIN (SELECT count(*)::int AS n FROM del) AS _line_delete_done
-        WHERE EXISTS (SELECT 1 FROM upd)
-          AND jsonb_array_length(${linesJson}::jsonb) > 0
-        ON CONFLICT ("id") DO UPDATE SET
-          "quoteId" = EXCLUDED."quoteId",
-          "productId" = EXCLUDED."productId",
-          "description" = EXCLUDED."description",
-          "aliasName" = EXCLUDED."aliasName",
-          "qty" = EXCLUDED."qty",
-          "unit" = EXCLUDED."unit",
-          "unitPrice" = EXCLUDED."unitPrice",
-          "costPrice" = EXCLUDED."costPrice",
-          "costVendorName" = EXCLUDED."costVendorName",
-          "discountPercent" = EXCLUDED."discountPercent",
-          "warrantyQty" = EXCLUDED."warrantyQty",
-          "warrantyUnit" = EXCLUDED."warrantyUnit",
-          "warrantyService" = EXCLUDED."warrantyService",
-          "taxRate" = EXCLUDED."taxRate",
-          "hsnCode" = EXCLUDED."hsnCode",
-          "customItem" = EXCLUDED."customItem",
-          "lineTotal" = EXCLUDED."lineTotal",
-          "sortOrder" = EXCLUDED."sortOrder"
-      )
-      SELECT id, "quoteNumber", status::text AS status, version FROM upd
-    `;
+        SELECT id, "quoteNumber", status, version, "updatedAt", "subtotal", "gstAmount", "grandTotal" FROM upd
+      `
+    : await prisma.$queryRaw<QuotePatchRow[]>`
+        WITH upd AS (
+          UPDATE "Quote"
+          SET
+            "buyerName" = COALESCE(${data.buyerName}, "buyerName"),
+            "buyerCompany" = COALESCE(${data.buyerCompany}, "buyerCompany"),
+            "buyerEmail" = COALESCE(${data.buyerEmail}, "buyerEmail"),
+            "buyerPhone" = COALESCE(${data.buyerPhone}, "buyerPhone"),
+            "buyerState" = COALESCE(${data.buyerState}, "buyerState"),
+            "buyerAddress" = COALESCE(${data.buyerAddress}, "buyerAddress"),
+            "buyerGstin" = COALESCE(${data.buyerGstin?.trim().toUpperCase() ?? null}, "buyerGstin"),
+            "withGst" = COALESCE(${data.withGst}, "withGst"),
+            "showHsn" = COALESCE(${data.showHsn}, "showHsn"),
+            "gstMode" = COALESCE(${data.gstMode}, "gstMode"),
+            "subtotal" = ${calc.subtotal},
+            "gstAmount" = ${calc.gstAmount},
+            "cgstAmount" = ${calc.cgstAmount},
+            "sgstAmount" = ${calc.sgstAmount},
+            "igstAmount" = ${calc.igstAmount},
+            "otherTaxAmount" = ${calc.otherTaxAmount},
+            "otherTaxLabel" = COALESCE(${data.otherTaxLabel}, "otherTaxLabel"),
+            "deliveryCharge" = ${calc.deliveryCharge},
+            "discountAmount" = ${calc.discountAmount},
+            "discountPercent" = COALESCE(${data.discountPercent}, "discountPercent"),
+            "grandTotal" = ${calc.grandTotal},
+            "manualOverrides" = ${JSON.stringify(overrides)}::jsonb,
+            "notes" = COALESCE(${data.notes}, "notes"),
+            "quoteNumber" = COALESCE(NULLIF(${nextNumber}, ''), "quoteNumber"),
+            "quoteName" = COALESCE(${data.quoteName}, "quoteName"),
+            "introText" = COALESCE(${data.introText}, "introText"),
+            "termsText" = COALESCE(${data.termsText}, "termsText"),
+            "closingText" = COALESCE(${data.closingText}, "closingText"),
+            "issuedAt" = COALESCE(${issuedAt}, "issuedAt"),
+            "status" = CASE
+              WHEN ${status}::text IS NULL THEN "status"
+              ELSE CAST(${status} AS "QuoteStatus")
+            END,
+            "sentAt" = CASE
+              WHEN ${status}::text = 'SENT' AND "sentAt" IS NULL THEN NOW()
+              ELSE "sentAt"
+            END,
+            "version" = "version" + 1,
+            "updatedAt" = NOW()
+          WHERE id = ${id}
+            AND (
+              ${expectedVersion}::int IS NULL
+              OR "version" = ${expectedVersion}::int
+            )
+          RETURNING id, "quoteNumber", status::text AS status, version, "updatedAt",
+            "subtotal", "gstAmount", "grandTotal"
+        )
+        SELECT id, "quoteNumber", status, version, "updatedAt", "subtotal", "gstAmount", "grandTotal" FROM upd
+      `;
 
     const quote = rows[0];
     if (!quote) {
@@ -749,21 +871,10 @@ export async function persistQuoteFullUpdate(id: string, data: QuoteUpdateBody) 
       }
     }
 
-    if (lineItems.length > 0) {
-      await persistQuoteLineVendorCosts(
-        prisma,
-        id,
-        lineItems.map((l, i) => ({
-          sortOrder: l.sortOrder ?? i,
-          costPrice: l.costPrice,
-          costVendorName: l.costVendorName,
-        }))
-      );
-    }
-
-    revalidateDashboardStats();
-    invalidateQuoteListCaches();
-    return NextResponse.json(quote);
+    scheduleQuotePatchRevalidation(revalidateDashboardStats, invalidateQuoteListCaches);
+    return NextResponse.json(
+      buildSlimQuotePatchJson(quote, data, options?.responsePatch)
+    );
   } catch (e) {
     const message = e instanceof Error ? e.message : "";
     if (message.includes("Quote_quoteNumber_key") || message.includes("quoteNumber")) {

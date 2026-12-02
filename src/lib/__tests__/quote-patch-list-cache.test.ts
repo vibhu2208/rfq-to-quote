@@ -72,6 +72,7 @@ describe("patchQuoteScalarsOnly list cache invalidation", () => {
       fieldBases: { status: "DRAFT" },
     } as Parameters<typeof patchQuoteScalarsOnly>[1]);
     expect(res.status).toBe(200);
+    await new Promise<void>((resolve) => queueMicrotask(resolve));
     expect(invalidateQuoteListCaches).toHaveBeenCalledTimes(1);
   });
 });
