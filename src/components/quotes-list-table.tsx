@@ -10,7 +10,9 @@ import {
   quoteListExportHref,
   quoteListNextSort,
   quoteListQuery,
+  quoteListShouldClientSort,
   quoteListSortQuery,
+  replaceQuoteListUrl,
   sortQuoteListRows,
   type QuoteListFilters,
   type QuoteListSort,
@@ -113,7 +115,7 @@ export function QuotesListTable({
   pageCount: number;
 }) {
   const router = useRouter();
-  const [, startRouterTransition] = useTransition();
+  const [isSortNavPending, startRouterTransition] = useTransition();
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [bulkBusy, setBulkBusy] = useState(false);
   const [bulkError, setBulkError] = useState("");
@@ -127,6 +129,8 @@ export function QuotesListTable({
     return { ...filters, sort: optimisticSort.sort, dir: optimisticSort.dir, page: 1 };
   }, [filters, optimisticSort]);
 
+  const canClientSort = quoteListShouldClientSort(total, quotes.length);
+
   const displayQuotes = useMemo(() => {
     if (!optimisticSort) return quotes;
     const serverCaughtUp =
@@ -134,8 +138,11 @@ export function QuotesListTable({
       filters.dir === optimisticSort.dir &&
       filters.page === 1;
     if (serverCaughtUp) return quotes;
+    if (!canClientSort) return quotes;
     return sortQuoteListRows(quotes, displayFilters);
-  }, [quotes, filters, optimisticSort, displayFilters]);
+  }, [quotes, filters, optimisticSort, displayFilters, canClientSort]);
+
+  const sortPending = Boolean(optimisticSort) && isSortNavPending && !canClientSort;
 
   useEffect(() => {
     if (!optimisticSort) return;
@@ -152,6 +159,7 @@ export function QuotesListTable({
     const { sort, dir } = quoteListNextSort(filters, column);
     setOptimisticSort({ sort, dir });
     const href = quoteListSortQuery(filters, column);
+    replaceQuoteListUrl(href);
     startRouterTransition(() => {
       router.replace(href, { scroll: false });
     });
@@ -248,6 +256,7 @@ export function QuotesListTable({
         toggleOne={toggleOne}
         selected={selected}
         onSort={handleSort}
+        sortPending={sortPending}
       />
 
       {total > 0 ? (
@@ -291,6 +300,7 @@ function QuotesTableBody({
   toggleOne,
   selected,
   onSort,
+  sortPending,
 }: {
   quotes: QuotesListRow[];
   filters: QuoteListFilters;
@@ -299,10 +309,23 @@ function QuotesTableBody({
   toggleOne: (id: string) => void;
   selected: Set<string>;
   onSort: (column: QuoteListSort) => void;
+  sortPending: boolean;
 }) {
   const empty = quotes.length === 0;
   return (
-    <div className="min-h-0 flex-1 overflow-auto">
+    <div
+      className="relative min-h-0 flex-1 overflow-auto"
+      aria-busy={sortPending || undefined}
+    >
+      {sortPending ? (
+        <div
+          className="pointer-events-none absolute inset-x-0 top-0 z-20 h-0.5 overflow-hidden bg-dark-secondary/15"
+          role="progressbar"
+          aria-label="Loading sorted quotes"
+        >
+          <div className="nav-progress-bar h-full w-1/3 bg-mid-green" />
+        </div>
+      ) : null}
       <table className="w-full table-fixed text-left text-sm">
         <colgroup>
           <col className="w-10" />
@@ -337,7 +360,9 @@ function QuotesTableBody({
             <th className="px-2 py-2 text-right font-medium">Actions</th>
           </tr>
         </thead>
-        <tbody>
+        <tbody
+          className={sortPending ? "opacity-50 transition-opacity duration-150" : undefined}
+        >
           {empty ? (
             <tr>
               <td colSpan={7} className="px-3 py-12 text-center text-sm text-mid-green">

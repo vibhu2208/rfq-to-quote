@@ -5,12 +5,16 @@ import { QuotesListTable, type QuotesListRow } from "@/components/quotes-list-ta
 import { decimalToNumber } from "@/lib/quotes";
 import {
   parseQuoteListFilters,
+  quoteListFilterStatsKey,
   quoteListHasFilters,
   quoteListOrderBy,
   quoteListWhere,
   QUOTE_LIST_PAGE_SIZE,
 } from "@/lib/quote-list";
-import { getQuotesNeedsHelpCount } from "@/lib/quotes-list-stats";
+import {
+  getQuoteListFilteredStats,
+  getQuotesNeedsHelpCount,
+} from "@/lib/quotes-list-stats";
 
 export const dynamic = "force-dynamic";
 
@@ -23,53 +27,55 @@ export default async function QuotesPage({ searchParams }: Props) {
   const where = quoteListWhere(filters);
   const skip = (filters.page - 1) * QUOTE_LIST_PAGE_SIZE;
 
-  const [quotes, total, needsHelpCount, totalValue] = await Promise.all([
-    prisma.quote.findMany({
-      where,
-      orderBy: quoteListOrderBy(filters),
-      skip,
-      take: QUOTE_LIST_PAGE_SIZE,
-      select: {
-        id: true,
-        quoteNumber: true,
-        quoteName: true,
-        status: true,
-        buyerCompany: true,
-        buyerName: true,
-        buyerEmail: true,
-        buyerPhone: true,
-        buyerAddress: true,
-        buyerState: true,
-        needsAssistance: true,
-        lastReplyIntent: true,
-        sentAt: true,
-        issuedAt: true,
-        createdAt: true,
-        updatedAt: true,
-        grandTotal: true,
-        _count: { select: { attachments: true } },
-        lineItems: {
-          orderBy: { sortOrder: "asc" },
-          select: {
-            aliasName: true,
-            description: true,
-            qty: true,
-            unitPrice: true,
-            discountPercent: true,
+  const statsKey = quoteListFilterStatsKey(filters);
+
+  const [quotes, { total, filteredTotal: filteredTotalFromStats }, needsHelpCount] =
+    await Promise.all([
+      prisma.quote.findMany({
+        where,
+        orderBy: quoteListOrderBy(filters),
+        skip,
+        take: QUOTE_LIST_PAGE_SIZE,
+        select: {
+          id: true,
+          quoteNumber: true,
+          quoteName: true,
+          status: true,
+          buyerCompany: true,
+          buyerName: true,
+          buyerEmail: true,
+          buyerPhone: true,
+          buyerAddress: true,
+          buyerState: true,
+          needsAssistance: true,
+          lastReplyIntent: true,
+          sentAt: true,
+          issuedAt: true,
+          createdAt: true,
+          updatedAt: true,
+          grandTotal: true,
+          _count: { select: { attachments: true } },
+          lineItems: {
+            orderBy: { sortOrder: "asc" },
+            select: {
+              aliasName: true,
+              description: true,
+              qty: true,
+              unitPrice: true,
+              discountPercent: true,
+            },
           },
         },
-      },
-    }),
-    prisma.quote.count({ where }),
-    getQuotesNeedsHelpCount(),
-    prisma.quote.aggregate({ where, _sum: { grandTotal: true } }),
-  ]);
+      }),
+      getQuoteListFilteredStats(where, statsKey),
+      getQuotesNeedsHelpCount(),
+    ]);
 
   const pageCount = Math.max(1, Math.ceil(total / QUOTE_LIST_PAGE_SIZE));
   const filtered = quoteListHasFilters(filters);
   const fromRow = total === 0 ? 0 : skip + 1;
   const toRow = Math.min(skip + quotes.length, total);
-  const filteredTotal = decimalToNumber(totalValue._sum.grandTotal);
+  const filteredTotal = filteredTotalFromStats;
 
   const rows: QuotesListRow[] = quotes.map((q) => ({
     id: q.id,

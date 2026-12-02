@@ -8,6 +8,7 @@ import {
   quoteListOrderBy,
   quoteListQuery,
   quoteListNextSort,
+  quoteListShouldClientSort,
   quoteListSortQuery,
   quoteListWhere,
   sortQuoteListRows,
@@ -114,6 +115,16 @@ describe("quoteListWhere", () => {
         { updatedAt: { gte: new Date("2026-11-01T00:00:00") } },
       ],
     });
+  });
+});
+
+describe("quoteListShouldClientSort", () => {
+  it("reorders on the client only when the full match set fits one page", () => {
+    expect(quoteListShouldClientSort(0, 0)).toBe(false);
+    expect(quoteListShouldClientSort(25, 25)).toBe(true);
+    expect(quoteListShouldClientSort(20, 20)).toBe(true);
+    expect(quoteListShouldClientSort(237, 25)).toBe(false);
+    expect(quoteListShouldClientSort(26, 25)).toBe(false);
   });
 });
 
