@@ -91,14 +91,14 @@ describe.runIf(hasDatabase)("quote line upsert query count", () => {
     };
   }
 
-  it("uses a constant number of DB queries for 1 vs many line upserts", async () => {
+  it("uses a single DB query for line edits regardless of line count", async () => {
     const one = await countQueries(() =>
       persistQuoteFullUpdate(quoteId, linePatchBody(1), { touchLineItems: true })
     );
     const many = await countQueries(() =>
       persistQuoteFullUpdate(quoteId, linePatchBody(8), { touchLineItems: true })
     );
-    expect(one).toBeGreaterThan(0);
-    expect(many).toBe(one);
+    expect(one).toBe(1);
+    expect(many).toBe(1);
   });
 });
