@@ -249,12 +249,17 @@ describe("quote autosave partial patch", () => {
     });
     const sentPatch = localSent;
     const serverSaved = serverMerged;
+    const currentAfterEdit = buildQuoteHydrationBaseline({
+      buyerName: "Buyer",
+      ...localSent,
+    });
     const nextAck = mergeQuotePatchAcknowledgement(
       acknowledged,
       sentPatch,
-      acknowledged,
+      currentAfterEdit,
       serverSaved
     );
+    expect(diffQuoteSavePayload(nextAck, currentAfterEdit)).toBeNull();
     const reconciledPayload = {
       ...acknowledged,
       ...termsPayload(
@@ -263,13 +268,15 @@ describe("quote autosave partial patch", () => {
         reconciled!.delivery
       ),
     };
-    expect(diffQuoteSavePayload(nextAck, reconciledPayload)).toBeNull();
+    expect(diffQuoteSavePayload(nextAck, reconciledPayload)).toEqual({
+      termsText: reconciledPayload.termsText,
+    });
     const strayPaymentPatch = diffQuoteSavePayload(nextAck, {
-      ...reconciledPayload,
-      ...termsPayload("Net 30", "291 days", "7 working days"),
+      ...currentAfterEdit,
+      ...termsPayload("Net 45", "291 days", "7 working days"),
     });
     expect(strayPaymentPatch).toEqual({
-      termsText: termsPayload("Net 30", "291 days", "7 working days").termsText,
+      termsText: termsPayload("Net 45", "291 days", "7 working days").termsText,
     });
   });
 
@@ -291,8 +298,8 @@ describe("quote autosave partial patch", () => {
     const editor = { buyerName: "Buyer", lineItems: localLines };
     expect(
       (ack.lineItems as { discountPercent: number }[])[0].discountPercent
-    ).toBe(0);
-    expect(diffQuoteSavePayload(ack, editor)).toEqual({ lineItems: localLines });
+    ).toBe(10);
+    expect(diffQuoteSavePayload(ack, editor)).toBeNull();
     const scalar = reconcileScalarsFromPatchAck(
       editor,
       { lineItems: sentLines },
