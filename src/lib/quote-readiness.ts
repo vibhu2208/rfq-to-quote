@@ -1,4 +1,8 @@
 import { isHsnMissingOrInvalid } from "@/lib/hsn";
+import {
+  BUYER_GSTIN_MATCHES_SELLER_MESSAGE,
+  isBuyerGstinSameAsSeller,
+} from "@/lib/quote-buyer-gstin";
 import { buyerRequiredGaps } from "@/lib/quote-buyer-required";
 import { normalizeQuoteUnit } from "@/lib/quote-format";
 
@@ -60,6 +64,8 @@ export function collectReadinessGaps(input: {
   buyerCompany?: string | null;
   buyerAddress?: string | null;
   buyerState?: string | null;
+  buyerGstin?: string | null;
+  sellerGstin?: string | null;
   validityMissing?: boolean;
   lines: ReadinessLine[];
   warrantyAsked?: boolean;
@@ -78,6 +84,14 @@ export function collectReadinessGaps(input: {
     gaps.push({
       id: `buyer-${field.replace(/\s+/g, "-")}`,
       message: `Buyer details incomplete (${field})`,
+      fix: "buyer",
+    });
+  }
+
+  if (isBuyerGstinSameAsSeller(input.buyerGstin, input.sellerGstin)) {
+    gaps.push({
+      id: "buyer-gstin-matches-seller",
+      message: BUYER_GSTIN_MATCHES_SELLER_MESSAGE,
       fix: "buyer",
     });
   }

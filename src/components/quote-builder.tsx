@@ -2910,6 +2910,8 @@ export function QuoteBuilder({
         buyerCompany: form.buyerCompany,
         buyerAddress: form.buyerAddress,
         buyerState: form.buyerState,
+        buyerGstin: form.buyerGstin,
+        sellerGstin: company.gstin,
         warrantyAsked: rfqMentionsWarranty(requirementText),
         stockByProductId,
         termsMissing:
@@ -2931,6 +2933,8 @@ export function QuoteBuilder({
       form.buyerCompany,
       form.buyerAddress,
       form.buyerState,
+      form.buyerGstin,
+      company.gstin,
       form.lineItems,
       requirementText,
       stockByProductId,
@@ -2944,7 +2948,9 @@ export function QuoteBuilder({
   const readinessWaived = waivedForKey === readinessKey && readinessKey.length > 0;
 
   function exportBlockedByReadiness() {
-    const blocking = readinessGaps.filter((gap) => gap.fix !== "buyer");
+    const blocking = readinessGaps.filter(
+      (gap) => gap.fix !== "buyer" || gap.id === "buyer-gstin-matches-seller"
+    );
     if (blocking.length === 0) return false;
     if (blocking.some((gap) => gap.id === "validity")) {
       setReadinessPopupOpen(true);

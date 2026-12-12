@@ -36,6 +36,10 @@ import {
   quotePreviewTableTotalTax,
 } from "@/lib/quote-preview-display";
 import { formatWarrantyLabel } from "@/lib/quote-warranty";
+import {
+  BUYER_GSTIN_MATCHES_SELLER_MESSAGE,
+  isBuyerGstinSameAsSeller,
+} from "@/lib/quote-buyer-gstin";
 import { Minus, X } from "lucide-react";
 
 export type QuotePreviewCompany = {
@@ -313,9 +317,16 @@ export function QuotePreviewModal({
                 <p className="text-[#0000FF]">{buyerContact.lead}</p>
               ) : null}
               {buyerContact.gstin ? (
-                <p className="font-bold text-[#0000FF]">
-                  Buyer GSTIN: {buyerContact.gstin}
-                </p>
+                <div>
+                  <p className="font-bold text-[#0000FF]">
+                    Buyer GSTIN: {buyerContact.gstin}
+                  </p>
+                  {isBuyerGstinSameAsSeller(buyer.gstin, company.gstin) ? (
+                    <p className="mt-1 text-xs font-medium text-amber-700">
+                      {BUYER_GSTIN_MATCHES_SELLER_MESSAGE}
+                    </p>
+                  ) : null}
+                </div>
               ) : null}
               {buyer.email ? <p className="text-[#0000FF]">Email: {buyer.email}</p> : null}
             </EditableBlock>

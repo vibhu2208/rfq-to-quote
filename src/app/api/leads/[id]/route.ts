@@ -58,7 +58,8 @@ const patchSchema = z.object({
 
 /** Drawer-only payload: skips party nests, ownership, invoices, unbounded messages. */
 async function getDrawerLead(id: string) {
-  const lead = await prisma.rfq.findUnique({
+  const [lead, activities, draft] = await Promise.all([
+    prisma.rfq.findUnique({
     where: { id },
     select: {
       id: true,
@@ -131,9 +132,7 @@ async function getDrawerLead(id: string) {
         },
       },
     },
-  });
-  if (!lead) return null;
-  const [activities, draft] = await Promise.all([
+  }),
     listLeadActivities(id, 40),
     prisma.quote.findFirst({
       where: { rfqId: id, status: "DRAFT" },
@@ -152,6 +151,7 @@ async function getDrawerLead(id: string) {
       },
     }),
   ]);
+  if (!lead) return null;
   const quotes =
     draft && !lead.quotes.some((quote) => quote.id === draft.id)
       ? [...lead.quotes, { ...draft, messages: [] }]

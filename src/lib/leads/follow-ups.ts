@@ -171,8 +171,8 @@ export async function createFollowUpRecord(input: CreateFollowUpInput) {
     throw new Error(futureErr);
   }
 
-  return prisma.$transaction(async (tx) => {
-    const followUp = await tx.leadFollowUp.create({
+  const followUp = await prisma.$transaction(async (tx) => {
+    return tx.leadFollowUp.create({
       data: {
         rfqId: input.rfqId,
         type: input.type || "CALL",
@@ -184,14 +184,9 @@ export async function createFollowUpRecord(input: CreateFollowUpInput) {
         status: "PENDING",
       },
     });
-
-    await tx.rfq.update({
-      where: { id: input.rfqId },
-      data: { nextFollowUpAt: input.dueAt },
-    });
-
-    return followUp;
   });
+  await syncNextFollowUp(input.rfqId);
+  return followUp;
 }
 
 export async function deliverFollowUpNotifications(
