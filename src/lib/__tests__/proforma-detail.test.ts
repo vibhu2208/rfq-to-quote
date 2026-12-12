@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  findIssuedSiblingInvoice,
   isProformaFullyPaid,
   isProformaPaymentLocked,
   pickPrimaryLinkedInvoice,
@@ -61,6 +62,29 @@ describe("pickPrimaryLinkedInvoice", () => {
       },
     ]);
     expect(chosen?.id).toBe("b");
+  });
+});
+
+describe("findIssuedSiblingInvoice", () => {
+  const base = { number: "INV0001", createdAt: "2026-01-01T00:00:00Z" };
+
+  it("returns an ISSUED invoice that is not the current draft", () => {
+    const sibling = findIssuedSiblingInvoice(
+      [
+        { ...base, id: "draft", status: "DRAFT" },
+        { ...base, id: "issued", number: "INV0002", status: "ISSUED" },
+      ],
+      "draft"
+    );
+    expect(sibling?.id).toBe("issued");
+  });
+
+  it("ignores CANCELLED siblings", () => {
+    const sibling = findIssuedSiblingInvoice(
+      [{ ...base, id: "cancelled", status: "CANCELLED" }],
+      "draft"
+    );
+    expect(sibling).toBeUndefined();
   });
 });
 

@@ -2,6 +2,20 @@ import { round2 } from "@/lib/accounting/money";
 
 const TERMINAL_INVOICE_STATUSES = new Set(["CANCELLED", "VOID"]);
 
+/** Non-draft tax invoice states that block issuing another invoice for the same proforma. */
+export const ISSUED_TAX_INVOICE_STATUSES = ["ISSUED", "PARTIALLY_PAID", "PAID"] as const;
+
+const ISSUED_TAX_INVOICE_STATUS_SET = new Set<string>(ISSUED_TAX_INVOICE_STATUSES);
+
+export function findIssuedSiblingInvoice<T extends LinkedInvoiceRow>(
+  invoices: readonly T[],
+  excludeInvoiceId: string
+): T | undefined {
+  return invoices.find(
+    (inv) => inv.id !== excludeInvoiceId && ISSUED_TAX_INVOICE_STATUS_SET.has(inv.status)
+  );
+}
+
 /** Prefer Issued / Paid linked invoices over Draft for proforma detail links. */
 const INVOICE_STATUS_RANK: Record<string, number> = {
   DRAFT: 0,

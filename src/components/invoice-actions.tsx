@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { errorMessageFromJson, readJsonResponse } from "@/lib/http";
@@ -11,20 +12,30 @@ export function InvoiceActions({
   partyId,
   partyName,
   partyGstin,
+  issuedSiblingInvoice,
+  proformaNumber,
 }: {
   invoiceId: string;
   status: string;
   partyId: string;
   partyName: string;
   partyGstin: string | null;
+  issuedSiblingInvoice?: { id: string; number: string } | null;
+  proformaNumber?: string | null;
 }) {
   const router = useRouter();
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState("");
   const hasGstin = Boolean((partyGstin || "").trim());
-  const blockIssue = status === "DRAFT" && !hasGstin;
+  const duplicateDraft =
+    status === "DRAFT" && Boolean(issuedSiblingInvoice?.id);
+  const blockIssue = status === "DRAFT" && (!hasGstin || duplicateDraft);
 
   async function run(action: string, body?: Record<string, unknown>) {
+    if (action === "issue" && duplicateDraft) {
+      setError("This proforma already has an issued tax invoice.");
+      return;
+    }
     if (action === "issue" && !hasGstin) {
       setError("Add the client GSTIN before issuing the tax invoice.");
       return;
@@ -99,6 +110,34 @@ export function InvoiceActions({
       ) : hasGstin ? (
         <p className="text-xs text-mid-green">
           Client GSTIN: <span className="font-mono">{partyGstin}</span>
+        </p>
+      ) : null}
+
+      {duplicateDraft && issuedSiblingInvoice ? (
+        <p className="rounded-lg border border-light-green/30 bg-white/50 p-3 text-sm text-mid-green">
+          {proformaNumber ? (
+            <>
+              Proforma {proformaNumber} already has an issued tax invoice (
+              <Link
+                href={`/invoices/${issuedSiblingInvoice.id}`}
+                className="font-medium text-dark-primary underline"
+              >
+                {issuedSiblingInvoice.number}
+              </Link>
+              ). Cancel this duplicate draft instead of issuing it.
+            </>
+          ) : (
+            <>
+              This proforma already has an issued tax invoice (
+              <Link
+                href={`/invoices/${issuedSiblingInvoice.id}`}
+                className="font-medium text-dark-primary underline"
+              >
+                {issuedSiblingInvoice.number}
+              </Link>
+              ). Cancel this duplicate draft instead of issuing it.
+            </>
+          )}
         </p>
       ) : null}
 
