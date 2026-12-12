@@ -1,6 +1,7 @@
 import { queryOptions } from "@tanstack/react-query";
 import type { LeadRow } from "@/components/leads/types";
-import { fetchLeadDetail, leadsKeys } from "@/lib/leads/query";
+import { fetchLeadDetail } from "@/lib/leads/lead-detail-query";
+import { leadsKeys } from "@/lib/leads/query";
 
 export type LeadDrawerDetailPlaceholder = ReturnType<
   typeof leadListRowToDrawerDetail

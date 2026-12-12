@@ -1,3 +1,6 @@
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import {
   DRAWER_LEAD_DETAIL_KEYS,
@@ -110,6 +113,25 @@ describe("assembleDrawerLeadFromSqlPayload", () => {
     expect(draft).toBeTruthy();
     expect(draft?.messages ?? []).toHaveLength(0);
     expect(lead!.invoices).toEqual([]);
+  });
+});
+
+describe("fetchDrawerLeadDetail SQL", () => {
+  const drawerDetailSrc = readFileSync(
+    join(dirname(fileURLToPath(import.meta.url)), "../leads/drawer-detail.ts"),
+    "utf8"
+  );
+
+  it("orders quote json_agg by subquery column, not the q_row alias", () => {
+    expect(drawerDetailSrc).not.toMatch(/json_agg\(q_row ORDER BY q_row/);
+    expect(drawerDetailSrc).toMatch(
+      /json_agg\(sub\.q_row ORDER BY sub\."createdAt" DESC\)/
+    );
+  });
+
+  it("orders follow-up json_agg by subquery column, not the f_row alias", () => {
+    expect(drawerDetailSrc).not.toMatch(/json_agg\(f_row ORDER BY f_row/);
+    expect(drawerDetailSrc).toMatch(/json_agg\(fs\.f_row ORDER BY fs\."dueAt" ASC\)/);
   });
 });
 
