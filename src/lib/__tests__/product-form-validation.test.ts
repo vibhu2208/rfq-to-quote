@@ -10,12 +10,12 @@ import {
 const baseForm = {
   hsnCode: "85072000",
   taxRate: 18,
-  mrp: 100,
-  basePrice: 80,
-  offerPrice: 90,
-  lastPrice: 85,
-  openingQty: 0,
-  openingUnitCost: 0,
+  mrp: "100",
+  basePrice: "80",
+  offerPrice: "90",
+  lastPrice: "85",
+  openingQty: "0",
+  openingUnitCost: "0",
 };
 
 describe("productHsnFieldError", () => {
@@ -49,13 +49,15 @@ describe("productGstRateFieldError", () => {
 });
 
 describe("productNonNegativeFieldError", () => {
-  it("rejects negative numbers", () => {
-    expect(productNonNegativeFieldError(-5, "MRP")).toMatch(/cannot be negative/i);
+  it("rejects negative string input including -5", () => {
+    expect(productNonNegativeFieldError("-5", "MRP")).toBe("Must be 0 or greater");
+    expect(productNonNegativeFieldError("-", "MRP")).toBe("Must be 0 or greater");
   });
 
-  it("accepts zero and positive values", () => {
-    expect(productNonNegativeFieldError(0, "MRP")).toBeNull();
-    expect(productNonNegativeFieldError(10, "MRP")).toBeNull();
+  it("accepts zero, positive, and empty values", () => {
+    expect(productNonNegativeFieldError("", "MRP")).toBeNull();
+    expect(productNonNegativeFieldError("0", "MRP")).toBeNull();
+    expect(productNonNegativeFieldError("500", "MRP")).toBeNull();
   });
 });
 
@@ -66,7 +68,7 @@ describe("productFormFieldErrors", () => {
         ...baseForm,
         hsnCode: "12",
         taxRate: 17,
-        mrp: -1,
+        mrp: "-1",
       },
       { includeOpening: true }
     );

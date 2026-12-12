@@ -1,6 +1,11 @@
+import { leadEmailFieldError } from "@/lib/lead-email";
+import { phoneFieldError } from "@/lib/lead-phone";
+
 /** Indian GSTIN: 15 characters (trimmed & uppercased before test). */
 const INDIAN_GSTIN_PATTERN =
   /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/;
+
+const INDIAN_PINCODE_PATTERN = /^\d{6}$/;
 
 /** Indian PAN: 10 characters (trimmed & uppercased before test). */
 const INDIAN_PAN_PATTERN = /^[A-Z]{5}[0-9]{4}[A-Z]{1}$/;
@@ -44,4 +49,67 @@ export function clientOnboardTaxFieldsValid(
   fields: Pick<Record<string, string>, "GSTIN" | "ClientPAN"> | Record<string, string>
 ): boolean {
   return Object.keys(clientOnboardTaxFieldErrors(fields)).length === 0;
+}
+
+export function clientPincodeFieldError(value: string): string | null {
+  const pin = String(value ?? "").trim();
+  if (!pin) return null;
+  if (!INDIAN_PINCODE_PATTERN.test(pin)) {
+    return "Pin code must be 6 digits";
+  }
+  return null;
+}
+
+export function clientEmailFieldError(value: string): string | null {
+  return leadEmailFieldError(value);
+}
+
+export function clientPhoneFieldError(value: string): string | null {
+  return phoneFieldError(value);
+}
+
+export type ClientOnboardContactLike = {
+  email: string;
+  phone: string;
+};
+
+const CLIENT_EMAIL_KEYS = ["ClientEmail"] as const;
+const CLIENT_PHONE_KEYS = ["ClientPhone1", "ClientPhone2"] as const;
+
+/** Live inline errors for client onboard fields (tax, pin, email, phone, contacts). */
+export function clientOnboardFieldErrors(
+  fields: Record<string, string>,
+  contacts: ClientOnboardContactLike[] = []
+): Record<string, string> {
+  const errors: Record<string, string> = {
+    ...clientOnboardTaxFieldErrors(fields),
+  };
+
+  const pin = clientPincodeFieldError(fields.ClientPinCode ?? "");
+  if (pin) errors.ClientPinCode = pin;
+
+  for (const key of CLIENT_EMAIL_KEYS) {
+    const err = clientEmailFieldError(fields[key] ?? "");
+    if (err) errors[key] = err;
+  }
+  for (const key of CLIENT_PHONE_KEYS) {
+    const err = clientPhoneFieldError(fields[key] ?? "");
+    if (err) errors[key] = err;
+  }
+
+  contacts.forEach((contact, index) => {
+    const emailErr = clientEmailFieldError(contact.email);
+    if (emailErr) errors[`contact.${index}.email`] = emailErr;
+    const phoneErr = clientPhoneFieldError(contact.phone);
+    if (phoneErr) errors[`contact.${index}.phone`] = phoneErr;
+  });
+
+  return errors;
+}
+
+export function clientOnboardFieldsValid(
+  fields: Record<string, string>,
+  contacts: ClientOnboardContactLike[] = []
+): boolean {
+  return Object.keys(clientOnboardFieldErrors(fields, contacts)).length === 0;
 }

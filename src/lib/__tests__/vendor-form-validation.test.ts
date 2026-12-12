@@ -11,6 +11,7 @@ describe("vendorFormFieldErrors", () => {
     name: "Acme Supplies",
     email: "",
     phone: "",
+    whatsappId: "",
     contacts: [],
   };
 
@@ -34,10 +35,32 @@ describe("vendorFormFieldErrors", () => {
   it("validates POC rows when filled", () => {
     const errors = vendorFormFieldErrors({
       ...base,
-      contacts: [{ name: "Bob", email: "bad@", phone: "12", role: "" }],
+      contacts: [{ name: "Bob", email: "bad@", phone: "12" }],
     });
     expect(errors["contacts.0.email"]).toBeTruthy();
     expect(errors["contacts.0.phone"]).toBeTruthy();
+  });
+
+  it("validates WhatsApp number with vendor phone rules", () => {
+    expect(
+      vendorFormFieldErrors({
+        ...base,
+        whatsappId: "9350018200/9311663813",
+      }).whatsappId
+    ).toBeUndefined();
+    expect(
+      vendorFormFieldErrors({ ...base, whatsappId: "abc" }).whatsappId
+    ).toMatch(/digits/i);
+  });
+
+  it("can omit name-required for initial Add vendor UI", () => {
+    expect(
+      vendorFormFieldErrors(
+        { ...base, name: "   " },
+        { showNameRequired: false }
+      ).name
+    ).toBeUndefined();
+    expect(vendorFormIsValid({ ...base, name: "" })).toBe(false);
   });
 });
 

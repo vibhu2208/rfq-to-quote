@@ -32,6 +32,7 @@ import {
   productsListRangeSummary,
 } from "@/lib/products-list-empty";
 import {
+  parseProductNonNegativeNumber,
   productFormFieldErrors,
   productFormIsValid,
   type ProductFormFieldErrors,
@@ -82,16 +83,30 @@ const emptyForm = {
   category: "",
   brand: "",
   hsnCode: "",
-  mrp: 0,
-  basePrice: 0,
-  offerPrice: 0,
-  lastPrice: 0,
+  mrp: "",
+  basePrice: "",
+  offerPrice: "",
+  lastPrice: "",
   taxRate: 18,
   taxCategory: "GST18",
   active: true,
-  openingQty: 0,
-  openingUnitCost: 0,
+  openingQty: "",
+  openingUnitCost: "",
 };
+
+const NON_NEGATIVE_NUMERIC_KEYS = new Set([
+  "mrp",
+  "basePrice",
+  "offerPrice",
+  "lastPrice",
+  "openingQty",
+  "openingUnitCost",
+]);
+
+function productNumberFieldValue(value: number | null | undefined): string {
+  if (value == null) return "";
+  return String(value);
+}
 
 export default function ProductsPage() {
   const router = useRouter();
@@ -240,15 +255,15 @@ export default function ProductsPage() {
       category: p.category || "",
       brand: p.brand || "",
       hsnCode: p.hsnCode || "",
-      mrp: p.mrp ?? 0,
-      basePrice: p.basePrice,
-      offerPrice: p.offerPrice,
-      lastPrice: p.lastPrice ?? 0,
+      mrp: productNumberFieldValue(p.mrp),
+      basePrice: productNumberFieldValue(p.basePrice),
+      offerPrice: productNumberFieldValue(p.offerPrice),
+      lastPrice: productNumberFieldValue(p.lastPrice),
       taxRate: p.taxRate,
       taxCategory: p.taxCategory,
       active: p.active,
-      openingQty: 0,
-      openingUnitCost: p.basePrice,
+      openingQty: "",
+      openingUnitCost: productNumberFieldValue(p.basePrice),
     });
     setModalOpen(true);
   }
@@ -258,24 +273,33 @@ export default function ProductsPage() {
     setSaving(true);
     const url = editing ? `/api/products/${editing.id}` : "/api/products";
     const method = editing ? "PATCH" : "POST";
+    const numericForm = {
+      ...form,
+      mrp: parseProductNonNegativeNumber(form.mrp),
+      basePrice: parseProductNonNegativeNumber(form.basePrice),
+      offerPrice: parseProductNonNegativeNumber(form.offerPrice),
+      lastPrice: parseProductNonNegativeNumber(form.lastPrice),
+      openingQty: parseProductNonNegativeNumber(form.openingQty),
+      openingUnitCost: parseProductNonNegativeNumber(form.openingUnitCost),
+    };
     const payload = editing
       ? {
-          name: form.name,
-          description: form.description,
-          unit: form.unit,
-          productType: form.productType,
-          category: form.category,
-          brand: form.brand,
-          hsnCode: form.hsnCode,
-          mrp: form.mrp,
-          basePrice: form.basePrice,
-          offerPrice: form.offerPrice,
-          lastPrice: form.lastPrice,
-          taxRate: form.taxRate,
-          taxCategory: form.taxCategory,
-          active: form.active,
+          name: numericForm.name,
+          description: numericForm.description,
+          unit: numericForm.unit,
+          productType: numericForm.productType,
+          category: numericForm.category,
+          brand: numericForm.brand,
+          hsnCode: numericForm.hsnCode,
+          mrp: numericForm.mrp,
+          basePrice: numericForm.basePrice,
+          offerPrice: numericForm.offerPrice,
+          lastPrice: numericForm.lastPrice,
+          taxRate: numericForm.taxRate,
+          taxCategory: numericForm.taxCategory,
+          active: numericForm.active,
         }
-      : form;
+      : numericForm;
     const res = await fetch(url, {
       method,
       headers: { "Content-Type": "application/json" },
@@ -699,17 +723,22 @@ export default function ProductsPage() {
               ).map(([key, label, type]) => {
                 const fieldKey = key as keyof ProductFormFieldErrors;
                 const fieldError = productFieldErrors[fieldKey];
+                const isNonNegativeNumeric = NON_NEGATIVE_NUMERIC_KEYS.has(key);
                 return (
                 <label key={key} className="block text-sm sm:col-span-1">
                   <span className="mb-1 block text-mid-green">{label}</span>
                   <input
                     type={type}
+                    min={isNonNegativeNumeric ? 0 : undefined}
                     step={type === "number" ? "0.01" : undefined}
                     value={form[key] as string | number}
                     onChange={(e) =>
                       setForm((f) => ({
                         ...f,
-                        [key]: type === "number" ? Number(e.target.value) : e.target.value,
+                        [key]:
+                          type === "number" && !isNonNegativeNumeric
+                            ? Number(e.target.value)
+                            : e.target.value,
                       }))
                     }
                     aria-invalid={fieldError ? true : undefined}
@@ -734,7 +763,7 @@ export default function ProductsPage() {
                       step="any"
                       value={form.openingQty}
                       onChange={(e) =>
-                        setForm((f) => ({ ...f, openingQty: Number(e.target.value) }))
+                        setForm((f) => ({ ...f, openingQty: e.target.value }))
                       }
                       aria-invalid={productFieldErrors.openingQty ? true : undefined}
                       className={`w-full rounded-lg border bg-white/60 px-3 py-2 outline-none focus:border-mid-green ${
@@ -757,7 +786,7 @@ export default function ProductsPage() {
                       step="any"
                       value={form.openingUnitCost}
                       onChange={(e) =>
-                        setForm((f) => ({ ...f, openingUnitCost: Number(e.target.value) }))
+                        setForm((f) => ({ ...f, openingUnitCost: e.target.value }))
                       }
                       aria-invalid={productFieldErrors.openingUnitCost ? true : undefined}
                       className={`w-full rounded-lg border bg-white/60 px-3 py-2 outline-none focus:border-mid-green ${

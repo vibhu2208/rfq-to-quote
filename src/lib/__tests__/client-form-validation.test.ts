@@ -1,9 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
+  clientEmailFieldError,
   clientGstinFieldError,
+  clientOnboardFieldErrors,
+  clientOnboardFieldsValid,
   clientOnboardTaxFieldErrors,
   clientOnboardTaxFieldsValid,
   clientPanFieldError,
+  clientPhoneFieldError,
+  clientPincodeFieldError,
 } from "@/lib/client-form-validation";
 
 describe("clientGstinFieldError", () => {
@@ -59,5 +64,76 @@ describe("clientOnboardTaxFieldErrors", () => {
       })
     ).toBe(true);
     expect(clientOnboardTaxFieldsValid({ GSTIN: "invalid" })).toBe(false);
+  });
+});
+
+describe("clientPincodeFieldError", () => {
+  it("ignores empty pin code", () => {
+    expect(clientPincodeFieldError("")).toBeNull();
+  });
+
+  it("accepts 6-digit pin codes", () => {
+    expect(clientPincodeFieldError("411001")).toBeNull();
+  });
+
+  it("rejects non-6-digit pin codes", () => {
+    expect(clientPincodeFieldError("41100")).toMatch(/6 digits/i);
+    expect(clientPincodeFieldError("4110012")).toMatch(/6 digits/i);
+    expect(clientPincodeFieldError("41A001")).toMatch(/6 digits/i);
+  });
+});
+
+describe("clientEmailFieldError", () => {
+  it("ignores empty email", () => {
+    expect(clientEmailFieldError("")).toBeNull();
+  });
+
+  it("rejects invalid email format", () => {
+    expect(clientEmailFieldError("not-an-email")).toMatch(/valid email/i);
+  });
+});
+
+describe("clientPhoneFieldError", () => {
+  it("ignores empty phone", () => {
+    expect(clientPhoneFieldError("")).toBeNull();
+  });
+
+  it("accepts slash-separated numbers", () => {
+    expect(clientPhoneFieldError("9876543210/9123456789")).toBeNull();
+  });
+
+  it("rejects invalid phone tokens", () => {
+    expect(clientPhoneFieldError("12ab")).toMatch(/digits/i);
+  });
+});
+
+describe("clientOnboardFieldErrors", () => {
+  it("maps pin, email, phone, and contact field errors", () => {
+    const errors = clientOnboardFieldErrors(
+      {
+        GSTIN: "",
+        ClientPAN: "",
+        ClientPinCode: "123",
+        ClientEmail: "bad@",
+        ClientPhone1: "12",
+      },
+      [{ email: "x@", phone: "bad" }]
+    );
+    expect(errors.ClientPinCode).toMatch(/6 digits/i);
+    expect(errors.ClientEmail).toBeTruthy();
+    expect(errors.ClientPhone1).toBeTruthy();
+    expect(errors["contact.0.email"]).toBeTruthy();
+    expect(errors["contact.0.phone"]).toBeTruthy();
+    expect(
+      clientOnboardFieldsValid(
+        {
+          GSTIN: "27AABCU9603R1ZX",
+          ClientPinCode: "411001",
+          ClientEmail: "ops@acme.test",
+          ClientPhone1: "9876543210",
+        },
+        [{ email: "buyer@acme.test", phone: "9000000001" }]
+      )
+    ).toBe(true);
   });
 });
