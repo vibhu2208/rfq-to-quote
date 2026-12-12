@@ -20,6 +20,10 @@ import {
   enrichAccountingLinesWithProductHsn,
   resolveInvoiceLineHsn,
 } from "@/lib/invoice-display";
+import {
+  isProformaFullyPaid,
+  pickPrimaryLinkedInvoice,
+} from "@/lib/accounting/proforma-detail";
 
 function mapUnitToUqc(unit: string): UqcCode {
   const u = unit.trim().toUpperCase();
@@ -62,14 +66,14 @@ async function findActiveTaxInvoiceForProforma(
   client: Prisma.TransactionClient | typeof prisma,
   proformaId: string
 ) {
-  return client.invoice.findFirst({
+  const invoices = await client.invoice.findMany({
     where: {
       proformaInvoiceId: proformaId,
       status: { notIn: [...TERMINAL_DOC_STATUSES] },
     },
-    orderBy: { createdAt: "asc" },
     include: CONVERTED_INVOICE_INCLUDE,
   });
+  return pickPrimaryLinkedInvoice(invoices) ?? null;
 }
 
 function proformaAlreadyConvertedError(invoice: { id: string; number: string }) {
@@ -462,7 +466,13 @@ export async function recordProformaPayment(
 
   const proforma = await prisma.proformaInvoice.findUniqueOrThrow({
     where: { id: proformaId },
-    include: { party: true },
+    include: {
+      party: true,
+      invoices: {
+        where: { status: { notIn: [...TERMINAL_DOC_STATUSES] } },
+        select: { id: true, number: true, status: true, createdAt: true },
+      },
+    },
   });
   if (proforma.status === "CANCELLED" || proforma.status === "VOID") {
     throw new AccountingError("Cannot record payment on a cancelled proforma", "PROFORMA_CANCELLED", 400);
@@ -471,14 +481,32 @@ export async function recordProformaPayment(
     throw new AccountingError("Issue the proforma before recording payment", "PROFORMA_NOT_ISSUED", 400);
   }
 
+  const linkedTaxInvoice = pickPrimaryLinkedInvoice(proforma.invoices);
+  if (linkedTaxInvoice) {
+    throw new AccountingError(
+      `Tax invoice ${linkedTaxInvoice.number} is linked to this proforma. Record payments on the tax invoice instead.`,
+      "PROFORMA_ALREADY_CONVERTED",
+      409,
+      { invoiceId: linkedTaxInvoice.id, invoiceNumber: linkedTaxInvoice.number }
+    );
+  }
+
   const alreadyPaid = toNumber(proforma.amountPaid);
   const total = toNumber(proforma.total);
+  if (isProformaFullyPaid(total, alreadyPaid)) {
+    throw new AccountingError(
+      `Proforma is already paid in full (₹${alreadyPaid.toFixed(2)} of ₹${total.toFixed(2)})`,
+      "PROFORMA_PAID_IN_FULL",
+      409
+    );
+  }
+
   const nextPaid = round2(alreadyPaid + amount);
   if (nextPaid - total > 0.01) {
     throw new AccountingError(
       `Payment would exceed proforma total (paid ${alreadyPaid}, total ${total})`,
       "PAYMENT_EXCEEDS_TOTAL",
-      400
+      409
     );
   }
 
