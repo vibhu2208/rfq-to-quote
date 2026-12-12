@@ -174,7 +174,7 @@ export function GstWorkspace({
         <div className="flex flex-wrap gap-2">
           <input
             className="rounded border border-light-green/40 bg-background px-3 py-2 text-sm uppercase tracking-wide"
-            placeholder="15-digit GSTIN"
+            placeholder="15-character GSTIN"
             maxLength={15}
             value={gstin}
             onChange={(e) => {
