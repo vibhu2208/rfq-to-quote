@@ -2,6 +2,7 @@
 
 import Papa from "papaparse";
 import { format } from "date-fns";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   Archive,
@@ -33,6 +34,10 @@ import {
   validateEmailInput,
   validatePhoneInput,
 } from "@/lib/telemarketing/validation";
+import {
+  shouldResetTelemarketingPageOnSearch,
+  telemarketingListUrlPath,
+} from "@/lib/telemarketing/list-url";
 
 const NEW_CONTACT_FIELD_LABELS: Record<string, string> = {
   name: "Name",
@@ -71,6 +76,8 @@ const fieldClass =
 const PAGE_SIZE = 50;
 
 export function TelemarketingWorkbench() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
   const { toast } = useToast();
   const { setDrawerOpen } = useTelemarketingChrome();
   const [items, setItems] = useState<ContactRow[]>([]);
@@ -80,8 +87,13 @@ export function TelemarketingWorkbench() {
   const [loading, setLoading] = useState(true);
   const [listFetching, setListFetching] = useState(false);
   const [initialLoaded, setInitialLoaded] = useState(false);
-  const [qInput, setQInput] = useState("");
-  const [qDebounced, setQDebounced] = useState("");
+  const [qInput, setQInput] = useState(() => searchParams.get("q") || "");
+  const [qDebounced, setQDebounced] = useState(() =>
+    (searchParams.get("q") || "").trim()
+  );
+  const searchParamsForQRef = useRef(searchParams);
+  searchParamsForQRef.current = searchParams;
+  const qDebouncedRef = useRef(qDebounced);
   const [status, setStatus] = useState<string>("ALL");
   const [source, setSource] = useState<string>("ALL");
   const [view, setView] = useState<"active" | "archived">("active");
@@ -149,9 +161,24 @@ export function TelemarketingWorkbench() {
   }, [moreFiltersOpen]);
 
   useEffect(() => {
-    const handle = window.setTimeout(() => setQDebounced(qInput.trim()), 300);
+    qDebouncedRef.current = qDebounced;
+  }, [qDebounced]);
+
+  useEffect(() => {
+    const handle = window.setTimeout(() => {
+      const next = qInput.trim();
+      const previous = qDebouncedRef.current;
+      setQDebounced(next);
+      qDebouncedRef.current = next;
+      if (shouldResetTelemarketingPageOnSearch(previous, next)) {
+        const params = new URLSearchParams(searchParamsForQRef.current.toString());
+        if (next) params.set("q", next);
+        else params.delete("q");
+        router.replace(telemarketingListUrlPath(params));
+      }
+    }, 300);
     return () => window.clearTimeout(handle);
-  }, [qInput]);
+  }, [qInput, router]);
 
   const listQueryBase = useMemo(() => {
     const p = new URLSearchParams();

@@ -5,6 +5,13 @@ import { useCallback, useEffect, useState } from "react";
 import { format } from "date-fns";
 import { LEAD_STAGE_LABELS } from "@/lib/leads/constants";
 
+type FollowUpScopeCounts = {
+  pending: number;
+  today: number;
+  overdue: number;
+  all: number;
+};
+
 type FollowUp = {
   id: string;
   type: string;
@@ -23,9 +30,17 @@ type FollowUp = {
   assignedTo: { id: string; name: string; email: string } | null;
 };
 
+const SCOPE_PILLS: Array<{ value: string; label: string; countKey: keyof FollowUpScopeCounts }> = [
+  { value: "pending", label: "Pending", countKey: "pending" },
+  { value: "today", label: "Today", countKey: "today" },
+  { value: "overdue", label: "Overdue", countKey: "overdue" },
+  { value: "all", label: "All", countKey: "all" },
+];
+
 export default function FollowUpsPage() {
   const [items, setItems] = useState<FollowUp[]>([]);
   const [scope, setScope] = useState("pending");
+  const [counts, setCounts] = useState<FollowUpScopeCounts | null>(null);
   const [loading, setLoading] = useState(true);
 
   const load = useCallback(async () => {
@@ -34,6 +49,9 @@ export default function FollowUpsPage() {
       const res = await fetch(`/api/leads/follow-ups?scope=${scope}`);
       const data = await res.json();
       setItems(Array.isArray(data.items) ? data.items : []);
+      if (data.counts && typeof data.counts === "object") {
+        setCounts(data.counts as FollowUpScopeCounts);
+      }
     } finally {
       setLoading(false);
     }
@@ -66,25 +84,24 @@ export default function FollowUpsPage() {
           </p>
         </div>
         <div className="flex gap-1 rounded-full bg-dark-secondary/[0.05] p-1">
-          {[
-            ["pending", "Pending"],
-            ["today", "Today"],
-            ["overdue", "Overdue"],
-            ["all", "All"],
-          ].map(([value, label]) => (
-            <button
-              key={value}
-              type="button"
-              onClick={() => setScope(value)}
-              className={`rounded-full px-3 py-1 text-xs font-medium ${
-                scope === value
-                  ? "bg-dark-primary text-background"
-                  : "text-dark-primary"
-              }`}
-            >
-              {label}
-            </button>
-          ))}
+          {SCOPE_PILLS.map(({ value, label, countKey }) => {
+            const count = counts?.[countKey];
+            return (
+              <button
+                key={value}
+                type="button"
+                onClick={() => setScope(value)}
+                className={`rounded-full px-3 py-1 text-xs font-medium ${
+                  scope === value
+                    ? "bg-dark-primary text-background"
+                    : "text-dark-primary"
+                }`}
+              >
+                {label}
+                {typeof count === "number" ? ` (${count})` : ""}
+              </button>
+            );
+          })}
         </div>
       </div>
 

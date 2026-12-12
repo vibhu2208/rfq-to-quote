@@ -31,10 +31,8 @@ import { effectiveUnitPrice } from "@/lib/quote-discount";
 import { formatQuoteTaxAnalysis } from "@/lib/quote-tax-analysis";
 import {
   buildQuotePreviewTableLines,
-  formatQuotePreviewTotalQty,
+  formatTotalsQuantity,
   quoteLineTaxAmount,
-  quotePreviewQtyByUnit,
-  quotePreviewQtyTotal,
   quotePreviewTableTotalTax,
 } from "@/lib/quote-preview-display";
 import { formatWarrantyLabel } from "@/lib/quote-warranty";
@@ -187,10 +185,8 @@ export function QuotePreviewModal({
   const displayTerms = termsText?.trim() || defaultQuoteTerms(company.paymentTerms);
   const displayClosing = closingText?.trim() || QUOTE_CLOSING;
   const displayLines = buildQuotePreviewTableLines(lineItems, calc, withGst);
-  const totalQty = quotePreviewQtyTotal(displayLines);
-  const qtyByUnit = quotePreviewQtyByUnit(displayLines);
-  const mixedUnits = qtyByUnit.size > 1;
-  const totalQtyLabel = formatQuotePreviewTotalQty(totalQty);
+  const includeUnit = quoteShowUnit(showUnit);
+  const totalQtyLabel = formatTotalsQuantity(displayLines, includeUnit);
   const totalTax = quotePreviewTableTotalTax(calc, withGst);
   const signatory = quoteSignatoryName(company.signatory);
   const signPhone = (company.mobile || company.phone || "").replace(/^\+91\s*/, "").trim();
@@ -218,7 +214,6 @@ export function QuotePreviewModal({
   });
   const seller = quoteSellerHeader(company);
   const includeHsn = quoteShowHsn(showHsn);
-  const includeUnit = quoteShowUnit(showUnit);
   const tableCols = quoteTableColCount(withGst, includeHsn);
   const wordsCols = quoteWordsColSpan(withGst, includeHsn);
 
@@ -501,17 +496,7 @@ export function QuotePreviewModal({
                     <td className="border border-black px-1.5 py-1.5" />
                   ) : null}
                   <td className="border border-black px-1.5 py-1.5 text-center text-[10px] tabular-nums leading-tight">
-                    {mixedUnits ? (
-                      <span className="block space-y-0.5">
-                        {[...qtyByUnit.entries()].map(([unit, qty]) => (
-                          <span key={unit} className="block">
-                            {qty} {unit.toUpperCase()}
-                          </span>
-                        ))}
-                      </span>
-                    ) : (
-                      totalQtyLabel
-                    )}
+                    {totalQtyLabel}
                   </td>
                   {withGst ? (
                     <>

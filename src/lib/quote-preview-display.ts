@@ -1,6 +1,11 @@
 import { round2 } from "@/lib/accounting/money";
 import { effectiveUnitPrice } from "@/lib/quote-discount";
 import { filterPlaceholderQuoteLines } from "@/lib/quote-line-content";
+import {
+  formatQuoteUnit,
+  normalizeQuoteUnit,
+  quoteShowUnit,
+} from "@/lib/quote-format";
 import type { QuoteCalcResult } from "@/lib/tax";
 
 export const QUOTE_FREIGHT_ROW_DESCRIPTION = "Freight / forwarding charges";
@@ -8,7 +13,7 @@ export const QUOTE_FREIGHT_ROW_DESCRIPTION = "Freight / forwarding charges";
 export function isQuoteFreightDisplayLine(line: {
   key?: string;
   description?: string;
-  unit?: string;
+  unit?: string | null;
 }): boolean {
   if (line.key === "__freight__") return true;
   return (
@@ -29,7 +34,12 @@ export function quoteProductLinesForTotals<T extends {
 
 /** Sum product quantities for preview/PDF totals (excludes synthetic freight rows). */
 export function quotePreviewQtyTotal(
-  lines: Array<{ key?: string; description?: string; unit?: string; qty: number }>
+  lines: Array<{
+    key?: string;
+    description?: string;
+    unit?: string | null;
+    qty: number;
+  }>
 ): number {
   return lines
     .filter((line) => !isQuoteFreightDisplayLine(line))
@@ -43,6 +53,52 @@ export function quotePreviewQtyTotal(
 export function formatQuotePreviewTotalQty(total: number): string {
   if (!Number.isFinite(total) || total <= 0) return "";
   return Number.isInteger(total) ? String(total) : String(round2(total));
+}
+
+type QuoteTotalsQtyLine = {
+  key?: string;
+  description?: string;
+  unit?: string | null;
+  qty: number;
+};
+
+function quoteProductQtyLines<T extends QuoteTotalsQtyLine>(lines: T[]): T[] {
+  return lines.filter((line) => {
+    if (!Number.isFinite(Number(line.qty))) return false;
+    return !isQuoteFreightDisplayLine({
+      key: line.key,
+      description: line.description,
+      unit: line.unit ?? undefined,
+    });
+  });
+}
+
+/** Canonical unit key for totals — case-insensitive; pc/pcs collapse to pcs. */
+export function quoteTotalsUnitKey(unit?: string | null): string {
+  const normalized = normalizeQuoteUnit(unit);
+  if (/^(pc|pcs|piece|pieces)$/i.test((unit || "").trim())) return "pcs";
+  return normalized.toLowerCase();
+}
+
+/**
+ * Preview/PDF totals-row quantity: sum with optional unit when every counted line
+ * shares the same unit; plain number when units differ.
+ */
+export function formatTotalsQuantity(
+  items: QuoteTotalsQtyLine[],
+  showUnit?: boolean | null
+): string {
+  const totalLabel = formatQuotePreviewTotalQty(quotePreviewQtyTotal(items));
+  if (!totalLabel || !quoteShowUnit(showUnit)) return totalLabel;
+
+  const counted = quoteProductQtyLines(items).filter((line) => Number(line.qty) > 0);
+  if (counted.length === 0) return totalLabel;
+
+  const unitKeys = new Set(counted.map((line) => quoteTotalsUnitKey(line.unit)));
+  if (unitKeys.size !== 1) return totalLabel;
+
+  const displayUnit = formatQuoteUnit(counted[0]?.unit);
+  return `${totalLabel} ${displayUnit}`;
 }
 
 export function quotePreviewQtyByUnit(
