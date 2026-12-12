@@ -13,4 +13,15 @@ describe("formatPartyCityState", () => {
     expect(formatPartyCityState("", "UP")).toBe("UP");
     expect(formatPartyCityState("Agra", "Uttar Pradesh")).toBe("Agra, Uttar Pradesh");
   });
+
+  it("deduplicates identical city and state with preferred casing", () => {
+    expect(formatPartyCityState("Rajasthan", "Rajasthan")).toBe("Rajasthan");
+    expect(formatPartyCityState("DELHI", "Delhi")).toBe("Delhi");
+  });
+
+  it("normalizes common Indian state typos before formatting", () => {
+    expect(formatPartyCityState("Pune", "Maharastra")).toBe("Pune, Maharashtra");
+    expect(formatPartyCityState("Maharastra", "Maharastra")).toBe("Maharashtra");
+    expect(formatPartyCityState("Raipur", "Chattisgarh")).toBe("Raipur, Chhattisgarh");
+  });
 });

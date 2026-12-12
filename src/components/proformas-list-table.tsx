@@ -9,6 +9,7 @@ import {
   PROFORMA_LIST_STATUS_FILTERS,
   billingListFiltersActive,
   billingListStatusCounts,
+  billingListToolbarClearFiltersVisible,
   filterBillingListRows,
 } from "@/lib/billing-list-filter";
 import { format } from "date-fns";
@@ -59,7 +60,10 @@ export function ProformasListTable({ rows }: { rows: ProformaListRow[] }) {
         statusFilterKeys={PROFORMA_LIST_STATUS_FILTERS}
         statusCounts={statusCounts}
         onClearFilters={clearFilters}
-        clearFiltersVisible={filtersActive && filteredRows.length === 0}
+        clearFiltersVisible={billingListToolbarClearFiltersVisible(
+          filtersActive,
+          filteredRows.length
+        )}
       />
       <table className="w-full text-left text-sm">
         <thead className="bg-dark-secondary/5 text-mid-green">
