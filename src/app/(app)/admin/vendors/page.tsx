@@ -21,7 +21,7 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { PRODUCT_CATEGORIES } from "@/lib/categories";
+import { formatCategoryDisplayLabel, PRODUCT_CATEGORIES } from "@/lib/categories";
 import {
   countNamedSubcategoryRows,
   countVendorMappingCategories,
@@ -1872,7 +1872,7 @@ function AdminVendorsPageInner() {
                       }`}
                     >
                       <span className="truncate pr-2 font-medium">
-                        {row.category}
+                        {formatCategoryDisplayLabel(row.category)}
                       </span>
                       <span
                         className={`shrink-0 rounded-md px-1.5 py-0.5 text-[11px] tabular-nums ${
@@ -1894,7 +1894,7 @@ function AdminVendorsPageInner() {
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-light-green/20 pb-4">
               <div>
                 <h2 className="text-xl font-semibold tracking-tight text-dark-primary">
-                  {selectedCategory}
+                  {formatCategoryDisplayLabel(selectedCategory)}
                 </h2>
                 <p
                   className="mt-0.5 text-xs text-mid-green"
@@ -1937,7 +1937,8 @@ function AdminVendorsPageInner() {
               {subcategoryRows.length === 0 ? (
                 <div className="md:col-span-2 xl:col-span-3 space-y-3">
                   <MappingEmptyState>
-                    No subcategories yet. Map vendors to {selectedCategory}{" "}
+                    No subcategories yet. Map vendors to{" "}
+                    {formatCategoryDisplayLabel(selectedCategory)}{" "}
                     itself, or add a subcategory above. Category-level maps
                     still match RFQs in this category.
                   </MappingEmptyState>
@@ -2515,7 +2516,7 @@ function AdminVendorsPageInner() {
                                         colSpan={7}
                                         className="px-3.5 py-2.5 font-semibold text-dark-primary"
                                       >
-                                        {category}
+                                        {formatCategoryDisplayLabel(category)}
                                         <span className="ml-2 text-xs font-normal text-mid-green">
                                           {groupLabel}
                                         </span>
@@ -2816,7 +2817,7 @@ function AdminVendorsPageInner() {
                   >
                     Add vendors
                     <span className="ml-2 text-sm font-normal text-mid-green">
-                      {selectedCategory}
+                      {formatCategoryDisplayLabel(selectedCategory)}
                       {selectedSubcategory
                         ? ` / ${selectedSubcategory}`
                         : " · category-level"}
@@ -3369,7 +3370,7 @@ function AdminVendorsPageInner() {
                   >
                     {PRODUCT_CATEGORIES.map((category) => (
                       <option key={category} value={category}>
-                        {category}
+                        {formatCategoryDisplayLabel(category)}
                       </option>
                     ))}
                   </select>

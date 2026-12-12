@@ -16,17 +16,18 @@ import {
   productCreateBodySchema,
   productMrpForStorage,
 } from "@/lib/product-write-fields";
+import { productCatalogListSelect } from "@/lib/products-list-api";
 
 function emptyToNull(value?: string | null): string | null {
   const trimmed = value?.trim();
   return trimmed ? trimmed : null;
 }
 
-function serializeProduct(p: {
+type ProductSerializeInput = {
   id: string;
   code: string;
   name: string;
-  description: string;
+  description?: string;
   unit: string;
   productType?: string;
   sourceProductId?: string | null;
@@ -37,7 +38,7 @@ function serializeProduct(p: {
   gstTaxName?: string | null;
   modelNo?: string | null;
   partNo?: string | null;
-  basePrice: unknown;
+  basePrice?: unknown;
   offerPrice: unknown;
   lastPrice?: unknown;
   lastPricedAt?: Date | null;
@@ -46,14 +47,16 @@ function serializeProduct(p: {
   mrp?: unknown;
   openingStock?: unknown;
   active: boolean;
-  createdAt: Date;
-  updatedAt: Date;
-}) {
+  createdAt?: Date;
+  updatedAt?: Date;
+};
+
+function serializeProduct(p: ProductSerializeInput) {
   return {
     id: p.id,
     code: p.code,
     name: p.name,
-    description: p.description,
+    description: p.description ?? "",
     unit: p.unit,
     productType: p.productType,
     sourceProductId: p.sourceProductId ?? null,
@@ -68,7 +71,7 @@ function serializeProduct(p: {
     active: p.active,
     createdAt: p.createdAt,
     updatedAt: p.updatedAt,
-    basePrice: decimalToNumber(p.basePrice),
+    basePrice: p.basePrice == null ? 0 : decimalToNumber(p.basePrice),
     offerPrice: decimalToNumber(p.offerPrice),
     lastPrice: p.lastPrice == null ? null : decimalToNumber(p.lastPrice),
     lastPricedAt: p.lastPricedAt ?? null,
@@ -89,9 +92,6 @@ function parsePositiveInt(value: string | null, fallback: number): number {
 }
 
 export async function GET(req: NextRequest) {
-  const { error } = await requireSession();
-  if (error) return error;
-
   const { searchParams } = new URL(req.url);
   const q = searchParams.get("q")?.trim() || "";
   const activeParam = searchParams.get("active");
@@ -161,16 +161,18 @@ export async function GET(req: NextRequest) {
   // Server-side paging for the catalog table — no full-catalog take=2000.
   if (paged) {
     const skip = (page - 1) * pageSize;
-    const [total, products] = await Promise.all([
+    const [session, total, products] = await Promise.all([
+      requireSession(),
       prisma.product.count({ where }),
       prisma.product.findMany({
         where,
-        select: productSelect,
+        select: productCatalogListSelect,
         orderBy,
         skip,
         take: pageSize,
       }),
     ]);
+    if (session.error) return session.error;
 
     return NextResponse.json({
       items: products.map(serializeProduct),
@@ -179,6 +181,9 @@ export async function GET(req: NextRequest) {
       pageSize,
     });
   }
+
+  const { error } = await requireSession();
+  if (error) return error;
 
   // Pull a wider pool when searching so relevance ranking can surface the best name hits
   // instead of the first N alphabetically.

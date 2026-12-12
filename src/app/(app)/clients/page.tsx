@@ -16,10 +16,8 @@ import {
   parseClientsPageParam,
   shouldResetClientsPageOnSearch,
 } from "@/lib/clients-list-url";
-import {
-  normalizeClientMasterForDisplay,
-  partyClientDisplay,
-} from "@/lib/party-display-name";
+import { prepareClientMasterDetailView } from "@/lib/client-master-display";
+import { partyClientDisplay } from "@/lib/party-display-name";
 
 type BillingAddress = {
   id?: string;
@@ -414,7 +412,12 @@ export default function ClientsPage() {
                       {[c.billingAddress?.city, c.billingAddress?.state].filter(Boolean).join(", ") ||
                         "—"}
                     </td>
-                    <td className="px-3 py-2 align-middle text-xs">{c.phone || "—"}</td>
+                    <td
+                      className="max-w-[9.5rem] truncate px-3 py-2 align-middle text-xs"
+                      title={c.phone || undefined}
+                    >
+                      {c.phone || "—"}
+                    </td>
                     <td className="truncate px-3 py-2 align-middle text-xs">
                       {contactName ? `${contactName}${extra}` : "—"}
                     </td>
@@ -512,7 +515,7 @@ export default function ClientsPage() {
           loading={detailLoading}
           data={
             hasMasterFields(detail.masterData)
-              ? normalizeClientMasterForDisplay(detail.masterData, detail)
+              ? prepareClientMasterDetailView(detail.masterData, detail)
               : clientMasterFallback(detail)
           }
           onClose={closeDetail}
