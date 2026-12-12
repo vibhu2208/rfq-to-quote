@@ -1,6 +1,23 @@
 import { describe, expect, it } from "vitest";
-import { leadPhoneFieldError, vendorPhoneFieldError } from "@/lib/lead-phone";
+import {
+  formatLeadPhoneDisplay,
+  leadPhoneFieldError,
+  vendorPhoneFieldError,
+} from "@/lib/lead-phone";
 import { quoteLineQtySchema, quoteLineSellPriceSchema } from "@/lib/quote-line-zod";
+
+describe("formatLeadPhoneDisplay", () => {
+  it("returns null for empty, punctuation-only, and N/A placeholders", () => {
+    for (const v of [".", "-", "—", "--", "N/A", "n/a", "", null, "   ", ".  "]) {
+      expect(formatLeadPhoneDisplay(v)).toBeNull();
+    }
+  });
+
+  it("returns trimmed display text for real numbers", () => {
+    expect(formatLeadPhoneDisplay("9999900000")).toBe("9999900000");
+    expect(formatLeadPhoneDisplay("  +91 98765 43210  ")).toBe("+91 98765 43210");
+  });
+});
 
 describe("leadPhoneFieldError", () => {
   it("allows empty optional phone", () => {

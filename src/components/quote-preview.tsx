@@ -322,7 +322,7 @@ export function QuotePreviewModal({
                     Buyer GSTIN: {buyerContact.gstin}
                   </p>
                   {isBuyerGstinSameAsSeller(buyer.gstin, company.gstin) ? (
-                    <p className="mt-1 text-xs font-medium text-amber-700">
+                    <p className="mt-1 text-xs font-medium text-amber-700 print:hidden">
                       {BUYER_GSTIN_MATCHES_SELLER_MESSAGE}
                     </p>
                   ) : null}

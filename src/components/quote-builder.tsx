@@ -161,6 +161,10 @@ import {
 import { hsnFieldError, sanitizeHsnInput } from "@/lib/hsn";
 import { collectReadinessGaps, type ReadinessGap } from "@/lib/quote-readiness";
 import {
+  BUYER_GSTIN_MATCHES_SELLER_MESSAGE,
+  isBuyerGstinSameAsSeller,
+} from "@/lib/quote-buyer-gstin";
+import {
   composeCommercialTerms,
   extractIndianState,
   extractDeliveryAsk,
@@ -3047,6 +3051,11 @@ export function QuoteBuilder({
               {gstinFetching ? "Fetching…" : "Fetch"}
             </button>
           </div>
+          {isBuyerGstinSameAsSeller(form.buyerGstin, company.gstin) ? (
+            <p className="mt-1 text-xs font-medium text-amber-700" role="status">
+              {BUYER_GSTIN_MATCHES_SELLER_MESSAGE}
+            </p>
+          ) : null}
           {gstinMsg ? (
             <p
               className={`mt-1 text-xs ${

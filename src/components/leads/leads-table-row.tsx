@@ -22,6 +22,7 @@ import {
   slaLabel,
 } from "@/components/leads/leads-workbench-helpers";
 import { formatLeadQuotePillSubtitle } from "@/lib/leads/quote-pill-label";
+import { formatLeadPhoneDisplay } from "@/lib/lead-phone";
 import {
   LEAD_CHANNEL_LABELS,
   LEAD_INTAKE_LABELS,
@@ -156,6 +157,7 @@ export const LeadsTableRow = memo(function LeadsTableRow({
                 row.customerCompany && row.customerName
                   ? row.customerName
                   : "";
+              const phoneDisplay = formatLeadPhoneDisplay(row.customerPhone);
               return (
                 <div
                   role="button"
@@ -200,7 +202,7 @@ export const LeadsTableRow = memo(function LeadsTableRow({
                       {contactLine}
                     </p>
                   ) : null}
-                  {row.customerPhone ? (
+                  {phoneDisplay ? (
                     <p
                       className={`mt-0.5 flex items-center gap-1 text-xs text-mid-green ${
                         contactExpanded ? "" : "min-w-0"
@@ -214,7 +216,7 @@ export const LeadsTableRow = memo(function LeadsTableRow({
                             : "truncate"
                         }
                       >
-                        {row.customerPhone}
+                        {phoneDisplay}
                       </span>
                     </p>
                   ) : null}
@@ -238,9 +240,9 @@ export const LeadsTableRow = memo(function LeadsTableRow({
                   ) : null}
                   {contactExpanded ? (
                     <div className="mt-1 flex flex-wrap gap-2">
-                      {row.customerPhone ? (
+                      {phoneDisplay ? (
                         <a
-                          href={`tel:${row.customerPhone}`}
+                          href={`tel:${phoneDisplay}`}
                           onClick={(e) => e.stopPropagation()}
                           className="text-[10px] font-medium text-mid-green hover:underline"
                         >
