@@ -1,6 +1,5 @@
 "use client";
 
-import { decimalToNumber } from "@/lib/quotes";
 import { formatMoney } from "@/lib/tax";
 
 export type CatalogPriceStackValue = {
@@ -25,11 +24,10 @@ export function catalogPricesFromProduct(product: {
   mrp?: number | null;
   basePrice?: unknown;
 }): CatalogPriceStackValue {
-  const basePrice = decimalToNumber(product.basePrice);
   return {
     lastPrice: usablePrice(product.lastPrice),
     offerPrice: usablePrice(product.offerPrice),
-    mrp: usablePrice(product.mrp) ?? usablePrice(basePrice),
+    mrp: usablePrice(product.mrp),
   };
 }
 

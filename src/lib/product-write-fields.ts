@@ -56,3 +56,18 @@ export function productWriteMrpAndOffer(parsed: {
     offerPrice: parsed.offerPrice ?? 0,
   };
 }
+
+/** Prisma `data` for PATCH /api/products/[id] (kept in lib for tests). */
+export function productPatchPrismaData(
+  parsed: z.infer<typeof productPatchBodySchema>,
+  now: Date = new Date()
+): Record<string, unknown> {
+  const { lastPrice, mrp, ...rest } = parsed;
+  return {
+    ...rest,
+    ...(mrp !== undefined ? { mrp: productMrpForStorage(mrp) } : {}),
+    ...(lastPrice != null && lastPrice > 0
+      ? { lastPrice, lastPricedAt: now, offerPrice: lastPrice }
+      : {}),
+  };
+}
