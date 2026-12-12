@@ -1,4 +1,5 @@
 import { formatMoney } from "@/lib/tax";
+import { formatLedgerStatusLabel } from "@/lib/ledger-status-label";
 
 const statusStyles: Record<string, string> = {
   DRAFT: "bg-light-green/25 text-dark-primary",
@@ -33,14 +34,16 @@ const statusStyles: Record<string, string> = {
 };
 
 export function StatusBadge({ status }: { status: string }) {
-  const label = status.replaceAll("_", " ");
+  const raw = String(status ?? "").trim();
+  const styleKey = raw.toUpperCase().replace(/\s+/g, "_");
+  const label = formatLedgerStatusLabel(raw);
   return (
     <span
-      className={`inline-flex rounded px-2 py-0.5 text-xs font-medium capitalize ${
-        statusStyles[status] || "bg-light-green/20 text-dark-primary"
+      className={`inline-flex rounded px-2 py-0.5 text-xs font-medium ${
+        statusStyles[styleKey] || statusStyles[raw] || "bg-light-green/20 text-dark-primary"
       }`}
     >
-      {label.toLowerCase()}
+      {label}
     </span>
   );
 }
