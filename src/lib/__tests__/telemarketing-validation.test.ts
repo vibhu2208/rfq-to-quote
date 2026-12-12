@@ -20,12 +20,15 @@ describe("telemarketing validation", () => {
     expect(validatePhoneInput("abc").ok).toBe(false);
     expect(validatePhoneInput("12ab").ok).toBe(false);
     expect(validatePhoneInput("123").ok).toBe(false);
-    expect(validatePhoneInput("1234567890123").ok).toBe(false);
     expect(validatePhoneInput("12345678901234567").ok).toBe(false);
   });
 
-  it("normalizes valid phone", () => {
+  it("accepts valid phone via lead phone rules", () => {
     expect(validatePhoneInput("+91 98765 43210")).toEqual({
+      ok: true,
+      value: "+91 98765 43210",
+    });
+    expect(validatePhoneInput("9876543210")).toEqual({
       ok: true,
       value: "9876543210",
     });

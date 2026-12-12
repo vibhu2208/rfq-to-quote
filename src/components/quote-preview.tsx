@@ -40,6 +40,7 @@ import {
   BUYER_GSTIN_MATCHES_SELLER_MESSAGE,
   isBuyerGstinSameAsSeller,
 } from "@/lib/quote-buyer-gstin";
+import { zeroPricedQuotePreviewWarningMessage } from "@/lib/quote-zero-price";
 import { Minus, X } from "lucide-react";
 
 export type QuotePreviewCompany = {
@@ -189,6 +190,8 @@ export function QuotePreviewModal({
   const displayTerms = termsText?.trim() || defaultQuoteTerms(company.paymentTerms);
   const displayClosing = closingText?.trim() || QUOTE_CLOSING;
   const displayLines = buildQuotePreviewTableLines(lineItems, calc, withGst);
+  const zeroPricePreviewWarning =
+    zeroPricedQuotePreviewWarningMessage(displayLines);
   const includeUnit = quoteShowUnit(showUnit);
   const totalQtyLabel = formatTotalsQuantity(displayLines, includeUnit);
   const totalTax = quotePreviewTableTotalTax(calc, withGst);
@@ -358,6 +361,12 @@ export function QuotePreviewModal({
           >
             <p className="whitespace-pre-line">{displayIntro}</p>
           </EditableBlock>
+
+          {zeroPricePreviewWarning ? (
+            <p className="mt-3 text-xs font-medium text-amber-700 print:hidden">
+              {zeroPricePreviewWarning}
+            </p>
+          ) : null}
 
           <div className="mt-4 overflow-x-auto">
             <table className="w-full table-fixed border-collapse border border-black text-left">

@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { format } from "date-fns";
 import { LEAD_STAGE_LABELS } from "@/lib/leads/constants";
+import { formatFollowUpTypeLabel } from "@/lib/leads/follow-up-type-label";
 import {
   invalidateFollowUpScopeCache,
   parseFollowUpScope,
@@ -260,7 +261,11 @@ export function FollowUpsWorkbench({
                       ] || item.rfq.leadStage}
                     </div>
                   </td>
-                  <td className="px-3 py-2 whitespace-nowrap">{item.type}</td>
+                  <td className="px-3 py-2 whitespace-nowrap">
+                    <span className="inline-flex rounded-full bg-dark-secondary/[0.08] px-2 py-0.5 text-xs font-medium text-dark-primary">
+                      {formatFollowUpTypeLabel(item.type)}
+                    </span>
+                  </td>
                   <td className="px-3 py-2">
                     {item.title || item.notes || "—"}
                   </td>

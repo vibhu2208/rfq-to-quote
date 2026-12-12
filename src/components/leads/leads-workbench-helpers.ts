@@ -132,6 +132,34 @@ export function slaLabel(row: LeadRow) {
  * "custom" only counts after at least one bound date is applied — opening the
  * picker with blank fields must not badge Follow-up / inflate the toolbar count.
  */
+export type LeadsListFilterState = {
+  q: string;
+  stage: string;
+  priority: string;
+  channel: string;
+  assignee: string;
+  category: string;
+  datePreset: string;
+  dateFrom?: string;
+  dateTo?: string;
+  slaStatus: string;
+  openRfq?: boolean;
+};
+
+export function leadsListFiltersActive(state: LeadsListFilterState): boolean {
+  return Boolean(
+    state.q.trim() ||
+      state.stage ||
+      state.priority ||
+      state.channel ||
+      state.assignee ||
+      state.category.trim() ||
+      state.slaStatus ||
+      state.openRfq ||
+      isDatePresetFilterActive(state.datePreset, state.dateFrom, state.dateTo)
+  );
+}
+
 export function isDatePresetFilterActive(
   datePreset: string,
   dateFrom = "",

@@ -53,6 +53,7 @@ import {
   quotePopoverTitle,
   fixedPopoverCoords,
   isDatePresetFilterActive,
+  leadsListFiltersActive,
   money,
   recentActivityItems,
   relativeTime,
@@ -2572,7 +2573,28 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
                   colSpan={visibleColumns.length + 1}
                   className="px-3 py-8 text-center text-mid-green"
                 >
-                  No leads match these filters.
+                  <p>No leads match these filters.</p>
+                  {leadsListFiltersActive({
+                    q: debouncedQ,
+                    stage,
+                    priority,
+                    channel,
+                    assignee,
+                    category,
+                    datePreset,
+                    dateFrom,
+                    dateTo,
+                    slaStatus,
+                    openRfq,
+                  }) ? (
+                    <button
+                      type="button"
+                      className="mt-2 text-sm font-medium text-mid-green hover:underline"
+                      onClick={clearAllColumnFilters}
+                    >
+                      Clear filters
+                    </button>
+                  ) : null}
                 </td>
               </tr>
             ) : (

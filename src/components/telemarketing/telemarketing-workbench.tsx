@@ -733,12 +733,12 @@ export function TelemarketingWorkbench() {
             ) : null}
           </div>
         </td>
-        <td className="max-w-[11rem] px-2 py-1.5" onClick={(e) => e.stopPropagation()}>
+        <td className="max-w-[8rem] px-2 py-1.5" onClick={(e) => e.stopPropagation()}>
           <InlineEditableCell
             value={row.name}
             placeholder="Unnamed contact"
             fieldLabel={row.company?.trim() || row.name?.trim() || "contact"}
-            className="max-w-full"
+            className="min-w-0 max-w-full"
             title={row.name?.trim() || undefined}
             onSave={(v) => patchField(row.id, "name", v)}
           />
