@@ -1,0 +1,123 @@
+"use client";
+
+import Link from "next/link";
+import { useMemo, useState } from "react";
+import { Money, StatusBadge } from "@/components/ui";
+import { BillingListFilterBar } from "@/components/billing-list-filter-bar";
+import {
+  INVOICE_LIST_STATUS_FILTERS,
+  billingListFiltersActive,
+  billingListStatusCounts,
+  filterBillingListRows,
+} from "@/lib/billing-list-filter";
+import { format } from "date-fns";
+
+export type InvoiceListRow = {
+  id: string;
+  number: string;
+  partyName: string;
+  partyCode?: string | null;
+  displayStatus: string;
+  quoteNumber?: string | null;
+  proformaNumber?: string | null;
+  issueDate: Date | string;
+  balanceDue: number;
+  total: number;
+};
+
+export function InvoicesListTable({ rows }: { rows: InvoiceListRow[] }) {
+  const [query, setQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState("ALL");
+
+  const statusCounts = useMemo(
+    () => billingListStatusCounts(rows, INVOICE_LIST_STATUS_FILTERS, "invoice"),
+    [rows]
+  );
+
+  const filteredRows = useMemo(
+    () => filterBillingListRows(rows, query, statusFilter, "invoice"),
+    [rows, query, statusFilter]
+  );
+
+  const filtersActive = billingListFiltersActive(query, statusFilter);
+
+  const clearFilters = () => {
+    setQuery("");
+    setStatusFilter("ALL");
+  };
+
+  return (
+    <div className="overflow-hidden rounded-xl bg-white/40 shadow-[0_4px_20px_rgba(11,43,38,0.06)]">
+      <BillingListFilterBar
+        searchPlaceholder="Search number, client, quote, or proforma…"
+        query={query}
+        onQueryChange={setQuery}
+        statusFilter={statusFilter}
+        onStatusFilterChange={setStatusFilter}
+        statusFilterKeys={INVOICE_LIST_STATUS_FILTERS}
+        statusCounts={statusCounts}
+        onClearFilters={clearFilters}
+        clearFiltersVisible={filtersActive && filteredRows.length === 0}
+      />
+      <table className="w-full text-left text-sm">
+        <thead className="bg-dark-secondary/5 text-mid-green">
+          <tr>
+            <th className="px-4 py-3 font-medium">Number</th>
+            <th className="px-4 py-3 font-medium">Party</th>
+            <th className="px-4 py-3 font-medium">Status</th>
+            <th className="px-4 py-3 font-medium">Date</th>
+            <th className="px-4 py-3 font-medium text-right">Balance</th>
+            <th className="px-4 py-3 font-medium text-right">Total</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.length === 0 ? (
+            <tr>
+              <td colSpan={6} className="px-4 py-10 text-center text-mid-green">
+                No invoices yet. Convert an accepted quote or proforma.
+              </td>
+            </tr>
+          ) : filteredRows.length === 0 ? (
+            <tr>
+              <td colSpan={6} className="px-4 py-10 text-center text-mid-green">
+                <p>No matching invoices</p>
+                {filtersActive ? (
+                  <button
+                    type="button"
+                    className="mt-2 text-sm font-medium text-mid-green hover:underline"
+                    onClick={clearFilters}
+                  >
+                    Clear filters
+                  </button>
+                ) : null}
+              </td>
+            </tr>
+          ) : (
+            filteredRows.map((inv, i) => (
+              <tr key={inv.id} className={i % 2 === 1 ? "bg-light-green/10" : undefined}>
+                <td className="px-4 py-3">
+                  <Link href={`/invoices/${inv.id}`} className="font-medium hover:text-mid-green">
+                    {inv.number}
+                  </Link>
+                </td>
+                <td className="px-4 py-3">{inv.partyName}</td>
+                <td className="px-4 py-3">
+                  <StatusBadge status={inv.displayStatus} />
+                </td>
+                <td className="px-4 py-3 text-mid-green">
+                  {format(inv.issueDate, "dd MMM yyyy")}
+                </td>
+                <td className="px-4 py-3 text-right">
+                  <Money value={inv.balanceDue} />
+                </td>
+                <td className="px-4 py-3 text-right">
+                  <Money value={inv.total} />
+                </td>
+              </tr>
+            ))
+          )}
+        </tbody>
+      </table>
+    </div>
+  );
+}

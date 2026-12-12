@@ -1,26 +1,66 @@
 "use client";
 
 import Link from "next/link";
+import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Money, StatusBadge } from "@/components/ui";
+import { BillingListFilterBar } from "@/components/billing-list-filter-bar";
+import {
+  PROFORMA_LIST_STATUS_FILTERS,
+  billingListFiltersActive,
+  billingListStatusCounts,
+  filterBillingListRows,
+} from "@/lib/billing-list-filter";
 import { format } from "date-fns";
 
 export type ProformaListRow = {
   id: string;
   number: string;
   partyName: string;
+  partyCode?: string | null;
   status: string;
+  displayStatus: string;
   quoteNumber: string | null;
-  issueDate: Date;
+  issueDate: Date | string;
   total: number;
   rowStripe: boolean;
 };
 
 export function ProformasListTable({ rows }: { rows: ProformaListRow[] }) {
   const router = useRouter();
+  const [query, setQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState("ALL");
+
+  const statusCounts = useMemo(
+    () => billingListStatusCounts(rows, PROFORMA_LIST_STATUS_FILTERS, "proforma"),
+    [rows]
+  );
+
+  const filteredRows = useMemo(
+    () => filterBillingListRows(rows, query, statusFilter, "proforma"),
+    [rows, query, statusFilter]
+  );
+
+  const filtersActive = billingListFiltersActive(query, statusFilter);
+
+  const clearFilters = () => {
+    setQuery("");
+    setStatusFilter("ALL");
+  };
 
   return (
     <div className="overflow-hidden rounded-xl bg-white/40 shadow-[0_4px_20px_rgba(11,43,38,0.06)]">
+      <BillingListFilterBar
+        searchPlaceholder="Search number, client, or quote…"
+        query={query}
+        onQueryChange={setQuery}
+        statusFilter={statusFilter}
+        onStatusFilterChange={setStatusFilter}
+        statusFilterKeys={PROFORMA_LIST_STATUS_FILTERS}
+        statusCounts={statusCounts}
+        onClearFilters={clearFilters}
+        clearFiltersVisible={filtersActive && filteredRows.length === 0}
+      />
       <table className="w-full text-left text-sm">
         <thead className="bg-dark-secondary/5 text-mid-green">
           <tr>
@@ -39,8 +79,23 @@ export function ProformasListTable({ rows }: { rows: ProformaListRow[] }) {
                 No proformas yet.
               </td>
             </tr>
+          ) : filteredRows.length === 0 ? (
+            <tr>
+              <td colSpan={6} className="px-4 py-10 text-center text-mid-green">
+                <p>No matching proformas</p>
+                {filtersActive ? (
+                  <button
+                    type="button"
+                    className="mt-2 text-sm font-medium text-mid-green hover:underline"
+                    onClick={clearFilters}
+                  >
+                    Clear filters
+                  </button>
+                ) : null}
+              </td>
+            </tr>
           ) : (
-            rows.map((p) => {
+            filteredRows.map((p, i) => {
               const href = `/proformas/${p.id}`;
               return (
                 <tr
@@ -61,7 +116,7 @@ export function ProformasListTable({ rows }: { rows: ProformaListRow[] }) {
                     router.push(href);
                   }}
                   className={`cursor-pointer hover:bg-mid-green/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-mid-green/60 ${
-                    p.rowStripe ? "bg-light-green/10" : undefined
+                    i % 2 === 1 ? "bg-light-green/10" : undefined
                   }`}
                 >
                   <td className="px-4 py-3">
@@ -75,10 +130,12 @@ export function ProformasListTable({ rows }: { rows: ProformaListRow[] }) {
                   </td>
                   <td className="px-4 py-3">{p.partyName}</td>
                   <td className="px-4 py-3">
-                    <StatusBadge status={p.status} />
+                    <StatusBadge status={p.displayStatus} />
                   </td>
                   <td className="px-4 py-3 text-mid-green">{p.quoteNumber || "—"}</td>
-                  <td className="px-4 py-3 text-mid-green">{format(p.issueDate, "dd MMM yyyy")}</td>
+                  <td className="px-4 py-3 text-mid-green">
+                    {format(p.issueDate, "dd MMM yyyy")}
+                  </td>
                   <td className="px-4 py-3 text-right">
                     <Money value={p.total} />
                   </td>
