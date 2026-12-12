@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const txMock = {
   $queryRaw: vi.fn(),
-  invoice: { findFirst: vi.fn(), create: vi.fn() },
+  invoice: { findFirst: vi.fn(), findMany: vi.fn(), create: vi.fn() },
   proformaInvoice: { findUnique: vi.fn(), update: vi.fn() },
   party: { findUniqueOrThrow: vi.fn() },
   payment: { findMany: vi.fn() },
@@ -13,7 +13,7 @@ const txMock = {
 vi.mock("@/lib/prisma", () => ({
   prisma: {
     proformaInvoice: { findUniqueOrThrow: vi.fn() },
-    invoice: { findFirst: vi.fn() },
+    invoice: { findFirst: vi.fn(), findMany: vi.fn() },
     quote: { findUniqueOrThrow: vi.fn() },
     $transaction: vi.fn(async (fn: (tx: typeof txMock) => unknown) => fn(txMock)),
   },
@@ -87,7 +87,9 @@ describe("convertProformaToTaxInvoice", () => {
         },
       ],
     } as never);
+    vi.mocked(prisma.invoice.findMany).mockResolvedValue([]);
     vi.mocked(prisma.invoice.findFirst).mockResolvedValue(null);
+    txMock.invoice.findMany.mockResolvedValue([]);
     txMock.invoice.findFirst.mockResolvedValue(null);
     txMock.party.findUniqueOrThrow.mockResolvedValue({
       id: "party-1",
@@ -102,13 +104,15 @@ describe("convertProformaToTaxInvoice", () => {
   });
 
   it("blocks duplicate tax invoice for the same proforma with 409", async () => {
-    vi.mocked(prisma.invoice.findFirst).mockResolvedValue({
+    const existing = {
       id: "inv-existing",
       number: "INV0099",
       status: "ISSUED",
+      createdAt: new Date("2026-01-01"),
       lines: [],
       party: {},
-    } as never);
+    };
+    vi.mocked(prisma.invoice.findMany).mockResolvedValue([existing] as never);
 
     await expect(convertProformaToTaxInvoice("pf-1", "user-1", { issue: false })).rejects.toMatchObject({
       code: "PROFORMA_ALREADY_CONVERTED",

@@ -6,6 +6,7 @@ import { decimalToNumber } from "@/lib/quotes";
 import { partyDisplayName } from "@/lib/party-display-name";
 import { format } from "date-fns";
 import { ProformaActions } from "@/components/proforma-actions";
+import { pickPrimaryLinkedInvoice } from "@/lib/accounting/proforma-detail";
 
 type Props = { params: Promise<{ id: string }> };
 
@@ -19,14 +20,14 @@ export default async function ProformaDetailPage({ params }: Props) {
       lines: { orderBy: { lineNumber: "asc" } },
       invoices: {
         where: { status: { notIn: ["VOID", "CANCELLED"] } },
-        orderBy: { createdAt: "asc" },
+        select: { id: true, number: true, status: true, createdAt: true },
       },
     },
   });
   if (!proforma) notFound();
 
   const clientName = partyDisplayName(proforma.party);
-  const primaryTaxInvoice = proforma.invoices[0];
+  const primaryTaxInvoice = pickPrimaryLinkedInvoice(proforma.invoices);
 
   return (
     <div className="space-y-6">

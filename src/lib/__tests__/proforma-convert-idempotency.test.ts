@@ -3,7 +3,7 @@ import { describe, expect, it, vi, beforeEach } from "vitest";
 vi.mock("@/lib/prisma", () => ({
   prisma: {
     proformaInvoice: { findUniqueOrThrow: vi.fn() },
-    invoice: { findFirst: vi.fn() },
+    invoice: { findFirst: vi.fn(), findMany: vi.fn() },
     $transaction: vi.fn(),
   },
 }));
@@ -52,7 +52,8 @@ describe("convertProformaToTaxInvoice idempotency", () => {
       lines: [],
       party: {},
     };
-    vi.mocked(prisma.invoice.findFirst).mockResolvedValue(existing as never);
+    vi.mocked(prisma.invoice.findMany).mockResolvedValue([existing] as never);
+    vi.mocked(prisma.invoice.findFirst).mockResolvedValue(null);
 
     await expect(convertProformaToTaxInvoice("pf-1", "user-1")).rejects.toMatchObject({
       code: "PROFORMA_ALREADY_CONVERTED",

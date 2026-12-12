@@ -5,6 +5,11 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { errorMessageFromJson, readJsonResponse } from "@/lib/http";
 import { ClientGstinGate } from "@/components/client-gstin-gate";
+import {
+  isProformaPaymentLocked,
+  proformaPaymentStatusSummary,
+  proformaRemainingBalance,
+} from "@/lib/accounting/proforma-detail";
 
 export function ProformaActions({
   id,
@@ -28,14 +33,16 @@ export function ProformaActions({
   const router = useRouter();
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState("");
+  const remainingBalance = proformaRemainingBalance(total, amountPaid);
   const [payAmount, setPayAmount] = useState(
-    amountPaid > 0 ? String(Math.max(0, total - amountPaid) || total) : String(total || "")
+    remainingBalance > 0 ? String(remainingBalance) : ""
   );
   const [gstinCode, setGstinCode] = useState<string | null>(null);
 
   const hasGstin = Boolean((partyGstin || "").trim());
-  const needsGstinGate = !hasGstin;
   const alreadyConverted = Boolean(existingTaxInvoice?.id);
+  const needsGstinGate = !hasGstin && !alreadyConverted;
+  const paymentLocked = isProformaPaymentLocked(total, amountPaid, alreadyConverted);
   const canConvert =
     amountPaid > 0 && hasGstin && !needsGstinGate && !alreadyConverted;
 
@@ -150,31 +157,41 @@ export function ProformaActions({
       </div>
 
       {status !== "DRAFT" && status !== "CANCELLED" ? (
-        <div className="flex flex-wrap items-end gap-2 rounded-lg border border-light-green/30 bg-white/50 p-3">
-          <label className="text-sm">
-            Record payment
-            <input
-              type="number"
-              min="0.01"
-              step="0.01"
-              className="mt-1 block w-40 rounded border border-light-green/40 bg-background px-2 py-1.5"
-              value={payAmount}
-              onChange={(e) => setPayAmount(e.target.value)}
-            />
-          </label>
-          <button
-            type="button"
-            disabled={!!busy || !Number(payAmount)}
-            onClick={() => run("record_payment")}
-            className="rounded-lg border border-mid-green/40 px-3 py-1.5 text-sm hover:bg-mid-green/10"
-          >
-            {busy === "record_payment" ? "Saving…" : "Save payment"}
-          </button>
-          <p className="w-full text-xs text-mid-green">
-            Paid {amountPaid.toFixed(2)} of {total.toFixed(2)}. Tax invoice needs payment + client
-            GSTIN.
-          </p>
-        </div>
+        paymentLocked ? (
+          <div className="rounded-lg border border-light-green/30 bg-white/50 p-3 text-sm text-mid-green">
+            <p className="font-medium text-dark-primary">Payment</p>
+            <p className="mt-1">
+              {proformaPaymentStatusSummary(total, amountPaid, alreadyConverted)}
+            </p>
+          </div>
+        ) : (
+          <div className="flex flex-wrap items-end gap-2 rounded-lg border border-light-green/30 bg-white/50 p-3">
+            <label className="text-sm">
+              Record payment
+              <input
+                type="number"
+                min="0.01"
+                step="0.01"
+                max={remainingBalance}
+                className="mt-1 block w-40 rounded border border-light-green/40 bg-background px-2 py-1.5"
+                value={payAmount}
+                onChange={(e) => setPayAmount(e.target.value)}
+              />
+            </label>
+            <button
+              type="button"
+              disabled={!!busy || !Number(payAmount)}
+              onClick={() => run("record_payment")}
+              className="rounded-lg border border-mid-green/40 px-3 py-1.5 text-sm hover:bg-mid-green/10"
+            >
+              {busy === "record_payment" ? "Saving…" : "Save payment"}
+            </button>
+            <p className="w-full text-xs text-mid-green">
+              Paid {amountPaid.toFixed(2)} of {total.toFixed(2)} (₹{remainingBalance.toFixed(2)}{" "}
+              remaining). Tax invoice needs payment + client GSTIN.
+            </p>
+          </div>
+        )
       ) : null}
 
       {existingTaxInvoice ? (
