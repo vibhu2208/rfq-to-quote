@@ -44,7 +44,7 @@ describe("convertProformaToTaxInvoice idempotency", () => {
     vi.mocked(prisma.proformaInvoice.findUniqueOrThrow).mockResolvedValue(proformaFixture as never);
   });
 
-  it("returns the existing active invoice instead of creating another", async () => {
+  it("rejects a second conversion with 409 and existing invoice details", async () => {
     const existing = {
       id: "inv-existing",
       number: "INV0003",
@@ -54,10 +54,11 @@ describe("convertProformaToTaxInvoice idempotency", () => {
     };
     vi.mocked(prisma.invoice.findFirst).mockResolvedValue(existing as never);
 
-    const result = await convertProformaToTaxInvoice("pf-1", "user-1");
-
-    expect(result.created).toBe(false);
-    expect(result.invoice).toBe(existing);
+    await expect(convertProformaToTaxInvoice("pf-1", "user-1")).rejects.toMatchObject({
+      code: "PROFORMA_ALREADY_CONVERTED",
+      status: 409,
+      details: { invoiceId: "inv-existing", invoiceNumber: "INV0003" },
+    });
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 });

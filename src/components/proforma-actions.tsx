@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { errorMessageFromJson, readJsonResponse } from "@/lib/http";
@@ -122,23 +123,30 @@ export function ProformaActions({
             {busy === "issue" ? "Issuing…" : "Issue proforma"}
           </button>
         ) : null}
-        <button
-          type="button"
-          disabled={!!busy || !canConvert || alreadyConverted}
-          onClick={() => run("convert")}
-          title={
-            alreadyConverted
-              ? `Tax invoice ${existingTaxInvoice?.number ?? ""} already exists`
-              : !hasGstin
+        {alreadyConverted && existingTaxInvoice ? (
+          <Link
+            href={`/invoices/${existingTaxInvoice.id}`}
+            className="rounded-lg bg-mid-green px-3 py-1.5 text-sm text-background hover:bg-dark-secondary"
+          >
+            View tax invoice {existingTaxInvoice.number}
+          </Link>
+        ) : (
+          <button
+            type="button"
+            disabled={!!busy || !canConvert}
+            onClick={() => run("convert")}
+            title={
+              !hasGstin
                 ? "Add client GSTIN first"
                 : canConvert
                   ? "Create GST tax invoice"
                   : "Record payment first"
-          }
-          className="rounded-lg bg-mid-green px-3 py-1.5 text-sm text-background hover:bg-dark-secondary disabled:opacity-50"
-        >
-          {busy === "convert" ? "Converting…" : "Convert to tax invoice"}
-        </button>
+            }
+            className="rounded-lg bg-mid-green px-3 py-1.5 text-sm text-background hover:bg-dark-secondary disabled:opacity-50"
+          >
+            {busy === "convert" ? "Converting…" : "Convert to tax invoice"}
+          </button>
+        )}
       </div>
 
       {status !== "DRAFT" && status !== "CANCELLED" ? (

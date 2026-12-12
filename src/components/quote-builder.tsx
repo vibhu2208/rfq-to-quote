@@ -216,6 +216,7 @@ import {
   type QuoteVendorQuote,
 } from "@/lib/quote-line-vendor-cost";
 import type { VendorPriceMatch } from "@/lib/vendor-line-price";
+import { productCatalogMrpValue } from "@/lib/product-list-display";
 import { buildCatalogPickLinePatch, type CatalogPickProduct } from "@/lib/quote-catalog-pick";
 
 type ProductHit = CatalogPickProduct & {
@@ -256,7 +257,10 @@ function catalogPricesFromLine(line: LineItem): CatalogPriceStackValue | null {
   const prices = catalogPricesFromProduct({
     lastPrice: line.catalogLastPrice,
     offerPrice: line.catalogOfferPrice,
-    mrp: line.catalogMrp,
+    mrp: productCatalogMrpValue(line.catalogMrp, {
+      rejectIfEqualsCost: line.costPrice ?? null,
+    }),
+    basePrice: line.costPrice ?? undefined,
   });
   if (!prices.lastPrice && !prices.offerPrice && !prices.mrp) return null;
   return prices;
@@ -909,16 +913,7 @@ export function QuoteBuilder({
     }
     return seed;
   });
-  const catalogFetchedRef = useRef<Set<string>>(
-    new Set(
-      Object.keys(
-        (initial || emptyQuote()).lineItems.reduce<Record<string, true>>((acc, line) => {
-          if (line.productId && catalogPricesFromLine(line)) acc[line.productId] = true;
-          return acc;
-        }, {})
-      )
-    )
-  );
+  const catalogFetchedRef = useRef<Set<string>>(new Set());
 
   const sendDefaults = useMemo(
     () =>
@@ -1299,7 +1294,12 @@ export function QuoteBuilder({
                 catalogName: line.catalogName || data.name || "",
                 catalogLastPrice: data.lastPrice ?? line.catalogLastPrice ?? null,
                 catalogOfferPrice: data.offerPrice ?? line.catalogOfferPrice ?? null,
-                catalogMrp: data.mrp ?? line.catalogMrp ?? null,
+                catalogMrp: productCatalogMrpValue(data.mrp, {
+                  rejectIfEqualsCost:
+                    data.basePrice != null && data.basePrice > 0
+                      ? data.basePrice
+                      : line.costPrice ?? null,
+                }),
               };
               if (
                 next.catalogCode !== line.catalogCode ||

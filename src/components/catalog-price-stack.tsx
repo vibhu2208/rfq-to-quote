@@ -1,5 +1,6 @@
 "use client";
 
+import { productCatalogMrpValue } from "@/lib/product-list-display";
 import { formatMoney } from "@/lib/tax";
 
 export type CatalogPriceStackValue = {
@@ -24,10 +25,14 @@ export function catalogPricesFromProduct(product: {
   mrp?: number | null;
   basePrice?: unknown;
 }): CatalogPriceStackValue {
+  const cost =
+    product.basePrice != null && Number.isFinite(Number(product.basePrice))
+      ? Number(product.basePrice)
+      : null;
   return {
     lastPrice: usablePrice(product.lastPrice),
     offerPrice: usablePrice(product.offerPrice),
-    mrp: usablePrice(product.mrp),
+    mrp: productCatalogMrpValue(product.mrp, { rejectIfEqualsCost: cost }),
   };
 }
 

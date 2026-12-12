@@ -5,6 +5,7 @@ import { QuoteAccountingActions } from "@/components/quote-accounting-actions";
 import type { QuoteRequirementContext } from "@/components/quote-requirement-sidebar";
 import { getCompanyConfig } from "@/lib/company";
 import { prisma } from "@/lib/prisma";
+import { productCatalogMrpValue } from "@/lib/product-list-display";
 import { decimalToNumber } from "@/lib/quotes";
 import { quoteLineDetails } from "@/lib/quote-format";
 import { extractRfqItems } from "@/lib/rfq-items";
@@ -43,6 +44,7 @@ export default async function EditQuotePage({ params }: Props) {
               description: true,
               lastPrice: true,
               offerPrice: true,
+              basePrice: true,
               mrp: true,
             },
           },
@@ -154,7 +156,14 @@ export default async function EditQuotePage({ params }: Props) {
       catalogLastPrice: li.product?.lastPrice != null ? decimalToNumber(li.product.lastPrice) : null,
       catalogOfferPrice:
         li.product?.offerPrice != null ? decimalToNumber(li.product.offerPrice) : null,
-      catalogMrp: li.product?.mrp != null ? decimalToNumber(li.product.mrp) : null,
+      catalogMrp: productCatalogMrpValue(li.product?.mrp, {
+        rejectIfEqualsCost:
+          li.costPrice != null && decimalToNumber(li.costPrice) > 0
+            ? decimalToNumber(li.costPrice)
+            : li.product?.basePrice != null
+              ? decimalToNumber(li.product.basePrice)
+              : null,
+      }),
       taxRate: decimalToNumber(li.taxRate),
       hsnCode: li.hsnCode || li.product?.hsnCode || "",
       customItem: li.customItem,
