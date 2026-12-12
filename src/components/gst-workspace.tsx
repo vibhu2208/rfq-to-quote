@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { StatusBadge } from "@/components/ui";
+import { formatGstWorkflowPaymentRule } from "@/lib/accounting/gst-workflow-labels";
 
 function cfgCreds(config: { hasCredentials: boolean }) {
   return config.hasCredentials ? "configured" : "missing";
@@ -164,7 +165,7 @@ export function GstWorkspace({
         </p>
         <p className="text-xs text-mid-green">
           Workflow: proforma required → payment required → tax invoice (
-          {config.workflow.paymentRule})
+          {formatGstWorkflowPaymentRule(config.workflow.paymentRule)})
         </p>
       </section>
 
@@ -300,7 +301,10 @@ export function GstWorkspace({
             </li>
           ))}
           {reconciliations.length === 0 ? (
-            <li className="text-mid-green">Import 2B rows via API action import_gstr2b</li>
+            <li className="text-mid-green">
+              No GSTR-2B entries imported yet. Purchase register entries will appear here once
+              synced.
+            </li>
           ) : null}
         </ul>
       </section>

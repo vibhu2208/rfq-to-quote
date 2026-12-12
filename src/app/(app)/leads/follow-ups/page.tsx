@@ -4,6 +4,13 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { format } from "date-fns";
 import { LEAD_STAGE_LABELS } from "@/lib/leads/constants";
+import {
+  invalidateFollowUpScopeCache,
+  parseFollowUpScope,
+  resolveCachedFollowUpScopeItems,
+  type FollowUpScope,
+  type FollowUpScopeItemCache,
+} from "@/lib/leads/follow-up-scope-cache";
 
 type FollowUpScopeCounts = {
   pending: number;
@@ -30,32 +37,65 @@ type FollowUp = {
   assignedTo: { id: string; name: string; email: string } | null;
 };
 
-const SCOPE_PILLS: Array<{ value: string; label: string; countKey: keyof FollowUpScopeCounts }> = [
+const SCOPE_PILLS: Array<{ value: FollowUpScope; label: string; countKey: keyof FollowUpScopeCounts }> = [
   { value: "pending", label: "Pending", countKey: "pending" },
   { value: "today", label: "Today", countKey: "today" },
   { value: "overdue", label: "Overdue", countKey: "overdue" },
   { value: "all", label: "All", countKey: "all" },
 ];
 
+function serializeFollowUps(rows: FollowUp[]): FollowUp[] {
+  return rows.map((row) => ({
+    ...row,
+    dueAt: typeof row.dueAt === "string" ? row.dueAt : new Date(row.dueAt).toISOString(),
+  }));
+}
+
 export default function FollowUpsPage() {
   const [items, setItems] = useState<FollowUp[]>([]);
-  const [scope, setScope] = useState("pending");
+  const [scope, setScope] = useState<FollowUpScope>("pending");
   const [counts, setCounts] = useState<FollowUpScopeCounts | null>(null);
-  const [loading, setLoading] = useState(true);
-  const hasCountsRef = useRef(false);
+  const [scopeFetching, setScopeFetching] = useState(false);
+  const [initialLoad, setInitialLoad] = useState(true);
 
-  const load = useCallback(
-    async (opts?: { signal?: AbortSignal; includeCounts?: boolean }) => {
+  const scopeCacheRef = useRef<FollowUpScopeItemCache<FollowUp>>({});
+  const hasCountsRef = useRef(false);
+  const fetchGenRef = useRef(0);
+
+  const applyScope = useCallback((nextScope: FollowUpScope, cached: FollowUp[] | null) => {
+    if (cached) {
+      setItems(cached);
+      setScopeFetching(false);
+      setInitialLoad(false);
+      return true;
+    }
+    return false;
+  }, []);
+
+  const fetchScope = useCallback(
+    async (targetScope: FollowUpScope, opts?: { signal?: AbortSignal; includeCounts?: boolean }) => {
       const includeCounts = opts?.includeCounts ?? !hasCountsRef.current;
-      setLoading(true);
+      const gen = ++fetchGenRef.current;
+      setScopeFetching(true);
+
       try {
         const countsParam = includeCounts ? "" : "&counts=0";
         const res = await fetch(
-          `/api/leads/follow-ups?scope=${encodeURIComponent(scope)}${countsParam}`,
+          `/api/leads/follow-ups?scope=${encodeURIComponent(targetScope)}${countsParam}`,
           { signal: opts?.signal }
         );
         const data = await res.json();
-        setItems(Array.isArray(data.items) ? data.items : []);
+        if (gen !== fetchGenRef.current || opts?.signal?.aborted) return;
+
+        const rows = serializeFollowUps(Array.isArray(data.items) ? data.items : []);
+        scopeCacheRef.current[targetScope] = rows;
+        if (targetScope === "all") {
+          scopeCacheRef.current.pending = undefined;
+          scopeCacheRef.current.today = undefined;
+          scopeCacheRef.current.overdue = undefined;
+        }
+
+        setItems(rows);
         if (data.counts && typeof data.counts === "object") {
           setCounts(data.counts as FollowUpScopeCounts);
           hasCountsRef.current = true;
@@ -64,17 +104,27 @@ export default function FollowUpsPage() {
         if (err instanceof DOMException && err.name === "AbortError") return;
         throw err;
       } finally {
-        if (!opts?.signal?.aborted) setLoading(false);
+        if (gen === fetchGenRef.current && !opts?.signal?.aborted) {
+          setScopeFetching(false);
+          setInitialLoad(false);
+        }
       }
     },
-    [scope]
+    []
   );
 
   useEffect(() => {
+    const parsed = parseFollowUpScope(scope);
+    const cached = resolveCachedFollowUpScopeItems(scopeCacheRef.current, parsed);
+    if (applyScope(parsed, cached)) return;
+
     const ac = new AbortController();
-    void load({ signal: ac.signal, includeCounts: !hasCountsRef.current });
+    void fetchScope(parsed, {
+      signal: ac.signal,
+      includeCounts: !hasCountsRef.current,
+    });
     return () => ac.abort();
-  }, [load]);
+  }, [scope, applyScope, fetchScope]);
 
   async function complete(id: string) {
     const leadId = items.find((i) => i.id === id)?.rfq.id;
@@ -84,8 +134,12 @@ export default function FollowUpsPage() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ followUpId: id }),
     });
-    await load({ includeCounts: true });
+    invalidateFollowUpScopeCache(scopeCacheRef.current);
+    hasCountsRef.current = false;
+    await fetchScope(scope, { includeCounts: true });
   }
+
+  const showFullTableLoading = initialLoad && items.length === 0;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-4">
@@ -96,6 +150,9 @@ export default function FollowUpsPage() {
           </h1>
           <p className="text-sm text-mid-green">
             Today&apos;s pending work and overdue reminders
+            {scopeFetching && !showFullTableLoading ? (
+              <span className="ml-2 text-xs text-mid-green/80">Updating…</span>
+            ) : null}
           </p>
         </div>
         <div className="flex gap-1 rounded-full bg-dark-secondary/[0.05] p-1">
@@ -134,7 +191,7 @@ export default function FollowUpsPage() {
             </tr>
           </thead>
           <tbody>
-            {loading ? (
+            {showFullTableLoading ? (
               <tr>
                 <td colSpan={7} className="px-3 py-8 text-center text-mid-green">
                   Loading…
