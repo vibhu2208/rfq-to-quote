@@ -11,6 +11,8 @@ vi.mock("@/lib/quotes-list-stats-cache", () => ({
 
 import {
   bindQuoteLineIdsFromExisting,
+  ensureUniqueQuoteLineIds,
+  mergePatchLineItemsWithExisting,
   quoteUpdateSchema,
   sortQuoteLineRowsByDisplayOrder,
 } from "@/lib/quote-persist";
@@ -62,6 +64,102 @@ describe("bindQuoteLineIdsFromExisting", () => {
     );
     expect(bound.map((l) => l.id)).toEqual([ids[2], ids[0], ids[1]]);
     expect(bound.map((l) => l.sortOrder)).toEqual([0, 1, 2]);
+  });
+});
+
+describe("ensureUniqueQuoteLineIds", () => {
+  it("replaces duplicate explicit ids so persist CTE insert cannot fail", () => {
+    const shared = "cmwmsw3sw0006sameid00000001";
+    const lines = ensureUniqueQuoteLineIds([
+      { id: shared, description: "a", unitPrice: 1, qty: 1, sortOrder: 0 },
+      { id: shared, description: "b", unitPrice: 2, qty: 1, sortOrder: 1 },
+    ]);
+    expect(lines[0]!.id).toBe(shared);
+    expect(lines[1]!.id).not.toBe(shared);
+    expect(lines[1]!.id).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
+    );
+  });
+});
+
+describe("mergePatchLineItemsWithExisting (Q-2026-0155 shape)", () => {
+  const existing = [
+    {
+      id: "cuid-0a",
+      sortOrder: 0,
+      productId: "p1",
+      description: "",
+      aliasName: "Line A",
+      qty: 1,
+      unit: "nos",
+      unitPrice: 0,
+      costPrice: null,
+      costVendorName: "",
+      discountPercent: 0,
+      warrantyQty: 0,
+      warrantyUnit: "years",
+      warrantyService: "",
+      taxRate: 18,
+      customItem: false,
+      rfqLineId: 1,
+    },
+    {
+      id: "cuid-0b",
+      sortOrder: 0,
+      productId: "p1",
+      description: "",
+      aliasName: "Line B",
+      qty: 1,
+      unit: "nos",
+      unitPrice: 0,
+      costPrice: null,
+      costVendorName: "",
+      discountPercent: 0,
+      warrantyQty: 0,
+      warrantyUnit: "years",
+      warrantyService: "",
+      taxRate: 18,
+      customItem: false,
+      rfqLineId: 2,
+    },
+    {
+      id: "uuid-11111111-1111-1111-1111-111111111111",
+      sortOrder: 1,
+      productId: null,
+      description: "",
+      aliasName: "Manual",
+      qty: 2,
+      unit: "nos",
+      unitPrice: 5,
+      costPrice: null,
+      costVendorName: "",
+      discountPercent: 0,
+      warrantyQty: 0,
+      warrantyUnit: "years",
+      warrantyService: "",
+      taxRate: 18,
+      customItem: true,
+      rfqLineId: null,
+    },
+  ];
+
+  it("keeps all existing rows when patch is shorter but updates by id", () => {
+    const merged = mergePatchLineItemsWithExisting(
+      [
+        {
+          id: "cuid-0a",
+          unitPrice: 99,
+          qty: 1,
+          description: "",
+          sortOrder: 0,
+        },
+      ],
+      existing
+    );
+    expect(merged).toHaveLength(3);
+    expect(merged[0]!.unitPrice).toBe(99);
+    expect(merged.map((l) => l.sortOrder)).toEqual([0, 1, 2]);
+    expect(merged[2]!.id).toBe("uuid-11111111-1111-1111-1111-111111111111");
   });
 });
 

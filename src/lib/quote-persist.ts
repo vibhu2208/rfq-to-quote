@@ -52,6 +52,7 @@ export const quoteLineSchema = z.object({
   hsnCode: z.string().optional().default(""),
   customItem: z.boolean().optional().default(false),
   sortOrder: z.coerce.number().int().optional().default(0),
+  rfqLineId: z.coerce.number().int().positive().nullable().optional(),
 });
 
 export const quoteUpdateSchema = z.object({
@@ -210,6 +211,22 @@ export function sortQuoteLineRowsByDisplayOrder<
 }
 
 /** Reuse persisted line row ids when the client PATCH omits them (legacy autosave payloads). */
+/** Guarantee distinct line ids before upsert (duplicate ids abort the CTE insert). */
+export function ensureUniqueQuoteLineIds(lines: QuoteLinePatch[]): QuoteLinePatch[] {
+  const seen = new Set<string>();
+  return lines.map((line) => {
+    const trimmed = line.id?.trim();
+    if (trimmed && !seen.has(trimmed)) {
+      seen.add(trimmed);
+      return { ...line, id: trimmed };
+    }
+    if (trimmed && seen.has(trimmed)) {
+      return { ...line, id: randomUUID() };
+    }
+    return line;
+  });
+}
+
 export function bindQuoteLineIdsFromExisting(
   patchLines: QuoteLinePatch[],
   existingLines: Array<{ id: string; sortOrder: number }>
@@ -230,6 +247,105 @@ export function bindQuoteLineIdsFromExisting(
     }
     return { ...line, sortOrder };
   });
+}
+
+function mapExistingLineToPatch(
+  li: {
+    id: string;
+    productId: string | null;
+    description: string;
+    aliasName: string;
+    qty: unknown;
+    unit: string;
+    unitPrice: unknown;
+    costPrice: unknown;
+    costVendorName: string | null;
+    discountPercent: unknown;
+    warrantyQty: number | null;
+    warrantyUnit: string | null;
+    warrantyService: string | null;
+    taxRate: unknown;
+    customItem: boolean;
+    sortOrder: number;
+    rfqLineId: number | null;
+  }
+): QuoteLinePatch {
+  return {
+    id: li.id,
+    productId: li.productId,
+    description: li.description,
+    aliasName: li.aliasName,
+    qty: Number(li.qty),
+    unit: li.unit,
+    unitPrice: Number(li.unitPrice),
+    costPrice: li.costPrice != null ? Number(li.costPrice) : null,
+    costVendorName: li.costVendorName ?? "",
+    discountPercent: Number(li.discountPercent ?? 0),
+    warrantyQty: li.warrantyQty ?? 0,
+    warrantyUnit: (li.warrantyUnit ?? "years") as "years" | "months" | "days",
+    warrantyService: (li.warrantyService ?? "") as "" | "onsite" | "offsite" | "both",
+    taxRate: Number(li.taxRate),
+    hsnCode: "",
+    customItem: li.customItem,
+    sortOrder: li.sortOrder,
+    rfqLineId: li.rfqLineId,
+  };
+}
+
+/** Merge a partial or full line PATCH with stored rows (always returns a full line list). */
+export function mergePatchLineItemsWithExisting(
+  patchLines: QuoteLinePatch[],
+  existingLines: Array<{
+    id: string;
+    sortOrder: number;
+    productId: string | null;
+    description: string;
+    aliasName: string;
+    qty: unknown;
+    unit: string;
+    unitPrice: unknown;
+    costPrice: unknown;
+    costVendorName: string | null;
+    discountPercent: unknown;
+    warrantyQty: number | null;
+    warrantyUnit: string | null;
+    warrantyService: string | null;
+    taxRate: unknown;
+    customItem: boolean;
+    rfqLineId: number | null;
+  }>
+): QuoteLinePatch[] {
+  const existingSorted = sortQuoteLineRowsByDisplayOrder(existingLines);
+  if (patchLines.length >= existingSorted.length) {
+    return bindQuoteLineIdsFromExisting(patchLines, existingSorted);
+  }
+
+  const existingById = new Map(existingSorted.map((row) => [row.id, row]));
+  const patchById = new Map<string, QuoteLinePatch>();
+  const patchWithoutId: QuoteLinePatch[] = [];
+  for (const line of patchLines) {
+    const id = line.id?.trim();
+    if (id) patchById.set(id, line);
+    else patchWithoutId.push(line);
+  }
+
+  const merged: QuoteLinePatch[] = existingSorted.map((existing) => {
+    const fromPatch = patchById.get(existing.id);
+    return fromPatch
+      ? { ...mapExistingLineToPatch(existing), ...fromPatch, id: existing.id }
+      : mapExistingLineToPatch(existing);
+  });
+
+  for (const line of patchWithoutId) {
+    merged.push(line);
+  }
+  for (const [id, line] of patchById) {
+    if (!existingById.has(id)) {
+      merged.push({ ...line, id });
+    }
+  }
+
+  return bindQuoteLineIdsFromExisting(merged, existingSorted);
 }
 
 export function quotePatchTouchesLinesOrMoney(data: QuoteUpdateBody): boolean {
@@ -581,7 +697,9 @@ export async function persistQuoteFullUpdate(
 ) {
   const touchLineItems = options?.touchLineItems !== false;
   const company = getCompanyConfig();
-  let lineItems = filterPlaceholderQuoteLines(data.lineItems ?? []);
+  let lineItems = ensureUniqueQuoteLineIds(
+    filterPlaceholderQuoteLines(data.lineItems ?? [])
+  );
   const overrides = stripAdjustmentAmountOverrides(
     (data.manualOverrides ?? {}) as ManualOverrides
   );
@@ -665,11 +783,16 @@ export async function persistQuoteFullUpdate(
       customItem: Boolean(l.customItem),
       lineTotal: calc.lineTotals[i] ?? l.qty * l.unitPrice,
       sortOrder: i,
+      rfqLineId:
+        l.rfqLineId === undefined ? null : l.rfqLineId === null ? null : l.rfqLineId,
     }))
   );
 
   try {
     const expectedVersion = data.expectedVersion ?? null;
+    const expectedUpdatedAt = data.expectedUpdatedAt
+      ? new Date(data.expectedUpdatedAt)
+      : null;
     type QuotePatchRow = {
       id: string;
       quoteNumber: string;
@@ -733,6 +856,10 @@ export async function persistQuoteFullUpdate(
               ${expectedVersion}::int IS NULL
               OR "version" = ${expectedVersion}::int
             )
+            AND (
+              ${expectedUpdatedAt}::timestamptz IS NULL
+              OR "updatedAt" = ${expectedUpdatedAt}::timestamptz
+            )
           RETURNING id, "quoteNumber", status::text AS status, version, "updatedAt",
             "subtotal", "gstAmount", "grandTotal"
         ),
@@ -754,10 +881,10 @@ export async function persistQuoteFullUpdate(
             "id", "quoteId", "productId", "description", "aliasName",
             "qty", "unit", "unitPrice", "costPrice", "costVendorName",
             "discountPercent", "warrantyQty", "warrantyUnit", "warrantyService",
-            "taxRate", "hsnCode", "customItem", "lineTotal", "sortOrder"
+            "taxRate", "hsnCode", "customItem", "lineTotal", "sortOrder", "rfqLineId"
           )
           SELECT
-            COALESCE(NULLIF(e->>'id', ''), replace(gen_random_uuid()::text, '-', '')),
+            COALESCE(NULLIF(btrim(e->>'id'), ''), replace(gen_random_uuid()::text, '-', '')),
             (SELECT id FROM upd),
             NULLIF(e->>'productId', ''),
             COALESCE(e->>'description', ''),
@@ -775,7 +902,8 @@ export async function persistQuoteFullUpdate(
             COALESCE(e->>'hsnCode', ''),
             COALESCE((e->>'customItem')::boolean, false),
             COALESCE((e->>'lineTotal')::numeric, 0),
-            COALESCE((e->>'sortOrder')::int, 0)
+            COALESCE((e->>'sortOrder')::int, 0),
+            NULLIF(e->>'rfqLineId', '')::int
           FROM jsonb_array_elements(${linesJson}::jsonb) AS e
           WHERE EXISTS (SELECT 1 FROM upd)
             AND jsonb_array_length(${linesJson}::jsonb) > 0
@@ -797,7 +925,8 @@ export async function persistQuoteFullUpdate(
             "hsnCode" = EXCLUDED."hsnCode",
             "customItem" = EXCLUDED."customItem",
             "lineTotal" = EXCLUDED."lineTotal",
-            "sortOrder" = EXCLUDED."sortOrder"
+            "sortOrder" = EXCLUDED."sortOrder",
+            "rfqLineId" = EXCLUDED."rfqLineId"
         )
         SELECT id, "quoteNumber", status, version, "updatedAt", "subtotal", "gstAmount", "grandTotal" FROM upd
       `
@@ -852,6 +981,10 @@ export async function persistQuoteFullUpdate(
               ${expectedVersion}::int IS NULL
               OR "version" = ${expectedVersion}::int
             )
+            AND (
+              ${expectedUpdatedAt}::timestamptz IS NULL
+              OR "updatedAt" = ${expectedUpdatedAt}::timestamptz
+            )
           RETURNING id, "quoteNumber", status::text AS status, version, "updatedAt",
             "subtotal", "gstAmount", "grandTotal"
         )
@@ -862,23 +995,50 @@ export async function persistQuoteFullUpdate(
     if (!quote) {
       const existing = await prisma.quote.findUnique({
         where: { id },
-        select: { version: true },
+        select: { version: true, updatedAt: true },
       });
-      if (
-        existing &&
-        data.expectedVersion != null &&
-        existing.version !== data.expectedVersion
-      ) {
+      if (existing) {
+        const versionMismatch =
+          data.expectedVersion != null && existing.version !== data.expectedVersion;
+        const updatedAtMismatch =
+          expectedUpdatedAt != null &&
+          existing.updatedAt.getTime() !== expectedUpdatedAt.getTime();
+        if (versionMismatch || updatedAtMismatch) {
+          console.warn(
+            `[quote-persist] optimistic lock miss quote=${id} expectedVersion=${data.expectedVersion ?? "—"} dbVersion=${existing.version}`
+          );
+          return NextResponse.json(
+            {
+              error:
+                "This quote was saved in another tab. Reload before saving so that version is not overwritten.",
+              code: "conflict",
+              updatedAt: existing.updatedAt.toISOString(),
+            },
+            { status: 409 }
+          );
+        }
+      }
+      console.error(`[quote-persist] Quote update affected 0 rows quote=${id}`);
+      return NextResponse.json(
+        { error: "Quote was not updated", code: "persist_noop" },
+        { status: 404 }
+      );
+    }
+
+    if (touchLineItems && lineItems.length > 0) {
+      const lineCount = await prisma.quoteLineItem.count({ where: { quoteId: id } });
+      if (lineCount !== lineItems.length) {
+        console.error(
+          `[quote-persist] line count mismatch quote=${id} expected=${lineItems.length} actual=${lineCount}`
+        );
         return NextResponse.json(
           {
-            error:
-              "This quote was saved in another tab. Reload before saving so that version is not overwritten.",
-            code: "conflict",
+            error: "Quote lines could not be saved completely. Reload and try again.",
+            code: "line_persist_mismatch",
           },
-          { status: 409 }
+          { status: 500 }
         );
       }
-      return NextResponse.json({ error: "Not found" }, { status: 404 });
     }
 
     if (status) {
@@ -917,31 +1077,25 @@ export async function persistQuoteFullUpdate(
         { status: 400 }
       );
     }
-    if (
+  if (
       message.includes("23505") ||
       message.includes("already exists") ||
+      /cannot affect row a second time/i.test(message) ||
       (e instanceof Error &&
         "code" in e &&
         (e as { code?: string }).code === "P2010")
     ) {
-      const existing = await prisma.quote.findUnique({
-        where: { id },
-        select: {
-          id: true,
-          quoteNumber: true,
-          status: true,
-          version: true,
+      console.error(`[quote-persist] persist failed quote=${id}`, e);
+      return NextResponse.json(
+        {
+          error:
+            "Quote could not be saved because of conflicting line data. Reload and try again.",
+          code: "persist_conflict",
         },
-      });
-      if (existing) {
-        return NextResponse.json({
-          id: existing.id,
-          quoteNumber: existing.quoteNumber,
-          status: existing.status,
-          version: existing.version,
-        });
-      }
+        { status: 409 }
+      );
     }
+    console.error(`[quote-persist] unexpected error quote=${id}`, e);
     throw e;
   }
 }
@@ -1033,30 +1187,8 @@ export async function mergeQuotePatchWithExisting(
     grandTotal: patch.grandTotal ?? Number(existing.grandTotal ?? 0),
     lineItems:
       patch.lineItems != null
-        ? bindQuoteLineIdsFromExisting(patch.lineItems, existing.lineItems)
-        : existing.lineItems.map((li) => ({
-        id: li.id,
-        productId: li.productId,
-        description: li.description,
-        aliasName: li.aliasName,
-        qty: Number(li.qty),
-        unit: li.unit,
-        unitPrice: Number(li.unitPrice),
-        costPrice: li.costPrice != null ? Number(li.costPrice) : null,
-        costVendorName: li.costVendorName ?? "",
-        discountPercent: Number(li.discountPercent ?? 0),
-        warrantyQty: li.warrantyQty ?? 0,
-        warrantyUnit: (li.warrantyUnit ?? "years") as "years" | "months" | "days",
-        warrantyService: (li.warrantyService ?? "") as
-          | ""
-          | "onsite"
-          | "offsite"
-          | "both",
-        taxRate: Number(li.taxRate),
-        hsnCode: "",
-        customItem: li.customItem,
-        sortOrder: li.sortOrder,
-      })),
+        ? mergePatchLineItemsWithExisting(patch.lineItems, existing.lineItems)
+        : existing.lineItems.map((li) => mapExistingLineToPatch(li)),
   };
   return merged;
 }
