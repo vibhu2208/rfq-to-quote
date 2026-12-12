@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   formatProductGstDisplay,
   formatProductTypeDisplay,
+  formatProductUnitListDisplay,
 } from "@/lib/product-list-display";
 
 describe("formatProductGstDisplay", () => {
@@ -25,6 +26,14 @@ describe("formatProductGstDisplay", () => {
 
   it("returns an em dash when no GST data exists", () => {
     expect(formatProductGstDisplay({})).toBe("—");
+  });
+});
+
+describe("formatProductUnitListDisplay", () => {
+  it("normalizes uppercase master units to lowercase catalog style", () => {
+    expect(formatProductUnitListDisplay("NOS")).toBe("nos");
+    expect(formatProductUnitListDisplay("PCS")).toBe("pcs");
+    expect(formatProductUnitListDisplay("nos")).toBe("nos");
   });
 });
 

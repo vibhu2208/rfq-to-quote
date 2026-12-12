@@ -28,6 +28,10 @@ import {
   shouldIgnoreCampaignRowActivation,
 } from "@/lib/campaigns/campaign-row";
 import type { CampaignStatus } from "@prisma/client";
+import {
+  bulkRecipientPreviewLabel,
+  type BulkCampaignRecipientMode,
+} from "@/lib/campaigns/recipient-eligibility";
 
 type CampaignRow = {
   id: string;
@@ -472,7 +476,7 @@ function CampaignDrawer({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end">
+    <div className="fixed inset-0 z-[80] flex justify-end">
       <button
         type="button"
         className="absolute inset-0 bg-dark-primary/35"
@@ -635,8 +639,52 @@ function CreateCampaignDrawer({
   onCsvFile: (f: File) => void;
   onSave: (launch: boolean) => void;
 }) {
+  const bulkMode: BulkCampaignRecipientMode | null =
+    draft.recipientMode === "CSV" ? null : draft.recipientMode;
+  const [recipientPreviewCount, setRecipientPreviewCount] = useState<number | null>(
+    null
+  );
+  const [recipientPreviewLoading, setRecipientPreviewLoading] = useState(false);
+
+  useEffect(() => {
+    if (!bulkMode) {
+      setRecipientPreviewCount(null);
+      setRecipientPreviewLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setRecipientPreviewLoading(true);
+    setRecipientPreviewCount(null);
+    void (async () => {
+      try {
+        const res = await fetch(
+          `/api/campaigns/recipient-preview-count?mode=${encodeURIComponent(bulkMode)}`
+        );
+        const data = (await res.json()) as { count?: number };
+        if (cancelled) return;
+        if (res.ok && typeof data.count === "number") {
+          setRecipientPreviewCount(data.count);
+        }
+      } finally {
+        if (!cancelled) setRecipientPreviewLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [bulkMode]);
+
+  const recipientPreviewText =
+    bulkMode != null
+      ? bulkRecipientPreviewLabel(
+          bulkMode,
+          recipientPreviewCount,
+          recipientPreviewLoading
+        )
+      : null;
+
   return (
-    <div className="fixed inset-0 z-50 flex justify-end">
+    <div className="fixed inset-0 z-[80] flex justify-end">
       <button
         type="button"
         className="absolute inset-0 bg-dark-primary/35"
@@ -717,12 +765,11 @@ function CreateCampaignDrawer({
                 <span className="mt-2 text-dark-primary">{draft.csvRows.length} rows loaded</span>
               ) : null}
             </label>
-          ) : (
-            <p className="text-xs text-mid-green">
-              All active {draft.recipientMode === "LEADS" ? "leads" : "telemarketing contacts"} with
-              phone numbers will be included.
+          ) : recipientPreviewText ? (
+            <p className="text-xs text-mid-green" aria-live="polite">
+              {recipientPreviewText}
             </p>
-          )}
+          ) : null}
         </div>
         <div className="flex gap-2 border-t border-dark-primary/8 px-5 py-4">
           <button

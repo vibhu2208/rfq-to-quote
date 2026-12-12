@@ -28,6 +28,15 @@ describe("formatProductMasterFieldDisplay", () => {
     );
   });
 
+  it("normalizes unit name casing for read-only detail", () => {
+    expect(formatProductMasterFieldDisplay("UnitName", "NOS", { unit: "nos" })).toBe(
+      "nos"
+    );
+    expect(formatProductMasterFieldDisplay("UnitName", "", { unit: "PCS" })).toBe(
+      "pcs"
+    );
+  });
+
   it("formats money fields as INR and treats MRP 0 as empty", () => {
     expect(formatProductMasterMoneyField("Cost", 7168)).toMatch(/7,168\.00/);
     expect(formatProductMasterMoneyField("MRP", 7200)).toMatch(/7,200\.00/);
@@ -38,6 +47,14 @@ describe("formatProductMasterFieldDisplay", () => {
 });
 
 describe("prepareProductMasterDetailView", () => {
+  it("lowercases UnitName in the drawer view", () => {
+    const out = prepareProductMasterDetailView(
+      { ProductName: "Dome Camera", UnitName: "NOS" },
+      { unit: "nos" }
+    );
+    expect(out.UnitName).toBe("nos");
+  });
+
   it("formats GST18 and GOODS in the drawer view", () => {
     const out = prepareProductMasterDetailView(
       {
