@@ -4,6 +4,7 @@ import {
   billingListStatusCounts,
   billingListStatusLabel,
   billingListStatusMatchesFilter,
+  billingListToolbarClearFiltersVisible,
   filterBillingListRows,
   normalizeBillingListStatusKey,
   PROFORMA_LIST_STATUS_FILTERS,
@@ -33,6 +34,15 @@ const sampleProformaRows = [
     displayStatus: "CANCELLED",
   },
 ];
+
+describe("billingListToolbarClearFiltersVisible", () => {
+  it("shows toolbar clear only when filters are active and rows match", () => {
+    expect(billingListToolbarClearFiltersVisible(false, 0)).toBe(false);
+    expect(billingListToolbarClearFiltersVisible(true, 0)).toBe(false);
+    expect(billingListToolbarClearFiltersVisible(true, 3)).toBe(true);
+    expect(billingListToolbarClearFiltersVisible(false, 5)).toBe(false);
+  });
+});
 
 describe("billing list status labels", () => {
   it("normalizes keys and formats sentence-case labels", () => {

@@ -30,7 +30,7 @@ export function BillingListFilterBar({
 
   return (
     <div className="flex flex-col gap-3 border-b border-light-green/20 bg-white/30 px-4 py-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
-      <label className="relative block min-w-[12rem] flex-1 sm:max-w-xs">
+      <label className="relative block min-w-[260px] flex-1 sm:w-72 sm:max-w-none">
         <span className="sr-only">Search</span>
         <Search
           className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-mid-green"

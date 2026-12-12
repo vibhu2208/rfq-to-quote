@@ -109,3 +109,11 @@ export function billingListFiltersActive(
 ): boolean {
   return Boolean(query.trim()) || (statusFilter !== "ALL" && Boolean(statusFilter));
 }
+
+/** Toolbar "Clear filters" — hide when the empty-state button is shown (0 matches). */
+export function billingListToolbarClearFiltersVisible(
+  filtersActive: boolean,
+  filteredCount: number
+): boolean {
+  return filtersActive && filteredCount > 0;
+}

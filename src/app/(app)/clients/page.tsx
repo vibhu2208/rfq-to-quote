@@ -19,6 +19,7 @@ import {
 import { prepareClientMasterDetailView } from "@/lib/client-master-display";
 import { partyClientDisplay } from "@/lib/party-display-name";
 import { formatPartyCityState } from "@/lib/party-city-state";
+import { formatPartyTypeLabel } from "@/lib/party-type-label";
 
 type BillingAddress = {
   id?: string;
@@ -267,7 +268,7 @@ export default function ClientsPage() {
             <option value="">Type</option>
             {types.map((name) => (
               <option key={name} value={name}>
-                {name}
+                {formatPartyTypeLabel(name) || name}
               </option>
             ))}
           </select>
@@ -405,7 +406,7 @@ export default function ClientsPage() {
                     </td>
                     <td className="px-3 py-2 align-middle">
                       <span className="rounded px-2 py-0.5 text-xs bg-mid-green/20 text-mid-green">
-                        {c.clientTypeName || "—"}
+                        {formatPartyTypeLabel(c.clientTypeName) || "—"}
                       </span>
                     </td>
                     <td className="px-3 py-2 align-middle font-mono text-xs">{c.gstin || "—"}</td>
@@ -516,7 +517,7 @@ export default function ClientsPage() {
             const gstLine = detail.gstin || display.secondary;
             return [detail.sourceClientId || detail.code, gstLine].filter(Boolean).join(" · ");
           })()}
-          badge={detail.clientTypeName}
+          badge={formatPartyTypeLabel(detail.clientTypeName) || undefined}
           loading={detailLoading}
           data={
             hasMasterFields(detail.masterData)
