@@ -1,6 +1,6 @@
 import type { FollowUpStatus, FollowUpType } from "@prisma/client";
 import { Prisma } from "@prisma/client";
-import { endOfDay, startOfDay } from "date-fns";
+import { istDayBounds } from "@/lib/datetime/ist-day-bounds";
 import { getCompanyConfig } from "@/lib/company";
 import { sendGmailEmail } from "@/lib/gmail-smtp";
 import { logLeadActivity } from "@/lib/leads/activity";
@@ -101,8 +101,7 @@ export async function followUpScopeCounts(input?: {
   assignedToId?: string;
 }): Promise<FollowUpScopeCountRow> {
   const now = new Date();
-  const dayStart = startOfDay(now);
-  const dayEnd = endOfDay(now);
+  const { startOfDayUtc, endOfDayUtc } = istDayBounds(now);
   const assigneeFilter = input?.assignedToId
     ? Prisma.sql`AND "assignedToId" = ${input.assignedToId}`
     : Prisma.empty;
@@ -121,8 +120,8 @@ export async function followUpScopeCounts(input?: {
       ) AS pending,
       COUNT(*) FILTER (
         WHERE status IN ('PENDING'::"FollowUpStatus", 'OVERDUE'::"FollowUpStatus")
-          AND "dueAt" >= ${dayStart}
-          AND "dueAt" <= ${dayEnd}
+          AND "dueAt" >= ${startOfDayUtc}
+          AND "dueAt" <= ${endOfDayUtc}
       ) AS today,
       COUNT(*) FILTER (WHERE status = 'OVERDUE'::"FollowUpStatus") AS overdue,
       COUNT(*) AS all

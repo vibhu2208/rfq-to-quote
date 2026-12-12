@@ -1,4 +1,4 @@
-import { endOfDay, startOfDay } from "date-fns";
+import { istDayBounds } from "@/lib/datetime/ist-day-bounds";
 
 export const FOLLOW_UP_SCOPES = ["pending", "today", "overdue", "all"] as const;
 export type FollowUpScope = (typeof FOLLOW_UP_SCOPES)[number];
@@ -22,10 +22,11 @@ export function followUpListQueryForScope(
   dueBefore?: Date;
 } {
   if (scope === "today") {
+    const { startOfDayUtc, endOfDayUtc } = istDayBounds(now);
     return {
       status: ["PENDING", "OVERDUE"],
-      dueAfter: startOfDay(now),
-      dueBefore: endOfDay(now),
+      dueAfter: startOfDayUtc,
+      dueBefore: endOfDayUtc,
     };
   }
   if (scope === "overdue") {
@@ -69,12 +70,11 @@ export function filterFollowUpsByScope<T extends { status: string; dueAt: string
   if (scope === "pending") {
     return items.filter((i) => isOpenFollowUpStatus(i.status));
   }
-  const dayStart = startOfDay(now);
-  const dayEnd = endOfDay(now);
+  const { startOfDayUtc, endOfDayUtc } = istDayBounds(now);
   return items.filter((i) => {
     if (!isOpenFollowUpStatus(i.status)) return false;
     const due = i.dueAt instanceof Date ? i.dueAt : new Date(i.dueAt);
-    return due >= dayStart && due <= dayEnd;
+    return due >= startOfDayUtc && due <= endOfDayUtc;
   });
 }
 

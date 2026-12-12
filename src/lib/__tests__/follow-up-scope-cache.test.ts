@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { istDayBounds } from "@/lib/datetime/ist-day-bounds";
 import {
   filterFollowUpsByScope,
+  followUpListQueryForScope,
   parseFollowUpScope,
   resolveCachedFollowUpScopeItems,
 } from "@/lib/leads/follow-up-scope-cache";
@@ -53,6 +55,16 @@ describe("filterFollowUpsByScope", () => {
 
   it("filters today to open items due on the given day", () => {
     expect(filterFollowUpsByScope(rows, "today", now).map((r) => r.id)).toEqual(["2"]);
+  });
+});
+
+describe("followUpListQueryForScope (IST today)", () => {
+  it("aligns today filter bounds with istDayBounds", () => {
+    const now = new Date("2026-12-12T19:01:00.000Z");
+    const query = followUpListQueryForScope("today", now);
+    const bounds = istDayBounds(now);
+    expect(query.dueAfter?.toISOString()).toBe(bounds.startOfDayUtc.toISOString());
+    expect(query.dueBefore?.toISOString()).toBe(bounds.endOfDayUtc.toISOString());
   });
 });
 
