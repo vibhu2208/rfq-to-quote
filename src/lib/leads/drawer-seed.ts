@@ -1,0 +1,56 @@
+import type { LeadRow } from "@/components/leads/types";
+
+/** Minimal drawer payload from an already-loaded leads list row (instant open). */
+export function leadListRowToDrawerDetail(row: LeadRow) {
+  return {
+    id: row.id,
+    leadNumber: row.leadNumber,
+    channel: row.channel,
+    subject: row.subject,
+    rawText: row.rawText,
+    customerName: row.customerName,
+    customerCompany: row.customerCompany,
+    customerEmail: row.customerEmail,
+    customerPhone: row.customerPhone,
+    category: row.category,
+    parsedCategory: row.parsedCategory,
+    parsedSpecs: null,
+    productSelections: undefined,
+    parseConfidence: null,
+    parseError: null,
+    leadStage: row.leadStage,
+    priority: row.priority,
+    intakeKind: row.intakeKind,
+    junkReason: row.junkReason,
+    expectedValue: row.expectedValue,
+    expectedClosureAt: row.expectedClosureAt,
+    nextFollowUpAt: row.nextFollowUpAt,
+    disqualifyReason: row.stageDetail,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+    assignedTo: row.assignedTo,
+    quotes: row.quotes.map((q) => ({
+      id: q.id,
+      quoteNumber: q.quoteNumber,
+      status: q.status,
+      grandTotal: q.grandTotal,
+      version: q.version,
+    })),
+    activities: (row.activities ?? []).map((a) => ({
+      id: a.id,
+      type: a.type,
+      title: a.title,
+      body: a.body ?? "",
+      createdAt: a.createdAt,
+    })),
+    followUps: [] as {
+      id: string;
+      type: string;
+      status: string;
+      dueAt: string;
+      title: string;
+      notes: string;
+    }[],
+    invoices: [] as unknown[],
+  };
+}

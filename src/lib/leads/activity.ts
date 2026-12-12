@@ -31,3 +31,19 @@ export async function listLeadActivities(rfqId: string, take = 100) {
     },
   });
 }
+
+/** Drawer timeline rows — no actor join. */
+export async function listLeadActivitiesForDrawer(rfqId: string, take = 40) {
+  return prisma.leadActivity.findMany({
+    where: { rfqId },
+    orderBy: { createdAt: "desc" },
+    take,
+    select: {
+      id: true,
+      type: true,
+      title: true,
+      body: true,
+      createdAt: true,
+    },
+  });
+}

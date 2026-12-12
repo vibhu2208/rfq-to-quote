@@ -4,7 +4,10 @@ import { requireSession } from "@/lib/api";
 import { prisma } from "@/lib/prisma";
 import { assignLead } from "@/lib/leads/assignment";
 import { logLeadActivity } from "@/lib/leads/activity";
-import { listLeadActivities } from "@/lib/leads/activity";
+import {
+  listLeadActivities,
+  listLeadActivitiesForDrawer,
+} from "@/lib/leads/activity";
 import { normalizeStoredCustomerIdentity } from "@/lib/email-text";
 import { resolveCustomerIdentityFromEmail } from "@/lib/ai/extract-signature-identity";
 import { revalidateDashboardStats } from "@/lib/dashboard/stats-cache";
@@ -133,7 +136,7 @@ async function getDrawerLead(id: string) {
       },
     },
   }),
-    listLeadActivities(id, 40),
+    listLeadActivitiesForDrawer(id, 40),
     prisma.quote.findFirst({
       where: { rfqId: id, status: "DRAFT" },
       orderBy: { createdAt: "desc" },
@@ -239,7 +242,7 @@ async function getFullLead(id: string) {
   return { ...lead, activities, invoices };
 }
 
-async function repairCustomerIdentityFromBody<
+function applyIdentityHeuristicInMemory<
   T extends {
     id: string;
     rawText?: string | null;
@@ -248,7 +251,7 @@ async function repairCustomerIdentityFromBody<
     customerPhone?: string | null;
     customerEmail?: string | null;
   },
->(lead: T): Promise<T> {
+>(lead: T): T {
   const heuristic = normalizeStoredCustomerIdentity({
     rawText: lead.rawText,
     customerName: lead.customerName,
@@ -264,7 +267,6 @@ async function repairCustomerIdentityFromBody<
     customerEmail: heuristic.customerEmail,
   };
 
-  // Gemini is scheduled after the response. Awaiting it made lead detail wait several seconds.
   const needsRemote = !next.customerCompany.trim() || !next.customerPhone.trim();
   if (needsRemote) scheduleIdentityRepair({ ...lead, ...next });
 
@@ -275,13 +277,39 @@ async function repairCustomerIdentityFromBody<
     next.customerEmail !== String(lead.customerEmail || "").trim();
 
   if (!changed) return lead;
+  return { ...lead, ...next };
+}
+
+async function repairCustomerIdentityFromBody<
+  T extends {
+    id: string;
+    rawText?: string | null;
+    customerName?: string | null;
+    customerCompany?: string | null;
+    customerPhone?: string | null;
+    customerEmail?: string | null;
+  },
+>(lead: T): Promise<T> {
+  const withHeuristic = applyIdentityHeuristicInMemory(lead);
+  const changed =
+    withHeuristic.customerName !== String(lead.customerName || "").trim() ||
+    withHeuristic.customerCompany !== String(lead.customerCompany || "").trim() ||
+    withHeuristic.customerPhone !== String(lead.customerPhone || "").trim() ||
+    withHeuristic.customerEmail !== String(lead.customerEmail || "").trim();
+
+  if (!changed) return lead;
 
   await prisma.rfq.update({
     where: { id: lead.id },
-    data: next,
+    data: {
+      customerName: String(withHeuristic.customerName ?? "").trim(),
+      customerCompany: String(withHeuristic.customerCompany ?? "").trim(),
+      customerPhone: String(withHeuristic.customerPhone ?? "").trim(),
+      customerEmail: String(withHeuristic.customerEmail ?? "").trim(),
+    },
   });
 
-  return { ...lead, ...next };
+  return withHeuristic;
 }
 
 const IDENTITY_FIELDS = [
@@ -364,6 +392,9 @@ export async function GET(req: NextRequest, { params }: Params) {
     view === "drawer" ? await getDrawerLead(id) : await getFullLead(id);
 
   if (!payload) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (view === "drawer") {
+    return NextResponse.json(applyIdentityHeuristicInMemory(payload));
+  }
   return NextResponse.json(await repairCustomerIdentityFromBody(payload));
 }
 

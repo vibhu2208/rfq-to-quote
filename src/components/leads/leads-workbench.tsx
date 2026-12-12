@@ -113,6 +113,7 @@ import {
   type LeadsListResponse,
   type LeadsWorkbenchUrlState,
 } from "@/lib/leads/query";
+import { leadListRowToDrawerDetail } from "@/lib/leads/drawer-seed";
 import { leadListSortNext, type LeadListSort } from "@/lib/leads/sort";
 import {
   persistLeadsWorkbenchFilterState,
@@ -474,7 +475,17 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
     };
   }
 
+  function seedDrawerFromListRow(leadId: string) {
+    const row = rows.find((r) => r.id === leadId);
+    if (!row) return;
+    const key = leadsKeys.detail(leadId, "drawer");
+    const existing = queryClient.getQueryData(key);
+    if (existing && (existing as { id?: string }).id === leadId) return;
+    queryClient.setQueryData(key, leadListRowToDrawerDetail(row));
+  }
+
   function openLeadDrawer(leadId: string) {
+    seedDrawerFromListRow(leadId);
     writeLeadsWorkbenchUserUrl(
       pathname,
       workbenchUrlSnapshot({ leadId, page: 0 }),
@@ -661,6 +672,15 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
   });
 
   const rows = listData?.items ?? [];
+  useEffect(() => {
+    if (!drawerLeadId || !rows.length) return;
+    const row = rows.find((r) => r.id === drawerLeadId);
+    if (!row) return;
+    const key = leadsKeys.detail(drawerLeadId, "drawer");
+    const existing = queryClient.getQueryData(key);
+    if (existing && (existing as { id?: string }).id === drawerLeadId) return;
+    queryClient.setQueryData(key, leadListRowToDrawerDetail(row));
+  }, [drawerLeadId, rows, queryClient]);
   const total = listData?.total ?? 0;
   const stageCounts = countsData?.stageCounts ?? {};
   const loading = isLoading && rows.length === 0;

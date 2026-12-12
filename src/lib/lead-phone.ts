@@ -42,3 +42,16 @@ export function leadPhoneZodOptional() {
     }
   });
 }
+
+const LEAD_PHONE_PLACEHOLDER_UPPER = new Set([".", "-", "—", "--", "N/A", "NA"]);
+
+/** Display text for lead phone cells, or null when the value should be hidden. */
+export function formatLeadPhoneDisplay(
+  phone: string | null | undefined
+): string | null {
+  const trimmed = String(phone ?? "").trim();
+  if (!trimmed) return null;
+  if (LEAD_PHONE_PLACEHOLDER_UPPER.has(trimmed.toUpperCase())) return null;
+  if (!/\d/.test(trimmed) && /^[\s.\-—–_]+$/u.test(trimmed)) return null;
+  return trimmed;
+}
