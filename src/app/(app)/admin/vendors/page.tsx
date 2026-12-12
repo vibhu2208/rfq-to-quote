@@ -42,6 +42,7 @@ import {
   remainingCategorySubcategories,
   vendorHasCategoryMapping,
 } from "@/lib/vendor-taxonomy-counts";
+import { vendorMappingHref } from "@/lib/vendor-mapping-url";
 import { useToast } from "@/components/app-toast";
 import { AppPageSkeleton } from "@/components/page-skeleton";
 
@@ -297,28 +298,6 @@ function AdminVendorsPageInner() {
       : "category";
 
   const [tab, setTab] = useState<"category" | "vendor">(initialTab);
-
-  const syncVendorMappingUrl = useCallback(
-    (next: { tab: "category" | "vendor"; vendorId?: string }) => {
-      const params = new URLSearchParams(searchParams.toString());
-      if (next.tab === "vendor") {
-        params.set("tab", "vendor");
-      } else {
-        params.delete("tab");
-      }
-      const vendorId = (next.vendorId ?? "").trim();
-      if (next.tab === "vendor" && vendorId) {
-        params.set("vendorId", vendorId);
-      } else {
-        params.delete("vendorId");
-      }
-      const query = params.toString();
-      router.replace(query ? `${pathname}?${query}` : pathname, {
-        scroll: false,
-      });
-    },
-    [pathname, router, searchParams]
-  );
   const [taxonomy, setTaxonomy] = useState<TaxonomyCategory[]>([]);
   const [vendors, setVendors] = useState<VendorListItem[]>([]);
   const [mapSearchResults, setMapSearchResults] = useState<VendorListItem[]>([]);
@@ -344,6 +323,18 @@ function AdminVendorsPageInner() {
   const [vendorPage, setVendorPage] = useState(1);
   const [vendorTotal, setVendorTotal] = useState(0);
   const [selectedVendorId, setSelectedVendorId] = useState(initialVendorId);
+  const selectedVendorIdRef = useRef(selectedVendorId);
+  selectedVendorIdRef.current = selectedVendorId;
+  const syncVendorMappingUrl = useCallback(
+    (next: { tab: "category" | "vendor"; vendorId?: string }) => {
+      const href = vendorMappingHref(pathname, searchParams, {
+        ...next,
+        preserveVendorId: selectedVendorIdRef.current,
+      });
+      router.replace(href, { scroll: false });
+    },
+    [pathname, router, searchParams]
+  );
   const [selectedVendor, setSelectedVendor] = useState<VendorListItem | null>(
     null
   );
@@ -629,15 +620,6 @@ function AdminVendorsPageInner() {
     selectedSubcategory,
     loadSubcategoryVendors,
   ]);
-
-  useEffect(() => {
-    if (tab !== "vendor") return;
-    if (!vendorQuery.trim()) {
-      setSelectedVendorId("");
-      setSelectedVendor(null);
-      syncVendorMappingUrl({ tab: "vendor" });
-    }
-  }, [tab, vendorQuery, syncVendorMappingUrl]);
 
   useEffect(() => {
     if (tab !== "vendor") return;
