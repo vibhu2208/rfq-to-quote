@@ -1,3 +1,5 @@
+import { normalizeQuoteUnit } from "@/lib/quote-format";
+
 /** MRP column — only MRP, never fall back to offer. */
 export function productListMrpValue(mrp?: number | null): number | null {
   if (mrp == null || !Number.isFinite(mrp) || mrp <= 0) return null;
@@ -64,6 +66,12 @@ const PRODUCT_TYPE_LABELS: Record<string, string> = {
   SERVICE: "Service",
   SERVICES: "Services",
 };
+
+/** Lowercase unit for product list + read-only detail (DB / form values unchanged). */
+export function formatProductUnitListDisplay(value?: string | null): string {
+  const normalized = normalizeQuoteUnit(value);
+  return normalized.toLowerCase();
+}
 
 /** Human-readable product type enum for list/detail UI (stored value unchanged). */
 export function formatProductTypeDisplay(value?: string | null): string {

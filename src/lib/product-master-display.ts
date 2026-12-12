@@ -5,6 +5,7 @@ import {
   formatProductTypeDisplay,
   productListMrpValue,
   productListOfferValue,
+  formatProductUnitListDisplay,
 } from "@/lib/product-list-display";
 import type { ProductMasterSeed } from "@/lib/master-data";
 
@@ -56,10 +57,21 @@ export function formatProductMasterFieldDisplay(
   raw: unknown,
   ctx?: Pick<
     ProductMasterSeed,
-    "gstTaxName" | "taxCategory" | "taxRate" | "productType" | "category" | "subCategory"
+    | "gstTaxName"
+    | "taxCategory"
+    | "taxRate"
+    | "productType"
+    | "category"
+    | "subCategory"
+    | "unit"
   >
 ): string {
   const key = normalizeProductFieldKey(fieldKey);
+  if (key === "unitname") {
+    const fromRaw = raw != null && String(raw).trim() ? String(raw) : "";
+    const fallback = String(ctx?.unit || "").trim();
+    return formatProductUnitListDisplay(fromRaw || fallback);
+  }
   if (key === "gsttaxname") {
     const fromRaw = raw != null && String(raw).trim() ? String(raw) : null;
     const gst = formatProductGstDisplay({
@@ -122,6 +134,7 @@ export function prepareProductMasterDetailView(
       normKey === "producttypename" ||
       normKey === "leadcatname" ||
       normKey === "subcatname" ||
+      normKey === "unitname" ||
       ["cost", "mrp", "lastprice", "offerprice"].includes(normKey)
     ) {
       if (formatted) out[key] = formatted;
