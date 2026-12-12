@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { Money, StatusBadge } from "@/components/ui";
 import { decimalToNumber } from "@/lib/quotes";
+import { invoicePartyDisplayName, resolveInvoiceLineHsn } from "@/lib/invoice-display";
 import { format } from "date-fns";
 import { InvoiceActions } from "@/components/invoice-actions";
 
@@ -15,10 +16,15 @@ export default async function InvoiceDetailPage({ params }: Props) {
     include: {
       party: true,
       lines: { include: { product: true }, orderBy: { lineNumber: "asc" } },
-      proformaInvoice: true,
+      proformaInvoice: { include: { quote: true } },
     },
   });
   if (!invoice) notFound();
+
+  const clientName = invoicePartyDisplayName(
+    invoice.party,
+    invoice.proformaInvoice?.quote
+  );
 
   return (
     <div className="space-y-6">
@@ -29,7 +35,7 @@ export default async function InvoiceDetailPage({ params }: Props) {
           </Link>
           <h1 className="mt-2 text-2xl font-semibold">{invoice.number}</h1>
           <p className="mt-1 text-sm text-mid-green">
-            {invoice.party.legalName} · {format(invoice.issueDate, "dd MMM yyyy")} · POS{" "}
+            {clientName} · {format(invoice.issueDate, "dd MMM yyyy")} · POS{" "}
             {invoice.placeOfSupplyCode}
           </p>
         </div>
@@ -40,7 +46,7 @@ export default async function InvoiceDetailPage({ params }: Props) {
         invoiceId={invoice.id}
         status={invoice.status}
         partyId={invoice.partyId}
-        partyName={invoice.party.legalName}
+        partyName={clientName}
         partyGstin={invoice.party.gstin}
       />
 
@@ -63,7 +69,9 @@ export default async function InvoiceDetailPage({ params }: Props) {
               <tr key={l.id} className="border-t border-light-green/20">
                 <td className="px-4 py-2">{l.lineNumber}</td>
                 <td className="px-4 py-2">{l.description}</td>
-                <td className="px-4 py-2">{l.hsnCode || "—"}</td>
+                <td className="px-4 py-2">
+                  {resolveInvoiceLineHsn(l) || "—"}
+                </td>
                 <td className="px-4 py-2 text-right">{decimalToNumber(l.quantity)}</td>
                 <td className="px-4 py-2 text-right">
                   <Money value={decimalToNumber(l.unitPrice)} />

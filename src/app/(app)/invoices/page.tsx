@@ -2,11 +2,15 @@ import Link from "next/link";
 import { prisma } from "@/lib/prisma";
 import { Money, StatusBadge } from "@/components/ui";
 import { decimalToNumber } from "@/lib/quotes";
+import { invoicePartyDisplayName } from "@/lib/invoice-display";
 import { format } from "date-fns";
 
 export default async function InvoicesPage() {
   const invoices = await prisma.invoice.findMany({
-    include: { party: true },
+    include: {
+      party: true,
+      proformaInvoice: { include: { quote: true } },
+    },
     orderBy: { createdAt: "desc" },
     take: 100,
   });
@@ -47,7 +51,9 @@ export default async function InvoicesPage() {
                       {inv.number}
                     </Link>
                   </td>
-                  <td className="px-4 py-3">{inv.party.legalName}</td>
+                  <td className="px-4 py-3">
+                    {invoicePartyDisplayName(inv.party, inv.proformaInvoice?.quote)}
+                  </td>
                   <td className="px-4 py-3">
                     <StatusBadge status={inv.status} />
                   </td>

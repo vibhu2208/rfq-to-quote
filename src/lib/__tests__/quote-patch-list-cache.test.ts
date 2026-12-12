@@ -41,12 +41,18 @@ vi.mock("@/lib/prisma", () => {
     prisma: {
       quote: {
         findUnique: vi.fn(async (args?: { select?: Record<string, boolean> }) => {
-          if (args?.select?.sentAt) {
+          if (args?.select?.sentAt && Object.keys(args.select).length === 1) {
             return { sentAt: null };
           }
           return existing;
         }),
-        update: vi.fn(async () => ({})),
+        update: vi.fn(async () => ({
+          ...existing,
+          status: "SENT",
+          version: 2,
+          sentAt: new Date("2026-01-02T00:00:00.000Z"),
+          updatedAt: new Date("2026-01-02T00:00:00.000Z"),
+        })),
         updateMany: vi.fn(async () => ({ count: 1 })),
         findUniqueOrThrow: vi.fn(async () => ({
           ...existing,
