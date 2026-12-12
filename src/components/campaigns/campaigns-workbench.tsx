@@ -2,7 +2,14 @@
 
 import Papa from "papaparse";
 import { format } from "date-fns";
-import { useCallback, useEffect, useMemo, useState, type Dispatch, type SetStateAction } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useState,
+  type Dispatch,
+  type SetStateAction,
+} from "react";
 import { AlertTriangle, Plus, Search, X } from "lucide-react";
 import {
   CAMPAIGN_TEMPLATE_HINT,
@@ -12,6 +19,14 @@ import {
   CAMPAIGN_STATUSES,
   CAMPAIGN_STATUS_LABELS,
 } from "@/lib/campaigns/constants";
+import {
+  normalizeCampaignDetailFromApi,
+  type CampaignDetailRecord,
+} from "@/lib/campaigns/campaign-detail";
+import {
+  isCampaignRowActivationKey,
+  shouldIgnoreCampaignRowActivation,
+} from "@/lib/campaigns/campaign-row";
 import type { CampaignStatus } from "@prisma/client";
 
 type CampaignRow = {
@@ -31,20 +46,6 @@ type CampaignRow = {
   updatedAt: string;
 };
 
-type CampaignDetail = CampaignRow & {
-  recipients: Array<{
-    id: string;
-    phone: string;
-    name: string;
-    company: string;
-    email: string;
-    status: string;
-    skipReason: string;
-    messageBody: string;
-    replyText: string;
-  }>;
-};
-
 const fieldClass =
   "h-9 rounded-full border-0 bg-dark-secondary/[0.05] px-3 text-[13px] text-dark-primary outline-none focus:bg-white focus:ring-1 focus:ring-mid-green/30";
 
@@ -60,7 +61,9 @@ export function CampaignsWorkbench() {
   const [status, setStatus] = useState<string>("ALL");
   const [loading, setLoading] = useState(true);
   const [drawerId, setDrawerId] = useState<string | null>(null);
-  const [detail, setDetail] = useState<CampaignDetail | null>(null);
+  const [detail, setDetail] = useState<CampaignDetailRecord | null>(null);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [detailError, setDetailError] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [launchConfirm, setLaunchConfirm] = useState<string | null>(null);
   const [draft, setDraft] = useState({
@@ -98,12 +101,62 @@ export function CampaignsWorkbench() {
     void refresh();
   }, [refresh]);
 
-  const loadDetail = useCallback(async (id: string) => {
-    const res = await fetch(`/api/campaigns/${id}`);
-    const data = await res.json();
-    setDetail(data.campaign || null);
+  const openCampaignDrawer = useCallback(async (id: string) => {
     setDrawerId(id);
+    setDetail(null);
+    setDetailError(null);
+    setDetailLoading(true);
+    try {
+      const res = await fetch(`/api/campaigns/${id}`);
+      const data = (await res.json()) as { campaign?: Record<string, unknown>; error?: string };
+      if (!res.ok) {
+        setDetailError(
+          typeof data.error === "string" ? data.error : "Could not load campaign"
+        );
+        return;
+      }
+      if (!data.campaign) {
+        setDetailError("Campaign not found");
+        return;
+      }
+      setDetail(normalizeCampaignDetailFromApi(data.campaign));
+    } catch {
+      setDetailError("Could not load campaign");
+    } finally {
+      setDetailLoading(false);
+    }
   }, []);
+
+  const closeCampaignDrawer = useCallback(() => {
+    setDrawerId(null);
+    setDetail(null);
+    setDetailError(null);
+    setDetailLoading(false);
+  }, []);
+
+  const saveCampaignEdits = useCallback(
+    async (patch: { name: string; messageBody: string }) => {
+      if (!detail?.id) return false;
+      const res = await fetch(`/api/campaigns/${detail.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(patch),
+      });
+      const data = (await res.json()) as { campaign?: Record<string, unknown>; error?: string };
+      if (!res.ok || !data.campaign) {
+        setDetailError(
+          typeof data.error === "string" ? data.error : "Could not save changes"
+        );
+        return false;
+      }
+      setDetail(normalizeCampaignDetailFromApi(data.campaign));
+      setDetailError(null);
+      void refresh();
+      return true;
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- refresh is stable enough for save hook
+    [detail?.id]
+  );
 
   async function saveCampaign(andLaunch: boolean) {
     const res = await fetch("/api/campaigns", {
@@ -150,7 +203,7 @@ export function CampaignsWorkbench() {
   async function launchCampaign(id: string) {
     await fetch(`/api/campaigns/${id}/launch`, { method: "POST" });
     setLaunchConfirm(null);
-    setDrawerId(null);
+    closeCampaignDrawer();
     void refresh();
   }
 
@@ -261,8 +314,21 @@ export function CampaignsWorkbench() {
               items.map((row) => (
                 <tr
                   key={row.id}
-                  className="cursor-pointer border-t border-dark-primary/6 hover:bg-dark-secondary/[0.03]"
-                  onClick={() => void loadDetail(row.id)}
+                  role="button"
+                  tabIndex={0}
+                  aria-label={`Open campaign ${row.name}`}
+                  aria-current={drawerId === row.id ? "true" : undefined}
+                  className="cursor-pointer border-t border-dark-primary/6 hover:bg-dark-secondary/[0.03] focus-visible:outline focus-visible:outline-2 focus-visible:outline-mid-green/60"
+                  onClick={(e) => {
+                    if (shouldIgnoreCampaignRowActivation(e.target)) return;
+                    void openCampaignDrawer(row.id);
+                  }}
+                  onKeyDown={(e) => {
+                    if (!isCampaignRowActivationKey(e.key)) return;
+                    e.preventDefault();
+                    if (shouldIgnoreCampaignRowActivation(e.target)) return;
+                    void openCampaignDrawer(row.id);
+                  }}
                 >
                   <td className="px-3 py-2 font-medium text-dark-primary">{row.name}</td>
                   <td className="px-3 py-2">
@@ -286,14 +352,16 @@ export function CampaignsWorkbench() {
         </table>
       </div>
 
-      {drawerId && detail ? (
+      {drawerId ? (
         <CampaignDrawer
-          campaign={detail}
-          onClose={() => {
-            setDrawerId(null);
-            setDetail(null);
+          campaign={detail?.id === drawerId ? detail : null}
+          loading={detailLoading}
+          error={detailError}
+          onClose={closeCampaignDrawer}
+          onLaunch={() => {
+            if (detail?.id === drawerId) setLaunchConfirm(detail.id);
           }}
-          onLaunch={() => setLaunchConfirm(detail.id)}
+          onSave={saveCampaignEdits}
         />
       ) : null}
 
@@ -354,18 +422,55 @@ function StatusPill({ status }: { status: CampaignStatus }) {
   );
 }
 
+const RECIPIENT_MODE_LABELS: Record<string, string> = {
+  TELEMARKETING: "Telemarketing contacts",
+  LEADS: "Leads",
+  CSV: "CSV upload",
+};
+
 function CampaignDrawer({
   campaign,
+  loading,
+  error,
   onClose,
   onLaunch,
+  onSave,
 }: {
-  campaign: CampaignDetail;
+  campaign: CampaignDetailRecord | null;
+  loading: boolean;
+  error: string | null;
   onClose: () => void;
   onLaunch: () => void;
+  onSave: (patch: { name: string; messageBody: string }) => Promise<boolean>;
 }) {
-  const canLaunch = ["DRAFT", "SCHEDULED", "PAUSED"].includes(campaign.status);
-  const previewRecipient = campaign.recipients[0];
-  const preview = renderCampaignPreview(campaign.messageBody, previewRecipient);
+  const canEdit = campaign
+    ? ["DRAFT", "SCHEDULED", "PAUSED"].includes(campaign.status)
+    : false;
+  const canLaunch = canEdit;
+  const [editName, setEditName] = useState(campaign?.name ?? "");
+  const [editMessage, setEditMessage] = useState(campaign?.messageBody ?? "");
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (!campaign) return;
+    setEditName(campaign.name);
+    setEditMessage(campaign.messageBody);
+  }, [campaign]);
+
+  const previewRecipient = campaign?.recipients[0];
+  const messageForPreview = canEdit ? editMessage : campaign?.messageBody ?? "";
+  const preview = renderCampaignPreview(messageForPreview, previewRecipient);
+
+  async function handleSave() {
+    if (!canEdit || !campaign) return;
+    setSaving(true);
+    try {
+      await onSave({ name: editName.trim(), messageBody: editMessage.trim() });
+    } finally {
+      setSaving(false);
+    }
+  }
+
   return (
     <div className="fixed inset-0 z-50 flex justify-end">
       <button
@@ -376,69 +481,133 @@ function CampaignDrawer({
       />
       <aside className="relative flex h-full w-full max-w-xl flex-col bg-background shadow-[-12px_0_40px_rgba(11,43,38,0.18)]">
         <div className="flex items-start justify-between border-b border-dark-primary/8 px-5 py-4">
-          <div>
-            <h2 className="text-lg font-semibold text-dark-primary">{campaign.name}</h2>
-            <StatusPill status={campaign.status} />
+          <div className="min-w-0 flex-1 pr-3">
+            {loading && !campaign ? (
+              <p className="text-lg font-semibold text-dark-primary">Loading campaign…</p>
+            ) : campaign ? (
+              <>
+                {canEdit ? (
+                  <input
+                    className={`${fieldClass} w-full text-lg font-semibold`}
+                    value={editName}
+                    onChange={(e) => setEditName(e.target.value)}
+                    aria-label="Campaign name"
+                  />
+                ) : (
+                  <h2 className="text-lg font-semibold text-dark-primary">{campaign.name}</h2>
+                )}
+                <div className="mt-1 flex flex-wrap items-center gap-2">
+                  <StatusPill status={campaign.status} />
+                  <span className="text-xs text-mid-green">
+                    Channel:{" "}
+                    {RECIPIENT_MODE_LABELS[campaign.recipientMode] ?? campaign.recipientMode}
+                  </span>
+                </div>
+              </>
+            ) : (
+              <h2 className="text-lg font-semibold text-dark-primary">Campaign</h2>
+            )}
           </div>
           <button type="button" aria-label="Close" onClick={onClose}>
             <X className="h-5 w-5 text-mid-green" />
           </button>
         </div>
-        <div className="grid grid-cols-3 gap-2 border-b border-dark-primary/8 px-5 py-3 text-center text-xs">
-          {[
-            ["Pending", campaign.pendingCount],
-            ["Queued", campaign.queuedCount],
-            ["Failed", campaign.failedCount],
-          ].map(([label, val]) => (
-            <div key={label as string}>
-              <p className="text-mid-green">{label as string}</p>
-              <p className="text-lg font-semibold text-dark-primary">{val as number}</p>
+        {error ? (
+          <p className="border-b border-rose-200 bg-rose-50 px-5 py-2 text-sm text-rose-800">
+            {error}
+          </p>
+        ) : null}
+        {campaign ? (
+          <>
+            <div className="grid grid-cols-3 gap-2 border-b border-dark-primary/8 px-5 py-3 text-center text-xs">
+              {[
+                ["Pending", campaign.pendingCount],
+                ["Queued", campaign.queuedCount],
+                ["Failed", campaign.failedCount],
+              ].map(([label, val]) => (
+                <div key={label as string}>
+                  <p className="text-mid-green">{label as string}</p>
+                  <p className="text-lg font-semibold text-dark-primary">{val as number}</p>
+                </div>
+              ))}
             </div>
-          ))}
-        </div>
-        {canLaunch ? (
-          <div className="border-b border-dark-primary/8 px-5 py-3">
-            <button
-              type="button"
-              onClick={onLaunch}
-              className="w-full rounded-full bg-mid-green py-2 text-sm font-medium text-white"
-            >
-              Launch campaign
-            </button>
+            {canLaunch ? (
+              <div className="flex flex-col gap-2 border-b border-dark-primary/8 px-5 py-3">
+                {canEdit ? (
+                  <button
+                    type="button"
+                    disabled={saving || !editName.trim() || !editMessage.trim()}
+                    onClick={() => void handleSave()}
+                    className="w-full rounded-full border border-dark-primary/15 py-2 text-sm font-medium disabled:opacity-50"
+                  >
+                    {saving ? "Saving…" : "Save changes"}
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  onClick={onLaunch}
+                  className="w-full rounded-full bg-mid-green py-2 text-sm font-medium text-white"
+                >
+                  Launch campaign
+                </button>
+              </div>
+            ) : null}
+            <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+              <p className="text-xs font-medium uppercase text-mid-green">Recipients</p>
+              <table className="mt-2 w-full text-left text-xs">
+                <thead>
+                  <tr className="text-mid-green">
+                    <th className="pb-1">Phone</th>
+                    <th className="pb-1">Status</th>
+                    <th className="pb-1">Skip reason</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {campaign.recipients.length === 0 ? (
+                    <tr>
+                      <td colSpan={3} className="py-3 text-mid-green">
+                        No recipients yet.
+                      </td>
+                    </tr>
+                  ) : (
+                    campaign.recipients.map((r) => (
+                      <tr key={r.id} className="border-t border-dark-primary/6">
+                        <td className="py-1.5">{r.phone}</td>
+                        <td className="py-1.5">{r.status}</td>
+                        <td className="py-1.5 text-mid-green">{r.skipReason || "—"}</td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+              <p className="mt-4 text-xs font-medium uppercase text-mid-green">Message</p>
+              {canEdit ? (
+                <textarea
+                  className="mt-1 w-full rounded-xl border border-dark-primary/10 p-3 text-sm"
+                  rows={4}
+                  value={editMessage}
+                  onChange={(e) => setEditMessage(e.target.value)}
+                  aria-label="Campaign message body"
+                />
+              ) : null}
+              <p className="mt-4 text-xs font-medium uppercase text-mid-green">
+                Message preview
+                {preview.isSample ? (
+                  <span className="ml-2 font-normal normal-case text-mid-green/80">
+                    Sample preview
+                  </span>
+                ) : null}
+              </p>
+              <pre className="mt-1 whitespace-pre-wrap rounded-lg bg-dark-secondary/[0.06] p-3 text-xs text-dark-primary">
+                {preview.text}
+              </pre>
+            </div>
+          </>
+        ) : loading ? (
+          <div className="flex flex-1 items-center justify-center px-5 py-12 text-sm text-mid-green">
+            Loading campaign details…
           </div>
         ) : null}
-        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
-          <p className="text-xs font-medium uppercase text-mid-green">Recipients</p>
-          <table className="mt-2 w-full text-left text-xs">
-            <thead>
-              <tr className="text-mid-green">
-                <th className="pb-1">Phone</th>
-                <th className="pb-1">Status</th>
-                <th className="pb-1">Skip reason</th>
-              </tr>
-            </thead>
-            <tbody>
-              {campaign.recipients.map((r) => (
-                <tr key={r.id} className="border-t border-dark-primary/6">
-                  <td className="py-1.5">{r.phone}</td>
-                  <td className="py-1.5">{r.status}</td>
-                  <td className="py-1.5 text-mid-green">{r.skipReason || "—"}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          <p className="mt-4 text-xs font-medium uppercase text-mid-green">
-            Message preview
-            {preview.isSample ? (
-              <span className="ml-2 font-normal normal-case text-mid-green/80">
-                Sample preview
-              </span>
-            ) : null}
-          </p>
-          <pre className="mt-1 whitespace-pre-wrap rounded-lg bg-dark-secondary/[0.06] p-3 text-xs text-dark-primary">
-            {preview.text}
-          </pre>
-        </div>
       </aside>
     </div>
   );
