@@ -9,7 +9,10 @@ import {
 import { prisma } from "@/lib/prisma";
 import { LEAD_STAGES } from "@/lib/leads/constants";
 import { buildLeadWhere, type LeadFilters } from "@/lib/leads/filters";
-import { refreshOverdueFollowUps } from "@/lib/leads/follow-ups";
+import {
+  dashboardFollowUpKpisFromStatusCounts,
+  refreshOverdueFollowUps,
+} from "@/lib/leads/follow-ups";
 
 export type LeadKpis = {
   totalLeads: number;
@@ -144,8 +147,8 @@ export async function computeLeadKpis(
   const followUpCountByStatus = Object.fromEntries(
     followUpStatusGroups.map((row) => [row.status, row._count._all])
   ) as Partial<Record<"PENDING" | "OVERDUE", number>>;
-  const pendingFollowUps = followUpCountByStatus.PENDING ?? 0;
-  const overdueFollowUps = followUpCountByStatus.OVERDUE ?? 0;
+  const { pending: pendingFollowUps, overdue: overdueFollowUps } =
+    dashboardFollowUpKpisFromStatusCounts(followUpCountByStatus);
 
   const byStage = Object.fromEntries(
     LEAD_STAGES.map((s) => [s, 0])

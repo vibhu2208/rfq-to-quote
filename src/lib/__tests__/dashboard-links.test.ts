@@ -27,6 +27,7 @@ describe("dashboardDrilldowns", () => {
     expect(links.totalLeads).toBe("/leads?intakeKind=REQUIREMENT");
     expect(links.hotLeads).toBe("/leads/hot");
     expect(links.wonLeads).toBe("/leads/won");
+    expect(links.followUpsPending).toBe("/leads/follow-ups?scope=pending");
   });
 });
 
