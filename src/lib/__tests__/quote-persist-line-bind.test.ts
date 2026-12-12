@@ -143,7 +143,7 @@ describe("mergePatchLineItemsWithExisting (Q-2026-0155 shape)", () => {
     },
   ];
 
-  it("keeps all existing rows when patch is shorter but updates by id", () => {
+  it("drops omitted rows when patch is shorter (authoritative line list)", () => {
     const merged = mergePatchLineItemsWithExisting(
       [
         {
@@ -156,10 +156,101 @@ describe("mergePatchLineItemsWithExisting (Q-2026-0155 shape)", () => {
       ],
       existing
     );
-    expect(merged).toHaveLength(3);
+    expect(merged).toHaveLength(1);
     expect(merged[0]!.unitPrice).toBe(99);
-    expect(merged.map((l) => l.sortOrder)).toEqual([0, 1, 2]);
-    expect(merged[2]!.id).toBe("uuid-11111111-1111-1111-1111-111111111111");
+    expect(merged[0]!.rfqLineId).toBe(1);
+    expect(merged.map((l) => l.sortOrder)).toEqual([0]);
+  });
+
+  it("deleting one line while editing another yields exactly two rows (Q-2026-0155)", () => {
+    const fullList = existing.map((row, index) => ({
+      id: row.id,
+      aliasName: row.aliasName,
+      qty: Number(row.qty),
+      unit: row.unit,
+      unitPrice: index === 0 ? 99 : Number(row.unitPrice),
+      taxRate: Number(row.taxRate),
+      description: row.description,
+      sortOrder: index,
+    }));
+    const deletedSecond = fullList.filter((l) => l.id !== "cuid-0b");
+    const merged = mergePatchLineItemsWithExisting(deletedSecond, existing);
+    expect(merged).toHaveLength(2);
+    expect(merged.map((l) => l.id)).toEqual([
+      "cuid-0a",
+      "uuid-11111111-1111-1111-1111-111111111111",
+    ]);
+    expect(merged[0]!.unitPrice).toBe(99);
+    expect(new Set(merged.map((l) => l.id)).size).toBe(2);
+  });
+
+  it("18 -> 17 lines keeps exact count with no resurrected ids", () => {
+    const many = Array.from({ length: 18 }, (_, i) => ({
+      id: `line-${i}`,
+      sortOrder: i,
+      productId: null as string | null,
+      description: `D${i}`,
+      aliasName: `L${i}`,
+      qty: 1,
+      unit: "nos",
+      unitPrice: i + 1,
+      costPrice: null,
+      costVendorName: "",
+      discountPercent: 0,
+      warrantyQty: 0,
+      warrantyUnit: "years" as const,
+      warrantyService: "" as const,
+      taxRate: 18,
+      customItem: false,
+      rfqLineId: i + 1,
+    }));
+    const existingMany = many.map((m) => ({
+      ...m,
+      qty: m.qty,
+      unitPrice: m.unitPrice,
+      costPrice: m.costPrice,
+      discountPercent: m.discountPercent,
+      taxRate: m.taxRate,
+    }));
+    const omitId = "line-5";
+    const patch = many
+      .filter((l) => l.id !== omitId)
+      .map((l, i) => ({
+        id: l.id,
+        description: l.description,
+        aliasName: l.aliasName,
+        qty: l.qty,
+        unit: l.unit,
+        unitPrice: l.unitPrice,
+        taxRate: l.taxRate,
+        sortOrder: i,
+      }));
+    const merged = mergePatchLineItemsWithExisting(patch, existingMany);
+    expect(merged).toHaveLength(17);
+    expect(merged.some((l) => l.id === omitId)).toBe(false);
+    expect(merged.map((l) => l.sortOrder)).toEqual(
+      Array.from({ length: 17 }, (_, i) => i)
+    );
+  });
+
+  it("3 -> 2 lines keeps exact count", () => {
+    const three = existing.map((e) => ({
+      id: e.id,
+      aliasName: e.aliasName,
+      qty: 1,
+      unit: "nos",
+      unitPrice: 10,
+      taxRate: 18,
+      description: "",
+      sortOrder: 0,
+    }));
+    const two = three.filter((l) => l.id !== "cuid-0b").map((l, i) => ({ ...l, sortOrder: i }));
+    const merged = mergePatchLineItemsWithExisting(two, existing);
+    expect(merged).toHaveLength(2);
+    expect(merged.map((l) => l.id)).toEqual([
+      "cuid-0a",
+      "uuid-11111111-1111-1111-1111-111111111111",
+    ]);
   });
 });
 
