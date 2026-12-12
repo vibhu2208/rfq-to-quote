@@ -18,6 +18,14 @@ describe("shouldShowProductMasterField", () => {
 describe("formatProductMasterFieldDisplay", () => {
   it("normalizes GST labels to a percent display", () => {
     expect(formatProductMasterFieldDisplay("GSTTaxName", "GST@18%")).toBe("18%");
+    expect(formatProductMasterFieldDisplay("GSTTaxName", "GST18")).toBe("18%");
+  });
+
+  it("formats product type and category labels for the drawer", () => {
+    expect(formatProductMasterFieldDisplay("ProductTypeName", "GOODS")).toBe("Goods");
+    expect(formatProductMasterFieldDisplay("LeadCatName", "CAMERA- Philips-")).toBe(
+      "CAMERA- Philips"
+    );
   });
 
   it("formats money fields as INR and treats MRP 0 as empty", () => {
@@ -30,6 +38,26 @@ describe("formatProductMasterFieldDisplay", () => {
 });
 
 describe("prepareProductMasterDetailView", () => {
+  it("formats GST18 and GOODS in the drawer view", () => {
+    const out = prepareProductMasterDetailView(
+      {
+        ProductName: "2MP Dome Camera",
+        GSTTaxName: "GST18",
+        ProductTypeName: "GOODS",
+        LeadCatName: "CAMERA- Philips-",
+      },
+      {
+        taxCategory: "GST18",
+        productType: "GOODS",
+        category: "CAMERA- Philips-",
+        taxRate: 18,
+      }
+    );
+    expect(out.GSTTaxName).toBe("18%");
+    expect(out.ProductTypeName).toBe("Goods");
+    expect(out.LeadCatName).toBe("CAMERA- Philips");
+  });
+
   it("hides Gender and formats pricing + GST for the drawer", () => {
     const out = prepareProductMasterDetailView(
       {

@@ -8,6 +8,7 @@ import {
   productMasterFallback,
   type ProductMasterSeed,
 } from "@/lib/master-data";
+import { formatCategoryDisplayLabel } from "@/lib/categories";
 import { formatProductGstDisplay } from "@/lib/product-list-display";
 import { prepareProductMasterDetailView } from "@/lib/product-master-display";
 
@@ -18,6 +19,7 @@ export type ProductDetailRecord = ProductMasterSeed & {
   description?: string;
   unit?: string;
   taxRate?: number;
+  taxCategory?: string;
   masterData?: Record<string, unknown> | null;
   active?: boolean;
 };
@@ -80,6 +82,7 @@ export function ProductDetailDialog({
   const category = detail?.category ?? seed?.category;
   const gstBadge = formatProductGstDisplay({
     gstTaxName: detail?.gstTaxName ?? seed?.gstTaxName,
+    taxCategory: detail?.taxCategory ?? seed?.taxCategory,
     taxRate: detail?.taxRate ?? seed?.taxRate,
   });
   const badge = gstBadge === "—" ? null : gstBadge;
@@ -99,7 +102,10 @@ export function ProductDetailDialog({
     <MasterDetailDialog
       kind="product"
       title={title}
-      subtitle={[subtitle !== "Mapped product" ? subtitle : null, category]
+      subtitle={[
+        subtitle !== "Mapped product" ? subtitle : null,
+        category ? formatCategoryDisplayLabel(category) : null,
+      ]
         .filter(Boolean)
         .join(" · ")}
       badge={badge}
