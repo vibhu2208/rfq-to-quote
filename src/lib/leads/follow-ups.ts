@@ -81,6 +81,21 @@ export function followUpScopeCountsFromRow(row: {
   };
 }
 
+/**
+ * Dashboard lead KPIs — pending/overdue match /leads/follow-ups `scope=pending|overdue`.
+ * `pending` is all open follow-ups (PENDING ∪ OVERDUE), so overdue is always a subset.
+ */
+export function dashboardFollowUpKpisFromStatusCounts(
+  countsByStatus: Partial<Record<"PENDING" | "OVERDUE", number>>
+): Pick<FollowUpScopeCountRow, "pending" | "overdue"> {
+  const overdue = countsByStatus.OVERDUE ?? 0;
+  const pendingOnly = countsByStatus.PENDING ?? 0;
+  return {
+    pending: pendingOnly + overdue,
+    overdue,
+  };
+}
+
 /** Counts for /leads/follow-ups filter pills (open statuses refreshed by caller). */
 export async function followUpScopeCounts(input?: {
   assignedToId?: string;

@@ -4,6 +4,10 @@ import { decimalToNumber } from "@/lib/quotes";
 import { LEAD_STAGE_LABELS } from "@/lib/leads/constants";
 import { dashboardDrilldowns } from "@/lib/dashboard-links";
 import {
+  DASHBOARD_LEADS_ACTIVE_QUOTE_STAGES_LABEL,
+  wonThisMonthKpiHint,
+} from "@/lib/dashboard/summary";
+import {
   loadDashboardPageData,
   WON_STATUSES,
 } from "@/lib/dashboard/page-data";
@@ -51,8 +55,10 @@ export default async function DashboardPage() {
     leadKpis,
   } = data;
   const links = dashboardDrilldowns(now);
-  const winRate =
-    quotesThisMonth > 0 ? Math.round((wonThisMonth / quotesThisMonth) * 100) : null;
+  const wonThisMonthHint = wonThisMonthKpiHint({
+    wonThisMonthCount: wonThisMonth,
+    quotesCreatedThisMonth: quotesThisMonth,
+  });
   const leadStageMax = Math.max(
     ...leadKpis.stageDistribution.map((s) => s.count),
     1
@@ -103,9 +109,10 @@ export default async function DashboardPage() {
     {
       label: "Won this month",
       valueNode: <Money value={wonValue} />,
-      hint: winRate != null ? `${winRate}% of ${quotesThisMonth} quotes` : "No quotes yet",
+      hint: wonThisMonthHint,
       href: links.wonThisMonth,
-      title: "Won quotes updated since the start of this month",
+      title:
+        "Won quotes updated this month, compared to quotes created since the start of this month",
       icon: FileText,
     },
   ];
@@ -198,8 +205,13 @@ export default async function DashboardPage() {
           </div>
           <div className="flex gap-2">
             <Link
-              href={links.followUps}
+              href={
+                leadKpis.overdueFollowUps > 0
+                  ? links.followUpsOverdue
+                  : links.followUpsPending
+              }
               className="text-xs font-medium text-mid-green hover:underline"
+              title="Open follow-ups (pending and overdue)"
             >
               Follow-ups
               {leadKpis.overdueFollowUps > 0
@@ -242,10 +254,10 @@ export default async function DashboardPage() {
               title: "Requirements closed won",
             },
             {
-              label: "Pending follow-ups",
+              label: "Open follow-ups",
               value: leadKpis.pendingFollowUps,
-              href: links.followUps,
-              title: "Pending and overdue follow-ups",
+              href: links.followUpsPending,
+              title: "Same count as Pending on /leads/follow-ups (due now or overdue)",
             },
           ].map((card) => (
             <Link
@@ -311,8 +323,13 @@ export default async function DashboardPage() {
                   {leadKpis.qualified}
                 </p>
               </div>
-              <div className="rounded-xl border border-dark-primary/8 px-3 py-2.5">
-                <p className="text-[11px] text-mid-green">Quotes sent</p>
+              <div
+                className="rounded-xl border border-dark-primary/8 px-3 py-2.5"
+                title="Requirements in Quote sent or Negotiation (stage distribution shows each separately)"
+              >
+                <p className="text-[11px] text-mid-green">
+                  {DASHBOARD_LEADS_ACTIVE_QUOTE_STAGES_LABEL}
+                </p>
                 <p className="mt-0.5 text-lg font-semibold tabular-nums">
                   {leadKpis.quotationsSent}
                 </p>
