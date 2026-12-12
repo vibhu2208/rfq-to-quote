@@ -1,6 +1,46 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useState } from "react";
+
+const SAMPLE_CSV_HEADERS = [
+  "Contact",
+  "Company",
+  "Email",
+  "Phone",
+  "Requirement",
+  "Category",
+  "Priority",
+  "Referral",
+] as const;
+
+const SAMPLE_CSV_ROW = [
+  "Priya Sharma",
+  "Acme Industries Pvt Ltd",
+  "priya.sharma@acme.example",
+  "+91 98765 43210",
+  "50× CAT6 patch cables 1 m",
+  "CABLE",
+  "HIGH",
+  "Website enquiry",
+];
+
+function downloadLeadsSampleCsv() {
+  const escape = (value: string) => {
+    if (/[",\n]/.test(value)) return `"${value.replace(/"/g, '""')}"`;
+    return value;
+  };
+  const lines = [
+    SAMPLE_CSV_HEADERS.join(","),
+    SAMPLE_CSV_ROW.map(escape).join(","),
+  ].join("\n");
+  const blob = new Blob([lines], { type: "text/csv;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = "leads-sample.csv";
+  anchor.click();
+  URL.revokeObjectURL(url);
+}
 
 export function LeadImportForm() {
   const [file, setFile] = useState<File | null>(null);
@@ -10,6 +50,10 @@ export function LeadImportForm() {
     errors?: { row: number; error: string }[];
   } | null>(null);
   const [busy, setBusy] = useState(false);
+
+  const onDownloadSample = useCallback(() => {
+    downloadLeadsSampleCsv();
+  }, []);
 
   async function onImport() {
     if (!file) return;
@@ -42,6 +86,13 @@ export function LeadImportForm() {
           accept=".csv,text/csv"
           onChange={(e) => setFile(e.target.files?.[0] || null)}
         />
+        <button
+          type="button"
+          onClick={onDownloadSample}
+          className="rounded-full border border-dark-primary/15 px-4 py-1.5 text-sm font-medium text-dark-primary"
+        >
+          Download sample CSV
+        </button>
         <button
           type="button"
           disabled={!file || busy}

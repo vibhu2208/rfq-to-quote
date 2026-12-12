@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
   filterPipelineLeads,
+  PIPELINE_PRIORITY_FILTER_OPTIONS,
   pipelineFiltersActive,
   pipelineLeadMatchesPriority,
   pipelineLeadMatchesSearch,
 } from "@/lib/leads/pipeline-filter";
+import { LEAD_PRIORITIES } from "@/lib/leads/constants";
 
 const sample = {
   leadNumber: "LD-1001",
@@ -34,7 +36,20 @@ describe("pipelineLeadMatchesPriority", () => {
   it("filters exact priority when set", () => {
     expect(pipelineLeadMatchesPriority("HIGH", "HIGH")).toBe(true);
     expect(pipelineLeadMatchesPriority("HOT", "HIGH")).toBe(false);
+    expect(pipelineLeadMatchesPriority("HOT", "HOT")).toBe(true);
     expect(pipelineLeadMatchesPriority("MEDIUM", "")).toBe(true);
+  });
+});
+
+describe("PIPELINE_PRIORITY_FILTER_OPTIONS", () => {
+  it("includes every lead priority including Hot", () => {
+    const values = PIPELINE_PRIORITY_FILTER_OPTIONS.map((o) => o.value).filter(
+      Boolean
+    );
+    expect(values).toEqual([...LEAD_PRIORITIES]);
+    expect(
+      PIPELINE_PRIORITY_FILTER_OPTIONS.some((o) => o.label === "Hot")
+    ).toBe(true);
   });
 });
 

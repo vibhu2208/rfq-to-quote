@@ -172,6 +172,25 @@ const TRAILING_COUNT_UNIT =
 const QTY_LABEL_LINE =
   /^\s*(?:[•●◦▪▫\-*]|\d+[.)])?\s*qty\s*:\s*(\d+(?:[.,]\d+)?)\s+(.+?)\s*$/i;
 
+/** Whole line is only a qty label with no product (e.g. "Qty: 2", "Quantity = 5"). */
+const STANDALONE_QTY_ONLY_LINE =
+  /^\s*(?:qty|quantity)\s*[:=\-]?\s*\d+(?:[.,]\d+)?\s*(?:nos|pcs|pieces?|units?)?\.?\s*$/i;
+
+const QUANTITY_LABEL_ONLY_NAME =
+  /^(?:qty|quantity|nos|pcs|units?)$/i;
+
+function isStandaloneQuantityLabelDescription(description: string): boolean {
+  return QUANTITY_LABEL_ONLY_NAME.test(description.trim());
+}
+
+function rejectQuantityLabelOnly<
+  T extends Omit<RfqRequirementItem, "lineNumber">,
+>(parsed: T | null): T | null {
+  if (!parsed) return null;
+  if (isStandaloneQuantityLabelDescription(parsed.description)) return null;
+  return parsed;
+}
+
 function normalizeUnit(raw: string | undefined): string {
   if (!raw) return "pcs";
   const u = raw.toLowerCase().replace(/\./g, "");
@@ -287,85 +306,86 @@ export function parseQuantityFromDescription(text: string): {
 function parseLine(line: string): Omit<RfqRequirementItem, "lineNumber"> | null {
   const trimmed = line.trim().replace(/\.+$/g, "");
   if (!trimmed || trimmed.length < 4) return null;
+  if (STANDALONE_QTY_ONLY_LINE.test(trimmed)) return null;
 
-  let   match = trimmed.match(TRAILING_TIMES_QTY);
+  let match = trimmed.match(TRAILING_TIMES_QTY);
   if (match) {
-    return {
+    return rejectQuantityLabelOnly({
       description: match[1].trim(),
       quantity: parseQty(match[2]),
       unit: normalizeUnit(match[3]),
       brand: null,
       category: null,
-    };
+    });
   }
 
   match = trimmed.match(TRAILING_COMMA_QTY);
   if (match) {
-    return {
+    return rejectQuantityLabelOnly({
       description: match[1].trim(),
       quantity: parseQty(match[2]),
       unit: "pcs",
       brand: null,
       category: null,
-    };
+    });
   }
 
   match = trimmed.match(QTY_LABEL_LINE);
   if (match) {
-    return {
+    return rejectQuantityLabelOnly({
       description: match[2].trim(),
       quantity: parseQty(match[1]),
       unit: "pcs",
       brand: null,
       category: null,
-    };
+    });
   }
 
   match = trimmed.match(BULLET_QTY_LINE);
   if (match) {
-    return {
+    return rejectQuantityLabelOnly({
       description: match[1].trim(),
       quantity: parseQty(match[2]),
       unit: normalizeUnit(match[3]),
       brand: null,
       category: null,
-    };
+    });
   }
 
   match = trimmed.match(INLINE_QTY_LINE);
   if (match && !/quotation|requirement|following|products?/i.test(match[1])) {
-    return {
+    return rejectQuantityLabelOnly({
       description: match[1].trim(),
       quantity: parseQty(match[2]),
       unit: normalizeUnit(match[3]),
       brand: null,
       category: null,
-    };
+    });
   }
 
   match = trimmed.match(PLAIN_QTY_LINE);
   if (match && !/quotation|requirement|following|products?|greetings|regards/i.test(match[1])) {
     const desc = match[1].trim();
     if (desc.length >= 3 && desc.length <= 120) {
-      return {
+      return rejectQuantityLabelOnly({
         description: desc,
         quantity: parseQty(match[2]),
         unit: normalizeUnit(match[3]),
         brand: null,
         category: null,
-      };
+      });
     }
   }
 
   match = trimmed.match(TRAILING_COUNT_UNIT);
   if (match) {
-    return {
+    return rejectQuantityLabelOnly({
       description: match[1].trim(),
       quantity: parseQty(match[2]),
       unit: normalizeUnit(match[3]),
       brand: null,
       category: null,
-    };
+    });
   }
 
   return null;

@@ -5,6 +5,11 @@ import type {
   AssignmentRuleListItem,
   AssignmentRulesPageUser,
 } from "@/lib/leads/assignment-rules-page-data";
+import {
+  assignmentRuleCanSave,
+  assignmentRuleFieldErrors,
+  type AssignmentRuleTouched,
+} from "@/lib/leads/assignment-rule-validation";
 
 type Props = {
   initialRules: AssignmentRuleListItem[];
@@ -20,6 +25,15 @@ export function AssignmentRulesWorkbench({ initialRules, initialUsers }: Props) 
   const [keywords, setKeywords] = useState("");
   const [states, setStates] = useState("");
   const [busy, setBusy] = useState(false);
+  const [touched, setTouched] = useState<AssignmentRuleTouched>({});
+  const [submitAttempted, setSubmitAttempted] = useState(false);
+
+  const draft = { name, userIds };
+  const fieldErrors = assignmentRuleFieldErrors(draft, {
+    touched,
+    submitAttempted,
+  });
+  const canSave = assignmentRuleCanSave(draft);
 
   const load = useCallback(async () => {
     const res = await fetch("/api/leads/assignment-rules/bootstrap");
@@ -28,7 +42,8 @@ export function AssignmentRulesWorkbench({ initialRules, initialUsers }: Props) 
   }, []);
 
   async function createRule() {
-    if (!name.trim() || !userIds.length) return;
+    setSubmitAttempted(true);
+    if (!assignmentRuleCanSave({ name, userIds })) return;
     setBusy(true);
     try {
       await fetch("/api/leads/assignment-rules", {
@@ -70,12 +85,19 @@ export function AssignmentRulesWorkbench({ initialRules, initialUsers }: Props) 
       <section className="rounded-2xl border border-dark-primary/8 bg-white p-4">
         <h2 className="text-sm font-semibold">Create rule</h2>
         <div className="mt-3 grid gap-3 md:grid-cols-2">
-          <input
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            placeholder="Rule name"
-            className="h-9 rounded-lg bg-dark-secondary/[0.05] px-3 text-sm"
-          />
+          <div>
+            <input
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              onBlur={() => setTouched((t) => ({ ...t, name: true }))}
+              placeholder="Rule name"
+              aria-invalid={fieldErrors.name ? true : undefined}
+              className="h-9 w-full rounded-lg bg-dark-secondary/[0.05] px-3 text-sm"
+            />
+            {fieldErrors.name ? (
+              <p className="mt-1 text-xs text-red-600">{fieldErrors.name}</p>
+            ) : null}
+          </div>
           <select
             value={type}
             onChange={(e) => setType(e.target.value)}
@@ -88,7 +110,14 @@ export function AssignmentRulesWorkbench({ initialRules, initialUsers }: Props) 
           </select>
           <div className="md:col-span-2">
             <p className="mb-1 text-xs text-mid-green">Assignees</p>
-            <div className="flex flex-wrap gap-2">
+            <div
+              className="flex flex-wrap gap-2"
+              onBlur={(e) => {
+                if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                  setTouched((t) => ({ ...t, assignees: true }));
+                }
+              }}
+            >
               {users.map((u) => (
                 <label key={u.id} className="inline-flex items-center gap-1.5 text-xs">
                   <input
@@ -106,6 +135,9 @@ export function AssignmentRulesWorkbench({ initialRules, initialUsers }: Props) 
                 </label>
               ))}
             </div>
+            {fieldErrors.assignees ? (
+              <p className="mt-1 text-xs text-red-600">{fieldErrors.assignees}</p>
+            ) : null}
           </div>
           {type === "CATEGORY" ? (
             <input
@@ -126,9 +158,9 @@ export function AssignmentRulesWorkbench({ initialRules, initialUsers }: Props) 
         </div>
         <button
           type="button"
-          disabled={busy}
+          disabled={busy || !canSave}
           onClick={() => void createRule()}
-          className="mt-3 rounded-full bg-mid-green px-4 py-1.5 text-sm font-medium text-white"
+          className="mt-3 rounded-full bg-mid-green px-4 py-1.5 text-sm font-medium text-white disabled:opacity-50"
         >
           Save rule
         </button>
