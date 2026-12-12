@@ -1,4 +1,10 @@
+import { queryOptions } from "@tanstack/react-query";
 import type { LeadRow } from "@/components/leads/types";
+import { fetchLeadDetail, leadsKeys } from "@/lib/leads/query";
+
+export type LeadDrawerDetailPlaceholder = ReturnType<
+  typeof leadListRowToDrawerDetail
+>;
 
 /** Minimal drawer payload from an already-loaded leads list row (instant open). */
 export function leadListRowToDrawerDetail(row: LeadRow) {
@@ -53,4 +59,33 @@ export function leadListRowToDrawerDetail(row: LeadRow) {
     }[],
     invoices: [] as unknown[],
   };
+}
+
+/** True when list-row `nextFollowUpAt` is in the past (placeholder overdue pill). */
+export function isSeededNextFollowUpOverdue(
+  nextFollowUpAt: string | null | undefined,
+  now: Date = new Date()
+): boolean {
+  if (!nextFollowUpAt) return false;
+  const dueMs = new Date(nextFollowUpAt).getTime();
+  return Number.isFinite(dueMs) && dueMs < now.getTime();
+}
+
+/**
+ * Drawer detail query — use `placeholderData` from a list row (never `setQueryData`),
+ * so a 30s global `staleTime` does not skip `GET /api/leads/[id]?view=drawer`.
+ */
+export function leadDrawerDetailQueryOptions(
+  leadId: string,
+  opts?: {
+    enabled?: boolean;
+    placeholderData?: LeadDrawerDetailPlaceholder;
+  }
+) {
+  return queryOptions({
+    queryKey: leadsKeys.detail(leadId, "drawer"),
+    queryFn: () => fetchLeadDetail(leadId, "drawer"),
+    enabled: opts?.enabled ?? true,
+    placeholderData: opts?.placeholderData,
+  });
 }
