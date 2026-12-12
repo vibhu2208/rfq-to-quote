@@ -412,11 +412,13 @@ export default function ClientsPage() {
                       {[c.billingAddress?.city, c.billingAddress?.state].filter(Boolean).join(", ") ||
                         "—"}
                     </td>
-                    <td
-                      className="max-w-[9.5rem] truncate px-3 py-2 align-middle text-xs"
-                      title={c.phone || undefined}
-                    >
-                      {c.phone || "—"}
+                    <td className="max-w-[9.5rem] px-3 py-2 align-middle text-xs">
+                      <span
+                        className="block truncate"
+                        title={c.phone?.trim() ? c.phone : undefined}
+                      >
+                        {c.phone || "—"}
+                      </span>
                     </td>
                     <td className="truncate px-3 py-2 align-middle text-xs">
                       {contactName ? `${contactName}${extra}` : "—"}

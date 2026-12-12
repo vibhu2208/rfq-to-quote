@@ -12,6 +12,7 @@ export function InlineEditableCell({
   onSave,
   monospace,
   fullWidth,
+  title,
   className = "",
 }: {
   value: string;
@@ -24,6 +25,8 @@ export function InlineEditableCell({
   monospace?: boolean;
   /** Allow wrapping / no max-width truncate (e.g. company names). */
   fullWidth?: boolean;
+  /** Native tooltip for truncated display text. */
+  title?: string;
   className?: string;
 }) {
   const [editing, setEditing] = useState(false);
@@ -121,7 +124,7 @@ export function InlineEditableCell({
     >
       <span
         className={`min-w-0 flex-1 text-[12px] ${fullWidth ? "whitespace-normal break-words leading-snug" : "truncate"} ${shown ? "text-dark-primary" : "text-mid-green/50"}`}
-        title={shown || placeholder || "—"}
+        title={title ?? (shown || undefined)}
       >
         {shown || placeholder || "—"}
       </span>
