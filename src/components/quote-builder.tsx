@@ -4521,13 +4521,21 @@ export function QuoteBuilder({
                           </div>
                         </td>
                         <td className="px-2 py-1.5 align-top">
-                          <input
+                          <textarea
                             value={line.description}
                             onChange={(e) =>
                               updateLine(idx, { description: e.target.value })
                             }
+                            rows={Math.min(
+                              8,
+                              Math.max(
+                                2,
+                                line.description.split(/\n/).length,
+                                Math.ceil(line.description.length / 28)
+                              )
+                            )}
                             aria-label={`Description, line ${idx + 1}`}
-                            className={`${cellInput} min-w-[10rem]`}
+                            className={`${field} min-h-[2.5rem] min-w-[10rem] w-full resize-y px-2 py-1.5 leading-snug whitespace-pre-wrap break-words`}
                             placeholder="Description"
                             title="Fetched from the product; edit as needed for this quote"
                           />
