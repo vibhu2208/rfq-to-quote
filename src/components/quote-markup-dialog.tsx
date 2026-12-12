@@ -187,6 +187,7 @@ export function QuoteMarkupDialog({
           {hasExistingMarkup && onClear ? (
             <button
               type="button"
+              onMouseDown={(e) => e.preventDefault()}
               onClick={onClear}
               className="mr-auto rounded-lg border border-light-green/50 px-3 py-2 text-sm text-mid-green hover:bg-light-green/20"
             >
@@ -202,8 +203,14 @@ export function QuoteMarkupDialog({
           </button>
           <button
             type="button"
-            onClick={() => onApply({ allowSellFallback })}
-            disabled={blocked}
+            onClick={() => {
+              if (clearing && onClear) {
+                onClear();
+                return;
+              }
+              onApply({ allowSellFallback });
+            }}
+            disabled={blocked && !clearing}
             className="rounded-lg bg-mid-green px-4 py-2 text-sm font-medium text-background hover:bg-dark-secondary"
           >
             {clearing

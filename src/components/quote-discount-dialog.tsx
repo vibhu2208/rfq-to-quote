@@ -8,6 +8,7 @@ import {
   grossLineSubtotal,
   headerDiscountAmount,
   previewDiscountedSubtotal,
+  quoteDiscountApplyEnabled,
   validateDiscountApplication,
   validateFixedDiscountAmount,
   type QuoteDiscountMethod,
@@ -94,10 +95,14 @@ export function QuoteDiscountDialog({
       ? amountValidation
       : { ok: true as const }
     : percentValidation;
-  // Clear only when an applied discount exists; otherwise require a positive %.
-  const canApply = clearing
-    ? hasExistingDiscount
-    : validation.ok && percent > 0;
+  const canApply = quoteDiscountApplyEnabled({
+    clearing,
+    hasExistingDiscount,
+    usingAmount,
+    validationOk: validation.ok,
+    percent,
+    amount,
+  });
   const primaryLabel = clearing
     ? hasExistingDiscount
       ? "Clear discount"

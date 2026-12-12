@@ -142,7 +142,8 @@ import {
 } from "@/lib/quote-discount";
 import {
   applyMarkupPercentToLines,
-  lineMargin,
+  lineMarginNet,
+  quoteMarginVsCost,
   restoreSellPricesAfterMarkup,
   snapshotPreMarkupSellPrices,
 } from "@/lib/quote-markup";
@@ -1495,6 +1496,11 @@ export function QuoteBuilder({
     }, 0);
   }, [form.lineItems]);
 
+  const marginVsCostTotal = useMemo(
+    () => quoteMarginVsCost(form.lineItems),
+    [form.lineItems]
+  );
+
   const calcRef = useRef(calc);
   const reconciledCommercialRef = useRef<CommercialTerms | null>(null);
   const lastAcknowledgedPayloadRef = useRef<Record<string, unknown> | null>(null);
@@ -2469,24 +2475,24 @@ export function QuoteBuilder({
 
   function clearMarkupPrices() {
     rememberLines();
+    const preMarkupSnap = preMarkupSellPricesRef.current;
+    preMarkupSellPricesRef.current = null;
     setAppliedMarkupPercent(null);
     setForm((f) => {
-      const lineItems = restoreSellPricesAfterMarkup(
-        f.lineItems,
-        preMarkupSellPricesRef.current
-      );
+      const lineItems = restoreSellPricesAfterMarkup(f.lineItems, preMarkupSnap);
       for (const line of lineItems) {
         linePriceBasisRef.current[line.key] = line.unitPrice;
       }
       const manualOverrides = { ...f.manualOverrides };
       delete manualOverrides.markupPercent;
-      return {
+      const next = {
         ...f,
         manualOverrides,
         lineItems,
       };
+      formRef.current = next;
+      return next;
     });
-    preMarkupSellPricesRef.current = null;
   }
 
   function applyMarkup(
@@ -2512,11 +2518,13 @@ export function QuoteBuilder({
       }
       const manualOverrides = { ...f.manualOverrides };
       manualOverrides.markupPercent = nextPercent;
-      return {
+      const next = {
         ...f,
         manualOverrides,
         lineItems,
       };
+      formRef.current = next;
+      return next;
     });
   }
 
@@ -4703,7 +4711,11 @@ export function QuoteBuilder({
                             aria-label={`Sell price, line ${idx + 1}`}
                           />
                           {(() => {
-                            const margin = lineMargin(line.unitPrice, line.costPrice);
+                            const margin = lineMarginNet(
+                              line.unitPrice,
+                              line.discountPercent,
+                              line.costPrice
+                            );
                             const last = line.catalogLastPrice;
                             const suggest =
                               !(line.unitPrice > 0) && last != null && last > 0
@@ -5020,7 +5032,7 @@ export function QuoteBuilder({
                       aria-readonly="true"
                     >
                       {hasAppliedMarkup && vendorCostTotal > 0
-                        ? formatMoney(Math.max(0, calc.subtotal - vendorCostTotal))
+                        ? formatMoney(Math.max(0, marginVsCostTotal))
                         : "—"}
                     </div>
                   </div>
@@ -5194,14 +5206,14 @@ export function QuoteBuilder({
                         <div className="flex justify-between text-mid-green">
                           <span>Markup {appliedMarkupPercent}%</span>
                           <span className="tabular-nums font-medium">
-                            +{formatMoney(calc.subtotal - vendorCostTotal)}
+                            +{formatMoney(Math.max(0, marginVsCostTotal))}
                           </span>
                         </div>
                       ) : (
                         <div className="flex justify-between text-mid-green">
                           <span>Margin vs cost</span>
                           <span className="tabular-nums font-medium">
-                            {formatMoney(calc.subtotal - vendorCostTotal)}
+                            {formatMoney(marginVsCostTotal)}
                           </span>
                         </div>
                       )}
