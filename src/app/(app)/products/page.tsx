@@ -26,6 +26,11 @@ import {
   productListOfferValue,
 } from "@/lib/product-list-display";
 import { prepareProductMasterDetailView } from "@/lib/product-master-display";
+import {
+  productsListEmptyStateMessage,
+  productsListFiltersActive,
+  productsListRangeSummary,
+} from "@/lib/products-list-empty";
 
 type Product = {
   id: string;
@@ -293,6 +298,16 @@ export default function ProductsPage() {
   const from = total === 0 ? 0 : (pageFromUrl - 1) * PAGE_SIZE + 1;
   const to = Math.min(pageFromUrl * PAGE_SIZE, total);
   const pending = loading || filtering;
+  const filtersActive = productsListFiltersActive(debouncedQ, activeFilter);
+
+  function clearListFilters() {
+    setQ("");
+    setActiveFilter("all");
+    const params = new URLSearchParams(searchParams.toString());
+    params.delete("q");
+    params.delete("page");
+    router.replace("/products");
+  }
 
   function goPage(next: number) {
     const clamped = Math.max(1, Math.min(next, totalPages));
@@ -376,11 +391,13 @@ export default function ProductsPage() {
           <option value="false">Inactive</option>
         </select>
         <span className="text-sm text-mid-green tabular-nums">
-          {total === 0
-            ? "No products"
-            : pending && products.length > 0
-              ? `${from}–${to} of …`
-              : `${from}–${to} of ${total}`}
+          {productsListRangeSummary({
+            total,
+            from,
+            to,
+            pending,
+            hasRowSlice: products.length > 0,
+          })}
         </span>
         {total > 0 ? (
           <div className="flex items-center gap-2 text-sm">
@@ -434,7 +451,16 @@ export default function ProductsPage() {
               {products.length === 0 ? (
                 <tr>
                   <td colSpan={11} className="px-4 py-10 text-center text-mid-green">
-                    No products found
+                    <p>{productsListEmptyStateMessage(filtersActive)}</p>
+                    {filtersActive ? (
+                      <button
+                        type="button"
+                        className="mt-2 text-sm font-medium text-mid-green hover:underline"
+                        onClick={clearListFilters}
+                      >
+                        Clear filters
+                      </button>
+                    ) : null}
                   </td>
                 </tr>
               ) : (

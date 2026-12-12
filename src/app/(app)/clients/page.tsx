@@ -20,6 +20,7 @@ import { prepareClientMasterDetailView } from "@/lib/client-master-display";
 import { partyClientDisplay } from "@/lib/party-display-name";
 import { formatPartyCityState } from "@/lib/party-city-state";
 import { formatPartyTypeLabel } from "@/lib/party-type-label";
+import { clientsListLoadSettles } from "@/lib/clients-list-fetch";
 
 type BillingAddress = {
   id?: string;
@@ -123,11 +124,16 @@ export default function ClientsPage() {
   const [gstLookup, setGstLookup] = useState<Client | null>(null);
 
   const debouncedQRef = useRef(debouncedQ);
+  const requestIdRef = useRef(0);
+  const abortRef = useRef<AbortController | null>(null);
+
   useEffect(() => {
     debouncedQRef.current = debouncedQ;
   }, [debouncedQ]);
 
   useEffect(() => {
+    requestIdRef.current += 1;
+    abortRef.current?.abort();
     const timeout = setTimeout(() => {
       const next = q.trim();
       const previous = debouncedQRef.current;
@@ -157,6 +163,10 @@ export default function ClientsPage() {
   );
 
   const load = useCallback(async () => {
+    const requestId = ++requestIdRef.current;
+    abortRef.current?.abort();
+    const ac = new AbortController();
+    abortRef.current = ac;
     setLoading(true);
     const params = new URLSearchParams({
       active: "true",
@@ -167,21 +177,31 @@ export default function ClientsPage() {
     if (type) params.set("type", type);
     if (gst) params.set("gst", gst);
     if (vendor) params.set("vendor", vendor);
-    const res = await fetch(`/api/parties?${params}`);
-    const data = await res.json();
-    if (Array.isArray(data)) {
-      setClients(data);
-      setTotal(data.length);
-    } else {
-      setClients(Array.isArray(data.items) ? data.items : []);
-      setTotal(typeof data.total === "number" ? data.total : 0);
-      if (Array.isArray(data.types)) setTypes(data.types);
+    try {
+      const res = await fetch(`/api/parties?${params}`, { signal: ac.signal });
+      const data = await res.json();
+      if (!clientsListLoadSettles(requestId, requestIdRef.current)) return;
+      if (Array.isArray(data)) {
+        setClients(data);
+        setTotal(data.length);
+      } else {
+        setClients(Array.isArray(data.items) ? data.items : []);
+        setTotal(typeof data.total === "number" ? data.total : 0);
+        if (Array.isArray(data.types)) setTypes(data.types);
+      }
+      const loadedTotal =
+        typeof data.total === "number" ? data.total : Array.isArray(data) ? data.length : 0;
+      const loadedFrom = loadedTotal === 0 ? 0 : (pageFromUrl - 1) * PAGE_SIZE + 1;
+      const loadedTo = Math.min(pageFromUrl * PAGE_SIZE, loadedTotal);
+      setRangeLabel({ from: loadedFrom, to: loadedTo, total: loadedTotal });
+    } catch (err) {
+      if (ac.signal.aborted) return;
+      if (err instanceof DOMException && err.name === "AbortError") return;
+    } finally {
+      if (clientsListLoadSettles(requestId, requestIdRef.current)) {
+        setLoading(false);
+      }
     }
-    const loadedTotal = typeof data.total === "number" ? data.total : Array.isArray(data) ? data.length : 0;
-    const loadedFrom = loadedTotal === 0 ? 0 : (pageFromUrl - 1) * PAGE_SIZE + 1;
-    const loadedTo = Math.min(pageFromUrl * PAGE_SIZE, loadedTotal);
-    setRangeLabel({ from: loadedFrom, to: loadedTo, total: loadedTotal });
-    setLoading(false);
   }, [debouncedQ, pageFromUrl, type, gst, vendor]);
 
   useEffect(() => {
