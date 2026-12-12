@@ -1,5 +1,4 @@
 import { NextRequest, NextResponse } from "next/server";
-import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { requireSession } from "@/lib/api";
 import { decimalToNumber } from "@/lib/quotes";
@@ -13,31 +12,15 @@ import {
   scoreProductSearchHit,
   searchTokens,
 } from "@/lib/product-search";
+import {
+  productCreateBodySchema,
+  productMrpForStorage,
+} from "@/lib/product-write-fields";
 
 function emptyToNull(value?: string | null): string | null {
   const trimmed = value?.trim();
   return trimmed ? trimmed : null;
 }
-
-const productSchema = z.object({
-  code: z.string().min(1),
-  name: z.string().min(1),
-  description: z.string().optional().default(""),
-  unit: z.string().optional().default("pcs"),
-  basePrice: z.coerce.number().nonnegative(),
-  offerPrice: z.coerce.number().nonnegative(),
-  taxRate: z.coerce.number().nonnegative().optional().default(18),
-  taxCategory: z.string().optional().default("GST18"),
-  productType: z.enum(["GOODS", "SERVICE"]).optional().default("GOODS"),
-  active: z.boolean().optional().default(true),
-  openingQty: z.coerce.number().nonnegative().optional(),
-  openingUnitCost: z.coerce.number().nonnegative().optional(),
-  brand: z.string().optional().nullable(),
-  hsnCode: z.string().optional().nullable(),
-  modelNo: z.string().optional().nullable(),
-  partNo: z.string().optional().nullable(),
-  category: z.string().optional().nullable(),
-});
 
 function serializeProduct(p: {
   id: string;
@@ -243,19 +226,29 @@ export async function POST(req: NextRequest) {
   if (error) return error;
 
   const body = await req.json();
-  const parsed = productSchema.safeParse(body);
+  const parsed = productCreateBodySchema.safeParse(body);
   if (!parsed.success) {
     return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
   }
 
   try {
     const ctx = await getDefaultOrgContext();
-    const { openingQty, openingUnitCost, brand, hsnCode, modelNo, partNo, category, ...data } =
-      parsed.data;
+    const {
+      openingQty,
+      openingUnitCost,
+      brand,
+      hsnCode,
+      modelNo,
+      partNo,
+      category,
+      mrp,
+      ...data
+    } = parsed.data;
 
     const product = await prisma.product.create({
       data: {
         ...data,
+        mrp: productMrpForStorage(mrp),
         brand: emptyToNull(brand),
         hsnCode: emptyToNull(hsnCode),
         modelNo: emptyToNull(modelNo),

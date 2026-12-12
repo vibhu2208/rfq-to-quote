@@ -1,28 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
-import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { requireSession } from "@/lib/api";
 import { decimalToNumber } from "@/lib/quotes";
 import { syncProductToInventory } from "@/lib/accounting/inventory";
 import { invalidateActiveCatalogCache } from "@/lib/active-catalog";
-
-const productSchema = z.object({
-  code: z.string().min(1).optional(),
-  name: z.string().min(1).optional(),
-  description: z.string().optional(),
-  unit: z.string().optional(),
-  category: z.string().optional(),
-  brand: z.string().optional(),
-  hsnCode: z.string().optional(),
-  mrp: z.coerce.number().nonnegative().optional(),
-  basePrice: z.coerce.number().nonnegative().optional(),
-  offerPrice: z.coerce.number().nonnegative().optional(),
-  lastPrice: z.coerce.number().nonnegative().optional(),
-  taxRate: z.coerce.number().nonnegative().optional(),
-  taxCategory: z.string().optional(),
-  productType: z.enum(["GOODS", "SERVICE"]).optional(),
-  active: z.boolean().optional(),
-});
+import {
+  productMrpForStorage,
+  productPatchBodySchema,
+} from "@/lib/product-write-fields";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -64,17 +49,18 @@ export async function PATCH(req: NextRequest, { params }: Params) {
 
   const { id } = await params;
   const body = await req.json();
-  const parsed = productSchema.safeParse(body);
+  const parsed = productPatchBodySchema.safeParse(body);
   if (!parsed.success) {
     return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
   }
 
   try {
-    const { lastPrice, ...rest } = parsed.data;
+    const { lastPrice, mrp, ...rest } = parsed.data;
     const product = await prisma.product.update({
       where: { id },
       data: {
         ...rest,
+        ...(mrp !== undefined ? { mrp: productMrpForStorage(mrp) } : {}),
         ...(lastPrice != null
           ? { lastPrice, lastPricedAt: new Date(), offerPrice: lastPrice }
           : {}),

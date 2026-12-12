@@ -216,21 +216,11 @@ import {
   type QuoteVendorQuote,
 } from "@/lib/quote-line-vendor-cost";
 import type { VendorPriceMatch } from "@/lib/vendor-line-price";
+import { buildCatalogPickLinePatch, type CatalogPickProduct } from "@/lib/quote-catalog-pick";
 
-type ProductHit = {
-  id: string;
+type ProductHit = CatalogPickProduct & {
   code: string;
-  sourceProductId?: string | null;
-  name: string;
-  unit: string;
-  offerPrice: number;
-  lastPrice?: number | null;
-  mrp?: number | null;
-  basePrice?: number;
-  sellPrice?: number;
-  taxRate: number;
   description: string;
-  hsnCode?: string | null;
 };
 
 type LineItem = {
@@ -2614,32 +2604,7 @@ export function QuoteBuilder({
 
   function pickProduct(idx: number, p: ProductHit) {
     const current = formRef.current.lineItems[idx];
-    const clientName = current?.aliasName?.trim() || "";
-    updateLine(idx, {
-      productId: p.id,
-      catalogName: p.name,
-      catalogCode: p.code || "",
-      catalogSourceId: p.sourceProductId ?? null,
-      description: p.description || current?.description || "",
-      // Keep the client requirement name on the quote; catalog name is internal only.
-      aliasName: clientName || p.name,
-      unit: current?.unit?.trim()
-        ? normalizeQuoteUnit(current.unit)
-        : normalizeQuoteUnit(p.unit),
-      unitPrice:
-        (p.sellPrice && p.sellPrice > 0
-          ? p.sellPrice
-          : p.lastPrice && p.lastPrice > 0
-            ? p.lastPrice
-            : p.mrp && p.mrp > 0
-              ? p.mrp
-              : p.offerPrice) || 0,
-      taxRate: p.taxRate,
-      hsnCode: p.hsnCode || "",
-      catalogLastPrice: p.lastPrice ?? null,
-      catalogOfferPrice: p.offerPrice ?? null,
-      catalogMrp: p.mrp ?? null,
-    });
+    updateLine(idx, buildCatalogPickLinePatch(p, current));
     catalogFetchedRef.current.add(p.id);
     setCatalogByProductId((prev) => ({
       ...prev,
