@@ -113,11 +113,11 @@ export function ProformaActions({
             router.refresh();
           }}
         />
-      ) : (
+      ) : hasGstin ? (
         <p className="text-xs text-mid-green">
           Client GSTIN: <span className="font-mono">{partyGstin}</span>
         </p>
-      )}
+      ) : null}
 
       <div className="flex flex-wrap gap-2">
         {status === "DRAFT" ? (

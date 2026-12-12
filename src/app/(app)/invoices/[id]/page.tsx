@@ -6,6 +6,7 @@ import { decimalToNumber } from "@/lib/quotes";
 import { invoicePartyDisplayName, resolveInvoiceLineHsn } from "@/lib/invoice-display";
 import { format } from "date-fns";
 import { InvoiceActions } from "@/components/invoice-actions";
+import { ISSUED_TAX_INVOICE_STATUSES } from "@/lib/accounting/proforma-detail";
 
 type Props = { params: Promise<{ id: string }> };
 
@@ -20,6 +21,18 @@ export default async function InvoiceDetailPage({ params }: Props) {
     },
   });
   if (!invoice) notFound();
+
+  const issuedSiblingInvoice =
+    invoice.status === "DRAFT" && invoice.proformaInvoiceId
+      ? await prisma.invoice.findFirst({
+          where: {
+            proformaInvoiceId: invoice.proformaInvoiceId,
+            id: { not: invoice.id },
+            status: { in: [...ISSUED_TAX_INVOICE_STATUSES] },
+          },
+          select: { id: true, number: true },
+        })
+      : null;
 
   const clientName = invoicePartyDisplayName(
     invoice.party,
@@ -48,6 +61,8 @@ export default async function InvoiceDetailPage({ params }: Props) {
         partyId={invoice.partyId}
         partyName={clientName}
         partyGstin={invoice.party.gstin}
+        issuedSiblingInvoice={issuedSiblingInvoice}
+        proformaNumber={invoice.proformaInvoice?.number ?? null}
       />
 
       <div className="overflow-hidden rounded-xl bg-white/40 shadow-[0_4px_20px_rgba(11,43,38,0.06)]">

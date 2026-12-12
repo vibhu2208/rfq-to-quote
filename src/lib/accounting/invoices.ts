@@ -21,6 +21,7 @@ import {
   resolveInvoiceLineHsn,
 } from "@/lib/invoice-display";
 import {
+  findIssuedSiblingInvoice,
   isProformaFullyPaid,
   pickPrimaryLinkedInvoice,
 } from "@/lib/accounting/proforma-detail";
@@ -774,6 +775,22 @@ export async function issueTaxInvoice(
       include: { lines: { include: { product: true } }, party: true },
     });
     if (invoice.status !== "DRAFT") throw new Error("Only draft invoices can be issued");
+
+    if (invoice.proformaInvoiceId) {
+      const siblings = await tx.invoice.findMany({
+        where: { proformaInvoiceId: invoice.proformaInvoiceId },
+        select: { id: true, number: true, status: true, createdAt: true },
+      });
+      const issuedSibling = findIssuedSiblingInvoice(siblings, invoice.id);
+      if (issuedSibling) {
+        throw new AccountingError(
+          `Proforma already has an issued tax invoice (${issuedSibling.number}). Cancel this duplicate draft instead of issuing it.`,
+          "PROFORMA_ALREADY_INVOICED",
+          409,
+          { invoiceId: issuedSibling.id, invoiceNumber: issuedSibling.number }
+        );
+      }
+    }
 
     const warehouseId = opts?.warehouseId ?? ctx.warehouseId;
     let cogsTotal = 0;
