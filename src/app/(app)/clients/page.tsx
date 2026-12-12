@@ -18,6 +18,7 @@ import {
 } from "@/lib/clients-list-url";
 import { prepareClientMasterDetailView } from "@/lib/client-master-display";
 import { partyClientDisplay } from "@/lib/party-display-name";
+import { formatPartyCityState } from "@/lib/party-city-state";
 
 type BillingAddress = {
   id?: string;
@@ -409,8 +410,10 @@ export default function ClientsPage() {
                     </td>
                     <td className="px-3 py-2 align-middle font-mono text-xs">{c.gstin || "—"}</td>
                     <td className="truncate px-3 py-2 align-middle text-xs text-mid-green">
-                      {[c.billingAddress?.city, c.billingAddress?.state].filter(Boolean).join(", ") ||
-                        "—"}
+                      {formatPartyCityState(
+                        c.billingAddress?.city,
+                        c.billingAddress?.state
+                      )}
                     </td>
                     <td className="max-w-[9.5rem] px-3 py-2 align-middle text-xs">
                       <span

@@ -5,6 +5,10 @@ import { withServerTiming } from "@/lib/server-timing";
 import { decimalToNumber } from "@/lib/quotes";
 import { CLIENT_BOOKS_BALANCE_NOTE } from "@/lib/client-related";
 import {
+  resolveInvoiceLedgerDisplay,
+  sumOutstandingInvoiceBalances,
+} from "@/lib/accounting/invoice-ledger-balance";
+import {
   buildPartyLeadWhere,
   buildPartyQuoteWhere,
 } from "@/lib/party-related-query";
@@ -37,7 +41,7 @@ export async function GET(_request: NextRequest, { params }: Params) {
   const quoteWhere = buildPartyQuoteWhere(party);
   const leadWhere = buildPartyLeadWhere(party);
 
-  const [quotes, quoteCount, leads, leadCount, invoices, invoiceCount, outstandingAgg] =
+  const [quotes, quoteCount, leads, leadCount, invoiceRows, invoiceCount] =
     await Promise.all([
       prisma.quote.findMany({
         where: quoteWhere,
@@ -80,20 +84,32 @@ export async function GET(_request: NextRequest, { params }: Params) {
           issueDate: true,
           total: true,
           balanceDue: true,
+          proformaInvoiceId: true,
+          proformaInvoice: { select: { amountPaid: true } },
         },
       }),
       prisma.invoice.count({ where: { partyId: party.id } }),
-      prisma.invoice.aggregate({
-        where: {
-          partyId: party.id,
-          status: { in: ["ISSUED", "PARTIALLY_PAID"] },
-          balanceDue: { gt: 0 },
-        },
-        _sum: { balanceDue: true },
-      }),
     ]);
 
-  const outstandingDue = decimalToNumber(outstandingAgg._sum.balanceDue);
+  const unpaidInvoices = await prisma.invoice.findMany({
+    where: {
+      partyId: party.id,
+      status: { in: ["ISSUED", "PARTIALLY_PAID"] },
+    },
+    select: {
+      total: true,
+      balanceDue: true,
+      status: true,
+      proformaInvoiceId: true,
+      proformaInvoice: { select: { amountPaid: true } },
+    },
+  });
+
+  const outstandingDue = sumOutstandingInvoiceBalances(
+    unpaidInvoices.map((invoice) =>
+      resolveInvoiceLedgerDisplay(invoice, invoice.proformaInvoice)
+    )
+  );
 
   const totalMs = performance.now() - t0;
   return withServerTiming(
@@ -118,20 +134,23 @@ export async function GET(_request: NextRequest, { params }: Params) {
       updatedAt: lead.updatedAt.toISOString(),
     })),
     leadCount,
-    invoices: invoices.map((invoice) => ({
-      id: invoice.id,
-      number: invoice.number,
-      status: invoice.status,
-      issueDate: invoice.issueDate.toISOString(),
-      total: decimalToNumber(invoice.total),
-      balanceDue: decimalToNumber(invoice.balanceDue),
-    })),
+    invoices: invoiceRows.map((invoice) => {
+      const ledger = resolveInvoiceLedgerDisplay(invoice, invoice.proformaInvoice);
+      return {
+        id: invoice.id,
+        number: invoice.number,
+        status: ledger.status,
+        issueDate: invoice.issueDate.toISOString(),
+        total: decimalToNumber(invoice.total),
+        balanceDue: ledger.balanceDue,
+      };
+    }),
     invoiceCount,
     outstandingDue,
     openingBalance: decimalToNumber(party.openingBalance),
     openingDrCr: party.openingDrCr,
     booksNote: CLIENT_BOOKS_BALANCE_NOTE,
   },
-    { total: totalMs, queries: 8 }
+    { total: totalMs, queries: 9 }
   );
 }
