@@ -1,26 +1,50 @@
 import { z } from "zod";
 
-const LEAD_PHONE_CHARS = /^\+?[\d\s-]+$/;
+const PHONE_SEGMENT_CHARS = /^\+?[\d\s\-()]+$/;
 
 export type PhoneFieldErrorOptions = {
   minDigits?: number;
   maxDigits?: number;
 };
 
-export function phoneFieldError(
-  value: string,
+const PHONE_FORMAT_MESSAGE =
+  "Phone must be digits with an optional leading + (spaces, dashes, or parentheses allowed); separate multiple numbers with / or ,";
+
+/** Split imported multi-phone strings (e.g. `9350018200/9311663813`). */
+export function splitPhoneSegments(value: string): string[] {
+  return String(value ?? "")
+    .split(/[/,]/)
+    .map((part) => part.trim())
+    .filter((part) => part.length > 0);
+}
+
+function phoneSegmentFieldError(
+  segment: string,
   options?: PhoneFieldErrorOptions
 ): string | null {
   const minDigits = options?.minDigits ?? 7;
   const maxDigits = options?.maxDigits ?? 15;
-  const phone = String(value ?? "").trim();
-  if (!phone) return null;
-  if (!LEAD_PHONE_CHARS.test(phone)) {
-    return "Phone must be digits with an optional leading + (spaces or dashes allowed)";
+  if (!PHONE_SEGMENT_CHARS.test(segment)) {
+    return PHONE_FORMAT_MESSAGE;
   }
-  const digits = phone.replace(/\D/g, "");
+  const digits = segment.replace(/\D/g, "");
   if (digits.length < minDigits || digits.length > maxDigits) {
     return `Phone must contain ${minDigits}–${maxDigits} digits`;
+  }
+  return null;
+}
+
+export function phoneFieldError(
+  value: string,
+  options?: PhoneFieldErrorOptions
+): string | null {
+  const phone = String(value ?? "").trim();
+  if (!phone) return null;
+  const segments = splitPhoneSegments(phone);
+  if (segments.length === 0) return null;
+  for (const segment of segments) {
+    const err = phoneSegmentFieldError(segment, options);
+    if (err) return err;
   }
   return null;
 }

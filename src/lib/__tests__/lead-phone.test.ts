@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   formatLeadPhoneDisplay,
   leadPhoneFieldError,
+  splitPhoneSegments,
   vendorPhoneFieldError,
 } from "@/lib/lead-phone";
 import { quoteLineQtySchema, quoteLineSellPriceSchema } from "@/lib/quote-line-zod";
@@ -45,6 +46,27 @@ describe("vendorPhoneFieldError", () => {
   it("requires 10–15 digits", () => {
     expect(vendorPhoneFieldError("123456789")).toMatch(/10–15/);
     expect(vendorPhoneFieldError("+919876543210")).toBeNull();
+  });
+
+  it("accepts slash- and comma-separated Indian multi-phone strings", () => {
+    expect(vendorPhoneFieldError("9350018200/9311663813")).toBeNull();
+    expect(vendorPhoneFieldError("9350018200, 9311663813")).toBeNull();
+    expect(vendorPhoneFieldError("(935) 001-8200/9311663813")).toBeNull();
+  });
+
+  it("rejects multi-phone when any segment is invalid", () => {
+    expect(vendorPhoneFieldError("9350018200/bad")).toMatch(/digits/i);
+    expect(vendorPhoneFieldError("9350018200/123")).toMatch(/10–15/);
+  });
+});
+
+describe("splitPhoneSegments", () => {
+  it("splits on slash and comma", () => {
+    expect(splitPhoneSegments("9350018200/9311663813")).toEqual([
+      "9350018200",
+      "9311663813",
+    ]);
+    expect(splitPhoneSegments("a, b")).toEqual(["a", "b"]);
   });
 });
 
