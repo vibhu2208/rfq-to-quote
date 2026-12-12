@@ -5,8 +5,8 @@ import { decimalToNumber } from "@/lib/quotes";
 import { syncProductToInventory } from "@/lib/accounting/inventory";
 import { invalidateActiveCatalogCache } from "@/lib/active-catalog";
 import {
-  productMrpForStorage,
   productPatchBodySchema,
+  productPatchPrismaData,
 } from "@/lib/product-write-fields";
 
 type Params = { params: Promise<{ id: string }> };
@@ -55,16 +55,9 @@ export async function PATCH(req: NextRequest, { params }: Params) {
   }
 
   try {
-    const { lastPrice, mrp, ...rest } = parsed.data;
     const product = await prisma.product.update({
       where: { id },
-      data: {
-        ...rest,
-        ...(mrp !== undefined ? { mrp: productMrpForStorage(mrp) } : {}),
-        ...(lastPrice != null
-          ? { lastPrice, lastPricedAt: new Date(), offerPrice: lastPrice }
-          : {}),
-      },
+      data: productPatchPrismaData(parsed.data),
     });
 
     if (product.active && product.productType === "GOODS") {
