@@ -39,8 +39,9 @@ describe("discrete unit quantity helpers", () => {
     });
     const fractional = gaps.filter((g) => g.id.startsWith("fractional-discrete-qty"));
     expect(fractional).toHaveLength(1);
-    expect(fractional[0].message).toContain("1.5");
-    expect(fractional[0].message).toContain("PCS");
+    expect(fractional[0].message).toBe(
+      "Line 2: Monitor arm has fractional quantity 1.5 PCS on a count unit"
+    );
     expect(fractional[0].lineIndex).toBe(1);
   });
 

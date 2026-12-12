@@ -20,6 +20,7 @@ import {
   requirementSearchText,
   type RfqRequirementItem,
 } from "@/lib/rfq-items";
+import { filterVendorKeywords } from "@/lib/vendor-keywords";
 import { normalizeKeywords } from "@/lib/vendor-schema";
 import { classifyVendorLedgerHead } from "@/lib/vendor-ledger-head";
 
@@ -84,6 +85,10 @@ export function isLedgerExpenseVendorName(name: string): boolean {
 }
 
 const vendorMatchWhere = { active: true, isLedgerHead: false as const };
+
+function vendorExplicitKeywords(keywords: unknown): string[] {
+  return filterVendorKeywords(normalizeKeywords(keywords));
+}
 
 /**
  * Company-name tokens that appear in Misc vendor keywords and also in RFQ
@@ -330,7 +335,7 @@ export function scoreVendorCategoryForItem(input: {
 
   const explicitKeywords =
     input.precomputed?.explicitKeywords ??
-    normalizeKeywords(vendorCategory.keywords);
+    vendorExplicitKeywords(vendorCategory.keywords);
   const labelTokens =
     input.precomputed?.labelTokens ??
     tokenize(`${vendorCategory.category} ${vendorCategory.subcategory}`);
@@ -700,7 +705,7 @@ export async function matchVendorsToRfq(
               ) {
                 return false;
               }
-              const words = normalizeKeywords(category.keywords);
+              const words = vendorExplicitKeywords(category.keywords);
               return words.some((word) => hintSet.has(word));
             });
             if (hitsKeyword) byId.set(vendor.id, vendor);
@@ -742,7 +747,7 @@ export async function matchVendorsToRfq(
         keywords: category.keywords,
         mapPriority: category.mapPriority ?? 0,
         isPreferred: category.isPreferred ?? false,
-        explicitKeywords: normalizeKeywords(category.keywords),
+        explicitKeywords: vendorExplicitKeywords(category.keywords),
         labelTokens: tokenize(`${category.category} ${category.subcategory}`),
         subcategoryTokens: tokenize(category.subcategory || ""),
       });
