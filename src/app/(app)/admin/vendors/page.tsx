@@ -629,7 +629,6 @@ function AdminVendorsPageInner() {
         setVendorSearching(true);
         try {
           const params = new URLSearchParams({
-            active: "true",
             light: "1",
             page: String(vendorPage),
             pageSize: "25",
@@ -696,7 +695,6 @@ function AdminVendorsPageInner() {
         setMapSearching(true);
         try {
           const params = new URLSearchParams({
-            active: "true",
             light: "1",
             limit: "30",
             q,
