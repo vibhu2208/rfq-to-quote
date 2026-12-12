@@ -61,7 +61,14 @@ export const quoteUpdateSchema = z.object({
   buyerPhone: z.string().optional(),
   buyerState: z.string().optional(),
   buyerAddress: z.string().optional(),
-  buyerGstin: z.string().optional(),
+  buyerGstin: z
+    .union([z.string(), z.null()])
+    .optional()
+    .transform((value) => {
+      if (value === undefined) return undefined;
+      if (value === null) return "";
+      return value.trim().toUpperCase();
+    }),
   withGst: z.boolean().optional(),
   showHsn: z.boolean().optional(),
   showUnit: z.boolean().optional(),
@@ -194,19 +201,34 @@ function quoteScalarClientField(
 
 type QuoteLinePatch = NonNullable<QuoteUpdateBody["lineItems"]>[number];
 
-/** Reuse persisted line row ids when the client PATCH omits them (autosave payloads). */
+export function sortQuoteLineRowsByDisplayOrder<
+  T extends { id: string; sortOrder: number },
+>(lines: T[]): T[] {
+  return [...lines].sort(
+    (a, b) => a.sortOrder - b.sortOrder || a.id.localeCompare(b.id)
+  );
+}
+
+/** Reuse persisted line row ids when the client PATCH omits them (legacy autosave payloads). */
 export function bindQuoteLineIdsFromExisting(
   patchLines: QuoteLinePatch[],
   existingLines: Array<{ id: string; sortOrder: number }>
 ): QuoteLinePatch[] {
-  const idBySort = new Map(existingLines.map((l) => [l.sortOrder, l.id] as const));
-  const idByIndex = existingLines.map((l) => l.id);
+  const existingSorted = sortQuoteLineRowsByDisplayOrder(existingLines);
+  const usedExistingIds = new Set<string>();
   return patchLines.map((line, i) => {
     const trimmed = line.id?.trim();
-    if (trimmed) return line;
-    const sortOrder = line.sortOrder ?? i;
-    const id = idBySort.get(sortOrder) ?? idByIndex[i];
-    return id ? { ...line, id } : line;
+    const sortOrder = i;
+    if (trimmed) {
+      usedExistingIds.add(trimmed);
+      return { ...line, id: trimmed, sortOrder };
+    }
+    const id = existingSorted[i]?.id;
+    if (id && !usedExistingIds.has(id)) {
+      usedExistingIds.add(id);
+      return { ...line, id, sortOrder };
+    }
+    return { ...line, sortOrder };
   });
 }
 
@@ -579,7 +601,7 @@ export async function persistQuoteFullUpdate(
           taxRate: l.taxRate,
           discountPercent: l.discountPercent ?? 0,
           lineTotal: 0,
-          sortOrder: l.sortOrder ?? i,
+          sortOrder: i,
         }))
       );
       lineItems = lineItems.map((l, i) => ({
@@ -625,7 +647,7 @@ export async function persistQuoteFullUpdate(
 
   const linesJson = JSON.stringify(
     lineItems.map((l, i) => ({
-      id: l.id || randomUUID(),
+      id: l.id?.trim() || randomUUID(),
       productId: l.productId || null,
       description: l.description || "",
       aliasName: l.aliasName?.trim() || "",
@@ -642,7 +664,7 @@ export async function persistQuoteFullUpdate(
       hsnCode: (l.hsnCode || "").replace(/\D/g, "").slice(0, 8),
       customItem: Boolean(l.customItem),
       lineTotal: calc.lineTotals[i] ?? l.qty * l.unitPrice,
-      sortOrder: l.sortOrder ?? i,
+      sortOrder: i,
     }))
   );
 
@@ -670,7 +692,10 @@ export async function persistQuoteFullUpdate(
             "buyerPhone" = COALESCE(${data.buyerPhone}, "buyerPhone"),
             "buyerState" = COALESCE(${data.buyerState}, "buyerState"),
             "buyerAddress" = COALESCE(${data.buyerAddress}, "buyerAddress"),
-            "buyerGstin" = COALESCE(${data.buyerGstin?.trim().toUpperCase() ?? null}, "buyerGstin"),
+            "buyerGstin" = CASE
+              WHEN ${data.buyerGstin !== undefined}::boolean THEN ${data.buyerGstin ?? ""}
+              ELSE "buyerGstin"
+            END,
             "withGst" = COALESCE(${data.withGst}, "withGst"),
             "showHsn" = COALESCE(${data.showHsn}, "showHsn"),
             "gstMode" = COALESCE(${data.gstMode}, "gstMode"),
@@ -786,7 +811,10 @@ export async function persistQuoteFullUpdate(
             "buyerPhone" = COALESCE(${data.buyerPhone}, "buyerPhone"),
             "buyerState" = COALESCE(${data.buyerState}, "buyerState"),
             "buyerAddress" = COALESCE(${data.buyerAddress}, "buyerAddress"),
-            "buyerGstin" = COALESCE(${data.buyerGstin?.trim().toUpperCase() ?? null}, "buyerGstin"),
+            "buyerGstin" = CASE
+              WHEN ${data.buyerGstin !== undefined}::boolean THEN ${data.buyerGstin ?? ""}
+              ELSE "buyerGstin"
+            END,
             "withGst" = COALESCE(${data.withGst}, "withGst"),
             "showHsn" = COALESCE(${data.showHsn}, "showHsn"),
             "gstMode" = COALESCE(${data.gstMode}, "gstMode"),
@@ -925,7 +953,7 @@ export async function mergeQuotePatchWithExisting(
   const existing = await prisma.quote.findUnique({
     where: { id },
     include: {
-      lineItems: { orderBy: { sortOrder: "asc" } },
+      lineItems: { orderBy: [{ sortOrder: "asc" }, { id: "asc" }] },
     },
   });
   if (!existing) return null;

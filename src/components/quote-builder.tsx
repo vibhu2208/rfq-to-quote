@@ -402,6 +402,13 @@ function newKey() {
   return Math.random().toString(36).slice(2);
 }
 
+const PERSISTED_LINE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function persistedQuoteLineId(key: string): string | undefined {
+  const trimmed = key.trim();
+  return PERSISTED_LINE_ID.test(trimmed) ? trimmed : undefined;
+}
+
 function matchIndianState(raw?: string | null): string {
   if (!raw?.trim()) return "";
   const n = raw.trim().toLowerCase();
@@ -600,7 +607,10 @@ function quoteSavePayload(
     subtotal: calc.subtotal,
     gstAmount: calc.gstAmount,
     grandTotal: calc.grandTotal,
-    lineItems: filterPlaceholderQuoteLines(form.lineItems).map((l, i) => ({
+    lineItems: filterPlaceholderQuoteLines(form.lineItems).map((l, i) => {
+      const lineId = persistedQuoteLineId(l.key);
+      return {
+      ...(lineId ? { id: lineId } : {}),
       productId: l.productId,
       description: l.description,
       aliasName: l.aliasName,
@@ -620,7 +630,8 @@ function quoteSavePayload(
       warrantyService: normalizeWarrantyService(l.warrantyService),
       taxRate: finiteAmount(l.taxRate),
       sortOrder: i,
-    })),
+    };
+    }),
   };
 }
 

@@ -113,10 +113,10 @@ export async function GET(req: NextRequest, { params }: Params) {
     where: { id },
     include: {
       lineItems: slim
-        ? { orderBy: { sortOrder: "asc" } }
+        ? { orderBy: [{ sortOrder: "asc" }, { id: "asc" }] }
         : {
             include: { product: { select: { id: true, code: true, name: true } } },
-            orderBy: { sortOrder: "asc" },
+            orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
           },
     },
   });
