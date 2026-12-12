@@ -8,6 +8,7 @@ import {
   WON_QUOTE_STATUSES,
 } from "@/lib/quote-list";
 import { getDashboardLeadKpis } from "@/lib/dashboard/stats-cache";
+import { vendorDirectoryWhereClause } from "@/lib/vendor-ledger-head";
 
 const PIPELINE_STATUSES = PIPELINE_QUOTE_STATUSES;
 const WON_STATUSES = WON_QUOTE_STATUSES;
@@ -149,7 +150,7 @@ export async function loadDashboardPageData(now = new Date()): Promise<Dashboard
         balanceDue: { gt: 0 },
       },
     }),
-    prisma.vendor.count({ where: { active: true, isLedgerHead: false } }),
+    prisma.vendor.count({ where: vendorDirectoryWhereClause() }),
     organisationIdPromise.then((organisationId) =>
       prisma.party.count({
         where: { organisationId, active: true, type: { not: "OTHER" } },

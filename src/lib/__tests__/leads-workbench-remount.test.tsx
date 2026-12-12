@@ -27,7 +27,7 @@ function DateChipProbe() {
           writeLeadsWorkbenchUserUrl(
             pathname,
             {
-              intakeKind: "all",
+              intakeKind: "REQUIREMENT",
               q: "",
               stage: "",
               priority: "",

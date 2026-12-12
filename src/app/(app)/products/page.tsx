@@ -20,6 +20,7 @@ import {
   shouldResetProductsPageOnSearch,
 } from "@/lib/products-list-url";
 import {
+  formatProductGstDisplay,
   productListMrpValue,
   productListOfferValue,
 } from "@/lib/product-list-display";
@@ -379,6 +380,29 @@ export default function ProductsPage() {
               ? `${from}–${to} of …`
               : `${from}–${to} of ${total}`}
         </span>
+        {total > 0 ? (
+          <div className="flex items-center gap-2 text-sm">
+            <button
+              type="button"
+              disabled={pageFromUrl <= 1 || pending}
+              onClick={() => goPage(pageFromUrl - 1)}
+              className="rounded-lg border border-light-green/50 bg-white/50 px-3 py-1.5 disabled:opacity-50"
+            >
+              Previous
+            </button>
+            <span className="tabular-nums text-mid-green">
+              Page {pageFromUrl} of {totalPages}
+            </span>
+            <button
+              type="button"
+              disabled={pageFromUrl >= totalPages || pending}
+              onClick={() => goPage(pageFromUrl + 1)}
+              className="rounded-lg border border-light-green/50 bg-white/50 px-3 py-1.5 disabled:opacity-50"
+            >
+              Next
+            </button>
+          </div>
+        ) : null}
       </div>
 
       <div className="overflow-x-auto rounded-xl bg-white/40 shadow-[0_4px_20px_rgba(11,43,38,0.06)]">
@@ -438,7 +462,12 @@ export default function ProductsPage() {
                     </td>
                     <td className="px-4 py-3 text-xs">{p.brand || "—"}</td>
                     <td className="px-4 py-3 font-mono text-xs">{p.hsnCode || "—"}</td>
-                    <td className="px-4 py-3 text-xs">{p.gstTaxName || `${p.taxRate}%`}</td>
+                    <td className="px-4 py-3 text-xs">
+                      {formatProductGstDisplay({
+                        gstTaxName: p.gstTaxName,
+                        taxRate: p.taxRate,
+                      })}
+                    </td>
                     <td className="px-4 py-3">{p.unit}</td>
                     <td className="px-4 py-3 text-right">
                       {mrpDisplay != null ? (
@@ -531,7 +560,13 @@ export default function ProductsPage() {
           subtitle={[detail.sourceProductId || detail.code, detail.category]
             .filter(Boolean)
             .join(" · ")}
-          badge={detail.gstTaxName || (detail.taxRate != null ? `GST ${detail.taxRate}%` : null)}
+          badge={(() => {
+            const gst = formatProductGstDisplay({
+              gstTaxName: detail.gstTaxName,
+              taxRate: detail.taxRate,
+            });
+            return gst === "—" ? null : gst;
+          })()}
           loading={detailLoading}
           data={{
             ...(hasMasterFields(detail.masterData)
