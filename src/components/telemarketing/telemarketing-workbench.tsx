@@ -35,6 +35,10 @@ import {
   validatePhoneInput,
 } from "@/lib/telemarketing/validation";
 import {
+  telemarketingNewContactRowFieldErrors,
+  telemarketingNewContactsHaveInvalidFields,
+} from "@/lib/telemarketing/new-contact-validation";
+import {
   shouldResetTelemarketingPageOnSearch,
   telemarketingListUrlPath,
 } from "@/lib/telemarketing/list-url";
@@ -140,6 +144,10 @@ export function TelemarketingWorkbench() {
   const [newContacts, setNewContacts] = useState([
     { name: "", company: "", role: "", phone: "", email: "", assignedToUserId: "" },
   ]);
+  const newContactsInvalid = useMemo(
+    () => telemarketingNewContactsHaveInvalidFields(newContacts),
+    [newContacts]
+  );
 
   const moreFiltersActive =
     assignee !== "ALL" || districtTag !== "ALL" || boardTag !== "ALL";
@@ -1195,27 +1203,70 @@ export function TelemarketingWorkbench() {
                 <p className="text-sm text-rose-600">{newFormErrors[i]}</p>
               ) : null}
               <div className="grid gap-2 sm:grid-cols-2">
-                {(["name", "company", "role", "phone", "email"] as const).map((field) => (
-                  <label key={field} className="flex flex-col gap-1 text-xs text-mid-green">
-                    {NEW_CONTACT_FIELD_LABELS[field]}
-                    <input
-                      className={fieldClass}
-                      value={c[field]}
-                      onChange={(e) => {
-                        const next = [...newContacts];
-                        next[i] = { ...next[i], [field]: e.target.value };
-                        setNewContacts(next);
-                        if (newFormErrors[i]) {
-                          setNewFormErrors((errs) => {
-                            const copy = { ...errs };
-                            delete copy[i];
-                            return copy;
-                          });
-                        }
-                      }}
-                    />
-                  </label>
-                ))}
+                {(() => {
+                  const rowFieldErrors = telemarketingNewContactRowFieldErrors(c);
+                  return (
+                    <>
+                      {(["name", "company", "role"] as const).map((field) => (
+                        <label
+                          key={field}
+                          className="flex flex-col gap-1 text-xs text-mid-green"
+                        >
+                          {NEW_CONTACT_FIELD_LABELS[field]}
+                          <input
+                            className={fieldClass}
+                            value={c[field]}
+                            onChange={(e) => {
+                              const next = [...newContacts];
+                              next[i] = { ...next[i], [field]: e.target.value };
+                              setNewContacts(next);
+                              if (newFormErrors[i]) {
+                                setNewFormErrors((errs) => {
+                                  const copy = { ...errs };
+                                  delete copy[i];
+                                  return copy;
+                                });
+                              }
+                            }}
+                          />
+                        </label>
+                      ))}
+                      {(["phone", "email"] as const).map((field) => {
+                        const error = rowFieldErrors[field];
+                        return (
+                          <label
+                            key={field}
+                            className="flex flex-col gap-1 text-xs text-mid-green"
+                          >
+                            {NEW_CONTACT_FIELD_LABELS[field]}
+                            <input
+                              value={c[field]}
+                              aria-invalid={error ? true : undefined}
+                              onChange={(e) => {
+                                const next = [...newContacts];
+                                next[i] = { ...next[i], [field]: e.target.value };
+                                setNewContacts(next);
+                                if (newFormErrors[i]) {
+                                  setNewFormErrors((errs) => {
+                                    const copy = { ...errs };
+                                    delete copy[i];
+                                    return copy;
+                                  });
+                                }
+                              }}
+                              className={`${fieldClass} ${
+                                error ? "border-red-400 focus:border-red-400 focus:ring-red-200" : ""
+                              }`}
+                            />
+                            {error ? (
+                              <span className="text-[11px] text-red-600">{error}</span>
+                            ) : null}
+                          </label>
+                        );
+                      })}
+                    </>
+                  );
+                })()}
                 <select
                   className={fieldClass}
                   value={c.assignedToUserId}
@@ -1253,7 +1304,7 @@ export function TelemarketingWorkbench() {
             </button>
             <button
               type="button"
-              disabled={newSubmitting}
+              disabled={newSubmitting || newContactsInvalid}
               onClick={() => void submitNewContacts()}
               className="rounded-md bg-dark-secondary px-4 py-2 text-sm font-medium text-background disabled:opacity-50"
             >

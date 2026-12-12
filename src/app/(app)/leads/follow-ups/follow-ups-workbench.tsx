@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { format } from "date-fns";
 import { LEAD_STAGE_LABELS } from "@/lib/leads/constants";
 import { formatFollowUpTypeLabel } from "@/lib/leads/follow-up-type-label";
+import { formatFollowUpStatusLabel } from "@/lib/leads/follow-up-status-label";
 import {
   invalidateFollowUpScopeCache,
   parseFollowUpScope,
@@ -274,13 +275,15 @@ export function FollowUpsWorkbench({
                   </td>
                   <td className="px-3 py-2 whitespace-nowrap">
                     <span
-                      className={
+                      className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${
                         item.status === "OVERDUE"
-                          ? "text-red-600"
-                          : "text-mid-green"
-                      }
+                          ? "bg-rose-100 text-rose-800"
+                          : item.status === "PENDING"
+                            ? "bg-amber-100 text-amber-900"
+                            : "bg-dark-secondary/[0.08] text-dark-primary"
+                      }`}
                     >
-                      {item.status}
+                      {formatFollowUpStatusLabel(item.status)}
                     </span>
                   </td>
                   <td className="px-3 py-2">
