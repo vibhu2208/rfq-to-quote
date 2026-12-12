@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useEffect, useMemo, useState } from "react";
 import { Building2, Plus, Star, Trash2, X } from "lucide-react";
 import { CLIENT_GROUPS } from "@/lib/master-data";
 import {
@@ -15,9 +15,16 @@ import {
   type OnboardValues,
 } from "@/lib/client-onboard";
 import { ClientGstLookupDialog } from "@/components/client-gst-lookup-dialog";
+import {
+  clientGstinFieldError,
+  clientOnboardTaxFieldErrors,
+  clientOnboardTaxFieldsValid,
+} from "@/lib/client-form-validation";
 
 const inputClass =
   "w-full rounded-lg border border-light-green/40 bg-white/60 px-3 py-2 text-sm outline-none focus:border-mid-green";
+const inputErrorClass =
+  "w-full rounded-lg border border-red-400 bg-white/60 px-3 py-2 text-sm outline-none focus:border-red-500";
 
 export function ClientOnboardDialog({
   onClose,
@@ -31,6 +38,12 @@ export function ClientOnboardDialog({
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
   const [gstLookupOpen, setGstLookupOpen] = useState(false);
+
+  const taxFieldErrors = useMemo(
+    () => clientOnboardTaxFieldErrors(values.fields),
+    [values.fields]
+  );
+  const taxFieldsValid = clientOnboardTaxFieldsValid(values.fields);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -76,8 +89,9 @@ export function ClientOnboardDialog({
 
   async function fetchFromPortal() {
     const gstin = (values.fields.GSTIN || "").trim().toUpperCase();
-    if (gstin.length !== 15) {
-      setMessage("Enter a valid 15-character GSTIN");
+    const gstinError = clientGstinFieldError(gstin);
+    if (gstinError) {
+      setMessage(gstinError);
       return;
     }
     setFetching(true);
@@ -239,6 +253,7 @@ export function ClientOnboardDialog({
                       );
                     }
                     if (kind === "gstin") {
+                      const gstinError = taxFieldErrors.GSTIN;
                       return (
                         <div key={key} className="sm:col-span-2">
                           <label className="block text-sm">
@@ -251,12 +266,17 @@ export function ClientOnboardDialog({
                                 onChange={(e) => setField(key, e.target.value.toUpperCase())}
                                 maxLength={15}
                                 placeholder="15-character GSTIN"
-                                className={`${inputClass} min-w-[12rem] flex-1 font-mono`}
+                                aria-invalid={gstinError ? true : undefined}
+                                className={`${gstinError ? inputErrorClass : inputClass} min-w-[12rem] flex-1 font-mono`}
                               />
                               <button
                                 type="button"
                                 onClick={() => void fetchFromPortal()}
-                                disabled={fetching || (values.fields[key] || "").trim().length !== 15}
+                                disabled={
+                                  fetching ||
+                                  !(values.fields[key] || "").trim() ||
+                                  Boolean(gstinError)
+                                }
                                 className="shrink-0 rounded-lg border border-mid-green/40 px-3 py-2 text-sm hover:bg-mid-green/10 disabled:opacity-50"
                               >
                                 {fetching ? "Fetching…" : "Fetch"}
@@ -269,6 +289,9 @@ export function ClientOnboardDialog({
                                 Find / enrich
                               </button>
                             </div>
+                            {gstinError ? (
+                              <p className="mt-1 text-xs text-red-600">{gstinError}</p>
+                            ) : null}
                           </label>
                         </div>
                       );
@@ -292,6 +315,8 @@ export function ClientOnboardDialog({
                         </label>
                       );
                     }
+                    const panError =
+                      key === "ClientPAN" ? taxFieldErrors.ClientPAN : undefined;
                     return (
                       <label key={key} className="block text-sm">
                         <span className="mb-1 block text-[11px] uppercase tracking-wide text-mid-green">
@@ -300,10 +325,22 @@ export function ClientOnboardDialog({
                         </span>
                         <input
                           value={values.fields[key] || ""}
-                          onChange={(e) => setField(key, e.target.value)}
-                          className={inputClass}
+                          onChange={(e) =>
+                            setField(
+                              key,
+                              key === "ClientPAN"
+                                ? e.target.value.toUpperCase()
+                                : e.target.value
+                            )
+                          }
+                          maxLength={key === "ClientPAN" ? 10 : undefined}
+                          aria-invalid={panError ? true : undefined}
+                          className={panError ? inputErrorClass : inputClass}
                           required={key === "ClientName"}
                         />
+                        {panError ? (
+                          <p className="mt-1 text-xs text-red-600">{panError}</p>
+                        ) : null}
                       </label>
                     );
                   })}
@@ -327,7 +364,7 @@ export function ClientOnboardDialog({
           </button>
           <button
             type="submit"
-            disabled={saving}
+            disabled={saving || !taxFieldsValid}
             className="rounded-lg bg-mid-green px-4 py-2 text-sm font-medium text-background hover:bg-dark-secondary disabled:opacity-60"
           >
             {saving ? "Saving…" : "Save client"}

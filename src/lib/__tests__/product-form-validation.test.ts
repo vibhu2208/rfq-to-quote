@@ -1,0 +1,78 @@
+import { describe, expect, it } from "vitest";
+import {
+  productFormFieldErrors,
+  productFormIsValid,
+  productGstRateFieldError,
+  productHsnFieldError,
+  productNonNegativeFieldError,
+} from "@/lib/products/product-form-validation";
+
+const baseForm = {
+  hsnCode: "85072000",
+  taxRate: 18,
+  mrp: 100,
+  basePrice: 80,
+  offerPrice: 90,
+  lastPrice: 85,
+  openingQty: 0,
+  openingUnitCost: 0,
+};
+
+describe("productHsnFieldError", () => {
+  it("ignores empty code", () => {
+    expect(productHsnFieldError("")).toBeNull();
+  });
+
+  it("accepts 4, 6, and 8 digit HSN", () => {
+    expect(productHsnFieldError("8471")).toBeNull();
+    expect(productHsnFieldError("850720")).toBeNull();
+    expect(productHsnFieldError("85072000")).toBeNull();
+  });
+
+  it("rejects invalid lengths like 12", () => {
+    expect(productHsnFieldError("12")).toMatch(/4, 6, or 8 digits/i);
+  });
+});
+
+describe("productGstRateFieldError", () => {
+  it("accepts Indian GST slabs", () => {
+    expect(productGstRateFieldError(0)).toBeNull();
+    expect(productGstRateFieldError(0.25)).toBeNull();
+    expect(productGstRateFieldError(28)).toBeNull();
+  });
+
+  it("rejects non-slab values", () => {
+    expect(productGstRateFieldError(17)).toMatch(/0, 0.25/);
+    expect(productGstRateFieldError(-1)).toMatch(/0, 0.25/);
+    expect(productGstRateFieldError(29)).toMatch(/0, 0.25/);
+  });
+});
+
+describe("productNonNegativeFieldError", () => {
+  it("rejects negative numbers", () => {
+    expect(productNonNegativeFieldError(-5, "MRP")).toMatch(/cannot be negative/i);
+  });
+
+  it("accepts zero and positive values", () => {
+    expect(productNonNegativeFieldError(0, "MRP")).toBeNull();
+    expect(productNonNegativeFieldError(10, "MRP")).toBeNull();
+  });
+});
+
+describe("productFormFieldErrors", () => {
+  it("aggregates HSN, GST slab, and price field errors", () => {
+    const errors = productFormFieldErrors(
+      {
+        ...baseForm,
+        hsnCode: "12",
+        taxRate: 17,
+        mrp: -1,
+      },
+      { includeOpening: true }
+    );
+    expect(errors.hsnCode).toBeTruthy();
+    expect(errors.taxRate).toBeTruthy();
+    expect(errors.mrp).toBeTruthy();
+    expect(productFormIsValid(baseForm, { includeOpening: true })).toBe(true);
+  });
+});
