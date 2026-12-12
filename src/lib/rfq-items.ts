@@ -406,19 +406,80 @@ function prepareRequirementSegment(segment: string): string {
   return stripQuoteIntroFromDescription(peeled);
 }
 
-function expandCompositeRequirementLines(lines: string[]): string[] {
-  const expanded: string[] = [];
+function segmentEndsWithQty(segment: string): boolean {
+  const trimmed = segment.trim();
+  return (
+    /\b[×x]\s*\d+(?:[.,]\d+)?\s*$/i.test(trimmed) ||
+    /,\s*qty\s*:?\s*\d+(?:[.,]\d+)?\s*$/i.test(trimmed) ||
+    /\bqty\s+\d+(?:[.,]\d+)?\s*$/i.test(trimmed) ||
+    /\d+\s*(?:nos|pcs|pieces?|units?|sets?|boxes?)\s*$/i.test(trimmed)
+  );
+}
+
+/** Split `;`-separated RFQ items when earlier segments carry explicit qty and later ones are distinct products. */
+function tryExpandSemicolonSeparatedLine(trimmed: string): string[] | null {
+  if (!trimmed.includes(";")) return null;
+  const parts = trimmed
+    .split(";")
+    .map((part) => prepareRequirementSegment(part))
+    .filter((part) => part.length >= 4);
+  if (parts.length < 2) return null;
+
+  const qtyTerminated = parts.filter((part) => segmentEndsWithQty(part)).length;
+  if (qtyTerminated === 0) return null;
+
+  const tail = parts[parts.length - 1];
+  if (!segmentEndsWithQty(tail) && COMMERCIAL_TERMS_HINT.test(tail)) return null;
+
+  const ok = parts.every((part, index) => {
+    if (parseLine(part)) return true;
+    if (segmentEndsWithQty(part)) return true;
+    if (index > 0 && !COMMERCIAL_TERMS_HINT.test(part)) return true;
+    return false;
+  });
+  if (!ok) return null;
+  return parts;
+}
+
+function parseDescriptionOnlySegment(line: string): Omit<RfqRequirementItem, "lineNumber"> | null {
+  const trimmed = stripQuoteIntroFromDescription(line.trim());
+  if (trimmed.length < 6 || COMMERCIAL_TERMS_HINT.test(trimmed)) return null;
+  if (/^(?:please|kindly|thanks|regards|dear)\b/i.test(trimmed)) return null;
+  if (segmentEndsWithQty(trimmed)) return null;
+  return {
+    description: trimmed,
+    quantity: 1,
+    unit: "pcs",
+    brand: null,
+    category: null,
+  };
+}
+
+type ExpandedRequirementLine = { text: string; allowDescriptionOnly?: boolean };
+
+function expandCompositeRequirementLines(lines: string[]): ExpandedRequirementLine[] {
+  const expanded: ExpandedRequirementLine[] = [];
   for (const line of lines) {
     const trimmed = line.trim();
     if (!trimmed) continue;
-    if (COMPOSITE_SPLIT.test(trimmed)) {
-      for (const part of trimmed.split(COMPOSITE_SPLIT)) {
-        const piece = prepareRequirementSegment(part);
-        if (piece.length >= 4) expanded.push(piece);
+    const semicolonParts = tryExpandSemicolonSeparatedLine(trimmed);
+    if (semicolonParts) {
+      for (const part of semicolonParts) {
+        expanded.push({
+          text: part,
+          allowDescriptionOnly: !parseLine(part) && !segmentEndsWithQty(part),
+        });
       }
       continue;
     }
-    expanded.push(prepareRequirementSegment(trimmed));
+    if (COMPOSITE_SPLIT.test(trimmed)) {
+      for (const part of trimmed.split(COMPOSITE_SPLIT)) {
+        const piece = prepareRequirementSegment(part);
+        if (piece.length >= 4) expanded.push({ text: piece });
+      }
+      continue;
+    }
+    expanded.push({ text: prepareRequirementSegment(trimmed) });
   }
   return expanded;
 }
@@ -434,7 +495,9 @@ export function extractRequirementsFromText(rawText: string): RfqRequirementItem
   const items: RfqRequirementItem[] = [];
 
   for (const line of lines) {
-    const parsed = parseLine(line);
+    const parsed =
+      parseLine(line.text) ??
+      (line.allowDescriptionOnly ? parseDescriptionOnlySegment(line.text) : null);
     if (parsed) {
       items.push({
         ...parsed,

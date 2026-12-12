@@ -111,6 +111,7 @@ import {
   sanitizeQuoteLineDiscountDraft,
   sanitizeQuoteLineQtyDraft,
 } from "@/lib/quote-line-field-validation";
+import { hasFractionalDiscreteQuantity } from "@/lib/quote-discrete-units";
 import { useToast } from "@/components/app-toast";
 import { QuoteDiscountDialog } from "@/components/quote-discount-dialog";
 import { QuoteMarkupDialog } from "@/components/quote-markup-dialog";
@@ -2990,6 +2991,8 @@ export function QuoteBuilder({
       focusLineField(gap.lineIndex, "hsn");
     else if (gap.fix === "stock" && gap.lineIndex != null)
       focusLineField(gap.lineIndex, "qty");
+    else if (gap.fix === "qty" && gap.lineIndex != null)
+      focusLineField(gap.lineIndex, "qty");
     else if (gap.fix === "rfq") {
       document.getElementById("quote-line-table")?.scrollIntoView({ block: "center" });
       if (gap.lineIndex != null) focusLineField(gap.lineIndex, "qty");
@@ -4602,6 +4605,7 @@ export function QuoteBuilder({
                         <td className="px-1.5 py-1.5 align-top">
                           <LineQtyInput
                             value={line.qty}
+                            unit={line.unit}
                             className={numInput}
                             ariaLabel={`Quantity, line ${idx + 1}`}
                             fieldId={`qty-${idx}`}
@@ -5407,6 +5411,7 @@ function LineDiscountInput({
 
 function LineQtyInput({
   value,
+  unit,
   onCommit,
   onDraftChange,
   className,
@@ -5414,6 +5419,7 @@ function LineQtyInput({
   fieldId,
 }: {
   value: number;
+  unit?: string;
   onCommit: (qty: number) => void;
   onDraftChange?: () => void;
   className?: string;
@@ -5429,6 +5435,9 @@ function LineQtyInput({
     setText(Number.isFinite(value) ? String(value) : "");
   }
 
+  const fractionalDiscreteWarning =
+    !inlineError && hasFractionalDiscreteQuantity(value, unit);
+
   return (
     <div className="min-w-0">
       <input
@@ -5437,7 +5446,11 @@ function LineQtyInput({
         inputMode="decimal"
         aria-label={ariaLabel}
         aria-invalid={inlineError ? true : undefined}
-        className={className}
+        className={
+          fractionalDiscreteWarning
+            ? `${className ?? ""} border-amber-400/80 ring-1 ring-amber-300/60`.trim()
+            : className
+        }
         value={focused ? text : String(value)}
         onFocus={() => {
           setFocused(true);
@@ -5470,6 +5483,10 @@ function LineQtyInput({
       />
       {inlineError ? (
         <p className="mt-0.5 text-[10px] leading-snug text-red-700">{inlineError}</p>
+      ) : fractionalDiscreteWarning ? (
+        <p className="mt-0.5 text-[10px] leading-snug text-amber-800">
+          Count units are usually whole numbers
+        </p>
       ) : null}
     </div>
   );
