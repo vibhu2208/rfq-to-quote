@@ -128,7 +128,8 @@ export const DATE_PRESETS = [
 
 export type DatePreset = (typeof DATE_PRESETS)[number];
 
-export const DEFAULT_LEAD_COLUMNS = [
+/** Full column catalog (picker + type source). */
+export const LEAD_COLUMNS = [
   "leadId",
   "leadContact",
   "requirement",
@@ -144,7 +145,22 @@ export const DEFAULT_LEAD_COLUMNS = [
   "actions",
 ] as const;
 
-export type LeadColumnId = (typeof DEFAULT_LEAD_COLUMNS)[number];
+export type LeadColumnId = (typeof LEAD_COLUMNS)[number];
+
+/** Default visible columns — Date (createdAt) on; Expected revert / Follow-up off. */
+export const DEFAULT_LEAD_COLUMNS: LeadColumnId[] = [
+  "leadId",
+  "leadContact",
+  "requirement",
+  "stage",
+  "priority",
+  "quoteDetails",
+  "assignedTo",
+  "createdAt",
+  "updatedAt",
+  "sla",
+  "actions",
+];
 
 /** Map older saved column prefs onto the compact column set. */
 export function normalizeLeadColumns(raw: unknown): LeadColumnId[] {
@@ -174,7 +190,7 @@ export function normalizeLeadColumns(raw: unknown): LeadColumnId[] {
     } else if (item === "lastActivity") {
       continue;
     }
-    if (!(DEFAULT_LEAD_COLUMNS as readonly string[]).includes(next)) continue;
+    if (!(LEAD_COLUMNS as readonly string[]).includes(next)) continue;
     if (seen.has(next)) continue;
     seen.add(next);
     mapped.push(next as LeadColumnId);

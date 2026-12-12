@@ -83,6 +83,7 @@ import {
 } from "@/lib/leads/date-scope-pending";
 import {
   DEFAULT_LEAD_COLUMNS,
+  LEAD_COLUMNS,
   LEAD_CHANNEL_LABELS,
   LEAD_PRIORITIES,
   LEAD_PRIORITY_LABELS,
@@ -833,9 +834,8 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
 
   useEffect(() => {
     try {
-      const raw =
-        localStorage.getItem("quoteflow.leadColumns.v3") ||
-        localStorage.getItem("quoteflow.leadColumns");
+      // v4 defaults drop Expected revert / Follow-up; do not migrate v3 prefs.
+      const raw = localStorage.getItem("quoteflow.leadColumns.v4");
       if (raw) setColumns(normalizeLeadColumns(JSON.parse(raw)));
     } catch {
       /* keep defaults */
@@ -845,7 +845,7 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
 
   useEffect(() => {
     if (!prefsReady) return;
-    localStorage.setItem("quoteflow.leadColumns.v3", JSON.stringify(columns));
+    localStorage.setItem("quoteflow.leadColumns.v4", JSON.stringify(columns));
   }, [columns, prefsReady]);
 
   const allSelected = rows.length > 0 && rows.every((r) => selected.has(r.id));
@@ -2326,7 +2326,7 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
 
       {showColumns ? (
         <div className="flex flex-wrap gap-2 rounded-xl bg-dark-secondary/[0.04] p-3">
-          {DEFAULT_LEAD_COLUMNS.map((col) => (
+          {LEAD_COLUMNS.map((col) => (
             <label key={col} className="inline-flex items-center gap-1.5 text-xs">
               <input
                 type="checkbox"

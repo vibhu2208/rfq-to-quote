@@ -1,6 +1,6 @@
 import { formatDistanceToNowStrict } from "date-fns";
 import type { LeadRow } from "@/components/leads/types";
-import { DEFAULT_LEAD_COLUMNS, type LeadColumnId } from "@/lib/leads/constants";
+import { LEAD_COLUMNS, type LeadColumnId } from "@/lib/leads/constants";
 import { leadSlaDisplayLabel } from "@/lib/leads/sla-display";
 import { leadHasAnyQuote } from "@/lib/leads/sla-status";
 import { formatTelemarketingInstant } from "@/lib/telemarketing/datetime";
@@ -14,7 +14,7 @@ export const COLUMN_LABELS: Record<LeadColumnId, string> = {
   priority: "Priority",
   quoteDetails: "Quotes",
   assignedTo: "Owner",
-  createdAt: "Created",
+  createdAt: "Date",
   updatedAt: "Updated",
   expected: "Expected revert",
   nextFollowUp: "Follow-up",
@@ -23,6 +23,7 @@ export const COLUMN_LABELS: Record<LeadColumnId, string> = {
 };
 
 export const COLUMN_HEADER_TOOLTIPS: Partial<Record<LeadColumnId, string>> = {
+  createdAt: "Date the lead was created",
   expected: "Expected time of revert",
 };
 
@@ -55,7 +56,7 @@ export const COLUMN_CELL_CLASS: Record<LeadColumnId, string> = {
   priority: "hidden min-w-0 overflow-hidden sm:table-cell sm:w-[9%] lg:w-[7%]",
   quoteDetails: "hidden min-w-0 overflow-visible sm:table-cell sm:w-[15%] lg:w-[12%]",
   assignedTo: "hidden min-w-0 overflow-hidden lg:table-cell lg:w-[9%]",
-  createdAt: "hidden min-w-0 overflow-hidden xl:table-cell xl:w-[8%]",
+  createdAt: "min-w-0 w-[12%] overflow-hidden sm:w-[10%] lg:w-[8%]",
   updatedAt: "hidden min-w-0 overflow-hidden xl:table-cell xl:w-[8%]",
   expected: "hidden min-w-0 overflow-hidden lg:table-cell lg:w-[8%]",
   nextFollowUp: "hidden min-w-0 overflow-hidden md:table-cell md:w-[9%] lg:w-[8%]",
@@ -155,7 +156,7 @@ export function customDateRangeError(from: string, to: string): string | null {
 /** Column visibility follows the checkbox list. Nothing is forced back in. */
 export function visibleLeadColumns(selected: readonly string[]): LeadColumnId[] {
   const allowed = new Set(selected);
-  return DEFAULT_LEAD_COLUMNS.filter((col) => allowed.has(col));
+  return LEAD_COLUMNS.filter((col) => allowed.has(col));
 }
 
 const SAVED_VIEW_FILTER_KEYS = [
