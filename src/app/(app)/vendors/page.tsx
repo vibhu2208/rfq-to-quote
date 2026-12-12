@@ -11,6 +11,11 @@ import {
   vendorsListUrlPath,
 } from "@/lib/vendors-list-url";
 import {
+  vendorsListEmptyStateMessage,
+  vendorsListFiltersActive,
+  vendorsListRangeSummary,
+} from "@/lib/vendors-list-empty";
+import {
   FormEvent,
   useCallback,
   useEffect,
@@ -647,6 +652,15 @@ export default function VendorsPage() {
     replaceListUrl({ page: clamped <= 1 ? null : String(clamped) });
   }
   const pending = loading || filtering;
+  const filtersActive = vendorsListFiltersActive(debouncedQ, activeFromUrl);
+  const rangeLabel = vendorsListRangeSummary({ total, from, to, pending });
+
+  function clearListFilters() {
+    setQ("");
+    setDebouncedQ("");
+    debouncedQRef.current = "";
+    replaceListUrl({ q: null, active: null, page: null });
+  }
 
   return (
     <div className="space-y-6">
@@ -726,15 +740,13 @@ export default function VendorsPage() {
           <option value="true">Active</option>
           <option value="false">Inactive</option>
         </select>
-        {pending ? (
-          <span className="text-sm text-mid-green" role="status">
-            {q !== debouncedQ || filtering ? "Filtering…" : "Loading…"}
-          </span>
-        ) : (
-          <span className="text-sm text-mid-green">
-            {total === 0 ? "No vendors" : `${from}–${to} of ${total}`}
-          </span>
-        )}
+        <span className="text-sm text-mid-green" role="status">
+          {pending && q !== debouncedQ
+            ? "Filtering…"
+            : pending && total === 0
+              ? "Loading…"
+              : rangeLabel}
+        </span>
       </div>
 
       <div className="overflow-hidden rounded-xl bg-white/40 shadow-[0_4px_20px_rgba(11,43,38,0.06)]">
@@ -744,7 +756,16 @@ export default function VendorsPage() {
           </div>
         ) : vendors.length === 0 ? (
           <div className="px-4 py-10 text-center text-sm text-mid-green">
-            No vendors found
+            <p>{vendorsListEmptyStateMessage(filtersActive)}</p>
+            {filtersActive ? (
+              <button
+                type="button"
+                className="mt-2 text-sm font-medium text-mid-green hover:underline"
+                onClick={clearListFilters}
+              >
+                Clear filters
+              </button>
+            ) : null}
           </div>
         ) : (
           <div className={pending ? "relative opacity-60" : undefined}>

@@ -124,6 +124,8 @@ export default function ClientsPage() {
   const [gstLookup, setGstLookup] = useState<Client | null>(null);
 
   const debouncedQRef = useRef(debouncedQ);
+  const searchParamsForQRef = useRef(searchParams);
+  searchParamsForQRef.current = searchParams;
   const requestIdRef = useRef(0);
   const abortRef = useRef<AbortController | null>(null);
 
@@ -132,15 +134,16 @@ export default function ClientsPage() {
   }, [debouncedQ]);
 
   useEffect(() => {
-    requestIdRef.current += 1;
-    abortRef.current?.abort();
+    // Only the search box should schedule debounced `q`. Do not tie this effect to
+    // `searchParams` (type/gst/vendor/pager): that aborted in-flight loads without
+    // starting a replacement when filters changed while search was idle.
     const timeout = setTimeout(() => {
       const next = q.trim();
       const previous = debouncedQRef.current;
       setDebouncedQ(next);
       debouncedQRef.current = next;
       if (shouldResetClientsPageOnSearch(previous, next)) {
-        const params = new URLSearchParams(searchParams.toString());
+        const params = new URLSearchParams(searchParamsForQRef.current.toString());
         if (next) params.set("q", next);
         else params.delete("q");
         params.delete("page");
@@ -148,7 +151,7 @@ export default function ClientsPage() {
       }
     }, 250);
     return () => clearTimeout(timeout);
-  }, [q, router, searchParams]);
+  }, [q, router]);
 
   const replaceListUrl = useCallback(
     (patch: Record<string, string | null | undefined>) => {

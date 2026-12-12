@@ -34,7 +34,7 @@ export const LeadsPagination = memo(function LeadsPagination({
           {unknownTotal
             ? "Loading leads…"
             : total === 0
-              ? "No leads"
+              ? "0 leads"
               : `${total} lead${total === 1 ? "" : "s"}`}
         </span>
       </div>
