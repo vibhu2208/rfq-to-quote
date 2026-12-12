@@ -32,3 +32,26 @@ export function productListOfferValue(offerPrice?: number | null): number | null
   if (offerPrice == null || !Number.isFinite(offerPrice) || offerPrice <= 0) return null;
   return offerPrice;
 }
+
+/** Normalize imported GST labels (`GST@18%`) and numeric rates to `18%`. */
+export function formatProductGstDisplay(input: {
+  gstTaxName?: string | null;
+  taxRate?: number | null;
+}): string {
+  const name = input.gstTaxName?.trim();
+  if (name) {
+    const atMatch = name.match(/@\s*(\d+(?:\.\d+)?)\s*%?/i);
+    if (atMatch) return `${atMatch[1]}%`;
+    const pctMatch = name.match(/(\d+(?:\.\d+)?)\s*%/);
+    if (pctMatch) return `${pctMatch[1]}%`;
+    const bare = name.match(/^(\d+(?:\.\d+)?)\s*%?$/);
+    if (bare) return `${bare[1]}%`;
+    return name;
+  }
+  const rate = input.taxRate;
+  if (rate != null && Number.isFinite(rate)) {
+    const text = Number.isInteger(rate) ? String(rate) : String(rate);
+    return `${text}%`;
+  }
+  return "—";
+}

@@ -1,5 +1,6 @@
 import type { LeadRow, LeadUser } from "@/components/leads/types";
 import type { LeadIntakeFilter } from "@/lib/leads/filters";
+import { leadsWorkbenchDefaultIntakeKind } from "@/lib/dashboard/lead-kpi-scope";
 
 export const LEADS_PAGE_SIZE = 50;
 
@@ -77,15 +78,7 @@ const WORKBENCH_INTAKE_VALUES = new Set<LeadIntakeFilter>([
 export function defaultWorkbenchIntakeKind(
   presetQuery?: Record<string, string>
 ): LeadIntakeFilter {
-  if (
-    presetQuery?.hotOnly ||
-    presetQuery?.wonOnly ||
-    presetQuery?.lostOnly ||
-    presetQuery?.mine
-  ) {
-    return "REQUIREMENT";
-  }
-  return "all";
+  return leadsWorkbenchDefaultIntakeKind(presetQuery);
 }
 
 export function parseLeadsWorkbenchSearchParams(

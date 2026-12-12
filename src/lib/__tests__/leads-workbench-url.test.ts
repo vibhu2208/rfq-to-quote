@@ -9,8 +9,8 @@ import {
 } from "@/lib/leads/query";
 
 describe("leads workbench URL state", () => {
-  it("defaults intake to all, or REQUIREMENT on pipeline presets", () => {
-    expect(defaultWorkbenchIntakeKind()).toBe("all");
+  it("defaults intake to REQUIREMENT (matches dashboard KPI scope)", () => {
+    expect(defaultWorkbenchIntakeKind()).toBe("REQUIREMENT");
     expect(defaultWorkbenchIntakeKind({ mine: "1" })).toBe("REQUIREMENT");
     expect(defaultWorkbenchIntakeKind({ hotOnly: "1" })).toBe("REQUIREMENT");
   });
@@ -50,7 +50,7 @@ describe("leads workbench URL state", () => {
 
   it("omits default intakeKind from the URL", () => {
     const params = buildLeadsWorkbenchSearchParams({
-      intakeKind: "all",
+      intakeKind: "REQUIREMENT",
       q: "",
       stage: "",
       priority: "",
@@ -69,7 +69,7 @@ describe("leads workbench URL state", () => {
 
   it("keeps the open-RFQ drill-down in the URL", () => {
     const params = buildLeadsWorkbenchSearchParams({
-      intakeKind: "all",
+      intakeKind: "REQUIREMENT",
       q: "",
       stage: "",
       priority: "",

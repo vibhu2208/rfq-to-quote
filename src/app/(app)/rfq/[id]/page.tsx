@@ -5159,8 +5159,8 @@ export default function RfqDetailPage() {
       </div>
       ) : null}
 
-      <div className="grid w-full items-start gap-4 xl:grid-cols-[minmax(16rem,22rem)_minmax(0,1fr)]">
-        <aside className="max-h-[40rem] overflow-y-auto rounded-2xl border border-light-green/25 bg-white/70 p-4 shadow-[0_8px_24px_rgba(11,43,38,0.04)]">
+      <div className="grid w-full items-start gap-4 lg:grid-cols-2 xl:grid-cols-[minmax(13rem,17rem)_minmax(0,1.3fr)_minmax(0,1fr)]">
+        <aside className="max-h-[40rem] overflow-y-auto rounded-2xl border border-light-green/25 bg-white/70 p-4 shadow-[0_8px_24px_rgba(11,43,38,0.04)] lg:col-span-2 xl:col-span-1">
           <h2 className="text-sm font-semibold tracking-tight text-dark-primary">
             Original RFQ
           </h2>
@@ -5186,7 +5186,6 @@ export default function RfqDetailPage() {
             {rfq.rawText?.trim() || "No message content."}
           </pre>
         </aside>
-        <div className="grid min-w-0 gap-4 lg:grid-cols-2">
         <section className="min-w-0 overflow-hidden rounded-2xl border border-light-green/25 bg-white/60 shadow-[0_8px_24px_rgba(11,43,38,0.04)]">
           <div className="flex items-center gap-2 border-b border-light-green/20 px-3 py-2.5">
             <h2 className="text-sm font-semibold tracking-tight text-dark-primary">
@@ -5373,13 +5372,13 @@ export default function RfqDetailPage() {
                   const requirementText = requirementMatchText(item.requirement);
                   return (
                     <li key={item.lineNumber} className="px-3 py-3">
-                      <div className="mb-2 flex items-start justify-between gap-2">
+                      <div className="mb-2 space-y-2">
                         <div className="min-w-0">
                           <p className="text-[11px] font-medium uppercase tracking-wide text-mid-green">
                             Line {item.lineNumber} · {item.requirement.quantity}{" "}
                             {item.requirement.unit}
                           </p>
-                          <p className="mt-0.5 truncate text-sm font-medium text-dark-primary">
+                          <p className="mt-0.5 text-sm font-medium leading-snug text-dark-primary">
                             {item.requirement.description}
                           </p>
                           {(() => {
@@ -5405,7 +5404,7 @@ export default function RfqDetailPage() {
                             ) : null;
                           })()}
                         </div>
-                        <div className="flex shrink-0 items-center gap-1">
+                        <div className="flex min-w-0 flex-wrap items-center gap-1">
                           {(() => {
                             const kind = workspaceLineSelectionKind({
                               lineNumber: item.lineNumber,
@@ -6092,7 +6091,6 @@ export default function RfqDetailPage() {
             </div>
           ) : null}
         </section>
-        </div>
       </div>
 
       {priceDetailVendor ? (
