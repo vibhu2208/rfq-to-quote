@@ -224,12 +224,12 @@ export default function FollowUpsPage() {
                       ] || item.rfq.leadStage}
                     </div>
                   </td>
-                  <td className="px-3 py-2">{item.type}</td>
+                  <td className="px-3 py-2 whitespace-nowrap">{item.type}</td>
                   <td className="px-3 py-2">{item.title || item.notes || "—"}</td>
                   <td className="px-3 py-2">
                     {item.assignedTo?.name || "—"}
                   </td>
-                  <td className="px-3 py-2">
+                  <td className="px-3 py-2 whitespace-nowrap">
                     <span
                       className={
                         item.status === "OVERDUE"
