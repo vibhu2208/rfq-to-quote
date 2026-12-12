@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   filterFollowUpsByScope,
+  parseFollowUpScope,
   resolveCachedFollowUpScopeItems,
 } from "@/lib/leads/follow-up-scope-cache";
 
@@ -12,6 +13,24 @@ const rows = [
   { id: "3", status: "OVERDUE", dueAt: "2026-06-10T10:00:00.000Z" },
   { id: "4", status: "PENDING", dueAt: "2026-06-20T10:00:00.000Z" },
 ];
+
+describe("parseFollowUpScope", () => {
+  it("accepts valid scopes case-insensitively", () => {
+    expect(parseFollowUpScope("pending")).toBe("pending");
+    expect(parseFollowUpScope("PENDING")).toBe("pending");
+    expect(parseFollowUpScope("Overdue")).toBe("overdue");
+    expect(parseFollowUpScope("TODAY")).toBe("today");
+    expect(parseFollowUpScope("all")).toBe("all");
+  });
+
+  it("defaults to pending when missing or invalid", () => {
+    expect(parseFollowUpScope(null)).toBe("pending");
+    expect(parseFollowUpScope(undefined)).toBe("pending");
+    expect(parseFollowUpScope("")).toBe("pending");
+    expect(parseFollowUpScope("  ")).toBe("pending");
+    expect(parseFollowUpScope("nope")).toBe("pending");
+  });
+});
 
 describe("filterFollowUpsByScope", () => {
   it("returns all rows for all scope", () => {

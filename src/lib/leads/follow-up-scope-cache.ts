@@ -3,10 +3,53 @@ import { endOfDay, startOfDay } from "date-fns";
 export const FOLLOW_UP_SCOPES = ["pending", "today", "overdue", "all"] as const;
 export type FollowUpScope = (typeof FOLLOW_UP_SCOPES)[number];
 
-export function parseFollowUpScope(scope: string): FollowUpScope {
-  return (FOLLOW_UP_SCOPES as readonly string[]).includes(scope)
-    ? (scope as FollowUpScope)
-    : "all";
+export function parseFollowUpScope(
+  scope: string | null | undefined
+): FollowUpScope {
+  const normalized = (scope ?? "").trim().toLowerCase();
+  return (FOLLOW_UP_SCOPES as readonly string[]).includes(normalized)
+    ? (normalized as FollowUpScope)
+    : "pending";
+}
+
+/** Query filters for `listFollowUps`, mirroring GET /api/leads/follow-ups. */
+export function followUpListQueryForScope(
+  scope: FollowUpScope,
+  now = new Date()
+): {
+  status?: ("PENDING" | "OVERDUE")[];
+  dueAfter?: Date;
+  dueBefore?: Date;
+} {
+  if (scope === "today") {
+    return {
+      status: ["PENDING", "OVERDUE"],
+      dueAfter: startOfDay(now),
+      dueBefore: endOfDay(now),
+    };
+  }
+  if (scope === "overdue") {
+    return { status: ["OVERDUE"] };
+  }
+  if (scope === "pending") {
+    return { status: ["PENDING", "OVERDUE"] };
+  }
+  return {};
+}
+
+export function followUpScopeUrl(scope: FollowUpScope, pathname = "/leads/follow-ups") {
+  return `${pathname}?scope=${encodeURIComponent(scope)}`;
+}
+
+/** Keeps the address bar in sync without a full navigation (instant tab switching). */
+export function replaceFollowUpScopeHistory(
+  scope: FollowUpScope,
+  pathname = "/leads/follow-ups"
+) {
+  if (typeof window === "undefined") return;
+  const next = followUpScopeUrl(scope, pathname);
+  if (window.location.pathname + window.location.search === next) return;
+  window.history.replaceState(window.history.state, "", next);
 }
 
 function isOpenFollowUpStatus(status: string) {

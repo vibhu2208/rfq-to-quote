@@ -1,6 +1,8 @@
 export type LeadFollowUpSortable = {
   status: string;
   dueAt: string;
+  completedAt?: string | null;
+  updatedAt?: string | null;
 };
 
 const HISTORY_STATUSES = new Set([
@@ -29,10 +31,17 @@ function compareActiveFollowUps(
   return new Date(a.dueAt).getTime() - new Date(b.dueAt).getTime();
 }
 
+function historySortInstant(item: LeadFollowUpSortable): number {
+  const raw = item.completedAt ?? item.updatedAt ?? item.dueAt;
+  return new Date(raw).getTime();
+}
+
 function compareHistoryFollowUps(
   a: LeadFollowUpSortable,
   b: LeadFollowUpSortable
 ): number {
+  const byFinished = historySortInstant(b) - historySortInstant(a);
+  if (byFinished !== 0) return byFinished;
   return new Date(b.dueAt).getTime() - new Date(a.dueAt).getTime();
 }
 
