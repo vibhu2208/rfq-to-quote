@@ -193,6 +193,12 @@ import {
   quoteLineTableBlocksAutosave,
   lineItemsHsnForAutosave,
 } from "@/lib/quote-autosave-payload";
+import {
+  deriveQuoteSaveStatus,
+  quoteSaveStatusLabel,
+  quoteSaveStatusShowsRetry,
+  quoteSaveStatusToneClass,
+} from "@/lib/quote-save-status";
 import { gstModeMismatchWarning } from "@/lib/quote-gst-guard";
 import {
   grossLineSubtotal,
@@ -821,6 +827,10 @@ export function QuoteBuilder({
   );
   const [saving, setSaving] = useState(false);
   const [patchInFlight, setPatchInFlight] = useState(false);
+  const [lineDraftTick, setLineDraftTick] = useState(0);
+  const bumpLineDraft = useCallback(() => {
+    setLineDraftTick((n) => n + 1);
+  }, []);
   const [sending, setSending] = useState(false);
   const [searchIdx, setSearchIdx] = useState<number | null>(null);
   const [searchQ, setSearchQ] = useState("");
@@ -1692,7 +1702,7 @@ export function QuoteBuilder({
     for (let i = 0; i < 40; i += 1) {
       const commercialForPayload =
         reconciledCommercialRef.current ?? commercialRef.current;
-      const current = savePayloadFromState(
+      const current = dirtySavePayload(
         formRef.current,
         commercialForPayload,
         sellerStateRef.current,
@@ -1990,13 +2000,39 @@ export function QuoteBuilder({
     [currentPayload]
   );
 
+  const dirtyPayloadJson = useMemo(() => {
+    void lineDraftTick;
+    const payload = dirtySavePayload(
+      form,
+      commercial,
+      sellerState,
+      lastAcknowledgedPayloadRef.current
+    );
+    return JSON.stringify(payload);
+  }, [form, commercial, sellerState, lastSavedJson, lineDraftTick]);
+
   latestPayloadRef.current = currentPayload;
   lastSavedJsonRef.current = lastSavedJson;
 
   const hasPendingSave =
     hydratedSaveRef.current &&
     lastSavedJson != null &&
-    currentPayloadJson !== lastSavedJson;
+    dirtyPayloadJson !== lastSavedJson;
+
+  const saveInFlight = saving || patchInFlight || patchInFlightRef.current;
+  const quoteSaveStatus = deriveQuoteSaveStatus({
+    hydrated: hydratedSaveRef.current,
+    hasBaseline: lastSavedJson != null,
+    isDirty: hasPendingSave,
+    isSaving: saveInFlight,
+    hasSaveError: Boolean(saveError) && !conflict,
+    hasConflict: conflict,
+    isNewQuote: !form.id,
+  });
+  const saveLabel = quoteSaveStatusLabel(quoteSaveStatus);
+  const saveTone = quoteSaveStatusToneClass(quoteSaveStatus);
+  const showRetrySave =
+    quoteSaveStatusShowsRetry(quoteSaveStatus) && Boolean(form.id) && !saveInFlight;
 
   useEffect(() => {
     if (reconciledCommercialRef.current) {
@@ -2201,7 +2237,7 @@ export function QuoteBuilder({
       if (!ack) return null;
       const commercialForPayload =
         reconciledCommercialRef.current ?? commercialRef.current;
-      return savePayloadFromState(
+      return dirtySavePayload(
         formRef.current,
         commercialForPayload,
         sellerStateRef.current,
@@ -3410,29 +3446,6 @@ export function QuoteBuilder({
   const productDetailLine =
     productDetailIdx >= 0 ? form.lineItems[productDetailIdx] : null;
 
-  const saveInFlight = saving || patchInFlight || patchInFlightRef.current;
-  const saveLabel = conflict
-    ? "Conflict"
-    : saveInFlight
-      ? "Saving…"
-      : saveError
-        ? "Save failed"
-        : hasPendingSave
-          ? notice
-            ? "Not saved"
-            : "Unsaved changes"
-          : form.id
-            ? "Saved"
-            : "Unsaved";
-  const saveTone =
-    saveLabel === "Save failed" ||
-    saveLabel === "Conflict" ||
-    saveLabel === "Not saved" ||
-    saveLabel === "Unsaved changes"
-      ? "bg-red-50 text-red-800"
-      : saveLabel === "Saving…"
-        ? "bg-light-green/30 text-dark-secondary"
-        : "bg-light-green/25 text-dark-secondary";
   const readyToSend = readinessGaps.length === 0;
   const iconBtn =
     "inline-flex h-8 w-8 items-center justify-center rounded-md border border-light-green/35 bg-white text-mid-green hover:bg-light-green/15 disabled:opacity-60";
@@ -3479,7 +3492,7 @@ export function QuoteBuilder({
         >
           {unloadSyncing ? "Syncing latest…" : saveLabel}
         </span>
-        {hasPendingSave && !saveInFlight && form.id ? (
+        {showRetrySave ? (
           <button
             type="button"
             className="rounded-full border border-red-200 bg-white px-2 py-0.5 text-[11px] font-medium text-red-800 hover:bg-red-50"
@@ -4577,6 +4590,7 @@ export function QuoteBuilder({
                             className={numInput}
                             ariaLabel={`Quantity, line ${idx + 1}`}
                             fieldId={`qty-${idx}`}
+                            onDraftChange={bumpLineDraft}
                             onCommit={(qty) => updateLine(idx, { qty })}
                           />
                         </td>
@@ -4662,10 +4676,12 @@ export function QuoteBuilder({
                         </td>
                         ) : null}
                         <td className="px-1.5 py-1.5 align-top">
-                          <div data-line-field={`price-${idx}`}>
+                          <div>
                           <CalcMoneyInput
                             value={line.unitPrice}
                             max={MAX_QUOTE_SELL_PRICE}
+                            dataLineField={`price-${idx}`}
+                            onDraftChange={bumpLineDraft}
                             onCommit={(unitPrice) => {
                               setNotice("");
                               updateLine(idx, { unitPrice });
@@ -4732,6 +4748,7 @@ export function QuoteBuilder({
                         <td className="px-1.5 py-1.5 align-top">
                           <LineDiscountInput
                             value={line.discountPercent ?? 0}
+                            onDraftChange={bumpLineDraft}
                             onCommit={(discountPercent) => {
                               updateLine(idx, { discountPercent });
                             }}
@@ -4811,6 +4828,7 @@ export function QuoteBuilder({
                             type="number"
                             min={0}
                             step="0.01"
+                            data-line-field={`tax-${idx}`}
                             value={line.taxRate}
                             aria-label={`Tax rate, line ${idx + 1}`}
                             onChange={(e) => {
@@ -5257,7 +5275,7 @@ export function QuoteBuilder({
             className={`rounded-full border border-light-green/25 bg-white/95 px-3 py-1.5 text-[11px] font-medium shadow-[0_4px_16px_rgba(11,43,38,0.12)] backdrop-blur ${saveTone}`}
           >
             <span>{unloadSyncing ? "Syncing latest…" : saveLabel}</span>
-            {hasPendingSave && !saveInFlight && !unloadSyncing && form.id ? (
+            {showRetrySave && !unloadSyncing ? (
               <button
                 type="button"
                 className="pointer-events-auto ml-2 rounded-full border border-red-200 bg-white px-2 py-0.5 text-[11px] font-medium text-red-800 hover:bg-red-50"
@@ -5292,6 +5310,7 @@ export function QuoteBuilder({
 function LineDiscountInput({
   value,
   onCommit,
+  onDraftChange,
   onFlushAutosave,
   className,
   ariaLabel,
@@ -5299,6 +5318,7 @@ function LineDiscountInput({
 }: {
   value: number;
   onCommit: (discountPercent: number) => void;
+  onDraftChange?: () => void;
   onFlushAutosave?: () => void;
   className?: string;
   ariaLabel: string;
@@ -5346,6 +5366,7 @@ function LineDiscountInput({
           const draftError = quoteLineDiscountDraftError(nextDraft);
           setInlineError(draftError ?? "");
           setText(nextDraft);
+          onDraftChange?.();
         }}
         onBlur={() => {
           setFocused(false);
@@ -5372,12 +5393,14 @@ function LineDiscountInput({
 function LineQtyInput({
   value,
   onCommit,
+  onDraftChange,
   className,
   ariaLabel,
   fieldId,
 }: {
   value: number;
   onCommit: (qty: number) => void;
+  onDraftChange?: () => void;
   className?: string;
   ariaLabel: string;
   fieldId: string;
@@ -5416,6 +5439,7 @@ function LineQtyInput({
           if (nextDraft === null) return;
           setInlineError("");
           setText(nextDraft);
+          onDraftChange?.();
         }}
         onBlur={() => {
           setFocused(false);
