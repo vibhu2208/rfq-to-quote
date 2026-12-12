@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
+import type { QuoteStatus } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { revalidateDashboardStats } from "@/lib/dashboard/stats-cache";
@@ -400,6 +401,7 @@ export async function patchQuoteScalarsOnly(id: string, data: QuoteUpdateBody) {
         termsText: true,
         closingText: true,
         issuedAt: true,
+        sentAt: true,
         status: true,
         version: true,
         updatedAt: true,
@@ -491,23 +493,72 @@ export async function patchQuoteScalarsOnly(id: string, data: QuoteUpdateBody) {
       }
     }
 
-    if (data.status === "SENT" && !patch.sentAt) {
-      const prior = await prisma.quote.findUnique({
-        where: { id },
-        select: { sentAt: true },
-      });
-      if (prior && !prior.sentAt) {
-        patch.sentAt = new Date();
-      }
+    if (data.status === "SENT" && !patch.sentAt && !existingRow.sentAt) {
+      patch.sentAt = new Date();
     }
 
-    await prisma.quote.update({
+    const quote = await prisma.quote.update({
       where: { id },
       data: {
         ...patch,
         version: { increment: 1 },
       },
+      select: {
+        id: true,
+        quoteNumber: true,
+        status: true,
+        version: true,
+        updatedAt: true,
+        buyerName: true,
+        buyerCompany: true,
+        buyerEmail: true,
+        buyerPhone: true,
+        buyerState: true,
+        buyerAddress: true,
+        buyerGstin: true,
+        withGst: true,
+        showHsn: true,
+        showUnit: true,
+        gstMode: true,
+        notes: true,
+        quoteName: true,
+        introText: true,
+        termsText: true,
+        closingText: true,
+        issuedAt: true,
+        rfqId: true,
+      },
     });
+
+    if (data.status) {
+      try {
+        if (quote.rfqId) {
+          const { syncLeadStageFromQuoteStatus } = await import("@/lib/leads/stage");
+          await syncLeadStageFromQuoteStatus({
+            rfqId: quote.rfqId,
+            quoteStatus: quote.status,
+          });
+        }
+      } catch {
+        // CRM sync best-effort
+      }
+    }
+
+    const responseBody: Record<string, unknown> = {
+      id: quote.id,
+      quoteNumber: quote.quoteNumber,
+      status: quote.status,
+      version: quote.version,
+      updatedAt: quote.updatedAt.toISOString(),
+    };
+    for (const key of scalarPatchKeys) {
+      if (scalarPatch[key] !== undefined) {
+        responseBody[key] = quoteScalarClientField(key, quote);
+      }
+    }
+
+    scheduleQuotePatchRevalidation(revalidateDashboardStats, invalidateQuoteListCaches);
+    return NextResponse.json(responseBody);
   } else {
     const patch: Record<string, unknown> = { updatedAt: new Date() };
     for (const key of scalarPatchKeys) {
@@ -529,7 +580,9 @@ export async function patchQuoteScalarsOnly(id: string, data: QuoteUpdateBody) {
         where: { id },
         select: { sentAt: true },
       });
-      if (prior && !prior.sentAt) {
+      if (prior?.sentAt) {
+        // already sent
+      } else if (prior) {
         patch.sentAt = new Date();
       }
     }
@@ -598,6 +651,7 @@ export async function patchQuoteScalarsOnly(id: string, data: QuoteUpdateBody) {
       termsText: true,
       closingText: true,
       issuedAt: true,
+      rfqId: true,
     },
   });
 
@@ -616,15 +670,11 @@ export async function patchQuoteScalarsOnly(id: string, data: QuoteUpdateBody) {
 
   if (data.status) {
     try {
-      const full = await prisma.quote.findUnique({
-        where: { id },
-        select: { rfqId: true, status: true },
-      });
-      if (full?.rfqId) {
+      if (quote.rfqId) {
         const { syncLeadStageFromQuoteStatus } = await import("@/lib/leads/stage");
         await syncLeadStageFromQuoteStatus({
-          rfqId: full.rfqId,
-          quoteStatus: full.status,
+          rfqId: quote.rfqId,
+          quoteStatus: quote.status,
         });
       }
     } catch {
@@ -794,6 +844,8 @@ export async function persistQuoteFullUpdate(
       subtotal: unknown;
       gstAmount: unknown;
       grandTotal: unknown;
+      rfqId: string | null;
+      lineCount: number | null;
     };
 
   const rows = touchLineItems
@@ -853,7 +905,7 @@ export async function persistQuoteFullUpdate(
               OR "updatedAt" = ${expectedUpdatedAt}::timestamptz
             )
           RETURNING id, "quoteNumber", status::text AS status, version, "updatedAt",
-            "subtotal", "gstAmount", "grandTotal"
+            "subtotal", "gstAmount", "grandTotal", "rfqId"
         ),
         del AS (
           DELETE FROM "QuoteLineItem" li
@@ -920,7 +972,18 @@ export async function persistQuoteFullUpdate(
             "sortOrder" = EXCLUDED."sortOrder",
             "rfqLineId" = EXCLUDED."rfqLineId"
         )
-        SELECT id, "quoteNumber", status, version, "updatedAt", "subtotal", "gstAmount", "grandTotal" FROM upd
+        SELECT
+          upd.id,
+          upd."quoteNumber",
+          upd.status,
+          upd.version,
+          upd."updatedAt",
+          upd."subtotal",
+          upd."gstAmount",
+          upd."grandTotal",
+          upd."rfqId",
+          (SELECT COUNT(*)::int FROM "QuoteLineItem" li WHERE li."quoteId" = upd.id) AS "lineCount"
+        FROM upd
       `
     : await prisma.$queryRaw<QuotePatchRow[]>`
         WITH upd AS (
@@ -978,9 +1041,20 @@ export async function persistQuoteFullUpdate(
               OR "updatedAt" = ${expectedUpdatedAt}::timestamptz
             )
           RETURNING id, "quoteNumber", status::text AS status, version, "updatedAt",
-            "subtotal", "gstAmount", "grandTotal"
+            "subtotal", "gstAmount", "grandTotal", "rfqId"
         )
-        SELECT id, "quoteNumber", status, version, "updatedAt", "subtotal", "gstAmount", "grandTotal" FROM upd
+        SELECT
+          upd.id,
+          upd."quoteNumber",
+          upd.status,
+          upd.version,
+          upd."updatedAt",
+          upd."subtotal",
+          upd."gstAmount",
+          upd."grandTotal",
+          upd."rfqId",
+          NULL::int AS "lineCount"
+        FROM upd
       `;
 
     const quote = rows[0];
@@ -1018,7 +1092,7 @@ export async function persistQuoteFullUpdate(
     }
 
     if (touchLineItems && lineItems.length > 0) {
-      const lineCount = await prisma.quoteLineItem.count({ where: { quoteId: id } });
+      const lineCount = quote.lineCount ?? 0;
       if (lineCount !== lineItems.length) {
         console.error(
           `[quote-persist] line count mismatch quote=${id} expected=${lineItems.length} actual=${lineCount}`
@@ -1035,15 +1109,11 @@ export async function persistQuoteFullUpdate(
 
     if (status) {
       try {
-        const full = await prisma.quote.findUnique({
-          where: { id },
-          select: { rfqId: true, status: true },
-        });
-        if (full?.rfqId) {
+        if (quote.rfqId) {
           const { syncLeadStageFromQuoteStatus } = await import("@/lib/leads/stage");
           await syncLeadStageFromQuoteStatus({
-            rfqId: full.rfqId,
-            quoteStatus: full.status,
+            rfqId: quote.rfqId,
+            quoteStatus: quote.status as QuoteStatus,
           });
         }
       } catch {
