@@ -1,13 +1,12 @@
 import { NextRequest, NextResponse, after } from "next/server";
+import { withServerTiming } from "@/lib/server-timing";
+import { fetchDrawerLeadDetail } from "@/lib/leads/drawer-detail";
 import { z } from "zod";
 import { requireSession } from "@/lib/api";
 import { prisma } from "@/lib/prisma";
 import { assignLead } from "@/lib/leads/assignment";
 import { logLeadActivity } from "@/lib/leads/activity";
-import {
-  listLeadActivities,
-  listLeadActivitiesForDrawer,
-} from "@/lib/leads/activity";
+import { listLeadActivities } from "@/lib/leads/activity";
 import { normalizeStoredCustomerIdentity } from "@/lib/email-text";
 import { resolveCustomerIdentityFromEmail } from "@/lib/ai/extract-signature-identity";
 import { revalidateDashboardStats } from "@/lib/dashboard/stats-cache";
@@ -58,109 +57,6 @@ const patchSchema = z.object({
     }
   }
 });
-
-/** Drawer-only payload: skips party nests, ownership, invoices, unbounded messages. */
-async function getDrawerLead(id: string) {
-  const [lead, activities, draft] = await Promise.all([
-    prisma.rfq.findUnique({
-    where: { id },
-    select: {
-      id: true,
-      leadNumber: true,
-      channel: true,
-      subject: true,
-      rawText: true,
-      customerName: true,
-      customerCompany: true,
-      customerEmail: true,
-      customerPhone: true,
-      category: true,
-      parsedCategory: true,
-      parsedSpecs: true,
-      productSelections: true,
-      parseConfidence: true,
-      parseError: true,
-      leadStage: true,
-      priority: true,
-      intakeKind: true,
-      junkReason: true,
-      expectedValue: true,
-      expectedClosureAt: true,
-      nextFollowUpAt: true,
-      disqualifyReason: true,
-      createdAt: true,
-      updatedAt: true,
-      assignedTo: { select: { id: true, name: true, email: true } },
-      quotes: {
-        orderBy: { createdAt: "desc" },
-        take: 20,
-        select: {
-          id: true,
-          quoteNumber: true,
-          status: true,
-          grandTotal: true,
-          version: true,
-          needsAssistance: true,
-          assistanceReason: true,
-          lastBuyerReplyAt: true,
-          lastReplyIntent: true,
-          lastAnalysisSummary: true,
-          messages: {
-            where: { direction: "IN" },
-            orderBy: { createdAt: "desc" },
-            take: 2,
-            select: {
-              id: true,
-              subject: true,
-              body: true,
-              intent: true,
-              analysis: true,
-              createdAt: true,
-              fromEmail: true,
-            },
-          },
-        },
-      },
-      followUps: {
-        where: { status: { in: ["PENDING", "OVERDUE"] } },
-        orderBy: { dueAt: "asc" },
-        take: 8,
-        select: {
-          id: true,
-          type: true,
-          status: true,
-          dueAt: true,
-          title: true,
-          notes: true,
-        },
-      },
-    },
-  }),
-    listLeadActivitiesForDrawer(id, 40),
-    prisma.quote.findFirst({
-      where: { rfqId: id, status: "DRAFT" },
-      orderBy: { createdAt: "desc" },
-      select: {
-        id: true,
-        quoteNumber: true,
-        status: true,
-        grandTotal: true,
-        version: true,
-        needsAssistance: true,
-        assistanceReason: true,
-        lastBuyerReplyAt: true,
-        lastReplyIntent: true,
-        lastAnalysisSummary: true,
-      },
-    }),
-  ]);
-  if (!lead) return null;
-  const quotes =
-    draft && !lead.quotes.some((quote) => quote.id === draft.id)
-      ? [...lead.quotes, { ...draft, messages: [] }]
-      : lead.quotes;
-  return { ...lead, quotes, activities, invoices: [] as unknown[] };
-}
 
 async function getFullLead(id: string) {
   const [lead, activities] = await Promise.all([
@@ -383,19 +279,34 @@ async function backfillIdentityWithGemini(lead: {
 }
 
 export async function GET(req: NextRequest, { params }: Params) {
+  const started = performance.now();
+  const authStarted = performance.now();
   const { error } = await requireSession();
+  const authMs = performance.now() - authStarted;
   if (error) return error;
   const { id } = await params;
   const view = req.nextUrl.searchParams.get("view");
 
-  const payload =
-    view === "drawer" ? await getDrawerLead(id) : await getFullLead(id);
+  let dbMs = 0;
 
-  if (!payload) return NextResponse.json({ error: "Not found" }, { status: 404 });
   if (view === "drawer") {
-    return NextResponse.json(applyIdentityHeuristicInMemory(payload));
+    const drawer = await fetchDrawerLeadDetail(id);
+    dbMs = drawer.dbMs;
+    if (!drawer.lead) {
+      return NextResponse.json({ error: "Not found" }, { status: 404 });
+    }
+    const json = applyIdentityHeuristicInMemory(drawer.lead);
+    const totalMs = performance.now() - started;
+    return withServerTiming(json, { auth: authMs, db: dbMs, total: totalMs });
   }
-  return NextResponse.json(await repairCustomerIdentityFromBody(payload));
+
+  const dbStarted = performance.now();
+  const payload = await getFullLead(id);
+  dbMs = performance.now() - dbStarted;
+  if (!payload) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  const json = await repairCustomerIdentityFromBody(payload);
+  const totalMs = performance.now() - started;
+  return withServerTiming(json, { auth: authMs, db: dbMs, total: totalMs });
 }
 
 export async function PATCH(req: NextRequest, { params }: Params) {
