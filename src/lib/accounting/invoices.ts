@@ -12,6 +12,10 @@ import { recordStockMovement } from "@/lib/accounting/inventory";
 import { getAccountBySystemKey, postBalancedJournal } from "@/lib/accounting/journals";
 import { AccountingError } from "@/lib/accounting/errors";
 import { invalidateQuoteListCaches } from "@/lib/quotes-list-stats-cache";
+import {
+  allocateProformaAdvancesToInvoice,
+  invoiceBalanceAfterProformaCredit,
+} from "@/lib/accounting/proforma-invoice-credit";
 
 function mapUnitToUqc(unit: string): UqcCode {
   const u = unit.trim().toUpperCase();
@@ -62,6 +66,15 @@ async function findActiveTaxInvoiceForProforma(
     orderBy: { createdAt: "asc" },
     include: CONVERTED_INVOICE_INCLUDE,
   });
+}
+
+function proformaAlreadyConvertedError(invoice: { id: string; number: string }) {
+  return new AccountingError(
+    `Tax invoice ${invoice.number} already exists for this proforma.`,
+    "PROFORMA_ALREADY_CONVERTED",
+    409,
+    { invoiceId: invoice.id, invoiceNumber: invoice.number }
+  );
 }
 
 async function findActiveTaxInvoiceForQuote(quoteId: string, exceptProformaId?: string) {
@@ -292,6 +305,7 @@ async function buildInvoiceFromLines(
     quoteId?: string | null;
     notes?: string;
     userId?: string;
+    proformaAmountPaid?: number;
     /** Prefetch outside the write transaction to avoid pooler latency timeouts. */
     period?: Awaited<ReturnType<typeof ensureOpenPeriod>>;
   }
@@ -345,6 +359,13 @@ async function buildInvoiceFromLines(
     calc,
   };
 
+  const total = round2(calc.grandTotal);
+  const draftBalance = invoiceBalanceAfterProformaCredit(
+    total,
+    opts.proformaAmountPaid ?? 0,
+    "DRAFT"
+  );
+
   const invoice = await tx.invoice.create({
     data: {
       organisationId: opts.ctx.organisationId,
@@ -358,7 +379,7 @@ async function buildInvoiceFromLines(
       subtotal: calc.subtotal,
       taxAmount: calc.gstAmount,
       total: calc.grandTotal,
-      balanceDue: calc.grandTotal,
+      balanceDue: draftBalance.balanceDue,
       billingSnapshot: partyBillingSnapshot(partyFull),
       immutableSnapshot: snapshot,
       lines: {
@@ -564,11 +585,7 @@ export async function convertProformaToTaxInvoice(
 
   const priorInvoice = await findActiveTaxInvoiceForProforma(prisma, proformaId);
   if (priorInvoice) {
-    const invoice =
-      opts?.issue !== false && priorInvoice.status === "DRAFT"
-        ? await issueTaxInvoice(priorInvoice.id, userId, { warehouseId: opts?.warehouseId })
-        : priorInvoice;
-    return { invoice, created: false };
+    throw proformaAlreadyConvertedError(priorInvoice);
   }
 
   if (proforma.quoteId) {
@@ -617,7 +634,7 @@ export async function convertProformaToTaxInvoice(
 
     const convertedAlready = await findActiveTaxInvoiceForProforma(tx, proforma.id);
     if (convertedAlready) {
-      return { invoice: convertedAlready, created: false };
+      throw proformaAlreadyConvertedError(convertedAlready);
     }
 
     if (proforma.quoteId) {
@@ -652,6 +669,7 @@ export async function convertProformaToTaxInvoice(
       quoteId: proforma.quoteId,
       userId,
       period,
+      proformaAmountPaid: toNumber(proforma.amountPaid),
       lines: proforma.lines.map((l) => ({
         productId: l.productId,
         description: l.description,
@@ -783,27 +801,42 @@ export async function issueTaxInvoice(
       lines: journalLines,
     });
 
-    const updated = await tx.invoice.update({
-      where: { id: invoice.id },
-      data: {
-        status: "ISSUED",
-        issuedAt: new Date(),
-        balanceDue: invoice.total,
-      },
-      include: { lines: true, party: true },
-    });
-
+    let proformaAmountPaid = 0;
     if (invoice.proformaInvoiceId) {
       const pf = await tx.proformaInvoice.findUnique({
         where: { id: invoice.proformaInvoiceId },
       });
-      if (pf?.quoteId) {
-        await tx.quote.update({
-          where: { id: pf.quoteId },
-          data: { status: "INVOICE_GENERATED" },
+      if (pf) {
+        proformaAmountPaid = toNumber(pf.amountPaid);
+        await allocateProformaAdvancesToInvoice(tx, {
+          invoiceId: invoice.id,
+          proformaInvoiceId: pf.id,
+          partyId: invoice.partyId,
         });
+        if (pf.quoteId) {
+          await tx.quote.update({
+            where: { id: pf.quoteId },
+            data: { status: "INVOICE_GENERATED" },
+          });
+        }
       }
     }
+
+    const paymentState = invoiceBalanceAfterProformaCredit(
+      toNumber(invoice.total),
+      proformaAmountPaid,
+      "ISSUED"
+    );
+
+    const updated = await tx.invoice.update({
+      where: { id: invoice.id },
+      data: {
+        status: paymentState.status,
+        issuedAt: new Date(),
+        balanceDue: paymentState.balanceDue,
+      },
+      include: { lines: true, party: true },
+    });
 
     await writeAuditEvent({
       organisationId: ctx.organisationId,
