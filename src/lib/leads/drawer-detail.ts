@@ -329,7 +329,7 @@ export async function fetchDrawerLeadDetail(id: string) {
             ELSE json_build_object('id', u.id, 'name', u.name, 'email', u.email)
           END,
           'quotes', COALESCE((
-            SELECT json_agg(q_row ORDER BY q_row."createdAt" DESC)
+            SELECT json_agg(sub.q_row ORDER BY sub."createdAt" DESC)
             FROM (
               SELECT json_build_object(
                 'id', q.id,
@@ -352,7 +352,7 @@ export async function fetchDrawerLeadDetail(id: string) {
             ) sub
           ), '[]'::json),
           'followUps', COALESCE((
-            SELECT json_agg(f_row ORDER BY f_row."dueAt" ASC)
+            SELECT json_agg(fs.f_row ORDER BY fs."dueAt" ASC)
             FROM (
               SELECT json_build_object(
                 'id', f.id,

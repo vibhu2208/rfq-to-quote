@@ -538,22 +538,11 @@ export async function fetchLeadsList(
   };
 }
 
-export async function fetchLeadDetail(
-  id: string,
-  view: "drawer" | "full" = "drawer"
-) {
-  const res = await fetch(
-    `/api/leads/${id}${view === "drawer" ? "?view=drawer" : ""}`
-  );
-  if (res.status === 404) return null;
-  if (!res.ok) {
-    const data = await res.json().catch(() => ({}));
-    throw new Error(
-      typeof data.error === "string" ? data.error : "Failed to load lead"
-    );
-  }
-  return res.json();
-}
+export {
+  fetchLeadDetail,
+  LeadDetailFetchError,
+  leadDetailFetchErrorStatus,
+} from "@/lib/leads/lead-detail-query";
 
 export async function fetchLeadUsers(): Promise<LeadUser[]> {
   const res = await fetch("/api/leads/users");
