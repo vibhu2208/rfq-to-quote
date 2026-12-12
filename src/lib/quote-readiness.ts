@@ -6,6 +6,8 @@ import {
 import { buyerRequiredGaps } from "@/lib/quote-buyer-required";
 import { normalizeQuoteUnit } from "@/lib/quote-format";
 
+import { collectFractionalDiscreteLines } from "@/lib/quote-discrete-units";
+
 export type ReadinessFix =
   | "buyer"
   | "price"
@@ -13,7 +15,8 @@ export type ReadinessFix =
   | "warranty"
   | "stock"
   | "terms"
-  | "rfq";
+  | "rfq"
+  | "qty";
 
 export type ReadinessGap = {
   id: string;
@@ -208,6 +211,15 @@ export function collectReadinessGaps(input: {
           lineIndex: index,
         });
       }
+    });
+  }
+
+  for (const row of collectFractionalDiscreteLines(input.lines)) {
+    gaps.push({
+      id: `fractional-discrete-qty-${row.lineIndex}`,
+      message: `${row.lineLabel} has fractional quantity ${row.qty} ${row.unit} on a count unit`,
+      fix: "qty",
+      lineIndex: row.lineIndex,
     });
   }
 

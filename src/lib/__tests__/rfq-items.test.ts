@@ -120,6 +120,22 @@ describe("extractRequirementsFromText", () => {
     });
   });
 
+  it("splits semicolon items when the trailing segment has no explicit qty", () => {
+    const text =
+      "1000 VA / 1 kVA UPS x 5; 24-inch FHD IPS monitor with HDMI and DisplayPort";
+    const items = extractRequirementsFromText(text);
+    expect(items).toHaveLength(2);
+    expect(items[0]).toMatchObject({
+      description: "1000 VA / 1 kVA UPS",
+      quantity: 5,
+    });
+    expect(items[1]).toMatchObject({
+      description: "24-inch FHD IPS monitor with HDMI and DisplayPort",
+      quantity: 1,
+      unit: "pcs",
+    });
+  });
+
   it("handles hyphen bullets and numbered lists", () => {
     const text = `- Cat6 Cable – 50 pcs
 2. Dell Laptop – 3 units`;
