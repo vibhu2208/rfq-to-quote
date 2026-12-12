@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { format } from "date-fns";
 import { LEAD_STAGE_LABELS } from "@/lib/leads/constants";
 
@@ -42,23 +42,38 @@ export default function FollowUpsPage() {
   const [scope, setScope] = useState("pending");
   const [counts, setCounts] = useState<FollowUpScopeCounts | null>(null);
   const [loading, setLoading] = useState(true);
+  const hasCountsRef = useRef(false);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    try {
-      const res = await fetch(`/api/leads/follow-ups?scope=${scope}`);
-      const data = await res.json();
-      setItems(Array.isArray(data.items) ? data.items : []);
-      if (data.counts && typeof data.counts === "object") {
-        setCounts(data.counts as FollowUpScopeCounts);
+  const load = useCallback(
+    async (opts?: { signal?: AbortSignal; includeCounts?: boolean }) => {
+      const includeCounts = opts?.includeCounts ?? !hasCountsRef.current;
+      setLoading(true);
+      try {
+        const countsParam = includeCounts ? "" : "&counts=0";
+        const res = await fetch(
+          `/api/leads/follow-ups?scope=${encodeURIComponent(scope)}${countsParam}`,
+          { signal: opts?.signal }
+        );
+        const data = await res.json();
+        setItems(Array.isArray(data.items) ? data.items : []);
+        if (data.counts && typeof data.counts === "object") {
+          setCounts(data.counts as FollowUpScopeCounts);
+          hasCountsRef.current = true;
+        }
+      } catch (err) {
+        if (err instanceof DOMException && err.name === "AbortError") return;
+        throw err;
+      } finally {
+        if (!opts?.signal?.aborted) setLoading(false);
       }
-    } finally {
-      setLoading(false);
-    }
-  }, [scope]);
+    },
+    [scope]
+  );
 
   useEffect(() => {
-    void load();
+    const ac = new AbortController();
+    void load({ signal: ac.signal, includeCounts: !hasCountsRef.current });
+    return () => ac.abort();
   }, [load]);
 
   async function complete(id: string) {
@@ -69,7 +84,7 @@ export default function FollowUpsPage() {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ followUpId: id }),
     });
-    await load();
+    await load({ includeCounts: true });
   }
 
   return (

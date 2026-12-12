@@ -4,7 +4,10 @@ import Papa from "papaparse";
 import { format } from "date-fns";
 import { useCallback, useEffect, useMemo, useState, type Dispatch, type SetStateAction } from "react";
 import { AlertTriangle, Plus, Search, X } from "lucide-react";
-import { CAMPAIGN_TEMPLATE_HINT } from "@/lib/campaigns/template";
+import {
+  CAMPAIGN_TEMPLATE_HINT,
+  renderCampaignPreview,
+} from "@/lib/campaigns/template";
 import {
   CAMPAIGN_STATUSES,
   CAMPAIGN_STATUS_LABELS,
@@ -33,6 +36,8 @@ type CampaignDetail = CampaignRow & {
     id: string;
     phone: string;
     name: string;
+    company: string;
+    email: string;
     status: string;
     skipReason: string;
     messageBody: string;
@@ -359,16 +364,23 @@ function CampaignDrawer({
   onLaunch: () => void;
 }) {
   const canLaunch = ["DRAFT", "SCHEDULED", "PAUSED"].includes(campaign.status);
+  const previewRecipient = campaign.recipients[0];
+  const preview = renderCampaignPreview(campaign.messageBody, previewRecipient);
   return (
     <div className="fixed inset-0 z-50 flex justify-end">
-      <button type="button" className="absolute inset-0 bg-dark-primary/35" onClick={onClose} />
+      <button
+        type="button"
+        className="absolute inset-0 bg-dark-primary/35"
+        aria-label="Close campaign panel"
+        onClick={onClose}
+      />
       <aside className="relative flex h-full w-full max-w-xl flex-col bg-background shadow-[-12px_0_40px_rgba(11,43,38,0.18)]">
         <div className="flex items-start justify-between border-b border-dark-primary/8 px-5 py-4">
           <div>
             <h2 className="text-lg font-semibold text-dark-primary">{campaign.name}</h2>
             <StatusPill status={campaign.status} />
           </div>
-          <button type="button" onClick={onClose}>
+          <button type="button" aria-label="Close" onClick={onClose}>
             <X className="h-5 w-5 text-mid-green" />
           </button>
         </div>
@@ -415,9 +427,16 @@ function CampaignDrawer({
               ))}
             </tbody>
           </table>
-          <p className="mt-4 text-xs font-medium uppercase text-mid-green">Message preview</p>
+          <p className="mt-4 text-xs font-medium uppercase text-mid-green">
+            Message preview
+            {preview.isSample ? (
+              <span className="ml-2 font-normal normal-case text-mid-green/80">
+                Sample preview
+              </span>
+            ) : null}
+          </p>
           <pre className="mt-1 whitespace-pre-wrap rounded-lg bg-dark-secondary/[0.06] p-3 text-xs text-dark-primary">
-            {campaign.messageBody}
+            {preview.text}
           </pre>
         </div>
       </aside>
@@ -449,11 +468,16 @@ function CreateCampaignDrawer({
 }) {
   return (
     <div className="fixed inset-0 z-50 flex justify-end">
-      <button type="button" className="absolute inset-0 bg-dark-primary/35" onClick={onClose} />
+      <button
+        type="button"
+        className="absolute inset-0 bg-dark-primary/35"
+        aria-label="Close new campaign panel"
+        onClick={onClose}
+      />
       <aside className="relative flex h-full w-full max-w-lg flex-col bg-background shadow-[-12px_0_40px_rgba(11,43,38,0.18)]">
         <div className="flex items-center justify-between border-b border-dark-primary/8 px-5 py-4">
           <h2 className="text-lg font-semibold text-dark-primary">New campaign</h2>
-          <button type="button" onClick={onClose}>
+          <button type="button" aria-label="Close" onClick={onClose}>
             <X className="h-5 w-5" />
           </button>
         </div>
