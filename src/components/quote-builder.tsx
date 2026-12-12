@@ -140,7 +140,12 @@ import {
   validateDiscountApplication,
   type QuoteDiscountMethods,
 } from "@/lib/quote-discount";
-import { applyMarkupPercentToLines, lineMargin } from "@/lib/quote-markup";
+import {
+  applyMarkupPercentToLines,
+  lineMargin,
+  restoreSellPricesAfterMarkup,
+  snapshotPreMarkupSellPrices,
+} from "@/lib/quote-markup";
 import {
   MAX_QUOTE_LINE_QTY,
   MAX_QUOTE_SELL_PRICE,
@@ -889,6 +894,7 @@ export function QuoteBuilder({
       return typeof stored === "number" && stored > 0 ? stored : null;
     }
   );
+  const preMarkupSellPricesRef = useRef<Record<string, number> | null>(null);
   const [buyerContacts, setBuyerContacts] = useState<ClientContactHit[]>([]);
   const [selectedContactId, setSelectedContactId] = useState("");
   const [attachOpen, setAttachOpen] = useState(false);
@@ -2461,21 +2467,51 @@ export function QuoteBuilder({
     setMarkupDialog(null);
   }
 
+  function clearMarkupPrices() {
+    rememberLines();
+    setAppliedMarkupPercent(null);
+    setForm((f) => {
+      const lineItems = restoreSellPricesAfterMarkup(
+        f.lineItems,
+        preMarkupSellPricesRef.current
+      );
+      for (const line of lineItems) {
+        linePriceBasisRef.current[line.key] = line.unitPrice;
+      }
+      const manualOverrides = { ...f.manualOverrides };
+      delete manualOverrides.markupPercent;
+      return {
+        ...f,
+        manualOverrides,
+        lineItems,
+      };
+    });
+    preMarkupSellPricesRef.current = null;
+  }
+
   function applyMarkup(
     percent: number,
     opts?: { allowSellFallback?: boolean }
   ) {
     const nextPercent = Number.isFinite(percent) && percent > 0 ? percent : 0;
+    if (nextPercent <= 0) {
+      clearMarkupPrices();
+      return;
+    }
     rememberLines();
-    setAppliedMarkupPercent(nextPercent > 0 ? nextPercent : null);
+    if (preMarkupSellPricesRef.current == null) {
+      preMarkupSellPricesRef.current = snapshotPreMarkupSellPrices(
+        formRef.current.lineItems
+      );
+    }
+    setAppliedMarkupPercent(nextPercent);
     setForm((f) => {
       const lineItems = applyMarkupPercentToLines(f.lineItems, nextPercent, opts);
       for (const line of lineItems) {
         linePriceBasisRef.current[line.key] = line.unitPrice;
       }
       const manualOverrides = { ...f.manualOverrides };
-      if (nextPercent > 0) manualOverrides.markupPercent = nextPercent;
-      else delete manualOverrides.markupPercent;
+      manualOverrides.markupPercent = nextPercent;
       return {
         ...f,
         manualOverrides,
@@ -2485,7 +2521,7 @@ export function QuoteBuilder({
   }
 
   function clearMarkup() {
-    applyMarkup(0);
+    clearMarkupPrices();
   }
 
   const hasAppliedMarkup =

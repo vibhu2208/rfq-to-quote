@@ -37,6 +37,7 @@ import {
 import { extractRfqItems, parseQuantityFromDescription } from "@/lib/rfq-items";
 import { collectRfqWorkspaceProductIds } from "@/lib/rfq-inventory-ids";
 import { buildRfqProductSelectionsPayload } from "@/lib/rfq-product-selections-payload";
+import { clearRfqConvertQuoteBusy } from "@/lib/rfq-convert-quote-busy";
 import { rfqConvertQuoteClickable } from "@/lib/rfq-convert-gate";
 import { productKeyForLine } from "@/lib/vendor-match";
 import { LEAD_STAGE_LABELS } from "@/lib/leads/constants";
@@ -4075,10 +4076,10 @@ export default function RfqDetailPage() {
       void queryClient.cancelQueries({ queryKey: rfqKeys.all });
       void queryClient.cancelQueries({ queryKey: ["inventory", "balances"] });
       router.push(`/quotes/${data.id}`);
-      setBusy("");
     } catch (err) {
       setError(userFacingFetchError(err, CONVERT_QUOTE_FAILED_MESSAGE));
-      setBusy("");
+    } finally {
+      setBusy((current) => clearRfqConvertQuoteBusy(current));
     }
   }
 

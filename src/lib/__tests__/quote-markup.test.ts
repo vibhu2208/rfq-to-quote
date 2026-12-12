@@ -5,6 +5,8 @@ import {
   headerMarkupAmount,
   markedUpUnitPrice,
   markupBasePrice,
+  restoreSellPricesAfterMarkup,
+  snapshotPreMarkupSellPrices,
 } from "@/lib/quote-markup";
 import { lineSubtotal } from "@/lib/quote-discount";
 
@@ -74,6 +76,28 @@ describe("applyMarkupPercentToLines", () => {
     const lines = [{ qty: 1, unitPrice: 150, costPrice: 100 }];
     const next = applyMarkupPercentToLines(lines, 0);
     expect(next[0].unitPrice).toBe(100);
+  });
+});
+
+describe("restoreSellPricesAfterMarkup", () => {
+  it("restores pre-markup sell prices after clearing trader markup", () => {
+    const before = [
+      { key: "a", qty: 1, unitPrice: 150, costPrice: 100 },
+      { key: "b", qty: 2, unitPrice: 80, costPrice: 50 },
+    ];
+    const snap = snapshotPreMarkupSellPrices(before);
+    const marked = applyMarkupPercentToLines(before, 10);
+    expect(marked[0].unitPrice).toBe(110);
+    const cleared = restoreSellPricesAfterMarkup(marked, snap);
+    expect(cleared[0].unitPrice).toBe(150);
+    expect(cleared[1].unitPrice).toBe(80);
+  });
+
+  it("leaves sell prices unchanged when no snapshot exists", () => {
+    const lines = [{ key: "a", qty: 1, unitPrice: 150, costPrice: 100 }];
+    const marked = applyMarkupPercentToLines(lines, 10);
+    const cleared = restoreSellPricesAfterMarkup(marked, null);
+    expect(cleared[0].unitPrice).toBe(marked[0].unitPrice);
   });
 });
 
