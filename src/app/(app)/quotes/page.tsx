@@ -133,7 +133,7 @@ function QuotesEmptyState({ filtered }: { filtered: boolean }) {
         <>
           No quotes match these filters.{" "}
           <Link href="/quotes" className="underline">
-            Clear search
+            Clear filters
           </Link>
         </>
       ) : (
