@@ -139,6 +139,66 @@ describe.runIf(hasDatabase)("quote line persist with duplicate sortOrder", () =>
     const after = await fetchLines();
     expect(after).toHaveLength(lineIds.length);
   });
+
+  it("deletes omitted line rows when PATCH sends fewer lines", async () => {
+    const rows = await fetchLines();
+    expect(rows.length).toBe(lineIds.length);
+    const omitId = lineIds[1]!;
+    const trimmed = rows
+      .filter((r) => r.id !== omitId)
+      .map((row, index) => ({
+        id: row.id,
+        description: row.description,
+        qty: Number(row.qty),
+        unit: row.unit,
+        unitPrice: Number(row.unitPrice),
+        taxRate: Number(row.taxRate),
+        sortOrder: index,
+      }));
+    const merged = await mergeQuotePatchWithExisting(quoteId, {
+      lineItems: trimmed,
+      subtotal: 150,
+      gstAmount: 27,
+      grandTotal: 177,
+    });
+    const res = await persistQuoteFullUpdate(quoteId, merged!, { touchLineItems: true });
+    expect(res.status).toBe(200);
+    const after = await fetchLines();
+    expect(after).toHaveLength(lineIds.length - 1);
+    expect(after.find((r) => r.id === omitId)).toBeUndefined();
+    expect(new Set(after.map((r) => r.id)).size).toBe(after.length);
+  });
+
+  it("delete one line while editing another in same PATCH", async () => {
+    const rows = await fetchLines();
+    const targetId = rows[0]!.id;
+    const omitId = rows[2]!.id;
+    const patchLines = rows
+      .filter((r) => r.id !== omitId)
+      .map((row, index) => ({
+        id: row.id,
+        description: row.id === targetId ? "Edited first line" : row.description,
+        qty: Number(row.qty),
+        unit: row.unit,
+        unitPrice: row.id === targetId ? 999 : Number(row.unitPrice),
+        taxRate: Number(row.taxRate),
+        sortOrder: index,
+      }));
+    const merged = await mergeQuotePatchWithExisting(quoteId, {
+      lineItems: patchLines,
+      subtotal: 150,
+      gstAmount: 27,
+      grandTotal: 177,
+    });
+    const res = await persistQuoteFullUpdate(quoteId, merged!, { touchLineItems: true });
+    expect(res.status).toBe(200);
+    const after = await fetchLines();
+    expect(after).toHaveLength(rows.length - 1);
+    expect(after.find((r) => r.id === omitId)).toBeUndefined();
+    const edited = after.find((r) => r.id === targetId);
+    expect(edited?.description).toBe("Edited first line");
+    expect(Number(edited?.unitPrice)).toBe(999);
+  });
 });
 
 describe.runIf(hasDatabase)("quote buyerGstin clear", () => {
