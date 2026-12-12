@@ -1,6 +1,8 @@
 import { formatMoney } from "@/lib/accounting/money";
+import { formatCategoryDisplayLabel } from "@/lib/categories";
 import {
   formatProductGstDisplay,
+  formatProductTypeDisplay,
   productListMrpValue,
   productListOfferValue,
 } from "@/lib/product-list-display";
@@ -52,15 +54,33 @@ export function formatProductMasterMoneyField(
 export function formatProductMasterFieldDisplay(
   fieldKey: string,
   raw: unknown,
-  ctx?: Pick<ProductMasterSeed, "gstTaxName" | "taxRate">
+  ctx?: Pick<
+    ProductMasterSeed,
+    "gstTaxName" | "taxCategory" | "taxRate" | "productType" | "category" | "subCategory"
+  >
 ): string {
   const key = normalizeProductFieldKey(fieldKey);
   if (key === "gsttaxname") {
+    const fromRaw = raw != null && String(raw).trim() ? String(raw) : null;
     const gst = formatProductGstDisplay({
-      gstTaxName: raw != null && String(raw).trim() ? String(raw) : ctx?.gstTaxName,
+      gstTaxName: fromRaw ?? ctx?.gstTaxName,
+      taxCategory: fromRaw ? null : ctx?.taxCategory,
       taxRate: ctx?.taxRate,
     });
     return gst === "—" ? "" : gst;
+  }
+  if (key === "producttypename") {
+    const fromRaw = raw != null && String(raw).trim() ? String(raw) : null;
+    return formatProductTypeDisplay(fromRaw ?? ctx?.productType);
+  }
+  if (key === "leadcatname" || key === "subcatname") {
+    const fromRaw = raw != null && String(raw).trim() ? String(raw) : "";
+    const fallback =
+      key === "leadcatname"
+        ? String(ctx?.category || "").trim()
+        : String(ctx?.subCategory || "").trim();
+    const text = fromRaw || fallback;
+    return text ? formatCategoryDisplayLabel(text) : "";
   }
   return formatProductMasterMoneyField(fieldKey, raw);
 }
@@ -99,6 +119,9 @@ export function prepareProductMasterDetailView(
     const formatted = formatProductMasterFieldDisplay(key, raw, ctx);
     if (
       normKey === "gsttaxname" ||
+      normKey === "producttypename" ||
+      normKey === "leadcatname" ||
+      normKey === "subcatname" ||
       ["cost", "mrp", "lastprice", "offerprice"].includes(normKey)
     ) {
       if (formatted) out[key] = formatted;

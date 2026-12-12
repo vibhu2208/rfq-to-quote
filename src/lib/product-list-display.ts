@@ -33,17 +33,20 @@ export function productListOfferValue(offerPrice?: number | null): number | null
   return offerPrice;
 }
 
-/** Normalize imported GST labels (`GST@18%`) and numeric rates to `18%`. */
+/** Normalize GST category codes (`GST18`), labels (`GST@18%`), and rates to `18%`. */
 export function formatProductGstDisplay(input: {
   gstTaxName?: string | null;
+  taxCategory?: string | null;
   taxRate?: number | null;
 }): string {
-  const name = input.gstTaxName?.trim();
+  const name = input.gstTaxName?.trim() || input.taxCategory?.trim();
   if (name) {
     const atMatch = name.match(/@\s*(\d+(?:\.\d+)?)\s*%?/i);
     if (atMatch) return `${atMatch[1]}%`;
     const pctMatch = name.match(/(\d+(?:\.\d+)?)\s*%/);
     if (pctMatch) return `${pctMatch[1]}%`;
+    const gstCode = name.match(/^GST(\d+(?:\.\d+)?)$/i);
+    if (gstCode) return `${gstCode[1]}%`;
     const bare = name.match(/^(\d+(?:\.\d+)?)\s*%?$/);
     if (bare) return `${bare[1]}%`;
     return name;
@@ -54,4 +57,18 @@ export function formatProductGstDisplay(input: {
     return `${text}%`;
   }
   return "—";
+}
+
+const PRODUCT_TYPE_LABELS: Record<string, string> = {
+  GOODS: "Goods",
+  SERVICE: "Service",
+  SERVICES: "Services",
+};
+
+/** Human-readable product type enum for list/detail UI (stored value unchanged). */
+export function formatProductTypeDisplay(value?: string | null): string {
+  const raw = value?.trim();
+  if (!raw) return "";
+  const label = PRODUCT_TYPE_LABELS[raw.toUpperCase()];
+  return label ?? raw;
 }

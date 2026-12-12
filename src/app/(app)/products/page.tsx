@@ -19,6 +19,7 @@ import {
   parseProductsPageParam,
   shouldResetProductsPageOnSearch,
 } from "@/lib/products-list-url";
+import { formatCategoryDisplayLabel } from "@/lib/categories";
 import {
   formatProductGstDisplay,
   productListMrpValue,
@@ -456,9 +457,13 @@ export default function ProductsPage() {
                       ) : null}
                     </td>
                     <td className="px-4 py-3 text-xs text-mid-green">
-                      <div>{p.category || "—"}</div>
+                      <div>
+                        {p.category ? formatCategoryDisplayLabel(p.category) : "—"}
+                      </div>
                       {p.subCategory ? (
-                        <div className="text-[11px] opacity-80">{p.subCategory}</div>
+                        <div className="text-[11px] opacity-80">
+                          {formatCategoryDisplayLabel(p.subCategory)}
+                        </div>
                       ) : null}
                     </td>
                     <td className="px-4 py-3 text-xs">{p.brand || "—"}</td>
@@ -466,6 +471,7 @@ export default function ProductsPage() {
                     <td className="px-4 py-3 text-xs">
                       {formatProductGstDisplay({
                         gstTaxName: p.gstTaxName,
+                        taxCategory: p.taxCategory,
                         taxRate: p.taxRate,
                       })}
                     </td>
@@ -558,12 +564,16 @@ export default function ProductsPage() {
         <MasterDetailDialog
           kind="product"
           title={detail.name}
-          subtitle={[detail.sourceProductId || detail.code, detail.category]
+          subtitle={[
+            detail.sourceProductId || detail.code,
+            detail.category ? formatCategoryDisplayLabel(detail.category) : null,
+          ]
             .filter(Boolean)
             .join(" · ")}
           badge={(() => {
             const gst = formatProductGstDisplay({
               gstTaxName: detail.gstTaxName,
+              taxCategory: detail.taxCategory,
               taxRate: detail.taxRate,
             });
             return gst === "—" ? null : gst;
