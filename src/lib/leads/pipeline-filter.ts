@@ -1,13 +1,17 @@
-export type PipelinePriorityFilter = "" | "HIGH" | "MEDIUM" | "LOW";
+import type { LeadPriority } from "@prisma/client";
+import { LEAD_PRIORITIES, LEAD_PRIORITY_LABELS } from "@/lib/leads/constants";
+
+export type PipelinePriorityFilter = "" | LeadPriority;
 
 export const PIPELINE_PRIORITY_FILTER_OPTIONS: {
   value: PipelinePriorityFilter;
   label: string;
 }[] = [
   { value: "", label: "All priorities" },
-  { value: "HIGH", label: "High" },
-  { value: "MEDIUM", label: "Medium" },
-  { value: "LOW", label: "Low" },
+  ...LEAD_PRIORITIES.map((value) => ({
+    value,
+    label: LEAD_PRIORITY_LABELS[value],
+  })),
 ];
 
 export type PipelineFilterState = {

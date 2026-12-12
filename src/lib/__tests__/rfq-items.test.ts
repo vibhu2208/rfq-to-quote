@@ -145,6 +145,21 @@ describe("extractRequirementsFromText", () => {
     expect(items[0].description).toBe("Cat6 Cable");
     expect(items[1].description).toBe("Dell Laptop");
   });
+
+  it("Round 149: ignores standalone Qty / Quantity lines without a product", () => {
+    const text = "2MP Dome Camera x 2\n8CH HD DVR x 1\nQty: 2";
+    const items = extractRequirementsFromText(text);
+    expect(items).toHaveLength(2);
+    expect(items[0]).toMatchObject({
+      description: "2MP Dome Camera",
+      quantity: 2,
+    });
+    expect(items[1]).toMatchObject({
+      description: "8CH HD DVR",
+      quantity: 1,
+    });
+    expect(items.some((row) => /^qty$/i.test(row.description))).toBe(false);
+  });
 });
 
 describe("correctItemQuantityUnit", () => {
