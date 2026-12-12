@@ -21,6 +21,7 @@ import {
   relativeTime,
   slaLabel,
 } from "@/components/leads/leads-workbench-helpers";
+import { formatLeadQuotePillSubtitle } from "@/lib/leads/quote-pill-label";
 import {
   LEAD_CHANNEL_LABELS,
   LEAD_INTAKE_LABELS,
@@ -322,7 +323,7 @@ export const LeadsTableRow = memo(function LeadsTableRow({
               aria-label={`Priority for ${row.leadNumber}`}
               onClick={(e) => e.stopPropagation()}
               onChange={(e) => onPriorityChange(e.target.value)}
-              className={`box-border w-full min-w-0 max-w-full rounded-lg border-0 px-1.5 py-1 text-[10px] font-medium outline-none focus:ring-1 focus:ring-mid-green/40 ${
+              className={`box-border w-full min-w-[4.75rem] max-w-full rounded-lg border-0 px-1.5 py-1 text-[10px] font-medium outline-none focus:ring-1 focus:ring-mid-green/40 ${
                 row.priority === "HOT"
                   ? "bg-red-100 text-red-700"
                   : row.priority === "HIGH"
@@ -377,13 +378,7 @@ export const LeadsTableRow = memo(function LeadsTableRow({
                         ) : null}
                       </span>
                       <span className="mt-0.5 block truncate text-[10px] text-mid-green">
-                        {latest.status.replaceAll("_", " ")}
-                        {latest.sentAt || latest.status !== "DRAFT"
-                          ? ` · ${money(latest.grandTotal)}`
-                          : " · draft"}
-                        {latest.version > 1
-                          ? ` · v${latest.version}`
-                          : ""}
+                        {formatLeadQuotePillSubtitle(latest, money)}
                         {quoteTotal > 1
                           ? open
                             ? " · hide"

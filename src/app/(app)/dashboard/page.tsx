@@ -1,16 +1,13 @@
 import Link from "next/link";
-import { prisma } from "@/lib/prisma";
 import { Money, StatusBadge } from "@/components/ui";
 import { decimalToNumber } from "@/lib/quotes";
-import { getDashboardLeadKpis } from "@/lib/dashboard/stats-cache";
 import { LEAD_STAGE_LABELS } from "@/lib/leads/constants";
 import { dashboardDrilldowns } from "@/lib/dashboard-links";
-import { getDefaultOrganisationId } from "@/lib/accounting/context";
 import {
-  PIPELINE_QUOTE_STATUSES,
-  WON_QUOTE_STATUSES,
-} from "@/lib/quote-list";
-import { format, startOfMonth, subDays } from "date-fns";
+  loadDashboardPageData,
+  WON_STATUSES,
+} from "@/lib/dashboard/page-data";
+import { format } from "date-fns";
 import { formatQuoteListUpdated } from "@/lib/quote-format";
 import {
   ArrowUpRight,
@@ -22,9 +19,6 @@ import {
   TrendingUp,
 } from "lucide-react";
 
-const PIPELINE_STATUSES = PIPELINE_QUOTE_STATUSES;
-const WON_STATUSES = WON_QUOTE_STATUSES;
-
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
@@ -33,12 +27,9 @@ function formatLabel(status: string) {
 }
 
 export default async function DashboardPage() {
-  const now = new Date();
-  const monthStart = startOfMonth(now);
-  const weekAgo = subDays(now, 7);
-  const links = dashboardDrilldowns(now);
-
-  const [
+  const data = await loadDashboardPageData();
+  const {
+    now,
     productCount,
     quoteCount,
     rfqCount,
@@ -53,77 +44,19 @@ export default async function DashboardPage() {
     recentQuotes,
     assistQuotes,
     pipelineQuotes,
-    statusGroups,
-    pipelineAgg,
-    wonAgg,
+    statusCount,
+    pipelineValue,
+    wonValue,
     newThisWeek,
     leadKpis,
-  ] = await Promise.all([
-    prisma.product.count({ where: { active: true } }),
-    prisma.quote.count(),
-    prisma.rfq.count({
-      where: {
-        archivedAt: null,
-        status: { in: ["NEW", "NEEDS_REVIEW", "PARSED"] },
-      },
-    }),
-    prisma.quote.count({ where: { needsAssistance: true } }),
-    prisma.quote.count({ where: { status: "DRAFT" } }),
-    prisma.quote.count({ where: { status: { in: [...PIPELINE_STATUSES] } } }),
-    prisma.quote.count({
-      where: { status: { in: [...WON_STATUSES] }, updatedAt: { gte: monthStart } },
-    }),
-    prisma.quote.count({ where: { createdAt: { gte: monthStart } } }),
-    getDefaultOrganisationId().then((organisationId) =>
-      prisma.party.count({
-        where: { organisationId, active: true, type: { not: "OTHER" } },
-      })
-    ),
-    prisma.vendor.count({ where: { active: true, isLedgerHead: false } }),
-    prisma.invoice.count({
-      where: { status: { in: ["ISSUED", "PARTIALLY_PAID"] }, balanceDue: { gt: 0 } },
-    }),
-    prisma.quote.findMany({
-      orderBy: { updatedAt: "desc" },
-      take: 6,
-    }),
-    prisma.quote.findMany({
-      where: { needsAssistance: true },
-      orderBy: { lastBuyerReplyAt: "desc" },
-      take: 6,
-    }),
-    prisma.quote.findMany({
-      where: { status: { in: [...PIPELINE_STATUSES] } },
-      orderBy: { updatedAt: "desc" },
-      take: 5,
-    }),
-    prisma.quote.groupBy({
-      by: ["status"],
-      _count: { _all: true },
-    }),
-    prisma.quote.aggregate({
-      where: { status: { in: [...PIPELINE_STATUSES] } },
-      _sum: { grandTotal: true },
-    }),
-    prisma.quote.aggregate({
-      where: { status: { in: [...WON_STATUSES] }, updatedAt: { gte: monthStart } },
-      _sum: { grandTotal: true },
-    }),
-    prisma.quote.count({ where: { createdAt: { gte: weekAgo } } }),
-    getDashboardLeadKpis(),
-  ]);
-  const pipelineValue = decimalToNumber(pipelineAgg._sum.grandTotal);
-  const wonValue = decimalToNumber(wonAgg._sum.grandTotal);
+  } = data;
+  const links = dashboardDrilldowns(now);
   const winRate =
     quotesThisMonth > 0 ? Math.round((wonThisMonth / quotesThisMonth) * 100) : null;
   const leadStageMax = Math.max(
     ...leadKpis.stageDistribution.map((s) => s.count),
     1
   );
-
-  const statusCount = Object.fromEntries(
-    statusGroups.map((g) => [g.status, g._count._all])
-  ) as Record<string, number>;
 
   const pipelineSteps = [
     { key: "DRAFT", label: "Draft", count: statusCount.DRAFT ?? 0 },
