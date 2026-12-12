@@ -19,6 +19,34 @@ describe("resolveInvoiceLedgerDisplay", () => {
     expect(row.status).toBe("PAID");
   });
 
+  it("leaves DRAFT status and balance unchanged even when proforma is paid", () => {
+    const row = resolveInvoiceLedgerDisplay(
+      {
+        total: 11_800,
+        balanceDue: 11_800,
+        status: "DRAFT",
+        proformaInvoiceId: "pf-1",
+      },
+      { amountPaid: 11_800 }
+    );
+    expect(row.balanceDue).toBe(11_800);
+    expect(row.status).toBe("DRAFT");
+  });
+
+  it("leaves CANCELLED invoices unchanged", () => {
+    const row = resolveInvoiceLedgerDisplay(
+      {
+        total: 10_000,
+        balanceDue: 10_000,
+        status: "CANCELLED",
+        proformaInvoiceId: "pf-1",
+      },
+      { amountPaid: 10_000 }
+    );
+    expect(row.balanceDue).toBe(10_000);
+    expect(row.status).toBe("CANCELLED");
+  });
+
   it("keeps stored balance when additional receipts reduced it further", () => {
     const row = resolveInvoiceLedgerDisplay(
       {

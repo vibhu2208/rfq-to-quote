@@ -33,7 +33,9 @@ export async function GET(_req: NextRequest, { params }: Params) {
     include: {
       lines: { include: { product: { select: { id: true, code: true, name: true } } } },
       party: true,
-      proformaInvoice: { select: { id: true, number: true, quoteId: true } },
+      proformaInvoice: {
+        select: { id: true, number: true, quoteId: true, amountPaid: true },
+      },
       paymentAllocations: { include: { payment: true } },
     },
   });

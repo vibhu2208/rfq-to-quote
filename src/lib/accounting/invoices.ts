@@ -25,6 +25,7 @@ import {
   isProformaFullyPaid,
   pickPrimaryLinkedInvoice,
 } from "@/lib/accounting/proforma-detail";
+import { resolveInvoiceLedgerDisplay } from "@/lib/accounting/invoice-ledger-balance";
 
 function mapUnitToUqc(unit: string): UqcCode {
   const u = unit.trim().toUpperCase();
@@ -978,17 +979,19 @@ export function serializeInvoice(invoice: {
   createdAt?: Date;
   updatedAt?: Date;
   party?: unknown;
-  proformaInvoice?: unknown;
+  proformaInvoice?: { amountPaid?: unknown } | null;
   paymentAllocations?: unknown;
   lines?: Array<Record<string, unknown>>;
 }) {
+  const ledger = resolveInvoiceLedgerDisplay(invoice, invoice.proformaInvoice);
   return {
     ...invoice,
+    status: ledger.status,
     subtotal: toNumber(invoice.subtotal),
     taxAmount: toNumber(invoice.taxAmount),
     roundOff: toNumber(invoice.roundOff),
     total: toNumber(invoice.total),
-    balanceDue: toNumber(invoice.balanceDue),
+    balanceDue: ledger.balanceDue,
     lines: (invoice.lines || []).map((l) =>
       decimalFields(l, [
         "quantity",

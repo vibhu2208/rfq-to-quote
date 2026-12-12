@@ -22,11 +22,15 @@ export function resolveInvoiceLedgerDisplay(
     status: string;
     proformaInvoiceId?: string | null;
   },
-  proforma?: { amountPaid: unknown } | null
+  proforma?: { amountPaid?: unknown } | null
 ): InvoiceLedgerDisplay {
   const total = round2(toNumber(invoice.total));
   const storedDue = round2(toNumber(invoice.balanceDue));
   const status = invoice.status;
+
+  if (status === "DRAFT") {
+    return { balanceDue: storedDue, status };
+  }
 
   if (status === "PAID" || status === "CANCELLED" || status === "VOID") {
     return {
