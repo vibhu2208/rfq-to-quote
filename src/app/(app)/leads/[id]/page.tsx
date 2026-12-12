@@ -121,6 +121,8 @@ type LeadDetail = {
     type: string;
     status: string;
     dueAt: string;
+    completedAt?: string | null;
+    updatedAt?: string | null;
     title: string;
     notes: string;
   }[];

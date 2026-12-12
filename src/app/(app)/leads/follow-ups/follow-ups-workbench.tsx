@@ -1,0 +1,302 @@
+"use client";
+
+import Link from "next/link";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { format } from "date-fns";
+import { LEAD_STAGE_LABELS } from "@/lib/leads/constants";
+import {
+  invalidateFollowUpScopeCache,
+  parseFollowUpScope,
+  replaceFollowUpScopeHistory,
+  resolveCachedFollowUpScopeItems,
+  type FollowUpScope,
+  type FollowUpScopeItemCache,
+} from "@/lib/leads/follow-up-scope-cache";
+
+export type FollowUpScopeCounts = {
+  pending: number;
+  today: number;
+  overdue: number;
+  all: number;
+};
+
+export type FollowUpRow = {
+  id: string;
+  type: string;
+  status: string;
+  dueAt: string;
+  title: string;
+  notes: string;
+  rfq: {
+    id: string;
+    leadNumber: string;
+    customerName: string;
+    customerCompany: string;
+    leadStage: string;
+    priority: string;
+  };
+  assignedTo: { id: string; name: string; email: string } | null;
+};
+
+const SCOPE_PILLS: Array<{
+  value: FollowUpScope;
+  label: string;
+  countKey: keyof FollowUpScopeCounts;
+}> = [
+  { value: "pending", label: "Pending", countKey: "pending" },
+  { value: "today", label: "Today", countKey: "today" },
+  { value: "overdue", label: "Overdue", countKey: "overdue" },
+  { value: "all", label: "All", countKey: "all" },
+];
+
+function serializeFollowUps(rows: FollowUpRow[]): FollowUpRow[] {
+  return rows.map((row) => ({
+    ...row,
+    dueAt:
+      typeof row.dueAt === "string"
+        ? row.dueAt
+        : new Date(row.dueAt).toISOString(),
+  }));
+}
+
+type Props = {
+  initialScope: FollowUpScope;
+  initialItems: FollowUpRow[];
+  initialCounts: FollowUpScopeCounts;
+};
+
+export function FollowUpsWorkbench({
+  initialScope,
+  initialItems,
+  initialCounts,
+}: Props) {
+  const [items, setItems] = useState<FollowUpRow[]>(initialItems);
+  const [scope, setScope] = useState<FollowUpScope>(initialScope);
+  const [counts, setCounts] = useState<FollowUpScopeCounts | null>(initialCounts);
+  const [scopeFetching, setScopeFetching] = useState(false);
+  const [initialLoad, setInitialLoad] = useState(initialItems.length === 0);
+
+  const scopeCacheRef = useRef<FollowUpScopeItemCache<FollowUpRow>>({
+    [initialScope]: initialItems,
+  });
+  const hasCountsRef = useRef(true);
+  const fetchGenRef = useRef(0);
+
+  const applyScope = useCallback(
+    (nextScope: FollowUpScope, cached: FollowUpRow[] | null) => {
+      if (cached) {
+        setItems(cached);
+        setScopeFetching(false);
+        setInitialLoad(false);
+        return true;
+      }
+      return false;
+    },
+    []
+  );
+
+  const fetchScope = useCallback(
+    async (
+      targetScope: FollowUpScope,
+      opts?: { signal?: AbortSignal; includeCounts?: boolean }
+    ) => {
+      const includeCounts = opts?.includeCounts ?? !hasCountsRef.current;
+      const gen = ++fetchGenRef.current;
+      setScopeFetching(true);
+
+      try {
+        const countsParam = includeCounts ? "" : "&counts=0";
+        const res = await fetch(
+          `/api/leads/follow-ups?scope=${encodeURIComponent(targetScope)}${countsParam}`,
+          { signal: opts?.signal }
+        );
+        const data = await res.json();
+        if (gen !== fetchGenRef.current || opts?.signal?.aborted) return;
+
+        const rows = serializeFollowUps(
+          Array.isArray(data.items) ? data.items : []
+        );
+        scopeCacheRef.current[targetScope] = rows;
+        if (targetScope === "all") {
+          scopeCacheRef.current.pending = undefined;
+          scopeCacheRef.current.today = undefined;
+          scopeCacheRef.current.overdue = undefined;
+        }
+
+        setItems(rows);
+        if (data.counts && typeof data.counts === "object") {
+          setCounts(data.counts as FollowUpScopeCounts);
+          hasCountsRef.current = true;
+        }
+      } catch (err) {
+        if (err instanceof DOMException && err.name === "AbortError") return;
+        throw err;
+      } finally {
+        if (gen === fetchGenRef.current && !opts?.signal?.aborted) {
+          setScopeFetching(false);
+          setInitialLoad(false);
+        }
+      }
+    },
+    []
+  );
+
+  useEffect(() => {
+    const parsed = parseFollowUpScope(scope);
+    const cached = resolveCachedFollowUpScopeItems(
+      scopeCacheRef.current,
+      parsed
+    );
+    if (applyScope(parsed, cached)) return;
+
+    const ac = new AbortController();
+    void fetchScope(parsed, {
+      signal: ac.signal,
+      includeCounts: !hasCountsRef.current,
+    });
+    return () => ac.abort();
+  }, [scope, applyScope, fetchScope]);
+
+  const selectScope = useCallback((value: FollowUpScope) => {
+    setScope(value);
+    replaceFollowUpScopeHistory(value);
+  }, []);
+
+  async function complete(id: string) {
+    const leadId = items.find((i) => i.id === id)?.rfq.id;
+    if (!leadId) return;
+    await fetch(`/api/leads/${leadId}/follow-ups`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ followUpId: id }),
+    });
+    invalidateFollowUpScopeCache(scopeCacheRef.current);
+    hasCountsRef.current = false;
+    await fetchScope(scope, { includeCounts: true });
+  }
+
+  const showFullTableLoading = initialLoad && items.length === 0;
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col gap-4">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h1 className="text-lg font-semibold text-dark-primary">
+            Follow-ups & Activities
+          </h1>
+          <p className="text-sm text-mid-green">
+            Today&apos;s pending work and overdue reminders
+            {scopeFetching && !showFullTableLoading ? (
+              <span className="ml-2 text-xs text-mid-green/80">Updating…</span>
+            ) : null}
+          </p>
+        </div>
+        <div className="flex gap-1 rounded-full bg-dark-secondary/[0.05] p-1">
+          {SCOPE_PILLS.map(({ value, label, countKey }) => {
+            const count = counts?.[countKey];
+            return (
+              <button
+                key={value}
+                type="button"
+                onClick={() => selectScope(value)}
+                className={`rounded-full px-3 py-1 text-xs font-medium ${
+                  scope === value
+                    ? "bg-dark-primary text-background"
+                    : "text-dark-primary"
+                }`}
+              >
+                {label}
+                {typeof count === "number" ? ` (${count})` : ""}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className="overflow-hidden rounded-xl border border-dark-primary/8 bg-white">
+        <table className="min-w-full text-sm">
+          <thead className="bg-dark-secondary/[0.04] text-xs uppercase text-mid-green">
+            <tr>
+              <th className="px-3 py-2 text-left">Due</th>
+              <th className="px-3 py-2 text-left">Lead</th>
+              <th className="px-3 py-2 text-left">Type</th>
+              <th className="px-3 py-2 text-left">Title</th>
+              <th className="px-3 py-2 text-left">Assignee</th>
+              <th className="px-3 py-2 text-left">Status</th>
+              <th className="px-3 py-2 text-left">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {showFullTableLoading ? (
+              <tr>
+                <td colSpan={7} className="px-3 py-8 text-center text-mid-green">
+                  Loading…
+                </td>
+              </tr>
+            ) : items.length === 0 ? (
+              <tr>
+                <td colSpan={7} className="px-3 py-8 text-center text-mid-green">
+                  No follow-ups in this view.
+                </td>
+              </tr>
+            ) : (
+              items.map((item) => (
+                <tr key={item.id} className="border-t border-dark-primary/5">
+                  <td className="px-3 py-2 whitespace-nowrap">
+                    {format(new Date(item.dueAt), "dd MMM yyyy HH:mm")}
+                  </td>
+                  <td className="px-3 py-2">
+                    <Link
+                      href={`/leads/${item.rfq.id}`}
+                      className="font-medium hover:underline"
+                    >
+                      {item.rfq.leadNumber}
+                    </Link>
+                    <div className="text-xs text-mid-green">
+                      {item.rfq.customerCompany || item.rfq.customerName}
+                      {" · "}
+                      {LEAD_STAGE_LABELS[
+                        item.rfq.leadStage as keyof typeof LEAD_STAGE_LABELS
+                      ] || item.rfq.leadStage}
+                    </div>
+                  </td>
+                  <td className="px-3 py-2 whitespace-nowrap">{item.type}</td>
+                  <td className="px-3 py-2">
+                    {item.title || item.notes || "—"}
+                  </td>
+                  <td className="px-3 py-2">
+                    {item.assignedTo?.name || "—"}
+                  </td>
+                  <td className="px-3 py-2 whitespace-nowrap">
+                    <span
+                      className={
+                        item.status === "OVERDUE"
+                          ? "text-red-600"
+                          : "text-mid-green"
+                      }
+                    >
+                      {item.status}
+                    </span>
+                  </td>
+                  <td className="px-3 py-2">
+                    {item.status === "PENDING" || item.status === "OVERDUE" ? (
+                      <button
+                        type="button"
+                        onClick={() => void complete(item.id)}
+                        className="text-xs text-mid-green hover:underline"
+                      >
+                        Complete
+                      </button>
+                    ) : (
+                      "—"
+                    )}
+                  </td>
+                </tr>
+              ))
+            )}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}

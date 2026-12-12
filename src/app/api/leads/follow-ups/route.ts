@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
-import { endOfDay, startOfDay } from "date-fns";
 import { requireSession } from "@/lib/api";
+import {
+  followUpListQueryForScope,
+  parseFollowUpScope,
+} from "@/lib/leads/follow-up-scope-cache";
 import {
   followUpScopeCounts,
   listFollowUps,
@@ -12,24 +15,14 @@ export async function GET(req: NextRequest) {
   if (error) return error;
 
   const { searchParams } = new URL(req.url);
-  const scope = searchParams.get("scope") || "all";
+  const scope = parseFollowUpScope(searchParams.get("scope"));
   const mine = searchParams.get("mine") === "1";
   const includeCounts = searchParams.get("counts") !== "0";
   const now = new Date();
-
-  let dueAfter: Date | undefined;
-  let dueBefore: Date | undefined;
-  let status: ("PENDING" | "OVERDUE" | "DONE" | "CANCELLED")[] | undefined;
-
-  if (scope === "today") {
-    dueAfter = startOfDay(now);
-    dueBefore = endOfDay(now);
-    status = ["PENDING", "OVERDUE"];
-  } else if (scope === "overdue") {
-    status = ["OVERDUE"];
-  } else if (scope === "pending") {
-    status = ["PENDING", "OVERDUE"];
-  }
+  const { dueAfter, dueBefore, status } = followUpListQueryForScope(
+    scope,
+    now
+  );
 
   const assignedToId =
     mine && session?.user?.id ? session.user.id : undefined;
