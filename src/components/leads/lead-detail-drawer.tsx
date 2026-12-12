@@ -39,6 +39,10 @@ import {
 } from "@/lib/leads/follow-up-optimistic";
 import { isFollowUpOverdue } from "@/lib/leads/primary-open-follow-up";
 import { useToast } from "@/components/app-toast";
+import {
+  isSeededNextFollowUpOverdue,
+  type LeadDrawerDetailPlaceholder,
+} from "@/lib/leads/drawer-seed";
 import { leadsKeys } from "@/lib/leads/query";
 import { extractRfqItems } from "@/lib/rfq-items";
 import { leadEmailFieldError } from "@/lib/lead-email";
@@ -261,6 +265,8 @@ type Props = {
   onClose: () => void;
   /** Optional users from parent — avoids refetching /api/leads/users on every open. */
   users?: User[];
+  /** List-row snapshot for instant drawer chrome; full detail still fetched via placeholderData. */
+  drawerPlaceholder?: LeadDrawerDetailPlaceholder;
   onChanged?: (patch?: LeadDrawerRowPatch) => void;
 };
 
@@ -280,6 +286,7 @@ export function LeadDetailDrawer({
   open,
   onClose,
   users: usersProp = [],
+  drawerPlaceholder,
   onChanged,
 }: Props) {
   const router = useRouter();
@@ -319,10 +326,13 @@ export function LeadDetailDrawer({
     isFetching,
     isFetched,
     isError,
+    isPlaceholderData,
     refetch,
   } = useLeadDetail(leadId, {
     view: "drawer",
     enabled: open && Boolean(leadId),
+    drawerPlaceholder:
+      drawerPlaceholder?.id === leadId ? drawerPlaceholder : undefined,
   });
   const rawLead = (leadData as LeadDetail | null | undefined) ?? null;
   // Only treat data as ready when it matches the open lead (avoids stale flash).
@@ -903,6 +913,11 @@ export function LeadDetailDrawer({
   const latestQuote = lead?.quotes[0] || null;
   const resumeQuote = lead ? continueQuoteTarget(lead.quotes) : null;
   const nextFollowUp = lead ? openFollowUps(lead.followUps)[0] ?? null : null;
+  const followUpOverduePill = nextFollowUp
+    ? isFollowUpOverdue(nextFollowUp)
+    : isPlaceholderData && lead?.nextFollowUpAt
+      ? isSeededNextFollowUpOverdue(lead.nextFollowUpAt)
+      : false;
   const rfqItems = lead
     ? extractRfqItems(lead.parsedSpecs, lead.rawText)
     : [];
@@ -1115,7 +1130,7 @@ export function LeadDetailDrawer({
                         ? format(new Date(lead.nextFollowUpAt), "dd MMM · HH:mm")
                         : "Not scheduled"}
                   </span>
-                  {nextFollowUp && isFollowUpOverdue(nextFollowUp) ? (
+                  {followUpOverduePill ? (
                     <span className="shrink-0 rounded-full bg-rose-600 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-white">
                       Overdue
                     </span>
@@ -1539,9 +1554,11 @@ export function LeadDetailDrawer({
               <DrawerCollapse
                 title="Activity"
                 meta={
-                  lead.activities.length
-                    ? `${lead.activities.length} recent`
-                    : "None yet"
+                  isPlaceholderData
+                    ? "Loading…"
+                    : lead.activities.length
+                      ? `${lead.activities.length} recent`
+                      : "None yet"
                 }
                 open={activityOpen}
                 onToggle={() => setActivityOpen((v) => !v)}

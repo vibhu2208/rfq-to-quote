@@ -475,17 +475,7 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
     };
   }
 
-  function seedDrawerFromListRow(leadId: string) {
-    const row = rows.find((r) => r.id === leadId);
-    if (!row) return;
-    const key = leadsKeys.detail(leadId, "drawer");
-    const existing = queryClient.getQueryData(key);
-    if (existing && (existing as { id?: string }).id === leadId) return;
-    queryClient.setQueryData(key, leadListRowToDrawerDetail(row));
-  }
-
   function openLeadDrawer(leadId: string) {
-    seedDrawerFromListRow(leadId);
     writeLeadsWorkbenchUserUrl(
       pathname,
       workbenchUrlSnapshot({ leadId, page: 0 }),
@@ -672,15 +662,11 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
   });
 
   const rows = listData?.items ?? [];
-  useEffect(() => {
-    if (!drawerLeadId || !rows.length) return;
+  const drawerPlaceholder = useMemo(() => {
+    if (!drawerLeadId) return undefined;
     const row = rows.find((r) => r.id === drawerLeadId);
-    if (!row) return;
-    const key = leadsKeys.detail(drawerLeadId, "drawer");
-    const existing = queryClient.getQueryData(key);
-    if (existing && (existing as { id?: string }).id === drawerLeadId) return;
-    queryClient.setQueryData(key, leadListRowToDrawerDetail(row));
-  }, [drawerLeadId, rows, queryClient]);
+    return row ? leadListRowToDrawerDetail(row) : undefined;
+  }, [drawerLeadId, rows]);
   const total = listData?.total ?? 0;
   const stageCounts = countsData?.stageCounts ?? {};
   const loading = isLoading && rows.length === 0;
@@ -2725,6 +2711,7 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
         open={Boolean(drawerLeadId)}
         onClose={closeLeadDrawer}
         users={users}
+        drawerPlaceholder={drawerPlaceholder}
         onChanged={applyDrawerPatch}
       />
 
