@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState, type ReactNode } from "react";
+import { formatLedgerStatusLabel } from "@/lib/ledger-status-label";
 
 type RelatedQuote = {
   id: string;
@@ -153,7 +154,7 @@ export function ClientRelatedWork({
                     {quote.quoteName ? ` · ${quote.quoteName}` : ""}
                   </Link>
                   <span className="shrink-0 text-xs text-mid-green">
-                    {quote.status} · {money(quote.grandTotal)}
+                    {formatLedgerStatusLabel(quote.status)} · {money(quote.grandTotal)}
                   </span>
                 </li>
               ))}
@@ -179,7 +180,7 @@ export function ClientRelatedWork({
                     </span>
                   </Link>
                   <span className="shrink-0 text-xs text-mid-green">
-                    {lead.leadStage.replaceAll("_", " ")}
+                    {formatLedgerStatusLabel(lead.leadStage)}
                   </span>
                 </li>
               ))}
@@ -221,7 +222,9 @@ export function ClientRelatedWork({
                             {quote.quoteNumber}
                           </Link>
                         </td>
-                        <td className="py-1 pr-2 text-mid-green">{quote.status}</td>
+                        <td className="py-1 pr-2 text-mid-green">
+                          {formatLedgerStatusLabel(quote.status)}
+                        </td>
                         <td className="py-1 text-right font-medium tabular-nums">
                           {money(quote.grandTotal)}
                         </td>
@@ -261,7 +264,8 @@ export function ClientRelatedWork({
                       {invoice.number}
                     </Link>
                     <span className="text-xs text-mid-green">
-                      {invoice.status} · due {money(invoice.balanceDue)}
+                      {formatLedgerStatusLabel(invoice.status)} · due{" "}
+                      {money(invoice.balanceDue)}
                     </span>
                   </li>
                 ))}
