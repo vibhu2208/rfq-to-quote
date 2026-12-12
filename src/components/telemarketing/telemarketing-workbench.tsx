@@ -42,6 +42,10 @@ import {
   shouldResetTelemarketingPageOnSearch,
   telemarketingListUrlPath,
 } from "@/lib/telemarketing/list-url";
+import {
+  telemarketingListFiltersActive,
+  telemarketingMoreFiltersActive,
+} from "@/lib/telemarketing/list-empty";
 
 const NEW_CONTACT_FIELD_LABELS: Record<string, string> = {
   name: "Name",
@@ -149,8 +153,41 @@ export function TelemarketingWorkbench() {
     [newContacts]
   );
 
-  const moreFiltersActive =
-    assignee !== "ALL" || districtTag !== "ALL" || boardTag !== "ALL";
+  const moreFiltersActive = telemarketingMoreFiltersActive(
+    assignee,
+    districtTag,
+    boardTag
+  );
+
+  const listFiltersActive = useMemo(
+    () =>
+      telemarketingListFiltersActive({
+        q: qDebounced,
+        status,
+        source,
+        view,
+        assignee,
+        districtTag,
+        boardTag,
+      }),
+    [qDebounced, status, source, view, assignee, districtTag, boardTag]
+  );
+
+  const clearListFilters = useCallback(() => {
+    setQInput("");
+    setQDebounced("");
+    qDebouncedRef.current = "";
+    setStatus("ALL");
+    setSource("ALL");
+    setView("active");
+    setAssignee("ALL");
+    setDistrictTag("ALL");
+    setBoardTag("ALL");
+    setPage(0);
+    const params = new URLSearchParams(searchParams.toString());
+    params.delete("q");
+    router.replace(telemarketingListUrlPath(params));
+  }, [router, searchParams]);
 
   useEffect(() => {
     if (!moreFiltersOpen) return;
@@ -1037,7 +1074,16 @@ export function TelemarketingWorkbench() {
             ) : items.length === 0 && !listFetching ? (
               <tr>
                 <td colSpan={10} className="px-3 py-10 text-center text-sm text-mid-green">
-                  {emptyTableMessage()}
+                  <p>{emptyTableMessage()}</p>
+                  {listFiltersActive ? (
+                    <button
+                      type="button"
+                      className="mt-2 text-sm font-medium text-mid-green hover:underline"
+                      onClick={clearListFilters}
+                    >
+                      Clear filters
+                    </button>
+                  ) : null}
                 </td>
               </tr>
             ) : (

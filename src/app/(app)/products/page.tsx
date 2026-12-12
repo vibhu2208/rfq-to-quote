@@ -31,6 +31,11 @@ import {
   productsListFiltersActive,
   productsListRangeSummary,
 } from "@/lib/products-list-empty";
+import {
+  productFormFieldErrors,
+  productFormIsValid,
+  type ProductFormFieldErrors,
+} from "@/lib/products/product-form-validation";
 
 type Product = {
   id: string;
@@ -115,6 +120,18 @@ export default function ProductsPage() {
   const requestIdRef = useRef(0);
   const abortRef = useRef<AbortController | null>(null);
   const hasRowsRef = useRef(false);
+
+  const productModalValidatesOpening = !editing && form.productType === "GOODS";
+  const productFieldErrors = useMemo(
+    () =>
+      productFormFieldErrors(form, {
+        includeOpening: productModalValidatesOpening,
+      }),
+    [form, productModalValidatesOpening]
+  );
+  const productFormValid = productFormIsValid(form, {
+    includeOpening: productModalValidatesOpening,
+  });
 
   const searchParamsForQRef = useRef(searchParams);
   searchParamsForQRef.current = searchParams;
@@ -679,7 +696,10 @@ export default function ProductsPage() {
                   ["offerPrice", "Offer price", "number"],
                   ["lastPrice", "Last price", "number"],
                 ] as const
-              ).map(([key, label, type]) => (
+              ).map(([key, label, type]) => {
+                const fieldKey = key as keyof ProductFormFieldErrors;
+                const fieldError = productFieldErrors[fieldKey];
+                return (
                 <label key={key} className="block text-sm sm:col-span-1">
                   <span className="mb-1 block text-mid-green">{label}</span>
                   <input
@@ -692,11 +712,18 @@ export default function ProductsPage() {
                         [key]: type === "number" ? Number(e.target.value) : e.target.value,
                       }))
                     }
-                    className="w-full rounded-lg border border-light-green/40 bg-white/60 px-3 py-2 outline-none focus:border-mid-green"
+                    aria-invalid={fieldError ? true : undefined}
+                    className={`w-full rounded-lg border bg-white/60 px-3 py-2 outline-none focus:border-mid-green ${
+                      fieldError ? "border-red-400" : "border-light-green/40"
+                    }`}
                     required={key === "code" || key === "name"}
                   />
+                  {fieldError ? (
+                    <p className="mt-1 text-xs text-red-600">{fieldError}</p>
+                  ) : null}
                 </label>
-              ))}
+              );
+              })}
               {!editing && form.productType === "GOODS" ? (
                 <>
                   <label className="block text-sm sm:col-span-1">
@@ -709,8 +736,18 @@ export default function ProductsPage() {
                       onChange={(e) =>
                         setForm((f) => ({ ...f, openingQty: Number(e.target.value) }))
                       }
-                      className="w-full rounded-lg border border-light-green/40 bg-white/60 px-3 py-2 outline-none focus:border-mid-green"
+                      aria-invalid={productFieldErrors.openingQty ? true : undefined}
+                      className={`w-full rounded-lg border bg-white/60 px-3 py-2 outline-none focus:border-mid-green ${
+                        productFieldErrors.openingQty
+                          ? "border-red-400"
+                          : "border-light-green/40"
+                      }`}
                     />
+                    {productFieldErrors.openingQty ? (
+                      <p className="mt-1 text-xs text-red-600">
+                        {productFieldErrors.openingQty}
+                      </p>
+                    ) : null}
                   </label>
                   <label className="block text-sm sm:col-span-1">
                     <span className="mb-1 block text-mid-green">Opening unit cost</span>
@@ -722,8 +759,18 @@ export default function ProductsPage() {
                       onChange={(e) =>
                         setForm((f) => ({ ...f, openingUnitCost: Number(e.target.value) }))
                       }
-                      className="w-full rounded-lg border border-light-green/40 bg-white/60 px-3 py-2 outline-none focus:border-mid-green"
+                      aria-invalid={productFieldErrors.openingUnitCost ? true : undefined}
+                      className={`w-full rounded-lg border bg-white/60 px-3 py-2 outline-none focus:border-mid-green ${
+                        productFieldErrors.openingUnitCost
+                          ? "border-red-400"
+                          : "border-light-green/40"
+                      }`}
                     />
+                    {productFieldErrors.openingUnitCost ? (
+                      <p className="mt-1 text-xs text-red-600">
+                        {productFieldErrors.openingUnitCost}
+                      </p>
+                    ) : null}
                   </label>
                 </>
               ) : null}
@@ -755,7 +802,7 @@ export default function ProductsPage() {
               </button>
               <button
                 type="submit"
-                disabled={saving}
+                disabled={saving || !productFormValid}
                 className="rounded-lg bg-mid-green px-4 py-2 text-sm font-medium text-background hover:bg-dark-secondary disabled:opacity-60"
               >
                 {saving ? "Saving…" : "Save"}
