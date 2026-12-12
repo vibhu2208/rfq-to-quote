@@ -95,11 +95,16 @@ export default async function ProformaDetailPage({ params }: Props) {
         {proforma.invoices.length > 0 ? (
           <p className="mt-2 text-mid-green">
             Converted invoices:{" "}
-            {proforma.invoices.map((inv) => (
-              <Link key={inv.id} href={`/invoices/${inv.id}`} className="mr-2 underline">
-                {inv.number}
-              </Link>
-            ))}
+            <span className="inline-flex flex-wrap items-center gap-x-1">
+              {proforma.invoices.map((inv, index) => (
+                <span key={inv.id} className="inline-flex items-center">
+                  {index > 0 ? <span aria-hidden="true">,</span> : null}
+                  <Link href={`/invoices/${inv.id}`} className="underline">
+                    {inv.number}
+                  </Link>
+                </span>
+              ))}
+            </span>
           </p>
         ) : null}
       </div>
