@@ -34,6 +34,8 @@ export function InvoiceActions({
     status === "DRAFT" && Boolean(issuedSiblingInvoice?.id);
   const duplicateIssued =
     ISSUED_TAX_STATUS_SET.has(status) && Boolean(issuedSiblingInvoice?.id);
+  const needsGstinGate =
+    status === "DRAFT" && !hasGstin && !duplicateDraft;
   const blockIssue = status === "DRAFT" && (!hasGstin || duplicateDraft);
 
   async function run(action: string, body?: Record<string, unknown>) {
@@ -103,7 +105,7 @@ export function InvoiceActions({
 
   return (
     <div className="space-y-2">
-      {blockIssue ? (
+      {needsGstinGate ? (
         <ClientGstinGate
           partyId={partyId}
           partyName={partyName}

@@ -36,6 +36,13 @@ import {
   campaignsListEmptyStateMessage,
   campaignsListFiltersActive,
 } from "@/lib/campaigns/list-empty";
+import {
+  newCampaignCanLaunch,
+  newCampaignCanSaveDraft,
+  newCampaignCanSchedule,
+  newCampaignFieldErrors,
+  type NewCampaignTouched,
+} from "@/lib/campaigns/new-campaign-validation";
 
 type CampaignRow = {
   id: string;
@@ -668,6 +675,55 @@ function CreateCampaignDrawer({
   onCsvFile: (f: File) => void;
   onSave: (launch: boolean) => void;
 }) {
+  const [touched, setTouched] = useState<NewCampaignTouched>({});
+  const [submitAttempted, setSubmitAttempted] = useState(false);
+
+  const validationDraft = useMemo(
+    () => ({
+      name: draft.name,
+      launchMode: draft.launchMode,
+      scheduledAt: draft.scheduledAt,
+      recipientMode: draft.recipientMode,
+      csvRowCount: draft.csvRows.length,
+    }),
+    [
+      draft.name,
+      draft.launchMode,
+      draft.scheduledAt,
+      draft.recipientMode,
+      draft.csvRows.length,
+    ]
+  );
+
+  const fieldErrors = useMemo(
+    () =>
+      newCampaignFieldErrors(validationDraft, { touched, submitAttempted }),
+    [validationDraft, touched, submitAttempted]
+  );
+
+  const canSaveDraft = newCampaignCanSaveDraft(validationDraft);
+  const canLaunchNow =
+    newCampaignCanLaunch(validationDraft) && draft.messageBody.trim().length > 0;
+  const canSchedule =
+    newCampaignCanSchedule(validationDraft) &&
+    draft.messageBody.trim().length > 0;
+
+  function attemptSave(launch: boolean) {
+    setSubmitAttempted(true);
+    const errors = newCampaignFieldErrors(validationDraft, {
+      touched,
+      submitAttempted: true,
+    });
+    if (Object.keys(errors).length > 0) return;
+    if (launch) {
+      if (draft.launchMode === "INSTANT" && !canLaunchNow) return;
+      if (draft.launchMode === "SCHEDULED" && !canSchedule) return;
+    } else if (!canSaveDraft) {
+      return;
+    }
+    onSave(launch);
+  }
+
   const bulkMode: BulkCampaignRecipientMode | null =
     draft.recipientMode === "CSV" ? null : draft.recipientMode;
   const [recipientPreviewCount, setRecipientPreviewCount] = useState<number | null>(
@@ -735,20 +791,40 @@ function CreateCampaignDrawer({
           <label className="block text-xs text-mid-green">
             Campaign name
             <input
-              className={`${fieldClass} mt-1 w-full`}
+              className={`${fieldClass} mt-1 w-full${
+                fieldErrors.name ? " ring-1 ring-red-500/50" : ""
+              }`}
               value={draft.name}
               onChange={(e) => setDraft((d) => ({ ...d, name: e.target.value }))}
+              onBlur={() => setTouched((t) => ({ ...t, name: true }))}
+              aria-invalid={Boolean(fieldErrors.name)}
             />
+            {fieldErrors.name ? (
+              <span className="mt-1 block text-[11px] text-red-600">
+                {fieldErrors.name}
+              </span>
+            ) : null}
           </label>
           {draft.launchMode === "SCHEDULED" ? (
             <label className="block text-xs text-mid-green">
               Scheduled time
               <input
                 type="datetime-local"
-                className={`${fieldClass} mt-1 w-full`}
+                className={`${fieldClass} mt-1 w-full${
+                  fieldErrors.scheduledAt ? " ring-1 ring-red-500/50" : ""
+                }`}
                 value={draft.scheduledAt}
-                onChange={(e) => setDraft((d) => ({ ...d, scheduledAt: e.target.value }))}
+                onChange={(e) =>
+                  setDraft((d) => ({ ...d, scheduledAt: e.target.value }))
+                }
+                onBlur={() => setTouched((t) => ({ ...t, scheduledAt: true }))}
+                aria-invalid={Boolean(fieldErrors.scheduledAt)}
               />
+              {fieldErrors.scheduledAt ? (
+                <span className="mt-1 block text-[11px] text-red-600">
+                  {fieldErrors.scheduledAt}
+                </span>
+              ) : null}
             </label>
           ) : null}
           <label className="block text-xs text-mid-green">
@@ -766,12 +842,16 @@ function CreateCampaignDrawer({
             <select
               className={`${fieldClass} mt-1 w-full`}
               value={draft.recipientMode}
-              onChange={(e) =>
+              onChange={(e) => {
+                const mode = e.target.value as typeof draft.recipientMode;
                 setDraft((d) => ({
                   ...d,
-                  recipientMode: e.target.value as typeof draft.recipientMode,
-                }))
-              }
+                  recipientMode: mode,
+                }));
+                if (mode === "CSV") {
+                  setTouched((t) => ({ ...t, csvRecipients: true }));
+                }
+              }}
             >
               <option value="TELEMARKETING">Telemarketing contacts</option>
               <option value="LEADS">Leads</option>
@@ -779,21 +859,34 @@ function CreateCampaignDrawer({
             </select>
           </label>
           {draft.recipientMode === "CSV" ? (
-            <label className="flex cursor-pointer flex-col rounded-xl border border-dashed border-dark-primary/20 px-4 py-6 text-center text-xs text-mid-green">
-              Upload CSV (phone column required)
-              <input
-                type="file"
-                accept=".csv"
-                className="hidden"
-                onChange={(e) => {
-                  const f = e.target.files?.[0];
-                  if (f) onCsvFile(f);
-                }}
-              />
-              {draft.csvRows.length > 0 ? (
-                <span className="mt-2 text-dark-primary">{draft.csvRows.length} rows loaded</span>
+            <div>
+              <label className="flex cursor-pointer flex-col rounded-xl border border-dashed border-dark-primary/20 px-4 py-6 text-center text-xs text-mid-green">
+                Upload CSV (phone column required)
+                <input
+                  type="file"
+                  accept=".csv"
+                  className="hidden"
+                  onClick={() =>
+                    setTouched((t) => ({ ...t, csvRecipients: true }))
+                  }
+                  onChange={(e) => {
+                    setTouched((t) => ({ ...t, csvRecipients: true }));
+                    const f = e.target.files?.[0];
+                    if (f) onCsvFile(f);
+                  }}
+                />
+                {draft.csvRows.length > 0 ? (
+                  <span className="mt-2 text-dark-primary">
+                    {draft.csvRows.length} rows loaded
+                  </span>
+                ) : null}
+              </label>
+              {fieldErrors.csvRecipients ? (
+                <p className="mt-1 text-[11px] text-red-600">
+                  {fieldErrors.csvRecipients}
+                </p>
               ) : null}
-            </label>
+            </div>
           ) : recipientPreviewText ? (
             <p className="text-xs text-mid-green" aria-live="polite">
               {recipientPreviewText}
@@ -803,15 +896,18 @@ function CreateCampaignDrawer({
         <div className="flex gap-2 border-t border-dark-primary/8 px-5 py-4">
           <button
             type="button"
-            onClick={() => onSave(false)}
-            className="flex-1 rounded-full border border-dark-primary/10 py-2 text-sm"
+            disabled={!canSaveDraft}
+            onClick={() => attemptSave(false)}
+            className="flex-1 rounded-full border border-dark-primary/10 py-2 text-sm disabled:opacity-50"
           >
             Save draft
           </button>
           <button
             type="button"
-            disabled={!draft.name.trim() || !draft.messageBody.trim()}
-            onClick={() => onSave(draft.launchMode === "INSTANT")}
+            disabled={
+              draft.launchMode === "INSTANT" ? !canLaunchNow : !canSchedule
+            }
+            onClick={() => attemptSave(draft.launchMode === "INSTANT")}
             className="flex-1 rounded-full bg-mid-green py-2 text-sm font-medium text-white disabled:opacity-50"
           >
             {draft.launchMode === "INSTANT" ? "Launch" : "Schedule"}
