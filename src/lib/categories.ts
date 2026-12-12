@@ -57,6 +57,13 @@ export type ProductCategory = (typeof PRODUCT_CATEGORIES)[number];
 /** Fallback when AI / import cannot map to a concrete category. */
 export const UNCATEGORIZED_CATEGORY: ProductCategory = "Misc";
 
+/** Human-facing category label — trims trailing dashes/spaces; keep raw value for APIs. */
+export function formatCategoryDisplayLabel(category: string): string {
+  const trimmed = category.trim();
+  if (!trimmed) return trimmed;
+  return trimmed.replace(/[-\s]+$/g, "");
+}
+
 /** Older AI / UI labels → current taxonomy. */
 export const LEGACY_CATEGORY_MAP: Record<string, string> = {
   "CCTV & Surveillance": "CCTV",

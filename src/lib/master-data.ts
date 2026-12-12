@@ -1,3 +1,8 @@
+import {
+  normalizeMasterDisplayText,
+  shouldShowClientMasterField,
+} from "@/lib/client-master-display";
+
 export type MasterField = { key: string; label: string; value: string };
 export type MasterGroup = { title: string; fields: MasterField[] };
 
@@ -127,14 +132,16 @@ export function humanizeMasterKey(key: string): string {
     ClientType: "Client type ID",
     ProductTypeName: "Product type",
   };
-  if (special[key]) return special[key];
-  return key
-    .replace(/_/g, " ")
-    .replace(/([a-z])([A-Z])/g, "$1 $2")
-    .replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2")
-    .replace(/\bId\b/g, "ID")
-    .replace(/\bGstin\b/g, "GSTIN")
-    .trim();
+  if (special[key]) return normalizeMasterDisplayText(special[key]);
+  return normalizeMasterDisplayText(
+    key
+      .replace(/_/g, " ")
+      .replace(/([a-z])([A-Z])/g, "$1 $2")
+      .replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2")
+      .replace(/\bId\b/g, "ID")
+      .replace(/\bGstin\b/g, "GSTIN")
+      .trim()
+  );
 }
 
 export function formatMasterValue(key: string, raw: unknown): string {
@@ -147,7 +154,7 @@ export function formatMasterValue(key: string, raw: unknown): string {
     if (lower === "1" || lower === "true" || lower === "yes" || lower === "y") return "Yes";
     if (lower === "0" || lower === "false" || lower === "no" || lower === "n") return "No";
   }
-  return text;
+  return normalizeMasterDisplayText(text);
 }
 
 function asRecord(data: unknown): Record<string, unknown> {
@@ -169,6 +176,7 @@ export function groupMasterData(
     const fields: MasterField[] = [];
     for (const key of def.keys) {
       if (used.has(key)) continue;
+      if (kind === "client" && !shouldShowClientMasterField(key, record)) continue;
       if (!(key in record) && !showEmpty) continue;
       used.add(key);
       const value = formatMasterValue(key, record[key]);
@@ -181,6 +189,7 @@ export function groupMasterData(
   const other: MasterField[] = [];
   for (const key of Object.keys(record)) {
     if (used.has(key)) continue;
+    if (kind === "client" && !shouldShowClientMasterField(key, record)) continue;
     const value = formatMasterValue(key, record[key]);
     if (!showEmpty && !value) continue;
     other.push({ key, label: humanizeMasterKey(key), value: value || "—" });
