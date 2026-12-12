@@ -17,8 +17,8 @@ import {
 import { ClientGstLookupDialog } from "@/components/client-gst-lookup-dialog";
 import {
   clientGstinFieldError,
-  clientOnboardTaxFieldErrors,
-  clientOnboardTaxFieldsValid,
+  clientOnboardFieldErrors,
+  clientOnboardFieldsValid,
 } from "@/lib/client-form-validation";
 
 const inputClass =
@@ -39,11 +39,14 @@ export function ClientOnboardDialog({
   const [message, setMessage] = useState("");
   const [gstLookupOpen, setGstLookupOpen] = useState(false);
 
-  const taxFieldErrors = useMemo(
-    () => clientOnboardTaxFieldErrors(values.fields),
-    [values.fields]
+  const fieldErrors = useMemo(
+    () => clientOnboardFieldErrors(values.fields, values.contacts),
+    [values.fields, values.contacts]
   );
-  const taxFieldsValid = clientOnboardTaxFieldsValid(values.fields);
+  const onboardFieldsValid = clientOnboardFieldsValid(
+    values.fields,
+    values.contacts
+  );
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -212,6 +215,7 @@ export function ClientOnboardDialog({
                 {group.title === "Contact" ? (
                   <OnboardContactsFields
                     contacts={values.contacts}
+                    fieldErrors={fieldErrors}
                     onChange={setContact}
                     onPrimary={setPrimaryContact}
                     onAdd={addContact}
@@ -253,7 +257,7 @@ export function ClientOnboardDialog({
                       );
                     }
                     if (kind === "gstin") {
-                      const gstinError = taxFieldErrors.GSTIN;
+                      const gstinError = fieldErrors.GSTIN;
                       return (
                         <div key={key} className="sm:col-span-2">
                           <label className="block text-sm">
@@ -315,8 +319,7 @@ export function ClientOnboardDialog({
                         </label>
                       );
                     }
-                    const panError =
-                      key === "ClientPAN" ? taxFieldErrors.ClientPAN : undefined;
+                    const inlineError = fieldErrors[key];
                     return (
                       <label key={key} className="block text-sm">
                         <span className="mb-1 block text-[11px] uppercase tracking-wide text-mid-green">
@@ -333,13 +336,20 @@ export function ClientOnboardDialog({
                                 : e.target.value
                             )
                           }
-                          maxLength={key === "ClientPAN" ? 10 : undefined}
-                          aria-invalid={panError ? true : undefined}
-                          className={panError ? inputErrorClass : inputClass}
+                          maxLength={
+                            key === "ClientPAN"
+                              ? 10
+                              : key === "ClientPinCode"
+                                ? 6
+                                : undefined
+                          }
+                          inputMode={key === "ClientPinCode" ? "numeric" : undefined}
+                          aria-invalid={inlineError ? true : undefined}
+                          className={inlineError ? inputErrorClass : inputClass}
                           required={key === "ClientName"}
                         />
-                        {panError ? (
-                          <p className="mt-1 text-xs text-red-600">{panError}</p>
+                        {inlineError ? (
+                          <p className="mt-1 text-xs text-red-600">{inlineError}</p>
                         ) : null}
                       </label>
                     );
@@ -364,7 +374,7 @@ export function ClientOnboardDialog({
           </button>
           <button
             type="submit"
-            disabled={saving || !taxFieldsValid}
+            disabled={saving || !onboardFieldsValid}
             className="rounded-lg bg-mid-green px-4 py-2 text-sm font-medium text-background hover:bg-dark-secondary disabled:opacity-60"
           >
             {saving ? "Saving…" : "Save client"}
@@ -414,12 +424,14 @@ export function ClientOnboardDialog({
 
 function OnboardContactsFields({
   contacts,
+  fieldErrors,
   onChange,
   onPrimary,
   onAdd,
   onRemove,
 }: {
   contacts: OnboardContact[];
+  fieldErrors: Record<string, string>;
   onChange: (index: number, patch: Partial<OnboardContact>) => void;
   onPrimary: (index: number) => void;
   onAdd: () => void;
@@ -500,8 +512,16 @@ function OnboardContactsFields({
                 type="email"
                 value={contact.email}
                 onChange={(e) => onChange(index, { email: e.target.value })}
-                className={inputClass}
+                aria-invalid={fieldErrors[`contact.${index}.email`] ? true : undefined}
+                className={
+                  fieldErrors[`contact.${index}.email`] ? inputErrorClass : inputClass
+                }
               />
+              {fieldErrors[`contact.${index}.email`] ? (
+                <p className="mt-1 text-xs text-red-600">
+                  {fieldErrors[`contact.${index}.email`]}
+                </p>
+              ) : null}
             </label>
             <label className="block text-sm">
               <span className="mb-1 block text-[11px] uppercase tracking-wide text-mid-green">
@@ -510,8 +530,16 @@ function OnboardContactsFields({
               <input
                 value={contact.phone}
                 onChange={(e) => onChange(index, { phone: e.target.value })}
-                className={inputClass}
+                aria-invalid={fieldErrors[`contact.${index}.phone`] ? true : undefined}
+                className={
+                  fieldErrors[`contact.${index}.phone`] ? inputErrorClass : inputClass
+                }
               />
+              {fieldErrors[`contact.${index}.phone`] ? (
+                <p className="mt-1 text-xs text-red-600">
+                  {fieldErrors[`contact.${index}.phone`]}
+                </p>
+              ) : null}
             </label>
           </div>
         </div>

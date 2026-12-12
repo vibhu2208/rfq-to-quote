@@ -26,7 +26,13 @@ export type VendorFormLike = {
   name: string;
   email: string;
   phone: string;
+  whatsappId: string;
   contacts: VendorFormContactLike[];
+};
+
+export type VendorFormFieldErrorsOptions = {
+  /** When false, omit empty-name error (for initial Add vendor UI). */
+  showNameRequired?: boolean;
 };
 
 function contactRowActive(contact: VendorFormContactLike): boolean {
@@ -36,13 +42,19 @@ function contactRowActive(contact: VendorFormContactLike): boolean {
 }
 
 /** Flat field id → message for inline vendor form errors. */
-export function vendorFormFieldErrors(form: VendorFormLike): Record<string, string> {
+export function vendorFormFieldErrors(
+  form: VendorFormLike,
+  options: VendorFormFieldErrorsOptions = {}
+): Record<string, string> {
   const errors: Record<string, string> = {};
-  if (!form.name.trim()) {
+  const showNameRequired = options.showNameRequired !== false;
+  if (showNameRequired && !form.name.trim()) {
     errors.name = "Name is required";
   }
   const vendorPhone = vendorPhoneFieldError(form.phone);
   if (vendorPhone) errors.phone = vendorPhone;
+  const whatsapp = vendorPhoneFieldError(form.whatsappId);
+  if (whatsapp) errors.whatsappId = whatsapp;
   const vendorEmail = vendorEmailFieldError(form.email);
   if (vendorEmail) errors.email = vendorEmail;
 
@@ -58,7 +70,7 @@ export function vendorFormFieldErrors(form: VendorFormLike): Record<string, stri
 }
 
 export function vendorFormIsValid(form: VendorFormLike): boolean {
-  return Object.keys(vendorFormFieldErrors(form)).length === 0;
+  return Object.keys(vendorFormFieldErrors(form, { showNameRequired: true })).length === 0;
 }
 
 /** When POC rows exist, exactly one must be primary — do not clear the last primary via checkbox. */

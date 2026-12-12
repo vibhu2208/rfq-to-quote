@@ -333,12 +333,21 @@ export default function VendorsPage() {
   const [saving, setSaving] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [message, setMessage] = useState("");
+  const [vendorNameTouched, setVendorNameTouched] = useState(false);
+  const [vendorSubmitAttempted, setVendorSubmitAttempted] = useState(false);
   const [, startTransition] = useTransition();
   const requestIdRef = useRef(0);
   const abortRef = useRef<AbortController | null>(null);
   const vendorEditLoadRef = useRef(0);
 
-  const fieldErrors = useMemo(() => vendorFormFieldErrors(form), [form]);
+  const fieldErrors = useMemo(
+    () =>
+      vendorFormFieldErrors(form, {
+        showNameRequired:
+          Boolean(editingId) || vendorNameTouched || vendorSubmitAttempted,
+      }),
+    [form, editingId, vendorNameTouched, vendorSubmitAttempted]
+  );
   const formValid = vendorFormIsValid(form);
   const hasRowsRef = useRef(false);
   const debouncedQRef = useRef(debouncedQ);
@@ -480,6 +489,8 @@ export default function VendorsPage() {
     setEditingId(null);
     setForm(emptyForm());
     setMessage("");
+    setVendorNameTouched(false);
+    setVendorSubmitAttempted(false);
     setModalOpen(true);
   }
 
@@ -487,6 +498,8 @@ export default function VendorsPage() {
     const loadId = ++vendorEditLoadRef.current;
     setEditingId(vendor.id);
     setMessage("");
+    setVendorNameTouched(false);
+    setVendorSubmitAttempted(false);
     setModalOpen(true);
     setForm({
       name: vendor.name,
@@ -591,6 +604,7 @@ export default function VendorsPage() {
 
   async function save(event: FormEvent) {
     event.preventDefault();
+    setVendorSubmitAttempted(true);
     setSaving(true);
     setMessage("");
     const contacts = form.contacts
@@ -836,12 +850,14 @@ export default function VendorsPage() {
                 <span className="mb-1 block text-mid-green">Name *</span>
                 <input
                   value={form.name}
-                  onChange={(event) =>
+                  onChange={(event) => {
+                    setVendorNameTouched(true);
                     setForm((current) => ({
                       ...current,
                       name: event.target.value,
-                    }))
-                  }
+                    }));
+                  }}
+                  onBlur={() => setVendorNameTouched(true)}
                   aria-invalid={fieldErrors.name ? true : undefined}
                   className={`w-full rounded-lg border bg-white/60 px-3 py-2 outline-none focus:border-mid-green ${
                     fieldErrors.name
@@ -941,11 +957,22 @@ export default function VendorsPage() {
                     }))
                   }
                   placeholder="+919876543210"
-                  className="w-full rounded-lg border border-light-green/40 bg-white/60 px-3 py-2 outline-none focus:border-mid-green"
+                  aria-invalid={fieldErrors.whatsappId ? true : undefined}
+                  className={`w-full rounded-lg border bg-white/60 px-3 py-2 outline-none focus:border-mid-green ${
+                    fieldErrors.whatsappId
+                      ? "border-red-400"
+                      : "border-light-green/40"
+                  }`}
                 />
-                <span className="mt-1 block text-[11px] text-mid-green/80">
-                  E.164 with country code. Used for product Recore via WhatsApp.
-                </span>
+                {fieldErrors.whatsappId ? (
+                  <span className="mt-1 block text-[11px] text-red-600">
+                    {fieldErrors.whatsappId}
+                  </span>
+                ) : (
+                  <span className="mt-1 block text-[11px] text-mid-green/80">
+                    E.164 with country code. Used for product Recore via WhatsApp.
+                  </span>
+                )}
               </label>
             </div>
 

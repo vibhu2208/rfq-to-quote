@@ -3,12 +3,12 @@ export const INDIAN_GST_SLABS = [0, 0.25, 3, 5, 12, 18, 28] as const;
 export type ProductFormLike = {
   hsnCode: string;
   taxRate: number;
-  mrp: number;
-  basePrice: number;
-  offerPrice: number;
-  lastPrice: number;
-  openingQty: number;
-  openingUnitCost: number;
+  mrp: string;
+  basePrice: string;
+  offerPrice: string;
+  lastPrice: string;
+  openingQty: string;
+  openingUnitCost: string;
 };
 
 export type ProductFormFieldErrors = Partial<
@@ -45,12 +45,27 @@ export function productGstRateFieldError(value: number): string | null {
 }
 
 export function productNonNegativeFieldError(
-  value: number,
+  value: string,
   label: string
 ): string | null {
-  if (!Number.isFinite(value)) return `Enter a valid ${label}`;
-  if (value < 0) return `${label} cannot be negative`;
+  const raw = String(value ?? "").trim();
+  if (!raw) return null;
+  if (raw === "-" || raw === "+") return "Must be 0 or greater";
+  const n = Number(raw);
+  if (!Number.isFinite(n)) {
+    if (/^-/.test(raw)) return "Must be 0 or greater";
+    return `Enter a valid ${label}`;
+  }
+  if (n < 0) return "Must be 0 or greater";
   return null;
+}
+
+/** Parse a non-negative price/qty string for API payloads (invalid → 0). */
+export function parseProductNonNegativeNumber(value: string): number {
+  const raw = String(value ?? "").trim();
+  if (!raw) return 0;
+  const n = Number(raw);
+  return Number.isFinite(n) && n >= 0 ? n : 0;
 }
 
 export type ProductFormValidationOptions = {
