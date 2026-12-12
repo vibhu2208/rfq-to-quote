@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { prisma } from "@/lib/prisma";
 import { UNCATEGORIZED_CATEGORY } from "@/lib/categories";
-import { tokenize } from "@/lib/product-match";
+import { extractVendorKeywordsFromName } from "@/lib/vendor-keywords";
 import { classifyVendorLedgerHead } from "@/lib/vendor-ledger-head";
 import { reclassifyVendorLedgerHeads } from "@/lib/reclassify-vendor-ledger-heads";
 
@@ -59,7 +59,7 @@ async function upsertVendorFromParty(party: {
     null;
   const active = Boolean(party.active && party.isVendor);
   const channel = preferredChannel(email, phone);
-  const nameKeywords = tokenize(name);
+  const nameKeywords = extractVendorKeywordsFromName(name);
   const isLedgerHead = classifyVendorLedgerHead(name);
 
   let vendor = await prisma.vendor.findUnique({
@@ -353,7 +353,7 @@ export async function syncVendorsFromIsVendorParties(options?: {
         vendorId: id,
         category: UNCATEGORIZED_CATEGORY,
         subcategory: "",
-        keywords: tokenize(name),
+        keywords: extractVendorKeywordsFromName(name),
       });
     }
 
