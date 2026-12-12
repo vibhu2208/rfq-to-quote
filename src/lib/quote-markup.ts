@@ -1,4 +1,5 @@
 import { round2 } from "@/lib/accounting/money";
+import { effectiveUnitPrice } from "@/lib/quote-discount";
 
 export type MarkupLine = {
   qty: number;
@@ -40,10 +41,43 @@ export function lineMargin(
   sell: number,
   cost: number | null | undefined
 ): { missing: true } | { missing: false; amount: number; percent: number | null } {
-  if (cost == null || !Number.isFinite(Number(cost))) return { missing: true };
+  if (cost == null || !Number.isFinite(Number(cost)) || Number(cost) <= 0) {
+    return { missing: true };
+  }
   const amount = round2(Number(sell) - Number(cost));
   const percent = Number(sell) > 0 ? round2((amount / Number(sell)) * 100) : null;
   return { missing: false, amount, percent };
+}
+
+export type MarginLine = MarkupLine & { discountPercent?: number | null };
+
+/** Per-line margin from net (post line-discount) sell vs vendor cost. */
+export function lineMarginNet(
+  unitPrice: number,
+  discountPercent: number | null | undefined,
+  cost: number | null | undefined
+): ReturnType<typeof lineMargin> {
+  return lineMargin(
+    effectiveUnitPrice(unitPrice, discountPercent),
+    cost
+  );
+}
+
+/**
+ * Quote-level margin vs cost: net sell minus cost, counting only lines with vendor cost.
+ * Lines without cost are excluded (unknown cost is not counted as 100% margin).
+ */
+export function quoteMarginVsCost(lines: MarginLine[]): number {
+  return round2(
+    lines.reduce((sum, line) => {
+      if (line.costPrice == null || Number(line.costPrice) <= 0) return sum;
+      const qty = Number(line.qty);
+      if (!(qty > 0)) return sum;
+      const netUnit = effectiveUnitPrice(line.unitPrice, line.discountPercent);
+      const cost = Number(line.costPrice);
+      return sum + round2(qty * (netUnit - cost));
+    }, 0)
+  );
 }
 
 export function clampMarkupPercent(percent: number): number {

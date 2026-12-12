@@ -10,6 +10,7 @@ import {
   resolveDiscountApplication,
   shouldChooseQuoteDiscountMethod,
   uniformLineDiscountPercent,
+  quoteDiscountApplyEnabled,
   validateDiscountApplication,
 } from "@/lib/quote-discount";
 
@@ -153,5 +154,30 @@ describe("applyPercentToLinePrices", () => {
     expect(next[0].key).toBe("x");
     expect(next[1].key).toBe("y");
     expect(lineSubtotal(next)).toBe(original - headerDiscountAmount(original, 7));
+  });
+});
+
+describe("quoteDiscountApplyEnabled", () => {
+  it("enables fixed ₹ apply without a percent", () => {
+    expect(
+      quoteDiscountApplyEnabled({
+        clearing: false,
+        hasExistingDiscount: false,
+        usingAmount: true,
+        validationOk: true,
+        percent: 0,
+        amount: 500,
+      })
+    ).toBe(true);
+    expect(
+      quoteDiscountApplyEnabled({
+        clearing: false,
+        hasExistingDiscount: false,
+        usingAmount: true,
+        validationOk: true,
+        percent: 0,
+        amount: 0,
+      })
+    ).toBe(false);
   });
 });

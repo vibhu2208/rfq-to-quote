@@ -3,8 +3,10 @@ import {
   applyMarkupPercentToLines,
   costSubtotal,
   headerMarkupAmount,
+  lineMarginNet,
   markedUpUnitPrice,
   markupBasePrice,
+  quoteMarginVsCost,
   restoreSellPricesAfterMarkup,
   snapshotPreMarkupSellPrices,
 } from "@/lib/quote-markup";
@@ -76,6 +78,39 @@ describe("applyMarkupPercentToLines", () => {
     const lines = [{ qty: 1, unitPrice: 150, costPrice: 100 }];
     const next = applyMarkupPercentToLines(lines, 0);
     expect(next[0].unitPrice).toBe(100);
+  });
+});
+
+describe("apply then clear markup session", () => {
+  it("restores exact pre-markup sell prices after 20% markup", () => {
+    const lines = [
+      { key: "l1", qty: 1, unitPrice: 1100, costPrice: 750 },
+      { key: "l2", qty: 1, unitPrice: 4500, costPrice: 3200 },
+      { key: "l3", qty: 1, unitPrice: 6800, costPrice: 5200 },
+    ];
+    const snap = snapshotPreMarkupSellPrices(lines);
+    const marked = applyMarkupPercentToLines(lines, 20);
+    expect(marked[0].unitPrice).toBe(900);
+    expect(marked[1].unitPrice).toBe(3840);
+    expect(marked[2].unitPrice).toBe(6240);
+    const cleared = restoreSellPricesAfterMarkup(marked, snap);
+    expect(cleared.map((l) => l.unitPrice)).toEqual([1100, 4500, 6800]);
+  });
+});
+
+describe("margin vs cost", () => {
+  it("uses net sell after line discount and skips lines without cost", () => {
+    const margin = lineMarginNet(1000, 10, 600);
+    expect(margin.missing).toBe(false);
+    if (!margin.missing) {
+      expect(margin.amount).toBe(300);
+      expect(margin.percent).toBeCloseTo(33.33, 1);
+    }
+    const lines = [
+      { qty: 1, unitPrice: 1000, costPrice: 600, discountPercent: 10 },
+      { qty: 1, unitPrice: 5000, costPrice: null },
+    ];
+    expect(quoteMarginVsCost(lines)).toBe(300);
   });
 });
 

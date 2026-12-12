@@ -76,6 +76,21 @@ export function grossLineSubtotal(lines: PricedLine[]): number {
   );
 }
 
+export function quoteDiscountApplyEnabled(input: {
+  clearing: boolean;
+  hasExistingDiscount: boolean;
+  usingAmount: boolean;
+  validationOk: boolean;
+  percent: number;
+  amount: number;
+}): boolean {
+  if (input.clearing) return input.hasExistingDiscount;
+  if (input.usingAmount) {
+    return input.validationOk && input.amount > 0;
+  }
+  return input.validationOk && input.percent > 0;
+}
+
 export function validateFixedDiscountAmount(
   amount: number,
   gross: number
