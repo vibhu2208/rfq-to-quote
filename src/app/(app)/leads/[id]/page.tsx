@@ -990,12 +990,20 @@ export default function LeadDetailPage() {
                 <option value="MEETING">Meeting</option>
                 <option value="TASK">Task</option>
               </select>
-              <input
-                type="datetime-local"
-                value={followDue}
-                onChange={(e) => setFollowDue(e.target.value)}
-                className="h-9 w-full rounded-lg bg-dark-secondary/[0.05] px-3 text-sm"
-              />
+              <label
+                htmlFor="lead-follow-up-due"
+                className="block text-xs font-medium text-mid-green"
+              >
+                Follow-up date and time
+                <input
+                  id="lead-follow-up-due"
+                  type="datetime-local"
+                  value={followDue}
+                  onChange={(e) => setFollowDue(e.target.value)}
+                  aria-label="Follow-up date and time"
+                  className="mt-1 h-9 w-full rounded-lg bg-dark-secondary/[0.05] px-3 text-sm font-normal text-dark-primary"
+                />
+              </label>
               <input
                 value={followTitle}
                 onChange={(e) => setFollowTitle(e.target.value)}

@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { Search } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { LeadRow } from "@/components/leads/types";
 import type { LeadStage } from "@prisma/client";
@@ -11,6 +12,29 @@ import {
   LEAD_STAGE_LABELS,
   PROCESS_STAGES,
 } from "@/lib/leads/constants";
+import {
+  PIPELINE_PRIORITY_FILTER_OPTIONS,
+  groupPipelineLeadsByStage,
+  pipelineFiltersActive,
+  pipelineLeadMatchesPriority,
+  pipelineLeadMatchesSearch,
+  type PipelineFilterState,
+} from "@/lib/leads/pipeline-filter";
+
+const fieldClass =
+  "h-9 rounded-full border-0 bg-dark-secondary/[0.05] px-3 text-[13px] text-dark-primary outline-none focus:bg-white focus:ring-1 focus:ring-mid-green/30";
+
+function pipelineLeadFilterFields(lead: LeadRow) {
+  return {
+    leadNumber: lead.leadNumber,
+    customerName: lead.customerName,
+    customerCompany: lead.customerCompany,
+    subject: lead.subject,
+    rawText: lead.rawText,
+    assignedToName: lead.assignedTo?.name ?? null,
+    priority: lead.priority,
+  };
+}
 
 function StageColumn({
   stage,
@@ -114,6 +138,10 @@ export default function PipelinePage() {
   const [loading, setLoading] = useState(true);
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [filters, setFilters] = useState<PipelineFilterState>({
+    query: "",
+    priority: "",
+  });
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -130,15 +158,26 @@ export default function PipelinePage() {
     void load();
   }, [load]);
 
-  const byStage = useMemo(() => {
-    const map = Object.fromEntries(
-      [...PROCESS_STAGES, ...EXIT_STAGES].map((s) => [s, [] as LeadRow[]])
-    ) as Record<string, LeadRow[]>;
-    for (const row of rows) {
-      (map[row.leadStage] || (map[row.leadStage] = [])).push(row);
-    }
-    return map;
-  }, [rows]);
+  const visibleRows = useMemo(
+    () =>
+      rows.filter((row) => {
+        const fields = pipelineLeadFilterFields(row);
+        return (
+          pipelineLeadMatchesSearch(fields, filters.query) &&
+          pipelineLeadMatchesPriority(row.priority, filters.priority)
+        );
+      }),
+    [rows, filters]
+  );
+
+  const byStage = useMemo(
+    () => groupPipelineLeadsByStage(visibleRows, [...PROCESS_STAGES, ...EXIT_STAGES]),
+    [visibleRows]
+  );
+
+  const filtersActive = pipelineFiltersActive(filters);
+  const totalCount = rows.length;
+  const visibleCount = visibleRows.length;
 
   async function moveLead(id: string, toStage: string) {
     const needsReason = toStage === "DISQUALIFIED" || toStage === "DEAL_LOST";
@@ -182,22 +221,70 @@ export default function PipelinePage() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-4">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-lg font-semibold text-dark-primary">
-            Lead Pipeline
-          </h1>
-          <p className="text-sm text-mid-green">
-            Qualification flow: New → Contacted → Qualified → Quote → Negotiate →
-            Won · {loading ? "…" : `${rows.length} leads`}
-          </p>
+      <div className="flex flex-col gap-3">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <h1 className="text-lg font-semibold text-dark-primary">
+              Lead Pipeline
+            </h1>
+            <p className="text-sm text-mid-green">
+              Qualification flow: New → Contacted → Qualified → Quote → Negotiate
+              → Won ·{" "}
+              {loading
+                ? "…"
+                : filtersActive
+                  ? `${visibleCount} of ${totalCount} leads`
+                  : `${totalCount} leads`}
+            </p>
+          </div>
+          <Link
+            href="/leads"
+            className="rounded-full bg-dark-secondary/8 px-3 py-1.5 text-sm"
+          >
+            Table view
+          </Link>
         </div>
-        <Link
-          href="/leads"
-          className="rounded-full bg-dark-secondary/8 px-3 py-1.5 text-sm"
-        >
-          Table view
-        </Link>
+
+        <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-dark-primary/8 bg-white px-3 py-2">
+          <div className="relative min-w-[12rem] flex-1">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-mid-green/60" />
+            <input
+              className={`${fieldClass} w-full pl-9`}
+              placeholder="Search leads"
+              value={filters.query}
+              onChange={(e) =>
+                setFilters((f) => ({ ...f, query: e.target.value }))
+              }
+              aria-label="Search pipeline leads"
+            />
+          </div>
+          <select
+            className={fieldClass}
+            value={filters.priority}
+            onChange={(e) =>
+              setFilters((f) => ({
+                ...f,
+                priority: e.target.value as PipelineFilterState["priority"],
+              }))
+            }
+            aria-label="Filter by priority"
+          >
+            {PIPELINE_PRIORITY_FILTER_OPTIONS.map((opt) => (
+              <option key={opt.value || "all"} value={opt.value}>
+                {opt.label}
+              </option>
+            ))}
+          </select>
+          {filtersActive ? (
+            <button
+              type="button"
+              className="rounded-full px-3 py-1.5 text-sm text-mid-green hover:underline"
+              onClick={() => setFilters({ query: "", priority: "" })}
+            >
+              Clear filters
+            </button>
+          ) : null}
+        </div>
       </div>
 
       <div className="flex min-h-0 flex-1 gap-3 overflow-x-auto pb-2">
