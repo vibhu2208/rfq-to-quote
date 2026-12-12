@@ -5,6 +5,9 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { errorMessageFromJson, readJsonResponse } from "@/lib/http";
 import { ClientGstinGate } from "@/components/client-gstin-gate";
+import { ISSUED_TAX_INVOICE_STATUSES } from "@/lib/accounting/proforma-detail";
+
+const ISSUED_TAX_STATUS_SET = new Set<string>(ISSUED_TAX_INVOICE_STATUSES);
 
 export function InvoiceActions({
   invoiceId,
@@ -29,6 +32,8 @@ export function InvoiceActions({
   const hasGstin = Boolean((partyGstin || "").trim());
   const duplicateDraft =
     status === "DRAFT" && Boolean(issuedSiblingInvoice?.id);
+  const duplicateIssued =
+    ISSUED_TAX_STATUS_SET.has(status) && Boolean(issuedSiblingInvoice?.id);
   const blockIssue = status === "DRAFT" && (!hasGstin || duplicateDraft);
 
   async function run(action: string, body?: Record<string, unknown>) {
@@ -136,6 +141,35 @@ export function InvoiceActions({
                 {issuedSiblingInvoice.number}
               </Link>
               ). Cancel this duplicate draft instead of issuing it.
+            </>
+          )}
+        </p>
+      ) : null}
+
+      {duplicateIssued && !duplicateDraft && issuedSiblingInvoice ? (
+        <p className="rounded-lg border border-amber-600/40 bg-amber-50/80 p-3 text-sm text-amber-950">
+          <span className="font-medium">Duplicate invoice warning:</span>{" "}
+          {proformaNumber ? (
+            <>
+              Proforma {proformaNumber} also has another issued tax invoice (
+              <Link
+                href={`/invoices/${issuedSiblingInvoice.id}`}
+                className="font-medium underline"
+              >
+                {issuedSiblingInvoice.number}
+              </Link>
+              ). Verify before approving an e-invoice or recording payment.
+            </>
+          ) : (
+            <>
+              This proforma also has another issued tax invoice (
+              <Link
+                href={`/invoices/${issuedSiblingInvoice.id}`}
+                className="font-medium underline"
+              >
+                {issuedSiblingInvoice.number}
+              </Link>
+              ). Verify before approving an e-invoice or recording payment.
             </>
           )}
         </p>

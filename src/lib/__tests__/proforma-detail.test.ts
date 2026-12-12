@@ -86,6 +86,29 @@ describe("findIssuedSiblingInvoice", () => {
     );
     expect(sibling).toBeUndefined();
   });
+
+  it("finds a sibling when the current invoice is already ISSUED", () => {
+    const sibling = findIssuedSiblingInvoice(
+      [
+        { ...base, id: "inv-3", number: "INV0003", status: "ISSUED" },
+        { ...base, id: "inv-4", number: "INV0004", status: "PAID" },
+      ],
+      "inv-3"
+    );
+    expect(sibling?.id).toBe("inv-4");
+    expect(sibling?.number).toBe("INV0004");
+  });
+
+  it("finds a sibling when the current invoice is PAID", () => {
+    const sibling = findIssuedSiblingInvoice(
+      [
+        { ...base, id: "inv-3", number: "INV0003", status: "ISSUED" },
+        { ...base, id: "inv-4", number: "INV0004", status: "PAID" },
+      ],
+      "inv-4"
+    );
+    expect(sibling?.id).toBe("inv-3");
+  });
 });
 
 describe("proforma payment helpers", () => {

@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { Money, StatusBadge } from "@/components/ui";
 import { decimalToNumber } from "@/lib/quotes";
 import { invoicePartyDisplayName } from "@/lib/invoice-display";
+import { resolveInvoiceLedgerDisplay } from "@/lib/accounting/invoice-ledger-balance";
 import { format } from "date-fns";
 
 export default async function InvoicesPage() {
@@ -44,7 +45,9 @@ export default async function InvoicesPage() {
                 </td>
               </tr>
             ) : (
-              invoices.map((inv, i) => (
+              invoices.map((inv, i) => {
+                const ledger = resolveInvoiceLedgerDisplay(inv, inv.proformaInvoice);
+                return (
                 <tr key={inv.id} className={i % 2 === 1 ? "bg-light-green/10" : undefined}>
                   <td className="px-4 py-3">
                     <Link href={`/invoices/${inv.id}`} className="font-medium hover:text-mid-green">
@@ -55,19 +58,20 @@ export default async function InvoicesPage() {
                     {invoicePartyDisplayName(inv.party, inv.proformaInvoice?.quote)}
                   </td>
                   <td className="px-4 py-3">
-                    <StatusBadge status={inv.status} />
+                    <StatusBadge status={ledger.status} />
                   </td>
                   <td className="px-4 py-3 text-mid-green">
                     {format(inv.issueDate, "dd MMM yyyy")}
                   </td>
                   <td className="px-4 py-3 text-right">
-                    <Money value={decimalToNumber(inv.balanceDue)} />
+                    <Money value={ledger.balanceDue} />
                   </td>
                   <td className="px-4 py-3 text-right">
                     <Money value={decimalToNumber(inv.total)} />
                   </td>
                 </tr>
-              ))
+                );
+              })
             )}
           </tbody>
         </table>
