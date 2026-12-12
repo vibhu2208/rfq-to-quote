@@ -144,6 +144,30 @@ export function applyMarkupPercentToLines<T extends MarkupLine>(
 }
 
 /** Sum of real vendor costs only. Missing cost is skipped, not replaced with sell. */
+/** Sell prices keyed by line id before any trader markup was applied this session. */
+export function snapshotPreMarkupSellPrices(
+  lines: Array<{ key: string; unitPrice: number }>
+): Record<string, number> {
+  return Object.fromEntries(
+    lines.map((line) => [line.key, round2(Number(line.unitPrice) || 0)])
+  );
+}
+
+/** Restore sell prices after clearing markup; without a snapshot, lines are unchanged. */
+export function restoreSellPricesAfterMarkup<T extends { key: string; unitPrice: number }>(
+  lines: T[],
+  preMarkupSellByKey: Record<string, number> | null | undefined
+): T[] {
+  if (!preMarkupSellByKey) return lines;
+  return lines.map((line) => ({
+    ...line,
+    unitPrice: round2(
+      preMarkupSellByKey[line.key] ??
+        (Number(line.unitPrice) || 0)
+    ),
+  }));
+}
+
 export function costSubtotal(lines: MarkupLine[]): number {
   return round2(
     lines.reduce((sum, line) => {

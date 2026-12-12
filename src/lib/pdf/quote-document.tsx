@@ -10,6 +10,7 @@ import {
   formatQuotePreviewTotalQty,
   quotePreviewQtyByUnit,
   quotePreviewQtyTotal,
+  quoteProductLinesForTotals,
 } from "@/lib/quote-preview-display";
 import {
   QUOTE_CLOSING,
@@ -445,8 +446,9 @@ function QuoteDocument({ data }: { data: QuotePdfData }) {
   const words = amountInWords(data.grandTotal, "").replace(/\s+/g, " ").trim();
   const gstSplit = quoteGstSplitFromAmounts(data);
   const companyConfig = getCompanyConfig();
+  const productLinesForTax = quoteProductLinesForTotals(data.lineItems);
   const calc = calculateQuoteTotals({
-    lines: data.lineItems.map((line) => ({
+    lines: productLinesForTax.map((line) => ({
       qty: line.qty,
       unitPrice: line.unitPrice,
       taxRate: line.taxRate,
