@@ -17,8 +17,10 @@ describe("telemarketing validation", () => {
   });
 
   it("rejects invalid phone digits", () => {
+    expect(validatePhoneInput("abc").ok).toBe(false);
     expect(validatePhoneInput("12ab").ok).toBe(false);
     expect(validatePhoneInput("123").ok).toBe(false);
+    expect(validatePhoneInput("1234567890123").ok).toBe(false);
     expect(validatePhoneInput("12345678901234567").ok).toBe(false);
   });
 
@@ -30,8 +32,11 @@ describe("telemarketing validation", () => {
   });
 
   it("validates email format", () => {
+    expect(validateEmailInput("notanemail").ok).toBe(false);
+    expect(validateEmailInput("not-an-email").ok).toBe(false);
     expect(validateEmailInput("bad").ok).toBe(false);
     expect(validateEmailInput("a@b.co")).toEqual({ ok: true, value: "a@b.co" });
+    expect(validateEmailInput("")).toEqual({ ok: true, value: "" });
   });
 
   it("creation requires phone or email", () => {

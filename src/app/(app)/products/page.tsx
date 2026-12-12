@@ -24,6 +24,7 @@ import {
   productListMrpValue,
   productListOfferValue,
 } from "@/lib/product-list-display";
+import { prepareProductMasterDetailView } from "@/lib/product-master-display";
 
 type Product = {
   id: string;
@@ -568,12 +569,12 @@ export default function ProductsPage() {
             return gst === "—" ? null : gst;
           })()}
           loading={detailLoading}
-          data={{
-            ...(hasMasterFields(detail.masterData)
-              ? detail.masterData
-              : productMasterFallback(detail)),
-            LastPrice: detail.lastPrice != null ? detail.lastPrice : "",
-          }}
+          data={prepareProductMasterDetailView(
+            hasMasterFields(detail.masterData)
+              ? (detail.masterData as Record<string, unknown>)
+              : productMasterFallback(detail),
+            detail
+          )}
           onClose={() => setDetail(null)}
           actions={
             <button

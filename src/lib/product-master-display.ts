@@ -1,0 +1,113 @@
+import { formatMoney } from "@/lib/accounting/money";
+import {
+  formatProductGstDisplay,
+  productListMrpValue,
+  productListOfferValue,
+} from "@/lib/product-list-display";
+import type { ProductMasterSeed } from "@/lib/master-data";
+
+/** ERP-only product fields hidden from the default detail drawer. */
+const HIDDEN_PRODUCT_FIELD_KEYS = new Set(["gender", "photopath"]);
+
+export function shouldShowProductMasterField(key: string): boolean {
+  return !HIDDEN_PRODUCT_FIELD_KEYS.has(key.replace(/[\s_]/g, "").toLowerCase());
+}
+
+function normalizeProductFieldKey(key: string): string {
+  return key.replace(/[\s_]/g, "").toLowerCase();
+}
+
+function parseMasterMoney(raw: unknown): number | null {
+  if (raw == null || raw === "") return null;
+  if (typeof raw === "number") return Number.isFinite(raw) ? raw : null;
+  const text = String(raw).replace(/[₹,]/g, "").trim();
+  if (!text) return null;
+  const n = Number(text);
+  return Number.isFinite(n) ? n : null;
+}
+
+export function formatProductMasterMoneyField(
+  fieldKey: string,
+  raw: unknown,
+  opts?: { zeroAsEmpty?: boolean }
+): string {
+  const key = normalizeProductFieldKey(fieldKey);
+  if (!["cost", "mrp", "lastprice", "offerprice"].includes(key)) return "";
+
+  if (key === "mrp") {
+    const mrp = productListMrpValue(parseMasterMoney(raw));
+    return mrp != null ? formatMoney(mrp) : "";
+  }
+  if (key === "offerprice") {
+    const offer = productListOfferValue(parseMasterMoney(raw));
+    return offer != null ? formatMoney(offer) : "";
+  }
+
+  const amount = parseMasterMoney(raw);
+  if (amount == null) return "";
+  if (opts?.zeroAsEmpty !== false && amount <= 0) return "";
+  return formatMoney(amount);
+}
+
+export function formatProductMasterFieldDisplay(
+  fieldKey: string,
+  raw: unknown,
+  ctx?: Pick<ProductMasterSeed, "gstTaxName" | "taxRate">
+): string {
+  const key = normalizeProductFieldKey(fieldKey);
+  if (key === "gsttaxname") {
+    const gst = formatProductGstDisplay({
+      gstTaxName: raw != null && String(raw).trim() ? String(raw) : ctx?.gstTaxName,
+      taxRate: ctx?.taxRate,
+    });
+    return gst === "—" ? "" : gst;
+  }
+  return formatProductMasterMoneyField(fieldKey, raw);
+}
+
+export function prepareProductMasterDetailView(
+  data: Record<string, unknown>,
+  seed?: ProductMasterSeed
+): Record<string, unknown> {
+  const merged: Record<string, unknown> = { ...data };
+
+  if (seed) {
+    if (merged.LastPrice == null || merged.LastPrice === "") {
+      if (seed.lastPrice != null) merged.LastPrice = seed.lastPrice;
+    }
+    if (merged.Cost == null || merged.Cost === "") {
+      if (seed.basePrice != null) merged.Cost = seed.basePrice;
+    }
+    if (merged.MRP == null || merged.MRP === "") {
+      if (seed.mrp != null) merged.MRP = seed.mrp;
+    }
+    if (merged.OfferPrice == null || merged.OfferPrice === "") {
+      if (seed.offerPrice != null) merged.OfferPrice = seed.offerPrice;
+    }
+    if (merged.GSTTaxName == null || merged.GSTTaxName === "") {
+      if (seed.gstTaxName) merged.GSTTaxName = seed.gstTaxName;
+      else if (seed.taxCategory) merged.GSTTaxName = seed.taxCategory;
+    }
+  }
+
+  const ctx = seed ?? undefined;
+  const out: Record<string, unknown> = {};
+
+  for (const [key, raw] of Object.entries(merged)) {
+    if (!shouldShowProductMasterField(key)) continue;
+    const normKey = normalizeProductFieldKey(key);
+    const formatted = formatProductMasterFieldDisplay(key, raw, ctx);
+    if (
+      normKey === "gsttaxname" ||
+      ["cost", "mrp", "lastprice", "offerprice"].includes(normKey)
+    ) {
+      if (formatted) out[key] = formatted;
+      continue;
+    }
+    if (raw == null) continue;
+    if (typeof raw === "string" && !raw.trim()) continue;
+    out[key] = raw;
+  }
+
+  return out;
+}

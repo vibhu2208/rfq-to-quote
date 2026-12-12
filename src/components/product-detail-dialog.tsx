@@ -8,6 +8,8 @@ import {
   productMasterFallback,
   type ProductMasterSeed,
 } from "@/lib/master-data";
+import { formatProductGstDisplay } from "@/lib/product-list-display";
+import { prepareProductMasterDetailView } from "@/lib/product-master-display";
 
 export type ProductDetailRecord = ProductMasterSeed & {
   id: string;
@@ -76,29 +78,22 @@ export function ProductDetailDialog({
     name: undefined,
   });
   const category = detail?.category ?? seed?.category;
-  const badge =
-    detail?.gstTaxName ||
-    seed?.gstTaxName ||
-    (detail?.taxRate != null
-      ? `GST ${detail.taxRate}%`
-      : seed?.taxRate != null
-        ? `GST ${seed.taxRate}%`
-        : null);
+  const gstBadge = formatProductGstDisplay({
+    gstTaxName: detail?.gstTaxName ?? seed?.gstTaxName,
+    taxRate: detail?.taxRate ?? seed?.taxRate,
+  });
+  const badge = gstBadge === "—" ? null : gstBadge;
 
   const masterSource = detail || seed;
-  const data = masterSource
-    ? {
-        ...(hasMasterFields(detail?.masterData)
-          ? detail!.masterData!
-          : productMasterFallback(masterSource)),
-        LastPrice:
-          detail?.lastPrice != null
-            ? detail.lastPrice
-            : seed?.lastPrice != null
-              ? seed.lastPrice
-              : "",
-      }
+  const rawMaster = masterSource
+    ? hasMasterFields(detail?.masterData)
+      ? (detail!.masterData as Record<string, unknown>)
+      : productMasterFallback(masterSource)
     : {};
+  const data =
+    masterSource && Object.keys(rawMaster).length > 0
+      ? prepareProductMasterDetailView(rawMaster, masterSource)
+      : {};
 
   return (
     <MasterDetailDialog

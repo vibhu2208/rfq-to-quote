@@ -2,6 +2,7 @@ import {
   normalizeMasterDisplayText,
   shouldShowClientMasterField,
 } from "@/lib/client-master-display";
+import { shouldShowProductMasterField } from "@/lib/product-master-display";
 
 export type MasterField = { key: string; label: string; value: string };
 export type MasterGroup = { title: string; fields: MasterField[] };
@@ -97,7 +98,7 @@ const PRODUCT_GROUPS: { title: string; keys: string[] }[] = [
   },
   {
     title: "Pricing & tax",
-    keys: ["Cost", "MRP", "LastPrice", "GSTTaxName", "HSN_SCA"],
+    keys: ["Cost", "MRP", "LastPrice", "OfferPrice", "GSTTaxName", "HSN_SCA"],
   },
   {
     title: "Stock",
@@ -114,6 +115,7 @@ export function humanizeMasterKey(key: string): string {
     GSTIN: "GSTIN",
     HSN_SCA: "HSN / SAC",
     MRP: "MRP",
+    OfferPrice: "Offer price",
     LastPrice: "Last price",
     ClientID: "Client ID",
     ProductID: "Product ID",
@@ -177,6 +179,7 @@ export function groupMasterData(
     for (const key of def.keys) {
       if (used.has(key)) continue;
       if (kind === "client" && !shouldShowClientMasterField(key, record)) continue;
+      if (kind === "product" && !shouldShowProductMasterField(key)) continue;
       if (!(key in record) && !showEmpty) continue;
       used.add(key);
       const value = formatMasterValue(key, record[key]);
@@ -190,6 +193,7 @@ export function groupMasterData(
   for (const key of Object.keys(record)) {
     if (used.has(key)) continue;
     if (kind === "client" && !shouldShowClientMasterField(key, record)) continue;
+    if (kind === "product" && !shouldShowProductMasterField(key)) continue;
     const value = formatMasterValue(key, record[key]);
     if (!showEmpty && !value) continue;
     other.push({ key, label: humanizeMasterKey(key), value: value || "—" });
