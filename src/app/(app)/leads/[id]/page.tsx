@@ -24,6 +24,10 @@ import {
   followUpScheduledTimelineTitle,
 } from "@/lib/leads/follow-up-timeline";
 import {
+  partitionLeadFollowUps,
+  sortLeadFollowUps,
+} from "@/lib/leads/sort-lead-follow-ups";
+import {
   CONVERT_QUOTE_FAILED_MESSAGE,
   userFacingConvertQuoteError,
 } from "@/lib/fetch-error";
@@ -174,7 +178,11 @@ export default function LeadDetailPage() {
         setLead(null);
         return;
       }
-      setLead(await leadRes.json());
+      const data = (await leadRes.json()) as LeadDetail;
+      if (Array.isArray(data.followUps)) {
+        data.followUps = sortLeadFollowUps(data.followUps);
+      }
+      setLead(data);
       const u = await usersRes.json();
       setUsers(Array.isArray(u.items) ? u.items : []);
     } finally {
@@ -290,7 +298,7 @@ export default function LeadDetailPage() {
         ? {
             ...prev,
             nextFollowUpAt: dueIso,
-            followUps: [
+            followUps: sortLeadFollowUps([
               {
                 id: optimisticId,
                 type: followType,
@@ -300,7 +308,7 @@ export default function LeadDetailPage() {
                 notes: "",
               },
               ...prev.followUps,
-            ],
+            ]),
             activities: [
               {
                 id: `optimistic-activity-${optimisticId}`,
@@ -394,6 +402,97 @@ export default function LeadDetailPage() {
   }
   if (!lead) {
     return <p className="p-4 text-sm text-mid-green">Lead not found.</p>;
+  }
+
+  const { active: activeFollowUps, history: historyFollowUps } =
+    partitionLeadFollowUps(lead.followUps);
+
+  function renderFollowUpRow(
+    f: LeadDetail["followUps"][number],
+    opts?: { muted?: boolean }
+  ) {
+    const open = f.status === "PENDING" || f.status === "OVERDUE";
+    const busy = followBusy === f.id;
+    return (
+      <div
+        key={f.id}
+        className={`rounded-lg px-3 py-2 text-xs ${
+          opts?.muted
+            ? "bg-dark-secondary/[0.02] text-mid-green/90"
+            : "bg-dark-secondary/[0.04]"
+        }`}
+      >
+        <div className="flex justify-between gap-2">
+          <span className="font-medium">
+            {f.type} · {f.status}
+          </span>
+          <span>{format(new Date(f.dueAt), "dd MMM HH:mm")}</span>
+        </div>
+        <p className="mt-1 text-mid-green">{f.title || f.notes}</p>
+        {open ? (
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void updateFollowUp(f.id, { action: "complete" })}
+              className="font-medium text-mid-green hover:underline disabled:opacity-50"
+            >
+              {busy ? "Completing…" : "Complete"}
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                setRescheduleFor((current) => (current === f.id ? null : f.id));
+                const due = new Date(f.dueAt);
+                setRescheduleDue(
+                  Number.isNaN(due.getTime()) ? "" : toLocalDateTimeValue(due)
+                );
+              }}
+              className="font-medium text-dark-primary hover:underline disabled:opacity-50"
+            >
+              Reschedule
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                if (!window.confirm("Cancel this follow-up?")) return;
+                void updateFollowUp(f.id, { action: "cancel" });
+              }}
+              className="font-medium text-red-700 hover:underline disabled:opacity-50"
+            >
+              Cancel
+            </button>
+          </div>
+        ) : null}
+        {open && rescheduleFor === f.id ? (
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <input
+              type="datetime-local"
+              value={rescheduleDue}
+              onChange={(e) => setRescheduleDue(e.target.value)}
+              className="h-8 rounded-lg bg-white px-2 text-xs"
+            />
+            <button
+              type="button"
+              disabled={busy || !rescheduleDue}
+              onClick={() => {
+                const due = parseLocalDateTimeValue(rescheduleDue);
+                if (!due) return;
+                void updateFollowUp(f.id, {
+                  action: "reschedule",
+                  dueAt: due.toISOString(),
+                });
+              }}
+              className="rounded-full bg-dark-primary px-2 py-1 text-[11px] text-background disabled:opacity-50"
+            >
+              Save time
+            </button>
+          </div>
+        ) : null}
+      </div>
+    );
   }
 
   return (
@@ -911,83 +1010,17 @@ export default function LeadDetailPage() {
               </button>
             </div>
             <div className="mt-4 space-y-2">
-              {lead.followUps.map((f) => {
-                const open = f.status === "PENDING" || f.status === "OVERDUE";
-                const busy = followBusy === f.id;
-                return (
-                <div key={f.id} className="rounded-lg bg-dark-secondary/[0.04] px-3 py-2 text-xs">
-                  <div className="flex justify-between gap-2">
-                    <span className="font-medium">
-                      {f.type} · {f.status}
-                    </span>
-                    <span>{format(new Date(f.dueAt), "dd MMM HH:mm")}</span>
-                  </div>
-                  <p className="mt-1 text-mid-green">{f.title || f.notes}</p>
-                  {open ? (
-                    <div className="mt-2 flex flex-wrap items-center gap-2">
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => void updateFollowUp(f.id, { action: "complete" })}
-                        className="font-medium text-mid-green hover:underline disabled:opacity-50"
-                      >
-                        {busy ? "Completing…" : "Complete"}
-                      </button>
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => {
-                          setRescheduleFor((current) => (current === f.id ? null : f.id));
-                          const due = new Date(f.dueAt);
-                          setRescheduleDue(
-                            Number.isNaN(due.getTime()) ? "" : toLocalDateTimeValue(due)
-                          );
-                        }}
-                        className="font-medium text-dark-primary hover:underline disabled:opacity-50"
-                      >
-                        Reschedule
-                      </button>
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => {
-                          if (!window.confirm("Cancel this follow-up?")) return;
-                          void updateFollowUp(f.id, { action: "cancel" });
-                        }}
-                        className="font-medium text-red-700 hover:underline disabled:opacity-50"
-                      >
-                        Cancel
-                      </button>
-                    </div>
-                  ) : null}
-                  {open && rescheduleFor === f.id ? (
-                    <div className="mt-2 flex flex-wrap items-center gap-2">
-                      <input
-                        type="datetime-local"
-                        value={rescheduleDue}
-                        onChange={(e) => setRescheduleDue(e.target.value)}
-                        className="h-8 rounded-lg bg-white px-2 text-xs"
-                      />
-                      <button
-                        type="button"
-                        disabled={busy || !rescheduleDue}
-                        onClick={() => {
-                          const due = parseLocalDateTimeValue(rescheduleDue);
-                          if (!due) return;
-                          void updateFollowUp(f.id, {
-                            action: "reschedule",
-                            dueAt: due.toISOString(),
-                          });
-                        }}
-                        className="rounded-full bg-dark-primary px-2 py-1 text-[11px] text-background disabled:opacity-50"
-                      >
-                        Save time
-                      </button>
-                    </div>
-                  ) : null}
-                </div>
-                );
-              })}
+              {activeFollowUps.map((f) => renderFollowUpRow(f))}
+              {historyFollowUps.length > 0 ? (
+                <>
+                  <p className="border-t border-dark-primary/8 pt-3 text-[11px] font-medium uppercase tracking-wide text-mid-green/70">
+                    History ({historyFollowUps.length})
+                  </p>
+                  {historyFollowUps.map((f) =>
+                    renderFollowUpRow(f, { muted: true })
+                  )}
+                </>
+              ) : null}
             </div>
           </section>
 
