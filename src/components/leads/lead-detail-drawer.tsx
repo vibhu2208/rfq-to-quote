@@ -37,6 +37,7 @@ import {
   nextOpenFollowUpDueAt,
   openFollowUps,
 } from "@/lib/leads/follow-up-optimistic";
+import { isFollowUpOverdue } from "@/lib/leads/primary-open-follow-up";
 import { useToast } from "@/components/app-toast";
 import { leadsKeys } from "@/lib/leads/query";
 import { extractRfqItems } from "@/lib/rfq-items";
@@ -1106,12 +1107,19 @@ export function LeadDetailDrawer({
                   followOpen ? "text-mid-green" : "text-dark-primary"
                 }`}
               >
-                <span className="min-w-0 truncate">
-                  {nextFollowUp
-                    ? format(new Date(nextFollowUp.dueAt), "dd MMM · HH:mm")
-                    : lead.nextFollowUpAt
-                      ? format(new Date(lead.nextFollowUpAt), "dd MMM · HH:mm")
-                      : "Not scheduled"}
+                <span className="flex min-w-0 items-center gap-1.5 truncate">
+                  <span className="min-w-0 truncate">
+                    {nextFollowUp
+                      ? format(new Date(nextFollowUp.dueAt), "dd MMM · HH:mm")
+                      : lead.nextFollowUpAt
+                        ? format(new Date(lead.nextFollowUpAt), "dd MMM · HH:mm")
+                        : "Not scheduled"}
+                  </span>
+                  {nextFollowUp && isFollowUpOverdue(nextFollowUp) ? (
+                    <span className="shrink-0 rounded-full bg-rose-600 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-white">
+                      Overdue
+                    </span>
+                  ) : null}
                 </span>
                 <ChevronDown
                   className={`h-4 w-4 shrink-0 transition-transform ${

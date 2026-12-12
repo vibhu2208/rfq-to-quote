@@ -2,21 +2,18 @@ export function isOptimisticFollowUpId(id: string): boolean {
   return id.startsWith("local-") || id.startsWith("optimistic-");
 }
 
+import { partitionLeadFollowUps } from "@/lib/leads/sort-lead-follow-ups";
+import { pickPrimaryOpenFollowUp } from "@/lib/leads/primary-open-follow-up";
+
 export function nextOpenFollowUpDueAt(
   followUps: Array<{ status: string; dueAt: string }>
 ): string | null {
-  const open = openFollowUps(followUps);
-  return open[0]?.dueAt ?? null;
+  return pickPrimaryOpenFollowUp(followUps)?.dueAt ?? null;
 }
 
-/** Earliest pending/overdue follow-up for header chips and list previews. */
+/** Open follow-ups in sortLeadFollowUps active order (overdue first, then soonest due). */
 export function openFollowUps<T extends { status: string; dueAt: string }>(
   followUps: T[]
 ): T[] {
-  return followUps
-    .filter((f) => f.status === "PENDING" || f.status === "OVERDUE")
-    .sort(
-      (a, b) =>
-        new Date(a.dueAt).getTime() - new Date(b.dueAt).getTime()
-    );
+  return partitionLeadFollowUps(followUps).active;
 }
