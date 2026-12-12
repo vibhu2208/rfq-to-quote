@@ -11,11 +11,10 @@ export async function GET(req: NextRequest) {
   const { session, error } = await requireSession();
   if (error) return error;
 
-  await refreshOverdueFollowUps();
-
   const { searchParams } = new URL(req.url);
   const scope = searchParams.get("scope") || "all";
   const mine = searchParams.get("mine") === "1";
+  const includeCounts = searchParams.get("counts") !== "0";
   const now = new Date();
 
   let dueAfter: Date | undefined;
@@ -35,6 +34,10 @@ export async function GET(req: NextRequest) {
   const assignedToId =
     mine && session?.user?.id ? session.user.id : undefined;
 
+  const countOpts = assignedToId ? { assignedToId } : undefined;
+
+  await refreshOverdueFollowUps();
+
   const [items, counts] = await Promise.all([
     listFollowUps({
       assignedToId,
@@ -43,10 +46,11 @@ export async function GET(req: NextRequest) {
       dueBefore,
       take: 200,
     }),
-    followUpScopeCounts(
-      assignedToId ? { assignedToId } : undefined
-    ),
+    includeCounts ? followUpScopeCounts(countOpts) : Promise.resolve(null),
   ]);
 
-  return NextResponse.json({ items, counts });
+  return NextResponse.json({
+    items,
+    ...(counts ? { counts } : {}),
+  });
 }

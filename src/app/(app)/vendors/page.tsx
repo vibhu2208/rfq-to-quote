@@ -21,7 +21,10 @@ import {
 } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Pencil, Plus, RefreshCw, Search, Upload, X } from "lucide-react";
-import { PRODUCT_CATEGORIES } from "@/lib/categories";
+import {
+  formatCategoryDisplayLabel,
+  PRODUCT_CATEGORIES,
+} from "@/lib/categories";
 import {
   applyVendorContactPrimaryChange,
   normalizeVendorContactPrimaries,
@@ -227,7 +230,7 @@ function VendorRows({
                               : undefined
                           }
                         >
-                          {category.category}
+                          {formatCategoryDisplayLabel(category.category)}
                           {category.subcategory ? ` / ${category.subcategory}` : ""}
                           {departmentPoc?.name ? (
                             <span className="text-dark-secondary/70">
@@ -1096,7 +1099,7 @@ export default function VendorsPage() {
                     >
                       {PRODUCT_CATEGORIES.map((option) => (
                         <option key={option} value={option}>
-                          {option}
+                          {formatCategoryDisplayLabel(option)}
                         </option>
                       ))}
                     </select>

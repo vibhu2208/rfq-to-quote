@@ -1,4 +1,5 @@
 import type { FollowUpStatus, FollowUpType } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 import { endOfDay, startOfDay } from "date-fns";
 import { getCompanyConfig } from "@/lib/company";
 import { sendGmailEmail } from "@/lib/gmail-smtp";
@@ -58,32 +59,71 @@ export function normalizeFollowUpTitle(title?: string | null): string {
   return (title ?? "").trim().replace(/\s+/g, " ");
 }
 
+export type FollowUpScopeCountRow = {
+  pending: number;
+  today: number;
+  overdue: number;
+  all: number;
+};
+
+/** Maps a single aggregated COUNT(*) FILTER row to pill counts. */
+export function followUpScopeCountsFromRow(row: {
+  pending: bigint | number;
+  today: bigint | number;
+  overdue: bigint | number;
+  all: bigint | number;
+}): FollowUpScopeCountRow {
+  return {
+    pending: Number(row.pending),
+    today: Number(row.today),
+    overdue: Number(row.overdue),
+    all: Number(row.all),
+  };
+}
+
 /** Counts for /leads/follow-ups filter pills (open statuses refreshed by caller). */
-export async function followUpScopeCounts(input?: { assignedToId?: string }) {
+export async function followUpScopeCounts(input?: {
+  assignedToId?: string;
+}): Promise<FollowUpScopeCountRow> {
   const now = new Date();
   const dayStart = startOfDay(now);
   const dayEnd = endOfDay(now);
-  const open = [...OPEN_FOLLOW_UP];
-  const assignee = input?.assignedToId ? { assignedToId: input.assignedToId } : {};
+  const assigneeFilter = input?.assignedToId
+    ? Prisma.sql`AND "assignedToId" = ${input.assignedToId}`
+    : Prisma.empty;
 
-  const [pending, today, overdue, all] = await Promise.all([
-    prisma.leadFollowUp.count({
-      where: { ...assignee, status: { in: open } },
-    }),
-    prisma.leadFollowUp.count({
-      where: {
-        ...assignee,
-        status: { in: open },
-        dueAt: { gte: dayStart, lte: dayEnd },
-      },
-    }),
-    prisma.leadFollowUp.count({
-      where: { ...assignee, status: "OVERDUE" },
-    }),
-    prisma.leadFollowUp.count({ where: assignee }),
-  ]);
+  const rows = await prisma.$queryRaw<
+    Array<{
+      pending: bigint;
+      today: bigint;
+      overdue: bigint;
+      all: bigint;
+    }>
+  >`
+    SELECT
+      COUNT(*) FILTER (
+        WHERE status IN ('PENDING'::"FollowUpStatus", 'OVERDUE'::"FollowUpStatus")
+      ) AS pending,
+      COUNT(*) FILTER (
+        WHERE status IN ('PENDING'::"FollowUpStatus", 'OVERDUE'::"FollowUpStatus")
+          AND "dueAt" >= ${dayStart}
+          AND "dueAt" <= ${dayEnd}
+      ) AS today,
+      COUNT(*) FILTER (WHERE status = 'OVERDUE'::"FollowUpStatus") AS overdue,
+      COUNT(*) AS all
+    FROM "LeadFollowUp"
+    WHERE 1 = 1
+    ${assigneeFilter}
+  `;
 
-  return { pending, today, overdue, all };
+  return followUpScopeCountsFromRow(
+    rows[0] ?? {
+      pending: BigInt(0),
+      today: BigInt(0),
+      overdue: BigInt(0),
+      all: BigInt(0),
+    }
+  );
 }
 
 export async function findOpenFollowUpDuplicate(input: {
