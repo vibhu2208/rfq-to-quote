@@ -2,9 +2,11 @@ import { describe, expect, it } from "vitest";
 import {
   buildQuotePreviewTableLines,
   formatQuotePreviewTotalQty,
+  formatTotalsQuantity,
   quoteLineTaxAmount,
   quotePreviewQtyTotal,
   quotePreviewTableTotalTax,
+  quoteTotalsUnitKey,
 } from "@/lib/quote-preview-display";
 
 describe("quote preview display totals", () => {
@@ -85,5 +87,74 @@ describe("quote preview display totals", () => {
   it("leaves the total qty blank when the sum is not a valid number", () => {
     expect(formatQuotePreviewTotalQty(Number.NaN)).toBe("");
     expect(formatQuotePreviewTotalQty(0)).toBe("");
+  });
+});
+
+describe("formatTotalsQuantity", () => {
+  it("appends a unit when all lines share the same unit (case-insensitive)", () => {
+    expect(
+      formatTotalsQuantity(
+        [
+          { qty: 2, unit: "pcs" },
+          { qty: 4, unit: "PCS" },
+        ],
+        true
+      )
+    ).toBe("6 PCS");
+    expect(
+      formatTotalsQuantity(
+        [
+          { qty: 1, unit: "Nos" },
+          { qty: 2, unit: "nos" },
+        ],
+        true
+      )
+    ).toBe("3 NOS");
+  });
+
+  it("returns only the numeric total when units differ", () => {
+    expect(
+      formatTotalsQuantity(
+        [
+          { qty: 2, unit: "pcs" },
+          { qty: 4, unit: "box" },
+        ],
+        true
+      )
+    ).toBe("6");
+  });
+
+  it("omits unit suffix when showUnit is false", () => {
+    expect(
+      formatTotalsQuantity([{ qty: 3, unit: "pcs" }], false)
+    ).toBe("3");
+  });
+
+  it("treats blank units as the default unit for totals", () => {
+    expect(
+      formatTotalsQuantity(
+        [
+          { qty: 1, unit: "" },
+          { qty: 2 },
+        ],
+        true
+      )
+    ).toBe("3 NOS");
+  });
+
+  it("does not append one unit when blank default mixes with another unit", () => {
+    expect(
+      formatTotalsQuantity(
+        [
+          { qty: 1, unit: "" },
+          { qty: 2, unit: "pcs" },
+        ],
+        true
+      )
+    ).toBe("3");
+  });
+
+  it("collapses pc/pcs for unit comparison", () => {
+    expect(quoteTotalsUnitKey("PC")).toBe(quoteTotalsUnitKey("pcs"));
   });
 });

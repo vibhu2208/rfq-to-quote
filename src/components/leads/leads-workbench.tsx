@@ -1121,7 +1121,7 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
   }
 
   async function submitLogCall() {
-    if (!callLogForm) return;
+    if (!callLogForm || callLogForm.saving) return;
     if (!callLogForm.outcome.trim()) {
       window.alert("Select a call outcome");
       return;
@@ -1232,7 +1232,7 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
   }
 
   async function submitRemind() {
-    if (!remindForm) return;
+    if (!remindForm || remindForm.saving) return;
     const due =
       parseLocalDateTimeValue(remindForm.due) ?? new Date(remindForm.due);
     if (Number.isNaN(due.getTime())) {

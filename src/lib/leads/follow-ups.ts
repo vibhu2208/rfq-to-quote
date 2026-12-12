@@ -1,4 +1,5 @@
 import type { FollowUpStatus, FollowUpType } from "@prisma/client";
+import { endOfDay, startOfDay } from "date-fns";
 import { getCompanyConfig } from "@/lib/company";
 import { sendGmailEmail } from "@/lib/gmail-smtp";
 import { logLeadActivity } from "@/lib/leads/activity";
@@ -7,6 +8,8 @@ import { prisma } from "@/lib/prisma";
 import { sendWhatsAppText } from "@/lib/whatsapp";
 import { validateFutureDateTime } from "@/lib/datetime/future-datetime";
 import { formatTelemarketingInstant } from "@/lib/telemarketing/datetime";
+
+const OPEN_FOLLOW_UP = ["PENDING", "OVERDUE"] as const;
 
 function followUpDueLabel(dueAt: Date) {
   return formatTelemarketingInstant(dueAt, { withTime: true });
@@ -50,6 +53,62 @@ export type CreateFollowUpInput = {
   emailBody?: string;
   whatsappBody?: string;
 };
+
+export function normalizeFollowUpTitle(title?: string | null): string {
+  return (title ?? "").trim().replace(/\s+/g, " ");
+}
+
+/** Counts for /leads/follow-ups filter pills (open statuses refreshed by caller). */
+export async function followUpScopeCounts(input?: { assignedToId?: string }) {
+  const now = new Date();
+  const dayStart = startOfDay(now);
+  const dayEnd = endOfDay(now);
+  const open = [...OPEN_FOLLOW_UP];
+  const assignee = input?.assignedToId ? { assignedToId: input.assignedToId } : {};
+
+  const [pending, today, overdue, all] = await Promise.all([
+    prisma.leadFollowUp.count({
+      where: { ...assignee, status: { in: open } },
+    }),
+    prisma.leadFollowUp.count({
+      where: {
+        ...assignee,
+        status: { in: open },
+        dueAt: { gte: dayStart, lte: dayEnd },
+      },
+    }),
+    prisma.leadFollowUp.count({
+      where: { ...assignee, status: "OVERDUE" },
+    }),
+    prisma.leadFollowUp.count({ where: assignee }),
+  ]);
+
+  return { pending, today, overdue, all };
+}
+
+export async function findOpenFollowUpDuplicate(input: {
+  rfqId: string;
+  type: FollowUpType;
+  dueAt: Date;
+  title?: string | null;
+}) {
+  const normalizedTitle = normalizeFollowUpTitle(input.title);
+  const candidates = await prisma.leadFollowUp.findMany({
+    where: {
+      rfqId: input.rfqId,
+      type: input.type,
+      dueAt: input.dueAt,
+      status: { in: [...OPEN_FOLLOW_UP] },
+    },
+    orderBy: { createdAt: "asc" },
+    take: 20,
+  });
+  return (
+    candidates.find(
+      (row) => normalizeFollowUpTitle(row.title) === normalizedTitle
+    ) ?? null
+  );
+}
 
 /** Persist follow-up row and CRM pointer — safe to await on the POST hot path. */
 export async function createFollowUpRecord(input: CreateFollowUpInput) {
@@ -298,8 +357,6 @@ export async function completeFollowUp(input: {
   return followUp;
 }
 
-const OPEN_FOLLOW_UP = ["PENDING", "OVERDUE"] as const;
-
 export function canRescheduleFollowUp(status: string) {
   return status === "PENDING" || status === "OVERDUE";
 }
@@ -424,7 +481,13 @@ export async function listFollowUps(input: {
     },
     orderBy: { dueAt: "asc" },
     take: input.take ?? 100,
-    include: {
+    select: {
+      id: true,
+      type: true,
+      status: true,
+      dueAt: true,
+      title: true,
+      notes: true,
       rfq: {
         select: {
           id: true,

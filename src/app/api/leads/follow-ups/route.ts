@@ -1,7 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { endOfDay, startOfDay } from "date-fns";
 import { requireSession } from "@/lib/api";
-import { listFollowUps, refreshOverdueFollowUps } from "@/lib/leads/follow-ups";
+import {
+  followUpScopeCounts,
+  listFollowUps,
+  refreshOverdueFollowUps,
+} from "@/lib/leads/follow-ups";
 
 export async function GET(req: NextRequest) {
   const { session, error } = await requireSession();
@@ -28,13 +32,21 @@ export async function GET(req: NextRequest) {
     status = ["PENDING", "OVERDUE"];
   }
 
-  const items = await listFollowUps({
-    assignedToId: mine && session?.user?.id ? session.user.id : undefined,
-    status,
-    dueAfter,
-    dueBefore,
-    take: 200,
-  });
+  const assignedToId =
+    mine && session?.user?.id ? session.user.id : undefined;
 
-  return NextResponse.json({ items });
+  const [items, counts] = await Promise.all([
+    listFollowUps({
+      assignedToId,
+      status,
+      dueAfter,
+      dueBefore,
+      take: 200,
+    }),
+    followUpScopeCounts(
+      assignedToId ? { assignedToId } : undefined
+    ),
+  ]);
+
+  return NextResponse.json({ items, counts });
 }
