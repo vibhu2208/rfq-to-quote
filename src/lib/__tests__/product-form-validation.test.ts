@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  parseProductNonNegativeNumber,
   productFormFieldErrors,
   productFormIsValid,
   productGstRateFieldError,
@@ -45,6 +46,23 @@ describe("productGstRateFieldError", () => {
     expect(productGstRateFieldError(17)).toMatch(/0, 0.25/);
     expect(productGstRateFieldError(-1)).toMatch(/0, 0.25/);
     expect(productGstRateFieldError(29)).toMatch(/0, 0.25/);
+  });
+});
+
+describe("parseProductNonNegativeNumber", () => {
+  it("treats blank optional fields as zero for API payloads", () => {
+    expect(parseProductNonNegativeNumber("")).toBe(0);
+    expect(parseProductNonNegativeNumber("   ")).toBe(0);
+  });
+
+  it("parses non-negative numbers", () => {
+    expect(parseProductNonNegativeNumber("0")).toBe(0);
+    expect(parseProductNonNegativeNumber("12.5")).toBe(12.5);
+  });
+
+  it("maps invalid input to zero", () => {
+    expect(parseProductNonNegativeNumber("abc")).toBe(0);
+    expect(parseProductNonNegativeNumber("-3")).toBe(0);
   });
 });
 

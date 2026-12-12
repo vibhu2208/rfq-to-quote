@@ -32,6 +32,10 @@ import {
   productsListRangeSummary,
 } from "@/lib/products-list-empty";
 import {
+  productDisplayId,
+  productHumanDisplayId,
+} from "@/lib/products/product-display-id";
+import {
   parseProductNonNegativeNumber,
   productFormFieldErrors,
   productFormIsValid,
@@ -514,7 +518,7 @@ export default function ProductsPage() {
                     className={`cursor-pointer hover:bg-light-green/15 ${i % 2 === 1 ? "bg-light-green/10" : ""}`}
                     onClick={() => void openDetail(p)}
                   >
-                    <td className="px-4 py-3 font-medium">{p.sourceProductId || p.code}</td>
+                    <td className="px-4 py-3 font-medium">{productDisplayId(p)}</td>
                     <td className="px-4 py-3">
                       <div>{p.name}</div>
                       {p.modelNo ? (
@@ -632,7 +636,7 @@ export default function ProductsPage() {
           kind="product"
           title={detail.name}
           subtitle={[
-            detail.sourceProductId || detail.code,
+            productHumanDisplayId(detail),
             detail.category ? formatCategoryDisplayLabel(detail.category) : null,
           ]
             .filter(Boolean)
@@ -682,7 +686,7 @@ export default function ProductsPage() {
                   <span className="mb-1 block text-mid-green">Product ID</span>
                   <input
                     readOnly
-                    value={editing.sourceProductId || editing.id}
+                    value={productDisplayId(editing)}
                     className="w-full rounded-lg border border-light-green/30 bg-dark-secondary/5 px-3 py-2 text-mid-green"
                   />
                 </label>
@@ -731,6 +735,7 @@ export default function ProductsPage() {
                     type={type}
                     min={isNonNegativeNumeric ? 0 : undefined}
                     step={type === "number" ? "0.01" : undefined}
+                    placeholder={isNonNegativeNumeric ? "0" : undefined}
                     value={form[key] as string | number}
                     onChange={(e) =>
                       setForm((f) => ({
@@ -761,6 +766,7 @@ export default function ProductsPage() {
                       type="number"
                       min={0}
                       step="any"
+                      placeholder="0"
                       value={form.openingQty}
                       onChange={(e) =>
                         setForm((f) => ({ ...f, openingQty: e.target.value }))
@@ -784,6 +790,7 @@ export default function ProductsPage() {
                       type="number"
                       min={0}
                       step="any"
+                      placeholder="0"
                       value={form.openingUnitCost}
                       onChange={(e) =>
                         setForm((f) => ({ ...f, openingUnitCost: e.target.value }))
