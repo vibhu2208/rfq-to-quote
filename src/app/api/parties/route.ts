@@ -24,6 +24,85 @@ import {
 } from "@/lib/client-onboard-save";
 import { withServerTiming } from "@/lib/server-timing";
 
+function serializePartyListItem(
+  party: {
+    id: string;
+    code: string;
+    type: string;
+    legalName: string;
+    tradeName: string | null;
+    gstin: string | null;
+    pan?: string | null;
+    email: string | null;
+    phone: string | null;
+    phone2?: string | null;
+    website?: string | null;
+    placeOfSupplyCode: string | null;
+    gstinVerifiedAt: Date | null;
+    gstinLegalName?: string | null;
+    gstinStatus: string | null;
+    clientTypeName?: string | null;
+    sourceClientId?: string | null;
+    ledgerGroup?: string | null;
+    managedByName?: string | null;
+    active: boolean;
+    addresses: Array<{
+      id: string;
+      type: string;
+      isDefault: boolean;
+      addressLine1: string;
+      addressLine2: string | null;
+      city: string;
+      district: string | null;
+      state: string;
+      stateCode: string;
+      postalCode: string;
+    }>;
+    contacts?: PartyContactRecord[];
+  }
+) {
+  const billing =
+    party.addresses.find((a) => a.type === "BILLING" && a.isDefault) ||
+    party.addresses.find((a) => a.type === "BILLING") ||
+    party.addresses[0] ||
+    null;
+  return {
+    id: party.id,
+    code: party.code,
+    type: party.type,
+    legalName: party.legalName,
+    tradeName: party.tradeName,
+    gstin: party.gstin,
+    pan: party.pan ?? null,
+    email: party.email,
+    phone: party.phone,
+    phone2: party.phone2 ?? null,
+    website: party.website ?? null,
+    placeOfSupplyCode: party.placeOfSupplyCode,
+    gstinVerifiedAt: party.gstinVerifiedAt,
+    gstinLegalName: party.gstinLegalName ?? null,
+    gstinStatus: party.gstinStatus,
+    clientTypeName: party.clientTypeName ?? null,
+    sourceClientId: party.sourceClientId ?? null,
+    ledgerGroup: party.ledgerGroup ?? null,
+    managedByName: party.managedByName ?? null,
+    active: party.active,
+    billingAddress: billing
+      ? {
+          id: billing.id,
+          addressLine1: billing.addressLine1,
+          addressLine2: billing.addressLine2,
+          city: billing.city,
+          district: billing.district,
+          state: billing.state,
+          stateCode: billing.stateCode,
+          postalCode: billing.postalCode,
+        }
+      : null,
+    contacts: serializePartyContacts(party.contacts),
+  };
+}
+
 function serializeParty(
   party: {
     id: string;
@@ -286,8 +365,6 @@ export async function GET(req: NextRequest) {
     ledgerGroup: true,
     managedByName: true,
     active: true,
-    createdAt: true,
-    updatedAt: true,
     addresses: {
       where: { type: "BILLING" as const },
       orderBy: { isDefault: "desc" as const },
@@ -337,7 +414,7 @@ export async function GET(req: NextRequest) {
       : Promise.resolve([]),
   ]);
 
-  const items = parties.map(serializeParty);
+  const items = parties.map(serializePartyListItem);
   if (paginated) {
     const types = typeRows
       .map((row) => row.clientTypeName)
@@ -349,7 +426,7 @@ export async function GET(req: NextRequest) {
   }
 
   const ranked = q ? rankPartiesByQuery(parties, q) : parties;
-  return NextResponse.json(ranked.map(serializeParty));
+  return NextResponse.json(ranked.map(serializePartyListItem));
 }
 
 const onboardSchema = z.object({

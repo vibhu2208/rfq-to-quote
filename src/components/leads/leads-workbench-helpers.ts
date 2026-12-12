@@ -52,7 +52,8 @@ export const COLUMN_CELL_CLASS: Record<LeadColumnId, string> = {
   leadContact: "min-w-0 w-[30%] overflow-hidden sm:w-[20%] lg:w-[16%]",
   requirement: "min-w-0 w-[22%] overflow-hidden sm:w-[14%] lg:w-[12%]",
   stage: "min-w-0 w-[14%] overflow-hidden sm:w-[12%] lg:w-[10%]",
-  priority: "hidden min-w-0 overflow-hidden sm:table-cell sm:w-[9%] lg:w-[7%]",
+  priority:
+    "hidden min-w-0 overflow-hidden sm:table-cell sm:min-w-[5.25rem] sm:w-[10%] lg:w-[8%]",
   quoteDetails: "hidden min-w-0 overflow-visible sm:table-cell sm:w-[15%] lg:w-[12%]",
   assignedTo: "hidden min-w-0 overflow-hidden lg:table-cell lg:w-[9%]",
   createdAt: "hidden min-w-0 overflow-hidden xl:table-cell xl:w-[8%]",

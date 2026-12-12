@@ -59,6 +59,7 @@ import {
   savedViewFiltersMatch,
   visibleLeadColumns,
 } from "@/components/leads/leads-workbench-helpers";
+import { formatLeadQuotePillSubtitle } from "@/lib/leads/quote-pill-label";
 import type { LeadRow } from "@/components/leads/types";
 import { AppPageSkeleton } from "@/components/page-skeleton";
 import {
@@ -3653,11 +3654,7 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
                       </span>
                     </span>
                     <span className="block truncate text-[10px] text-mid-green">
-                      {q.status.replaceAll("_", " ")}
-                      {q.sentAt || q.status !== "DRAFT"
-                        ? ` · ${money(q.grandTotal)}`
-                        : " · draft"}
-                      {q.version > 1 ? ` · v${q.version}` : ""}
+                      {formatLeadQuotePillSubtitle(q, money)}
                     </span>
                   </Link>
                 ))}

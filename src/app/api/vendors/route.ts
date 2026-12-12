@@ -12,6 +12,7 @@ import { vendorDirectoryFilters } from "@/lib/vendor-directory-filters";
 import { vendorDirectoryWhereClause } from "@/lib/vendor-ledger-head";
 import { reclassifyVendorLedgerHeads } from "@/lib/reclassify-vendor-ledger-heads";
 import { withServerTiming } from "@/lib/server-timing";
+import { declinedOutreachCountsByVendorId } from "@/lib/vendors/declined-outreach-counts";
 
 const MAX_PAGE_SIZE = 100;
 const DEFAULT_PAGE_SIZE = 50;
@@ -165,7 +166,7 @@ function serializeListVendor(vendor: {
     isPrimary: boolean;
     vendorCategoryId: string | null;
   }>;
-  _count: { outreaches: number };
+  declinedCount: number;
 }) {
   return {
     id: vendor.id,
@@ -190,7 +191,7 @@ function serializeListVendor(vendor: {
       vendorCategoryId: contact.vendorCategoryId,
     })),
     declinedOutreaches: [] as unknown[],
-    declinedCount: vendor._count.outreaches,
+    declinedCount: vendor.declinedCount,
   };
 }
 
@@ -329,11 +330,7 @@ export async function GET(request: NextRequest) {
               vendorCategoryId: true,
             },
             orderBy: [{ isPrimary: "desc" }, { name: "asc" }],
-          },
-          _count: {
-            select: {
-              outreaches: { where: { status: "DECLINED" } },
-            },
+            take: 12,
           },
         },
         orderBy,
@@ -342,14 +339,22 @@ export async function GET(request: NextRequest) {
       }),
     ]);
 
-    const items = vendors.map(serializeListVendor);
+    const declinedByVendor = await declinedOutreachCountsByVendorId(
+      vendors.map((row) => row.id)
+    );
+    const items = vendors.map((vendor) =>
+      serializeListVendor({
+        ...vendor,
+        declinedCount: declinedByVendor.get(vendor.id) ?? 0,
+      })
+    );
     if (paged) {
       return withServerTiming(
         { items, total, page, pageSize },
-        { total: performance.now() - t0, queries: 2 }
+        { total: performance.now() - t0, queries: 3 }
       );
     }
-    return withServerTiming(items, { total: performance.now() - t0, queries: 1 });
+    return withServerTiming(items, { total: performance.now() - t0, queries: 2 });
   }
 
   if (light) {
