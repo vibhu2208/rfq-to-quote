@@ -32,6 +32,10 @@ import {
   bulkRecipientPreviewLabel,
   type BulkCampaignRecipientMode,
 } from "@/lib/campaigns/recipient-eligibility";
+import {
+  campaignsListEmptyStateMessage,
+  campaignsListFiltersActive,
+} from "@/lib/campaigns/list-empty";
 
 type CampaignRow = {
   id: string;
@@ -87,6 +91,16 @@ export function CampaignsWorkbench() {
     if (status !== "ALL") p.set("status", status);
     return p.toString();
   }, [q, status]);
+
+  const filtersActive = useMemo(
+    () => campaignsListFiltersActive(q, status),
+    [q, status]
+  );
+
+  const clearFilters = useCallback(() => {
+    setQ("");
+    setStatus("ALL");
+  }, []);
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -312,6 +326,21 @@ export function CampaignsWorkbench() {
               <tr>
                 <td colSpan={7} className="px-3 py-8 text-center text-mid-green">
                   Loading…
+                </td>
+              </tr>
+            ) : items.length === 0 ? (
+              <tr>
+                <td colSpan={7} className="px-3 py-10 text-center text-mid-green">
+                  <p>{campaignsListEmptyStateMessage(filtersActive)}</p>
+                  {filtersActive ? (
+                    <button
+                      type="button"
+                      className="mt-2 text-sm font-medium text-mid-green hover:underline"
+                      onClick={clearFilters}
+                    >
+                      Clear filters
+                    </button>
+                  ) : null}
                 </td>
               </tr>
             ) : (
