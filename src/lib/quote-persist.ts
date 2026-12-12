@@ -292,7 +292,10 @@ function mapExistingLineToPatch(
   };
 }
 
-/** Merge a partial or full line PATCH with stored rows (always returns a full line list). */
+/**
+ * Normalize authoritative PATCH lineItems: bind legacy missing ids, preserve rfqLineId
+ * from DB by line id, and assign sortOrder 0..n-1. Omitted existing rows are not kept.
+ */
 export function mergePatchLineItemsWithExisting(
   patchLines: QuoteLinePatch[],
   existingLines: Array<{
@@ -316,36 +319,25 @@ export function mergePatchLineItemsWithExisting(
   }>
 ): QuoteLinePatch[] {
   const existingSorted = sortQuoteLineRowsByDisplayOrder(existingLines);
-  if (patchLines.length >= existingSorted.length) {
-    return bindQuoteLineIdsFromExisting(patchLines, existingSorted);
-  }
-
   const existingById = new Map(existingSorted.map((row) => [row.id, row]));
-  const patchById = new Map<string, QuoteLinePatch>();
-  const patchWithoutId: QuoteLinePatch[] = [];
-  for (const line of patchLines) {
-    const id = line.id?.trim();
-    if (id) patchById.set(id, line);
-    else patchWithoutId.push(line);
-  }
+  const withIds = bindQuoteLineIdsFromExisting(patchLines, existingSorted);
 
-  const merged: QuoteLinePatch[] = existingSorted.map((existing) => {
-    const fromPatch = patchById.get(existing.id);
-    return fromPatch
-      ? { ...mapExistingLineToPatch(existing), ...fromPatch, id: existing.id }
-      : mapExistingLineToPatch(existing);
-  });
-
-  for (const line of patchWithoutId) {
-    merged.push(line);
-  }
-  for (const [id, line] of patchById) {
-    if (!existingById.has(id)) {
-      merged.push({ ...line, id });
+  return withIds.map((line, i) => {
+    const trimmed = line.id?.trim();
+    const sortOrder = i;
+    if (trimmed && existingById.has(trimmed)) {
+      const existing = existingById.get(trimmed)!;
+      return {
+        ...mapExistingLineToPatch(existing),
+        ...line,
+        id: trimmed,
+        sortOrder,
+        rfqLineId:
+          line.rfqLineId !== undefined ? line.rfqLineId : existing.rfqLineId,
+      };
     }
-  }
-
-  return bindQuoteLineIdsFromExisting(merged, existingSorted);
+    return { ...line, sortOrder, ...(trimmed ? { id: trimmed } : {}) };
+  });
 }
 
 export function quotePatchTouchesLinesOrMoney(data: QuoteUpdateBody): boolean {

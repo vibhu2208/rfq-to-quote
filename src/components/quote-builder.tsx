@@ -140,7 +140,13 @@ import {
   validateDiscountApplication,
   type QuoteDiscountMethods,
 } from "@/lib/quote-discount";
-import { applyMarkupPercentToLines, lineMargin } from "@/lib/quote-markup";
+import {
+  applyMarkupPercentToLines,
+  lineMarginNet,
+  quoteMarginVsCost,
+  restoreSellPricesAfterMarkup,
+  snapshotPreMarkupSellPrices,
+} from "@/lib/quote-markup";
 import {
   MAX_QUOTE_LINE_QTY,
   MAX_QUOTE_SELL_PRICE,
@@ -210,21 +216,11 @@ import {
   type QuoteVendorQuote,
 } from "@/lib/quote-line-vendor-cost";
 import type { VendorPriceMatch } from "@/lib/vendor-line-price";
+import { buildCatalogPickLinePatch, type CatalogPickProduct } from "@/lib/quote-catalog-pick";
 
-type ProductHit = {
-  id: string;
+type ProductHit = CatalogPickProduct & {
   code: string;
-  sourceProductId?: string | null;
-  name: string;
-  unit: string;
-  offerPrice: number;
-  lastPrice?: number | null;
-  mrp?: number | null;
-  basePrice?: number;
-  sellPrice?: number;
-  taxRate: number;
   description: string;
-  hsnCode?: string | null;
 };
 
 type LineItem = {
@@ -889,6 +885,7 @@ export function QuoteBuilder({
       return typeof stored === "number" && stored > 0 ? stored : null;
     }
   );
+  const preMarkupSellPricesRef = useRef<Record<string, number> | null>(null);
   const [buyerContacts, setBuyerContacts] = useState<ClientContactHit[]>([]);
   const [selectedContactId, setSelectedContactId] = useState("");
   const [attachOpen, setAttachOpen] = useState(false);
@@ -1488,6 +1485,11 @@ export function QuoteBuilder({
       return sum + line.costPrice * qty;
     }, 0);
   }, [form.lineItems]);
+
+  const marginVsCostTotal = useMemo(
+    () => quoteMarginVsCost(form.lineItems),
+    [form.lineItems]
+  );
 
   const calcRef = useRef(calc);
   const reconciledCommercialRef = useRef<CommercialTerms | null>(null);
@@ -2461,31 +2463,63 @@ export function QuoteBuilder({
     setMarkupDialog(null);
   }
 
+  function clearMarkupPrices() {
+    rememberLines();
+    const preMarkupSnap = preMarkupSellPricesRef.current;
+    preMarkupSellPricesRef.current = null;
+    setAppliedMarkupPercent(null);
+    setForm((f) => {
+      const lineItems = restoreSellPricesAfterMarkup(f.lineItems, preMarkupSnap);
+      for (const line of lineItems) {
+        linePriceBasisRef.current[line.key] = line.unitPrice;
+      }
+      const manualOverrides = { ...f.manualOverrides };
+      delete manualOverrides.markupPercent;
+      const next = {
+        ...f,
+        manualOverrides,
+        lineItems,
+      };
+      formRef.current = next;
+      return next;
+    });
+  }
+
   function applyMarkup(
     percent: number,
     opts?: { allowSellFallback?: boolean }
   ) {
     const nextPercent = Number.isFinite(percent) && percent > 0 ? percent : 0;
+    if (nextPercent <= 0) {
+      clearMarkupPrices();
+      return;
+    }
     rememberLines();
-    setAppliedMarkupPercent(nextPercent > 0 ? nextPercent : null);
+    if (preMarkupSellPricesRef.current == null) {
+      preMarkupSellPricesRef.current = snapshotPreMarkupSellPrices(
+        formRef.current.lineItems
+      );
+    }
+    setAppliedMarkupPercent(nextPercent);
     setForm((f) => {
       const lineItems = applyMarkupPercentToLines(f.lineItems, nextPercent, opts);
       for (const line of lineItems) {
         linePriceBasisRef.current[line.key] = line.unitPrice;
       }
       const manualOverrides = { ...f.manualOverrides };
-      if (nextPercent > 0) manualOverrides.markupPercent = nextPercent;
-      else delete manualOverrides.markupPercent;
-      return {
+      manualOverrides.markupPercent = nextPercent;
+      const next = {
         ...f,
         manualOverrides,
         lineItems,
       };
+      formRef.current = next;
+      return next;
     });
   }
 
   function clearMarkup() {
-    applyMarkup(0);
+    clearMarkupPrices();
   }
 
   const hasAppliedMarkup =
@@ -2570,32 +2604,7 @@ export function QuoteBuilder({
 
   function pickProduct(idx: number, p: ProductHit) {
     const current = formRef.current.lineItems[idx];
-    const clientName = current?.aliasName?.trim() || "";
-    updateLine(idx, {
-      productId: p.id,
-      catalogName: p.name,
-      catalogCode: p.code || "",
-      catalogSourceId: p.sourceProductId ?? null,
-      description: p.description || current?.description || "",
-      // Keep the client requirement name on the quote; catalog name is internal only.
-      aliasName: clientName || p.name,
-      unit: current?.unit?.trim()
-        ? normalizeQuoteUnit(current.unit)
-        : normalizeQuoteUnit(p.unit),
-      unitPrice:
-        (p.sellPrice && p.sellPrice > 0
-          ? p.sellPrice
-          : p.lastPrice && p.lastPrice > 0
-            ? p.lastPrice
-            : p.mrp && p.mrp > 0
-              ? p.mrp
-              : p.offerPrice) || 0,
-      taxRate: p.taxRate,
-      hsnCode: p.hsnCode || "",
-      catalogLastPrice: p.lastPrice ?? null,
-      catalogOfferPrice: p.offerPrice ?? null,
-      catalogMrp: p.mrp ?? null,
-    });
+    updateLine(idx, buildCatalogPickLinePatch(p, current));
     catalogFetchedRef.current.add(p.id);
     setCatalogByProductId((prev) => ({
       ...prev,
@@ -4667,7 +4676,11 @@ export function QuoteBuilder({
                             aria-label={`Sell price, line ${idx + 1}`}
                           />
                           {(() => {
-                            const margin = lineMargin(line.unitPrice, line.costPrice);
+                            const margin = lineMarginNet(
+                              line.unitPrice,
+                              line.discountPercent,
+                              line.costPrice
+                            );
                             const last = line.catalogLastPrice;
                             const suggest =
                               !(line.unitPrice > 0) && last != null && last > 0
@@ -4984,7 +4997,7 @@ export function QuoteBuilder({
                       aria-readonly="true"
                     >
                       {hasAppliedMarkup && vendorCostTotal > 0
-                        ? formatMoney(Math.max(0, calc.subtotal - vendorCostTotal))
+                        ? formatMoney(Math.max(0, marginVsCostTotal))
                         : "—"}
                     </div>
                   </div>
@@ -5158,14 +5171,14 @@ export function QuoteBuilder({
                         <div className="flex justify-between text-mid-green">
                           <span>Markup {appliedMarkupPercent}%</span>
                           <span className="tabular-nums font-medium">
-                            +{formatMoney(calc.subtotal - vendorCostTotal)}
+                            +{formatMoney(Math.max(0, marginVsCostTotal))}
                           </span>
                         </div>
                       ) : (
                         <div className="flex justify-between text-mid-green">
                           <span>Margin vs cost</span>
                           <span className="tabular-nums font-medium">
-                            {formatMoney(calc.subtotal - vendorCostTotal)}
+                            {formatMoney(marginVsCostTotal)}
                           </span>
                         </div>
                       )}

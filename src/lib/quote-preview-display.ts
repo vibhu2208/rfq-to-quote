@@ -18,6 +18,15 @@ export function isQuoteFreightDisplayLine(line: {
   );
 }
 
+/** Lines fed to quote total calculators — excludes synthetic freight rows already in deliveryCharge. */
+export function quoteProductLinesForTotals<T extends {
+  key?: string;
+  description?: string;
+  unit?: string;
+}>(lines: T[]): T[] {
+  return lines.filter((line) => !isQuoteFreightDisplayLine(line));
+}
+
 /** Sum product quantities for preview/PDF totals (excludes synthetic freight rows). */
 export function quotePreviewQtyTotal(
   lines: Array<{ key?: string; description?: string; unit?: string; qty: number }>

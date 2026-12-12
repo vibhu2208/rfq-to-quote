@@ -19,6 +19,10 @@ import {
   parseProductsPageParam,
   shouldResetProductsPageOnSearch,
 } from "@/lib/products-list-url";
+import {
+  productListMrpValue,
+  productListOfferValue,
+} from "@/lib/product-list-display";
 
 type Product = {
   id: string;
@@ -395,6 +399,7 @@ export default function ProductsPage() {
                 <th className="px-4 py-3 font-medium">GST</th>
                 <th className="px-4 py-3 font-medium">Unit</th>
                 <th className="px-4 py-3 font-medium text-right">MRP</th>
+                <th className="px-4 py-3 font-medium text-right">Offer</th>
                 <th className="px-4 py-3 font-medium text-right">Last price</th>
                 <th className="px-4 py-3 font-medium"></th>
               </tr>
@@ -402,12 +407,15 @@ export default function ProductsPage() {
             <tbody>
               {products.length === 0 ? (
                 <tr>
-                  <td colSpan={10} className="px-4 py-10 text-center text-mid-green">
+                  <td colSpan={11} className="px-4 py-10 text-center text-mid-green">
                     No products found
                   </td>
                 </tr>
               ) : (
-                products.map((p, i) => (
+                products.map((p, i) => {
+                  const mrpDisplay = productListMrpValue(p.mrp);
+                  const offerDisplay = productListOfferValue(p.offerPrice);
+                  return (
                   <tr
                     key={p.id}
                     className={`cursor-pointer hover:bg-light-green/15 ${i % 2 === 1 ? "bg-light-green/10" : ""}`}
@@ -433,7 +441,18 @@ export default function ProductsPage() {
                     <td className="px-4 py-3 text-xs">{p.gstTaxName || `${p.taxRate}%`}</td>
                     <td className="px-4 py-3">{p.unit}</td>
                     <td className="px-4 py-3 text-right">
-                      <Money value={p.mrp ?? p.offerPrice} />
+                      {mrpDisplay != null ? (
+                        <Money value={mrpDisplay} />
+                      ) : (
+                        <span className="text-mid-green">—</span>
+                      )}
+                    </td>
+                    <td className="px-4 py-3 text-right">
+                      {offerDisplay != null ? (
+                        <Money value={offerDisplay} />
+                      ) : (
+                        <span className="text-mid-green">—</span>
+                      )}
                     </td>
                     <td className="px-4 py-3 text-right">
                       {p.lastPrice != null && p.lastPrice > 0 ? (
@@ -471,7 +490,8 @@ export default function ProductsPage() {
                       </div>
                     </td>
                   </tr>
-                ))
+                  );
+                })
               )}
             </tbody>
           </table>
