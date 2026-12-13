@@ -129,6 +129,10 @@ import {
   type CatalogPriceStackValue,
 } from "@/components/catalog-price-stack";
 import { ProductDetailDialog } from "@/components/product-detail-dialog";
+import {
+  dialogBackdropDismissProps,
+  useDismissOnEscape,
+} from "@/lib/dialog-dismiss";
 import { catalogProductRefLabel } from "@/lib/master-data";
 import { marketplaceQueryFromText } from "@/lib/marketplace/summary";
 import {
@@ -2095,6 +2099,7 @@ export function QuoteBuilder({
     dirtyPayloadJson !== lastSavedJson;
 
   const saveInFlight = saving || patchInFlight || patchInFlightRef.current;
+  useDismissOnEscape(buyerOpen && !saveInFlight, closeBuyerPanel);
   const quoteSaveStatus = deriveQuoteSaveStatus({
     hydrated: hydratedSaveRef.current,
     hasBaseline: lastSavedJson != null,
@@ -4052,7 +4057,12 @@ export function QuoteBuilder({
       ) : null}
 
       {buyerOpen ? (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-dark-primary/40 px-4">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-dark-primary/40 px-4"
+          {...dialogBackdropDismissProps(
+            saveInFlight ? () => {} : closeBuyerPanel
+          )}
+        >
           <div
             ref={buyerDialogRef}
             role="dialog"

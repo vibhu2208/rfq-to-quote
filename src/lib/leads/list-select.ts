@@ -11,6 +11,8 @@ export const leadListSelect = {
   customerPhone: true,
   category: true,
   parsedCategory: true,
+  parsedSpecs: true,
+  parseConfidence: true,
   leadStage: true,
   priority: true,
   intakeKind: true,

@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useEffect, useMemo, useState } from "react";
+import { FormEvent, useMemo, useState } from "react";
 import { Building2, Plus, Star, Trash2, X } from "lucide-react";
 import { CLIENT_GROUPS } from "@/lib/master-data";
 import {
@@ -20,6 +20,10 @@ import {
   clientOnboardFieldErrors,
   clientOnboardFieldsValid,
 } from "@/lib/client-form-validation";
+import {
+  dialogBackdropDismissProps,
+  useDismissOnEscape,
+} from "@/lib/dialog-dismiss";
 
 const inputClass =
   "w-full rounded-lg border border-light-green/40 bg-white/60 px-3 py-2 text-sm outline-none focus:border-mid-green";
@@ -48,13 +52,7 @@ export function ClientOnboardDialog({
     values.contacts
   );
 
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  useDismissOnEscape(!saving, onClose);
 
   function setField(key: string, value: string) {
     setValues((prev) => ({ ...prev, fields: { ...prev.fields, [key]: value } }));
@@ -172,16 +170,32 @@ export function ClientOnboardDialog({
 
   const used = new Set<string>();
 
+  const dismiss = saving ? () => {} : onClose;
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-dark-primary/40 px-4 py-6">
+    <div className="fixed inset-0 z-50 flex items-center justify-center px-4 py-6">
+      <button
+        type="button"
+        className="absolute inset-0 bg-dark-primary/40"
+        aria-label="Close"
+        disabled={saving}
+        {...dialogBackdropDismissProps(dismiss)}
+      />
       <form
         onSubmit={saveClient}
         autoComplete="off"
-        className="flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-xl bg-background shadow-xl"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="onboard-client-title"
+        onClick={(e) => e.stopPropagation()}
+        className="relative flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-xl bg-background shadow-xl"
       >
         <div className="flex shrink-0 items-start justify-between gap-3 border-b border-light-green/20 px-6 py-4">
           <div>
-            <h2 className="inline-flex items-center gap-2 text-lg font-semibold">
+            <h2
+              id="onboard-client-title"
+              className="inline-flex items-center gap-2 text-lg font-semibold"
+            >
               <Building2 className="h-5 w-5 text-mid-green" strokeWidth={1.5} />
               Onboard client
             </h2>
@@ -189,7 +203,13 @@ export function ClientOnboardDialog({
               Same sections as client information. Fetch GSTIN to prefill tax and address, then complete the rest.
             </p>
           </div>
-          <button type="button" onClick={onClose} className="p-1 text-mid-green" aria-label="Close">
+          <button
+            type="button"
+            onClick={dismiss}
+            disabled={saving}
+            className="p-1 text-mid-green disabled:opacity-60"
+            aria-label="Close"
+          >
             <X className="h-4 w-4" />
           </button>
         </div>

@@ -26,6 +26,7 @@ import {
   parseLeadListSortDir,
 } from "@/lib/leads/sort";
 import { resolveLeadNextFollowUpAt } from "@/lib/leads/primary-open-follow-up";
+import { leadExtractedRfqLineCount } from "@/lib/leads/extracted-rfq-display";
 
 function truncate(text: string, max: number) {
   if (!text || text.length <= max) return text || "";
@@ -174,13 +175,27 @@ export async function GET(req: NextRequest) {
 
   return NextResponse.json({
     items: items.map((row) => {
-      const slim = slimListItem(row);
+      const extractedRfqLineCount = leadExtractedRfqLineCount({
+        parsedSpecs: row.parsedSpecs,
+        rawText: row.rawText,
+      });
+      const {
+        parsedSpecs: _parsedSpecs,
+        parseConfidence,
+        ...listRow
+      } = row;
+      const slim = slimListItem(listRow);
       const followUps = openFollowUpsByLead.get(row.id);
       const nextFollowUpAt = resolveLeadNextFollowUpAt({
         nextFollowUpAt: row.nextFollowUpAt,
         followUps,
       });
-      const withFollowUp = { ...slim, nextFollowUpAt };
+      const withFollowUp = {
+        ...slim,
+        nextFollowUpAt,
+        extractedRfqLineCount,
+        parseConfidence,
+      };
       const draft = newestDraft.get(row.id);
       if (!draft || withFollowUp.quotes.some((quote) => quote.id === draft.id)) {
         return withFollowUp;
