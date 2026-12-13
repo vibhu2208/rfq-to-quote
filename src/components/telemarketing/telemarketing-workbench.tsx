@@ -984,6 +984,7 @@ export function TelemarketingWorkbench() {
               placeholder="Search contacts..."
               value={qInput}
               onChange={(e) => setQInput(e.target.value)}
+              aria-label="Search telemarketing contacts"
               aria-busy={listFetching}
             />
           </div>
@@ -992,6 +993,7 @@ export function TelemarketingWorkbench() {
             <select
               className={toolbarSelectClass}
               value={view}
+              aria-label="Contact view"
               onChange={(e) => setView(e.target.value as "active" | "archived")}
             >
               <option value="active">View: Active</option>
@@ -1004,6 +1006,7 @@ export function TelemarketingWorkbench() {
             <select
               className={toolbarSelectClass}
               value={source}
+              aria-label="Contact source"
               onChange={(e) => setSource(e.target.value)}
             >
               <option value="ALL">Source: All</option>

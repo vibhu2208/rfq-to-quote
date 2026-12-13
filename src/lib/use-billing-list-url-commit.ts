@@ -6,7 +6,10 @@ import {
   billingListUrlPath,
   mergeBillingListUrlParams,
 } from "@/lib/billing-list-url";
-import { canonicalListSearch } from "@/lib/list-search-params-sync";
+import {
+  canonicalListSearch,
+  type ListSearchParamsEcho,
+} from "@/lib/list-search-params-sync";
 
 type Args = {
   pathname: "/invoices" | "/proformas";
@@ -17,6 +20,8 @@ type Args = {
   router: {
     replace: (href: string, options?: { scroll?: boolean }) => void;
   };
+  /** When top-nav clears `?q` / `?status`, defer pushing stale filter state back into the URL. */
+  listUrlEchoGuard?: () => ListSearchParamsEcho;
 };
 
 /** Push committed billing list filters into the address bar when they diverge from `?q` / `?status`. */
@@ -27,6 +32,7 @@ export function useBillingListUrlCommit({
   statusFilter,
   noteListUrlWrite,
   router,
+  listUrlEchoGuard,
 }: Args) {
   const searchString = searchParams.toString();
 
@@ -55,6 +61,7 @@ export function useBillingListUrlCommit({
   );
 
   useEffect(() => {
+    if (listUrlEchoGuard?.() === "apply_external") return;
     const params = mergeBillingListUrlParams(new URLSearchParams(searchString), {
       q: query,
       status: statusFilter,
@@ -66,7 +73,15 @@ export function useBillingListUrlCommit({
     startTransition(() => {
       router.replace(billingListUrlPath(pathname, params), { scroll: false });
     });
-  }, [statusFilter, query, searchString, noteListUrlWrite, pathname, router]);
+  }, [
+    statusFilter,
+    query,
+    searchString,
+    noteListUrlWrite,
+    pathname,
+    router,
+    listUrlEchoGuard,
+  ]);
 
   return replaceListUrl;
 }

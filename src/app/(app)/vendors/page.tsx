@@ -885,12 +885,14 @@ export default function VendorsPage() {
             value={q}
             onChange={(event) => setQ(event.target.value)}
             placeholder="Search vendor, POC, phone, email, category…"
+            aria-label="Search vendors"
             aria-busy={pending}
             className="w-full rounded-lg border border-light-green/40 bg-white/50 py-2 pl-9 pr-3 text-sm outline-none focus:border-mid-green"
           />
         </div>
         <select
           value={activeFromUrl}
+          aria-label="Vendor status"
           onChange={(event) => {
             setFiltering(true);
             const next =

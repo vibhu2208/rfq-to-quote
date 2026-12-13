@@ -1,10 +1,16 @@
 /**
  * @vitest-environment happy-dom
  */
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, waitFor } from "@testing-library/react";
-import { useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { useBillingListUrlCommit } from "@/lib/use-billing-list-url-commit";
+import {
+  buildBillingListCommittedSearch,
+  parseBillingListUrlState,
+} from "@/lib/billing-list-url";
+import { INVOICE_LIST_STATUS_FILTERS } from "@/lib/billing-list-filter";
+import { useListSearchParamsSync } from "@/lib/use-list-search-params-sync";
 
 function Harness({
   initialStatus = "ALL" as string,
@@ -37,6 +43,10 @@ function Harness({
 }
 
 describe("useBillingListUrlCommit", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
   it("commits ?status= when filter state diverges from the URL", async () => {
     const replace = vi.fn();
     const { getByRole } = render(
@@ -87,6 +97,87 @@ describe("useBillingListUrlCommit", () => {
     fireEvent.click(getByRole("button", { name: "All" }));
     await waitFor(() => {
       expect(replace).toHaveBeenCalledWith("/invoices", { scroll: false });
+    });
+  });
+
+  it("does not re-apply ?status= when top-nav clears the URL before state catches up", async () => {
+    const replace = vi.fn();
+
+    function TopNavHarness({
+      searchParams,
+    }: {
+      searchParams: URLSearchParams;
+    }) {
+      const [query, setQuery] = useState(
+        () => parseBillingListUrlState(searchParams, INVOICE_LIST_STATUS_FILTERS).q
+      );
+      const [statusFilter, setStatusFilter] = useState(
+        () =>
+          parseBillingListUrlState(searchParams, INVOICE_LIST_STATUS_FILTERS).status
+      );
+      const queryRef = useRef(query);
+      const statusFilterRef = useRef(statusFilter);
+      queryRef.current = query;
+      statusFilterRef.current = statusFilter;
+      const listUrlEchoGuardRef = useRef<(() => import("@/lib/list-search-params-sync").ListSearchParamsEcho) | null>(
+        null
+      );
+
+      const noteListUrlWrite = useListSearchParamsSync({
+        searchParams,
+        parseFromUrl: useCallback(
+          (params) =>
+            parseBillingListUrlState(params, INVOICE_LIST_STATUS_FILTERS),
+          []
+        ),
+        applyFromUrl: useCallback((parsed) => {
+          setQuery(parsed.q);
+          setStatusFilter(parsed.status);
+        }, []),
+        buildCommittedSearch: useCallback(
+          () =>
+            buildBillingListCommittedSearch({
+              q: queryRef.current,
+              status: statusFilterRef.current,
+            }),
+          []
+        ),
+        isQueryDebounceActive: useCallback(() => false, []),
+        listUrlEchoGuardRef,
+      });
+
+      useBillingListUrlCommit({
+        pathname: "/invoices",
+        searchParams,
+        query,
+        statusFilter,
+        noteListUrlWrite,
+        router: { replace, push: vi.fn() },
+        listUrlEchoGuard: useCallback(
+          () => listUrlEchoGuardRef.current?.() ?? "idle",
+          []
+        ),
+      });
+
+      return (
+        <span>
+          {statusFilter}:{query}
+        </span>
+      );
+    }
+
+    const { rerender } = render(
+      <TopNavHarness searchParams={new URLSearchParams("status=DRAFT")} />
+    );
+
+    replace.mockClear();
+
+    rerender(
+      <TopNavHarness searchParams={new URLSearchParams()} />
+    );
+
+    await waitFor(() => {
+      expect(replace).not.toHaveBeenCalled();
     });
   });
 });
