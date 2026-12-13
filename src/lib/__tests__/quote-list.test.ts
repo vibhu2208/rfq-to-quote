@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   normalizeQuoteListStatusParam,
+  clampQuoteListPage,
   parseQuoteListFilters,
   QUOTE_LIST_PAGE_SIZE,
   quoteListCsv,
@@ -103,6 +104,12 @@ describe("quoteListWhere", () => {
     expect(quoteListExportHref(filters)).toBe(
       "/api/quotes/export?q=panel&sort=buyer&dir=asc"
     );
+  });
+
+  it("clamps out-of-range list pages against total", () => {
+    expect(clampQuoteListPage(99, 100, 25)).toBe(4);
+    expect(clampQuoteListPage(2, 100, 25)).toBe(2);
+    expect(clampQuoteListPage(99, 0, 25)).toBe(1);
   });
 
   it("drops unknown status params from filters and export query", () => {

@@ -11,6 +11,12 @@ import {
   vendorsListUrlPath,
 } from "@/lib/vendors-list-url";
 import {
+  parseVendorsListActiveFilter,
+  vendorsListActiveFilterToStatusParam,
+} from "@/lib/vendors-list-filters";
+import { oneBasedListPageSlice } from "@/lib/products-list-url";
+import { useSyncOneBasedListPageUrl } from "@/lib/use-sync-list-page-url";
+import {
   vendorsListEmptyStateMessage,
   vendorsListFiltersActive,
   vendorsListRangeSummary,
@@ -317,7 +323,7 @@ export default function VendorsPage() {
     (searchParams.get("q") || "").trim()
   );
   const activeFromUrl = useMemo(
-    () => searchParams.get("active") || "all",
+    () => parseVendorsListActiveFilter(searchParams),
     [searchParams]
   );
   const pageFromUrl = useMemo(
@@ -368,6 +374,7 @@ export default function VendorsPage() {
         if (value == null || value === "" || value === "all") params.delete(key);
         else params.set(key, value);
       }
+      if (!params.has("status")) params.delete("active");
       router.replace(vendorsListUrlPath(params));
     },
     [router, searchParams]
@@ -657,15 +664,32 @@ export default function VendorsPage() {
     await load();
   }
 
-  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
-  const from = total === 0 ? 0 : (pageFromUrl - 1) * PAGE_SIZE + 1;
-  const to = Math.min(pageFromUrl * PAGE_SIZE, total);
-
-  function goPage(next: number) {
-    const clamped = Math.max(1, Math.min(next, totalPages));
-    replaceListUrl({ page: clamped <= 1 ? null : String(clamped) });
-  }
   const pending = loading || filtering;
+  const { page: listPage, totalPages, from, to } = useMemo(
+    () =>
+      oneBasedListPageSlice({
+        page: pageFromUrl,
+        total,
+        pageSize: PAGE_SIZE,
+      }),
+    [pageFromUrl, total]
+  );
+
+  const goPage = useCallback(
+    (next: number) => {
+      const clamped = Math.max(1, Math.min(next, totalPages));
+      replaceListUrl({ page: clamped <= 1 ? null : String(clamped) });
+    },
+    [replaceListUrl, totalPages]
+  );
+
+  useSyncOneBasedListPageUrl({
+    pageFromUrl,
+    total,
+    pageSize: PAGE_SIZE,
+    pending,
+    replacePage: goPage,
+  });
   const filtersActive = vendorsListFiltersActive(debouncedQ, activeFromUrl);
   const rangeLabel = vendorsListRangeSummary({ total, from, to, pending });
 
@@ -673,7 +697,7 @@ export default function VendorsPage() {
     setQ("");
     setDebouncedQ("");
     debouncedQRef.current = "";
-    replaceListUrl({ q: null, active: null, page: null });
+    replaceListUrl({ q: null, status: null, active: null, page: null });
   }
 
   return (
@@ -743,8 +767,13 @@ export default function VendorsPage() {
           value={activeFromUrl}
           onChange={(event) => {
             setFiltering(true);
+            const next =
+              event.target.value === "all"
+                ? "all"
+                : (event.target.value as "true" | "false");
             replaceListUrl({
-              active: event.target.value === "all" ? null : event.target.value,
+              status: vendorsListActiveFilterToStatusParam(next),
+              active: null,
               page: null,
             });
           }}
@@ -800,21 +829,21 @@ export default function VendorsPage() {
       {total > 0 ? (
         <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-light-green/20 px-3 py-2 pb-24 text-sm">
           <p className="text-mid-green">
-            Page {pageFromUrl} of {totalPages}
+            Page {listPage} of {totalPages}
           </p>
           <div className="flex gap-2">
             <button
               type="button"
-              disabled={pageFromUrl <= 1 || pending}
-              onClick={() => goPage(pageFromUrl - 1)}
+              disabled={listPage <= 1 || pending}
+              onClick={() => goPage(listPage - 1)}
               className="rounded-lg border border-light-green/50 bg-white/50 px-3 py-1.5 disabled:opacity-50"
             >
               Previous
             </button>
             <button
               type="button"
-              disabled={pageFromUrl >= totalPages || pending}
-              onClick={() => goPage(pageFromUrl + 1)}
+              disabled={listPage >= totalPages || pending}
+              onClick={() => goPage(listPage + 1)}
               className="rounded-lg border border-light-green/50 bg-white/50 px-3 py-1.5 disabled:opacity-50"
             >
               Next

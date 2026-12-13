@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  clampOneBasedListPage,
+  oneBasedListPageSlice,
   parseProductsPageParam,
   shouldResetProductsPageOnSearch,
 } from "@/lib/products-list-url";
@@ -15,5 +17,24 @@ describe("products list url", () => {
     expect(shouldResetProductsPageOnSearch("", "")).toBe(false);
     expect(shouldResetProductsPageOnSearch("", "cable")).toBe(true);
     expect(shouldResetProductsPageOnSearch("cable", "cable")).toBe(false);
+  });
+
+  it("clamps out-of-range pages (e.g. page 99 on 1730 rows / 50 per page)", () => {
+    expect(clampOneBasedListPage(99, 1730, 50)).toBe(35);
+    expect(oneBasedListPageSlice({ page: 99, total: 1730, pageSize: 50 })).toEqual({
+      page: 35,
+      totalPages: 35,
+      from: 1701,
+      to: 1730,
+    });
+  });
+
+  it("never reports from greater than total for empty lists", () => {
+    expect(oneBasedListPageSlice({ page: 99, total: 0, pageSize: 50 })).toEqual({
+      page: 1,
+      totalPages: 1,
+      from: 0,
+      to: 0,
+    });
   });
 });

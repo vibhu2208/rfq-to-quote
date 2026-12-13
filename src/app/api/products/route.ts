@@ -17,6 +17,7 @@ import {
   productMrpForStorage,
 } from "@/lib/product-write-fields";
 import { productCatalogListSelect } from "@/lib/products-list-api";
+import { clampOneBasedListPage } from "@/lib/products-list-url";
 
 function emptyToNull(value?: string | null): string | null {
   const trimmed = value?.trim();
@@ -98,7 +99,7 @@ export async function GET(req: NextRequest) {
   const withMeta = searchParams.get("withMeta") === "1";
   const pageParam = searchParams.get("page");
   const paged = pageParam != null && pageParam !== "";
-  const page = paged ? parsePositiveInt(pageParam, 1) : 1;
+  const requestedPage = paged ? parsePositiveInt(pageParam, 1) : 1;
   const pageSize = Math.min(
     parsePositiveInt(searchParams.get("pageSize"), DEFAULT_PAGE_SIZE),
     MAX_PAGE_SIZE
@@ -160,19 +161,20 @@ export async function GET(req: NextRequest) {
 
   // Server-side paging for the catalog table — no full-catalog take=2000.
   if (paged) {
-    const skip = (page - 1) * pageSize;
-    const [session, total, products] = await Promise.all([
+    const [session, total] = await Promise.all([
       requireSession(),
       prisma.product.count({ where }),
-      prisma.product.findMany({
-        where,
-        select: productCatalogListSelect,
-        orderBy,
-        skip,
-        take: pageSize,
-      }),
     ]);
     if (session.error) return session.error;
+    const page = clampOneBasedListPage(requestedPage, total, pageSize);
+    const skip = (page - 1) * pageSize;
+    const products = await prisma.product.findMany({
+      where,
+      select: productCatalogListSelect,
+      orderBy,
+      skip,
+      take: pageSize,
+    });
 
     return NextResponse.json({
       items: products.map(serializeProduct),

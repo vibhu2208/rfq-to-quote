@@ -13,6 +13,7 @@ import { vendorDirectoryWhereClause } from "@/lib/vendor-ledger-head";
 import { reclassifyVendorLedgerHeads } from "@/lib/reclassify-vendor-ledger-heads";
 import { withServerTiming } from "@/lib/server-timing";
 import { declinedOutreachCountsByVendorId } from "@/lib/vendors/declined-outreach-counts";
+import { clampOneBasedListPage } from "@/lib/products-list-url";
 
 const MAX_PAGE_SIZE = 100;
 const DEFAULT_PAGE_SIZE = 50;
@@ -229,7 +230,7 @@ export async function GET(request: NextRequest) {
   const list = request.nextUrl.searchParams.get("list") === "1";
   const pageParam = request.nextUrl.searchParams.get("page");
   const paged = pageParam != null && pageParam !== "";
-  const page = paged ? parsePositiveInt(pageParam, 1) : 1;
+  const requestedPage = paged ? parsePositiveInt(pageParam, 1) : 1;
   const pageSize = Math.min(
     parsePositiveInt(
       request.nextUrl.searchParams.get("pageSize"),
@@ -270,10 +271,10 @@ export async function GET(request: NextRequest) {
   ];
 
   if (light && paged) {
+    const total = await prisma.vendor.count({ where });
+    const page = clampOneBasedListPage(requestedPage, total, pageSize);
     const skip = (page - 1) * pageSize;
-    const [total, vendors] = await Promise.all([
-      prisma.vendor.count({ where }),
-      prisma.vendor.findMany({
+    const vendors = await prisma.vendor.findMany({
         where,
         select: {
           id: true,
@@ -288,8 +289,7 @@ export async function GET(request: NextRequest) {
         orderBy,
         skip,
         take: pageSize,
-      }),
-    ]);
+      });
     return withServerTiming(
       {
         items: vendors.map(serializeLightVendor),
@@ -302,11 +302,15 @@ export async function GET(request: NextRequest) {
   }
 
   if (list || paged) {
-    const skip = paged ? (page - 1) * pageSize : 0;
     const takeRows = paged ? pageSize : take || DEFAULT_PAGE_SIZE;
-    const [total, vendors] = await Promise.all([
-      paged ? prisma.vendor.count({ where }) : Promise.resolve(0),
-      prisma.vendor.findMany({
+    let total = 0;
+    let page = requestedPage;
+    if (paged) {
+      total = await prisma.vendor.count({ where });
+      page = clampOneBasedListPage(requestedPage, total, pageSize);
+    }
+    const skip = paged ? (page - 1) * pageSize : 0;
+    const vendors = await prisma.vendor.findMany({
         where,
         select: {
           id: true,
@@ -336,8 +340,7 @@ export async function GET(request: NextRequest) {
         orderBy,
         skip,
         take: takeRows,
-      }),
-    ]);
+      });
 
     const declinedByVendor = await declinedOutreachCountsByVendorId(
       vendors.map((row) => row.id)

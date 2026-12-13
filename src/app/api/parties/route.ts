@@ -23,6 +23,7 @@ import {
   loadOnboardedParty,
 } from "@/lib/client-onboard-save";
 import { withServerTiming } from "@/lib/server-timing";
+import { clampOneBasedListPage } from "@/lib/products-list-url";
 
 function serializePartyListItem(
   party: {
@@ -279,8 +280,7 @@ export async function GET(req: NextRequest) {
   const pageSize = paginated
     ? Math.min(Math.max(Number(pageSizeParam) || 50, 1), 100)
     : Math.min(take, 5000);
-  const page = paginated ? Math.max(Number(pageParam) || 1, 1) : 1;
-  const skip = paginated ? (page - 1) * pageSize : 0;
+  const requestedPage = paginated ? Math.max(Number(pageParam) || 1, 1) : 1;
 
   const baseWhere = {
     organisationId,
@@ -401,7 +401,16 @@ export async function GET(req: NextRequest) {
     },
   };
 
-  const [parties, total, typeRows] = await Promise.all([
+  let page = requestedPage;
+  let skip = 0;
+  let total = 0;
+  if (paginated) {
+    total = await prisma.party.count({ where });
+    page = clampOneBasedListPage(requestedPage, total, pageSize);
+    skip = (page - 1) * pageSize;
+  }
+
+  const [parties, typeRows] = await Promise.all([
     prisma.party.findMany({
       where,
       select: listSelect,
@@ -409,10 +418,9 @@ export async function GET(req: NextRequest) {
         activeParam === "true" || activeParam === "false"
           ? [{ legalName: "asc" }]
           : [{ active: "desc" }, { legalName: "asc" }],
-      skip,
+      skip: paginated ? skip : 0,
       take: pageSize,
     }),
-    paginated ? prisma.party.count({ where }) : Promise.resolve(0),
     paginated
       ? prisma.party.groupBy({
           by: ["clientTypeName"],
