@@ -791,6 +791,7 @@ export function TelemarketingWorkbench() {
   function renderRow(row: ContactRow, index: number, opts?: { child?: boolean }) {
     const child = opts?.child;
     const altCount = row._count?.alternatives ?? 0;
+    const rowContactLabel = row.name?.trim() || row.company?.trim() || "contact";
     return (
       <tr
         key={row.id}
@@ -902,6 +903,7 @@ export function TelemarketingWorkbench() {
         >
           <CallStatusDropdown
             status={row.callStatus}
+            contactLabel={rowContactLabel}
             onBeforeChange={(s) => handleStatusPick(row, s)}
             onChange={(s) => patchStatus(row.id, s)}
             onMoveToLead={() => requestMoveToLead(row)}
@@ -912,6 +914,7 @@ export function TelemarketingWorkbench() {
             <select
               className="h-8 w-full appearance-none rounded-lg border-0 bg-dark-primary/[0.06] py-1.5 pl-2.5 pr-7 text-[11px] font-medium text-dark-primary outline-none"
               value={row.assignedTo?.id || ""}
+              aria-label={`Assignee for ${rowContactLabel}`}
               onChange={(e) => patchAssignee(row.id, e.target.value ? e.target.value : null)}
             >
               <option value="">Unassigned</option>
@@ -1036,9 +1039,10 @@ export function TelemarketingWorkbench() {
             </button>
             {moreFiltersOpen ? (
               <div className="absolute right-0 z-30 mt-1.5 w-72 space-y-2 rounded-lg border border-dark-primary/10 bg-white p-3 shadow-[0_12px_32px_rgba(11,43,38,0.16)]">
-                <label className="block space-y-1">
+                <label htmlFor="tm-more-filter-assignee" className="block space-y-1">
                   <span className="text-[11px] font-medium text-mid-green">Assignee</span>
                   <select
+                    id="tm-more-filter-assignee"
                     className={`${fieldClass} w-full`}
                     value={assignee}
                     aria-label="Filter by assignee"
@@ -1053,10 +1057,12 @@ export function TelemarketingWorkbench() {
                     ))}
                   </select>
                 </label>
-                <label className="block space-y-1">
+                <label htmlFor="tm-more-filter-district" className="block space-y-1">
                   <span className="text-[11px] font-medium text-mid-green">District</span>
                   <select
+                    id="tm-more-filter-district"
                     className={`${fieldClass} w-full`}
+                    aria-label="Filter by district"
                     value={districtTag}
                     onChange={(e) => {
                       setDistrictTag(e.target.value);
@@ -1071,10 +1077,12 @@ export function TelemarketingWorkbench() {
                     ))}
                   </select>
                 </label>
-                <label className="block space-y-1">
+                <label htmlFor="tm-more-filter-board" className="block space-y-1">
                   <span className="text-[11px] font-medium text-mid-green">Board</span>
                   <select
+                    id="tm-more-filter-board"
                     className={`${fieldClass} w-full`}
+                    aria-label="Filter by board"
                     value={boardTag}
                     onChange={(e) => {
                       setBoardTag(e.target.value);

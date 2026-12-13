@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { StatusBadge } from "@/components/ui";
 import { formatGstWorkflowPaymentRule } from "@/lib/accounting/gst-workflow-labels";
+import { isValidGstReturnPeriod } from "@/lib/accounting/gst-return-period";
 
 function cfgCreds(config: { hasCredentials: boolean }) {
   return config.hasCredentials ? "configured" : "missing";
@@ -70,6 +71,7 @@ export function GstWorkspace({
   const [busy, setBusy] = useState<string | null>(null);
   const [message, setMessage] = useState("");
   const [verifyResult, setVerifyResult] = useState<VerifyResult | null>(null);
+  const periodValid = isValidGstReturnPeriod(period);
 
   async function verifyGstin() {
     const value = gstin.trim().toUpperCase();
@@ -173,9 +175,11 @@ export function GstWorkspace({
         <h2 className="text-lg font-medium">Verify counterparty GSTIN</h2>
         <div className="flex flex-wrap gap-2">
           <input
+            id="gst-verify-gstin"
             className="rounded border border-light-green/40 bg-background px-3 py-2 text-sm uppercase tracking-wide"
             placeholder="15-character GSTIN"
             maxLength={15}
+            aria-label="Verify counterparty GSTIN"
             value={gstin}
             onChange={(e) => {
               setGstin(e.target.value.toUpperCase());
@@ -236,10 +240,13 @@ export function GstWorkspace({
       </section>
 
       <section className="grid gap-3 rounded-xl bg-white/40 p-4 sm:grid-cols-3">
-        <label className="text-sm">
+        <label htmlFor="gst-return-period" className="text-sm">
           Return period (YYYY-MM)
           <input
+            id="gst-return-period"
+            type="month"
             className="mt-1 w-full rounded border border-light-green/40 bg-background px-2 py-1.5"
+            aria-label="Return period (YYYY-MM)"
             value={period}
             onChange={(e) => setPeriod(e.target.value)}
           />
@@ -247,17 +254,23 @@ export function GstWorkspace({
         <div className="flex items-end gap-2 sm:col-span-2">
           <button
             type="button"
-            disabled={!!busy}
-            onClick={() => post({ action: "prepare_gstr1", period }, "gstr1")}
-            className="rounded-lg bg-mid-green px-3 py-2 text-sm text-background"
+            disabled={!!busy || !periodValid}
+            onClick={() => {
+              if (!isValidGstReturnPeriod(period)) return;
+              void post({ action: "prepare_gstr1", period }, "gstr1");
+            }}
+            className="rounded-lg bg-mid-green px-3 py-2 text-sm text-background disabled:opacity-50"
           >
             Prepare GSTR-1
           </button>
           <button
             type="button"
-            disabled={!!busy}
-            onClick={() => post({ action: "prepare_gstr3b", period }, "gstr3b")}
-            className="rounded-lg border border-mid-green/40 px-3 py-2 text-sm"
+            disabled={!!busy || !periodValid}
+            onClick={() => {
+              if (!isValidGstReturnPeriod(period)) return;
+              void post({ action: "prepare_gstr3b", period }, "gstr3b");
+            }}
+            className="rounded-lg border border-mid-green/40 px-3 py-2 text-sm disabled:opacity-50"
           >
             Prepare GSTR-3B
           </button>
@@ -312,10 +325,15 @@ export function GstWorkspace({
       <section className="space-y-3">
         <h2 className="text-lg font-medium">Natural language draft</h2>
         <div className="rounded-xl bg-white/40 p-4">
+          <label htmlFor="gst-nl-draft" className="sr-only">
+            Natural language draft
+          </label>
           <textarea
+            id="gst-nl-draft"
             className="w-full rounded border border-light-green/40 bg-background px-3 py-2 text-sm"
             rows={3}
             placeholder="e.g. sold 2 CCTV-CAM-DOME to Acme"
+            aria-label="Natural language draft"
             value={nl}
             onChange={(e) => setNl(e.target.value)}
           />
