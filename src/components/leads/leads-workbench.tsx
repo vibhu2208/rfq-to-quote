@@ -124,6 +124,7 @@ import {
   resolveLeadsWorkbenchMountState,
   recordLeadsListBootstrap,
 } from "@/lib/leads/workbench-session";
+import { useListSearchParamsSync } from "@/lib/use-list-search-params-sync";
 
 const SORTABLE_COLUMNS: Partial<Record<LeadColumnId, LeadListSort>> = {
   createdAt: "created",
@@ -389,6 +390,8 @@ function LeadsWorkbenchInner({ title, subtitle, presetQuery }: Props) {
   const [polling, setPolling] = useState(false);
   const [pendingDateScope, setPendingDateScope] = useState<string | null>(null);
   const searchDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const debouncedQForUrlSyncRef = useRef(debouncedQ);
+  debouncedQForUrlSyncRef.current = debouncedQ;
 
   useEffect(() => {
     if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
@@ -480,12 +483,46 @@ function LeadsWorkbenchInner({ title, subtitle, presetQuery }: Props) {
     };
   }
 
+  const noteListUrlWrite = useListSearchParamsSync<LeadsWorkbenchUrlState>({
+    searchParams,
+    parseFromUrl: useCallback(
+      (params) => parseLeadsWorkbenchSearchParams(params, presetQuery),
+      [presetQuery]
+    ),
+    applyFromUrl: applyUrlState,
+    buildCommittedSearch: useCallback(
+      () =>
+        buildLeadsWorkbenchSearchParams(
+          { ...workbenchUrlSnapshot(), q: debouncedQForUrlSyncRef.current },
+          presetQuery
+        ).toString(),
+      [presetQuery]
+    ),
+    isQueryDebounceActive: useCallback(
+      () => searchDebounceRef.current != null,
+      []
+    ),
+  });
+
+  const syncWorkbenchHistory = useCallback(
+    (desired: string) => {
+      noteListUrlWrite(desired);
+      replaceLeadsWorkbenchHistory(pathname, desired);
+    },
+    [pathname, noteListUrlWrite]
+  );
+
+  const pushWorkbenchUserUrl = useCallback(
+    (state: LeadsWorkbenchUrlState & { debouncedQ?: string }) => {
+      const desired = writeLeadsWorkbenchUserUrl(pathname, state, presetQuery);
+      noteListUrlWrite(desired);
+      return desired;
+    },
+    [pathname, presetQuery, noteListUrlWrite]
+  );
+
   function openLeadDrawer(leadId: string) {
-    writeLeadsWorkbenchUserUrl(
-      pathname,
-      workbenchUrlSnapshot({ leadId, page: 0 }),
-      presetQuery
-    );
+    pushWorkbenchUserUrl(workbenchUrlSnapshot({ leadId, page: 0 }));
     drawerOpenedViaHistoryPushRef.current = true;
     prevDrawerLeadIdRef.current = leadId;
     setDrawerLeadId(leadId);
@@ -501,7 +538,7 @@ function LeadsWorkbenchInner({ title, subtitle, presetQuery }: Props) {
       { ...workbenchUrlSnapshot({ leadId: null }), q: debouncedQ },
       presetQuery
     ).toString();
-    replaceLeadsWorkbenchHistory(pathname, desired);
+    syncWorkbenchHistory(desired);
     prevDrawerLeadIdRef.current = null;
     setDrawerLeadId(null);
   }
@@ -751,7 +788,7 @@ function LeadsWorkbenchInner({ title, subtitle, presetQuery }: Props) {
       },
       presetQuery
     ).toString();
-    replaceLeadsWorkbenchHistory(pathname, desired);
+    syncWorkbenchHistory(desired);
   }, [
     countsPending,
     loading,
@@ -775,6 +812,7 @@ function LeadsWorkbenchInner({ title, subtitle, presetQuery }: Props) {
     openRfq,
     sortCol,
     sortDir,
+    syncWorkbenchHistory,
   ]);
 
   const { data: users = [] } = useQuery({
@@ -1870,8 +1908,7 @@ function LeadsWorkbenchInner({ title, subtitle, presetQuery }: Props) {
       searchDebounceRef.current = null;
     }
     const nextScope = leadsDateScopeKey("all", "", "");
-    writeLeadsWorkbenchUserUrl(
-      pathname,
+    pushWorkbenchUserUrl(
       workbenchUrlSnapshot({
         datePreset: "all",
         dateFrom: "",
@@ -1886,8 +1923,7 @@ function LeadsWorkbenchInner({ title, subtitle, presetQuery }: Props) {
         openRfq: false,
         q: "",
         debouncedQ: "",
-      }),
-      presetQuery
+      })
     );
     setPendingDateScope(nextScope);
     kickLeadsWorkbenchListFetches(
@@ -1927,15 +1963,13 @@ function LeadsWorkbenchInner({ title, subtitle, presetQuery }: Props) {
     setDateRangeError("");
     if (from || to) {
       const nextScope = leadsDateScopeKey("custom", from, to);
-      writeLeadsWorkbenchUserUrl(
-        pathname,
+      pushWorkbenchUserUrl(
         workbenchUrlSnapshot({
           datePreset: "custom",
           dateFrom: from,
           dateTo: to,
           page: 0,
-        }),
-        presetQuery
+        })
       );
       setPendingDateScope(nextScope);
       kickLeadsWorkbenchListFetches(
@@ -1953,15 +1987,13 @@ function LeadsWorkbenchInner({ title, subtitle, presetQuery }: Props) {
       setDatePreset("custom");
     } else {
       const nextScope = leadsDateScopeKey("all", "", "");
-      writeLeadsWorkbenchUserUrl(
-        pathname,
+      pushWorkbenchUserUrl(
         workbenchUrlSnapshot({
           datePreset: "all",
           dateFrom: "",
           dateTo: "",
           page: 0,
-        }),
-        presetQuery
+        })
       );
       setPendingDateScope(nextScope);
       kickLeadsWorkbenchListFetches(
@@ -1998,15 +2030,13 @@ function LeadsWorkbenchInner({ title, subtitle, presetQuery }: Props) {
       return;
     }
     const nextScope = leadsDateScopeKey(preset, "", "");
-    writeLeadsWorkbenchUserUrl(
-      pathname,
+    pushWorkbenchUserUrl(
       workbenchUrlSnapshot({
         datePreset: preset,
         dateFrom: "",
         dateTo: "",
         page: 0,
-      }),
-      presetQuery
+      })
     );
     persistLeadsWorkbenchFilterState(
       pathname,

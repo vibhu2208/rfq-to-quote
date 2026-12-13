@@ -44,3 +44,24 @@ export function patchBillingListStatusParam(
   if (!status || status === "ALL") params.delete("status");
   else params.set("status", status);
 }
+
+export function buildBillingListCommittedSearch(input: {
+  q: string;
+  status: BillingListStatusFilter;
+}): string {
+  const params = new URLSearchParams();
+  const trimmedQ = input.q.trim();
+  if (trimmedQ) params.set("q", trimmedQ);
+  if (input.status && input.status !== "ALL") params.set("status", input.status);
+  return params.toString();
+}
+
+export function parseBillingListUrlState(
+  params: URLSearchParams,
+  allowed: readonly string[]
+): { q: string; status: BillingListStatusFilter } {
+  return {
+    q: params.get("q") || "",
+    status: parseBillingListStatusParam(params.get("status"), allowed),
+  };
+}

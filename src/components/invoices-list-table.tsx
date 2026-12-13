@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Money, StatusBadge } from "@/components/ui";
 import { BillingListFilterBar } from "@/components/billing-list-filter-bar";
@@ -11,13 +11,17 @@ import {
   billingListStatusCounts,
   billingListToolbarClearFiltersVisible,
   filterBillingListRows,
+  type BillingListStatusFilter,
 } from "@/lib/billing-list-filter";
 import {
+  buildBillingListCommittedSearch,
   billingListStatusUrlNeedsNormalize,
   billingListUrlPath,
   parseBillingListStatusParam,
+  parseBillingListUrlState,
   patchBillingListStatusParam,
 } from "@/lib/billing-list-url";
+import { useListSearchParamsSync } from "@/lib/use-list-search-params-sync";
 import { format } from "date-fns";
 
 export type InvoiceListRow = {
@@ -43,6 +47,34 @@ export function InvoicesListTable({ rows }: { rows: InvoiceListRow[] }) {
       INVOICE_LIST_STATUS_FILTERS
     )
   );
+  const queryRef = useRef(query);
+  const statusFilterRef = useRef(statusFilter);
+  queryRef.current = query;
+  statusFilterRef.current = statusFilter;
+
+  const noteListUrlWrite = useListSearchParamsSync<{
+    q: string;
+    status: BillingListStatusFilter;
+  }>({
+    searchParams,
+    parseFromUrl: useCallback(
+      (params) => parseBillingListUrlState(params, INVOICE_LIST_STATUS_FILTERS),
+      []
+    ),
+    applyFromUrl: useCallback((parsed) => {
+      setQuery(parsed.q);
+      setStatusFilter(parsed.status);
+    }, []),
+    buildCommittedSearch: useCallback(
+      () =>
+        buildBillingListCommittedSearch({
+          q: queryRef.current,
+          status: statusFilterRef.current,
+        }),
+      []
+    ),
+    isQueryDebounceActive: useCallback(() => false, []),
+  });
 
   useEffect(() => {
     const rawStatus = searchParams.get("status");
@@ -56,8 +88,9 @@ export function InvoicesListTable({ rows }: { rows: InvoiceListRow[] }) {
       params,
       parseBillingListStatusParam(rawStatus, INVOICE_LIST_STATUS_FILTERS)
     );
+    noteListUrlWrite(params);
     router.replace(billingListUrlPath("/invoices", params));
-  }, [router, searchParams]);
+  }, [router, searchParams, noteListUrlWrite]);
 
   const statusCounts = useMemo(
     () => billingListStatusCounts(rows, INVOICE_LIST_STATUS_FILTERS, "invoice"),

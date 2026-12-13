@@ -12,10 +12,13 @@ import {
 import { ClientGstLookupDialog } from "@/components/client-gst-lookup-dialog";
 import { ClientRelatedWork } from "@/components/client-related-work";
 import {
+  buildClientsListCommittedSearch,
   clientsListUrlPath,
+  parseClientsListUrlState,
   parseClientsPageParam,
   shouldResetClientsPageOnSearch,
 } from "@/lib/clients-list-url";
+import { useListSearchParamsSync } from "@/lib/use-list-search-params-sync";
 import { oneBasedListPageSlice } from "@/lib/products-list-url";
 import { useSyncOneBasedListPageUrl } from "@/lib/use-sync-list-page-url";
 import { prepareClientMasterDetailView } from "@/lib/client-master-display";
@@ -138,6 +141,50 @@ export default function ClientsPage() {
   searchParamsForQRef.current = searchParams;
   const requestIdRef = useRef(0);
   const abortRef = useRef<AbortController | null>(null);
+  const qRef = useRef(q);
+  const debouncedQForSyncRef = useRef(debouncedQ);
+  const typeRef = useRef(type);
+  const gstRef = useRef(gst);
+  const vendorRef = useRef(vendor);
+  const pageFromUrlRef = useRef(pageFromUrl);
+
+  qRef.current = q;
+  debouncedQForSyncRef.current = debouncedQ;
+  typeRef.current = type;
+  gstRef.current = gst;
+  vendorRef.current = vendor;
+  pageFromUrlRef.current = pageFromUrl;
+
+  const noteListUrlWrite = useListSearchParamsSync<
+    ReturnType<typeof parseClientsListUrlState>
+  >({
+    searchParams,
+    parseFromUrl: parseClientsListUrlState,
+    applyFromUrl: useCallback((parsed: ReturnType<typeof parseClientsListUrlState>) => {
+      setQ(parsed.q);
+      const trimmed = parsed.q.trim();
+      setDebouncedQ(trimmed);
+      debouncedQRef.current = trimmed;
+      setType(parsed.type);
+      setGst(parsed.gst);
+      setVendor(parsed.vendor);
+    }, []),
+    buildCommittedSearch: useCallback(
+      () =>
+        buildClientsListCommittedSearch({
+          q: debouncedQForSyncRef.current,
+          type: typeRef.current,
+          gst: gstRef.current,
+          vendor: vendorRef.current,
+          page: pageFromUrlRef.current,
+        }),
+      []
+    ),
+    isQueryDebounceActive: useCallback(
+      () => qRef.current.trim() !== debouncedQForSyncRef.current,
+      []
+    ),
+  });
 
   useEffect(() => {
     debouncedQRef.current = debouncedQ;
@@ -157,11 +204,12 @@ export default function ClientsPage() {
         if (next) params.set("q", next);
         else params.delete("q");
         params.delete("page");
+        noteListUrlWrite(params);
         router.replace(clientsListUrlPath(params));
       }
     }, 250);
     return () => clearTimeout(timeout);
-  }, [q, router]);
+  }, [q, router, noteListUrlWrite]);
 
   const replaceListUrl = useCallback(
     (patch: Record<string, string | null | undefined>) => {
@@ -170,9 +218,10 @@ export default function ClientsPage() {
         if (value == null || value === "") params.delete(key);
         else params.set(key, value);
       }
+      noteListUrlWrite(params);
       router.replace(clientsListUrlPath(params));
     },
-    [router, searchParams]
+    [router, searchParams, noteListUrlWrite]
   );
 
   useEffect(() => {

@@ -39,11 +39,14 @@ import {
   telemarketingNewContactsHaveInvalidFields,
 } from "@/lib/telemarketing/new-contact-validation";
 import {
+  buildTelemarketingListCommittedSearch,
+  parseTelemarketingListUrlState,
   patchTelemarketingListUrlPage,
   shouldResetTelemarketingPageOnSearch,
   telemarketingListUrlPath,
   telemarketingPageFromSearchParams,
 } from "@/lib/telemarketing/list-url";
+import { useListSearchParamsSync } from "@/lib/use-list-search-params-sync";
 import { oneBasedListPageSlice } from "@/lib/products-list-url";
 import { useSyncOneBasedListPageUrl } from "@/lib/use-sync-list-page-url";
 import {
@@ -106,6 +109,12 @@ export function TelemarketingWorkbench() {
   const searchParamsForQRef = useRef(searchParams);
   searchParamsForQRef.current = searchParams;
   const qDebouncedRef = useRef(qDebounced);
+  const qInputRef = useRef(qInput);
+  const qDebouncedForSyncRef = useRef(qDebounced);
+  const pageFromUrlForSyncRef = useRef(1);
+
+  qInputRef.current = qInput;
+  qDebouncedForSyncRef.current = qDebounced;
   const [status, setStatus] = useState<string>("ALL");
   const [source, setSource] = useState<string>("ALL");
   const [view, setView] = useState<"active" | "archived">("active");
@@ -119,6 +128,33 @@ export function TelemarketingWorkbench() {
     () => telemarketingPageFromSearchParams(new URLSearchParams(searchParams.toString())),
     [searchParams]
   );
+  pageFromUrlForSyncRef.current = pageFromUrl;
+
+  const noteListUrlWrite = useListSearchParamsSync<
+    ReturnType<typeof parseTelemarketingListUrlState>
+  >({
+    searchParams,
+    parseFromUrl: parseTelemarketingListUrlState,
+    applyFromUrl: useCallback((parsed) => {
+      setQInput(parsed.q);
+      const trimmed = parsed.q.trim();
+      setQDebounced(trimmed);
+      qDebouncedRef.current = trimmed;
+    }, []),
+    buildCommittedSearch: useCallback(
+      () =>
+        buildTelemarketingListCommittedSearch({
+          q: qDebouncedForSyncRef.current,
+          page: pageFromUrlForSyncRef.current,
+        }),
+      []
+    ),
+    isQueryDebounceActive: useCallback(
+      () => qInputRef.current.trim() !== qDebouncedForSyncRef.current,
+      []
+    ),
+  });
+
   const fetchGenRef = useRef(0);
   const abortRef = useRef<AbortController | null>(null);
   const [callbackPrompt, setCallbackPrompt] = useState<{ contactId: string; label: string } | null>(
@@ -193,8 +229,9 @@ export function TelemarketingWorkbench() {
     const params = new URLSearchParams(searchParams.toString());
     params.delete("q");
     params.delete("page");
+    noteListUrlWrite(params);
     router.replace(telemarketingListUrlPath(params));
-  }, [router, searchParams]);
+  }, [router, searchParams, noteListUrlWrite]);
 
   useEffect(() => {
     if (!moreFiltersOpen) return;
@@ -226,11 +263,12 @@ export function TelemarketingWorkbench() {
         const params = new URLSearchParams(searchParamsForQRef.current.toString());
         if (next) params.set("q", next);
         else params.delete("q");
+        noteListUrlWrite(params);
         router.replace(telemarketingListUrlPath(params));
       }
     }, 300);
     return () => window.clearTimeout(handle);
-  }, [qInput, router]);
+  }, [qInput, router, noteListUrlWrite]);
 
   const listQueryBase = useMemo(() => {
     const p = new URLSearchParams();
@@ -265,9 +303,10 @@ export function TelemarketingWorkbench() {
     (oneBased: number) => {
       const params = new URLSearchParams(searchParams.toString());
       patchTelemarketingListUrlPage(params, oneBased);
+      noteListUrlWrite(params);
       router.replace(telemarketingListUrlPath(params));
     },
-    [router, searchParams]
+    [router, searchParams, noteListUrlWrite]
   );
 
   useSyncOneBasedListPageUrl({
@@ -335,9 +374,10 @@ export function TelemarketingWorkbench() {
     const params = new URLSearchParams(searchParams.toString());
     if (params.has("page")) {
       params.delete("page");
+      noteListUrlWrite(params);
       router.replace(telemarketingListUrlPath(params));
     }
-  }, [listQueryBase, router, searchParams]);
+  }, [listQueryBase, router, searchParams, noteListUrlWrite]);
 
   useEffect(() => {
     const skip = Math.max(0, pageFromUrl - 1) * PAGE_SIZE;
