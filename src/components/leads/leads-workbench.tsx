@@ -387,6 +387,7 @@ function LeadsWorkbenchInner({ title, subtitle, presetQuery }: Props) {
   const [showColumns, setShowColumns] = useState(false);
   const [bulkBusy, setBulkBusy] = useState(false);
   const [saveViewName, setSaveViewName] = useState("");
+  const [saveViewError, setSaveViewError] = useState("");
   const [polling, setPolling] = useState(false);
   const [pendingDateScope, setPendingDateScope] = useState<string | null>(null);
   const searchDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -1743,12 +1744,14 @@ function LeadsWorkbenchInner({ title, subtitle, presetQuery }: Props) {
   }, [quotesPopover, headerFilter, showImportExport, showCustomRange]);
 
   async function saveCurrentView() {
-    if (!saveViewName.trim()) return;
-    await fetch("/api/leads/saved-views", {
+    const name = saveViewName.trim();
+    if (!name) return;
+    setSaveViewError("");
+    const res = await fetch("/api/leads/saved-views", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        name: saveViewName.trim(),
+        name,
         filters: {
           q,
           stage,
@@ -1764,8 +1767,44 @@ function LeadsWorkbenchInner({ title, subtitle, presetQuery }: Props) {
         columns,
       }),
     });
+    if (!res.ok) {
+      const data = (await res.json().catch(() => ({}))) as { error?: unknown };
+      const msg =
+        typeof data.error === "string"
+          ? data.error
+          : "Could not save view. Try again.";
+      setSaveViewError(msg);
+      return;
+    }
+    const item = (await res.json()) as {
+      id: string;
+      name: string;
+      filters: Record<string, unknown>;
+      columns?: unknown;
+    };
     setSaveViewName("");
-    await refetchSavedViews();
+    queryClient.setQueryData(
+      leadsKeys.savedViews(),
+      (
+        prev:
+          | {
+              id: string;
+              name: string;
+              filters: Record<string, unknown>;
+              columns?: unknown;
+            }[]
+          | undefined
+      ) => {
+        const list = prev ?? [];
+        const idx = list.findIndex((v) => v.id === item.id);
+        if (idx >= 0) {
+          const next = [...list];
+          next[idx] = item;
+          return next;
+        }
+        return [...list, item];
+      }
+    );
   }
 
   function applySavedView(view: {
@@ -2446,6 +2485,11 @@ function LeadsWorkbenchInner({ title, subtitle, presetQuery }: Props) {
         >
           Save view
         </button>
+        {saveViewError ? (
+          <p className="w-full text-xs text-red-700" role="alert">
+            {saveViewError}
+          </p>
+        ) : null}
       </div>
 
       {showColumns ? (

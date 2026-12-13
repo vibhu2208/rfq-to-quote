@@ -12,6 +12,7 @@ import {
   toLocalDateTimeValue,
 } from "@/components/ui/date-time-picker";
 import { LeadStageProcess } from "@/components/leads/lead-stage-process";
+import { parseLeadExpectedValueInput } from "@/lib/leads/expected-value";
 import { useToast } from "@/components/app-toast";
 import {
   LEAD_CHANNEL_LABELS,
@@ -881,12 +882,21 @@ export default function LeadDetailPage() {
                 Expected value
                 <input
                   type="number"
+                  min={0}
+                  step="any"
                   defaultValue={
                     lead.expectedValue != null ? String(lead.expectedValue) : ""
                   }
                   onBlur={(e) => {
-                    const n = e.target.value === "" ? null : Number(e.target.value);
-                    void patch({ expectedValue: n });
+                    const parsed = parseLeadExpectedValueInput(e.target.value);
+                    if (!parsed.ok) {
+                      e.target.value =
+                        lead.expectedValue != null
+                          ? String(lead.expectedValue)
+                          : "";
+                      return;
+                    }
+                    void patch({ expectedValue: parsed.value });
                   }}
                   className="mt-1 h-9 w-full rounded-lg bg-dark-secondary/[0.05] px-3 text-sm"
                 />

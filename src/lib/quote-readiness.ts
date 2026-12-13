@@ -256,3 +256,15 @@ export function collectReadinessGaps(input: {
 
   return gaps;
 }
+
+/** Gaps that cannot be waived in the ready-to-send dialog (export/send still gated separately). */
+export function isNonWaivableReadinessGap(gap: ReadinessGap): boolean {
+  if (gap.id === "validity") return true;
+  if (gap.id === "buyer-gstin-matches-seller") return true;
+  if (gap.id.startsWith("buyer-")) return true;
+  return false;
+}
+
+export function waiveableReadinessGaps(gaps: ReadinessGap[]): ReadinessGap[] {
+  return gaps.filter((gap) => !isNonWaivableReadinessGap(gap));
+}
