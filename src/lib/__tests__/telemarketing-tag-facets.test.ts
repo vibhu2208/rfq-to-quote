@@ -45,7 +45,9 @@ describe("telemarketing tag facet partition", () => {
     expect(isTelemarketingBoardTag("CBSE/ICSE")).toBe(true);
     expect(isTelemarketingBoardTag("ICSE/ISC")).toBe(true);
     expect(isTelemarketingBoardTag("ISC")).toBe(true);
+    expect(isTelemarketingBoardTag("CBSE Unit")).toBe(true);
     expect(isTelemarketingBoardTag("Greater Noida")).toBe(false);
+    expect(isTelemarketingBoardTag("agra")).toBe(false);
   });
 
   it("partitions aggregated options into district vs board lists", () => {

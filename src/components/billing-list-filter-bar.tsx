@@ -43,6 +43,13 @@ export function BillingListFilterBar({
           value={query}
           onChange={(e) => onQueryChange(e.target.value)}
           placeholder={searchPlaceholder}
+          aria-label={
+            listKind === "proforma"
+              ? "Search proformas"
+              : listKind === "invoice"
+                ? "Search invoices"
+                : undefined
+          }
           className="w-full rounded-lg border border-dark-primary/10 bg-background py-2 pl-9 pr-3 text-sm text-dark-primary placeholder:text-mid-green/80 focus-visible:outline focus-visible:outline-2 focus-visible:outline-mid-green/50"
         />
       </label>

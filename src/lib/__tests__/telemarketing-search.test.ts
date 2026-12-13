@@ -24,6 +24,7 @@ describe("telemarketing tag groups", () => {
   it("classifies board tags", () => {
     expect(isTelemarketingBoardTag("CBSE")).toBe(true);
     expect(isTelemarketingBoardTag("CBSE/ICSE")).toBe(true);
+    expect(isTelemarketingBoardTag("CBSE Unit")).toBe(true);
     expect(isTelemarketingBoardTag("agra")).toBe(false);
   });
 });
