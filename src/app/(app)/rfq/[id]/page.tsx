@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { SectionNotFound } from "@/components/section-not-found";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -9,6 +10,7 @@ import {
   fetchRfqMatches,
   rfqKeys,
   stableSortedProductIdsKey,
+  type RfqMatchesPayload,
 } from "@/lib/rfq/query";
 import { createPortal } from "react-dom";
 import { format } from "date-fns";
@@ -3500,10 +3502,23 @@ export default function RfqDetailPage() {
     setAcceptNotice("");
 
     const rfqPromise = fetch(`/api/rfqs/${id}`, { signal: controller.signal });
-    const matchesFastPromise = queryClient.fetchQuery({
-      queryKey: rfqKeys.matches(id, true),
-      queryFn: ({ signal }) => fetchRfqMatches(id, { skipAi: true, signal }),
-      staleTime: 60_000,
+    let matchesFastPromise:
+      | Promise<RfqMatchesPayload & { ok: boolean }>
+      | undefined;
+
+    rfqPromise.then((rfqRes) => {
+      if (
+        cancelled ||
+        bootSeq !== loadSeqRef.current ||
+        !rfqRes.ok
+      ) {
+        return;
+      }
+      matchesFastPromise = queryClient.fetchQuery({
+        queryKey: rfqKeys.matches(id, true),
+        queryFn: ({ signal }) => fetchRfqMatches(id, { skipAi: true, signal }),
+        staleTime: 60_000,
+      });
     });
 
     function applyMatchPayload(
@@ -3633,7 +3648,12 @@ export default function RfqDetailPage() {
     async function bootMatches(rfqData: RfqDetail) {
       const selections = rfqData.productSelections;
       try {
-        const fastData = await matchesFastPromise;
+        const fastData = await (matchesFastPromise ??
+          queryClient.fetchQuery({
+            queryKey: rfqKeys.matches(id, true),
+            queryFn: ({ signal }) => fetchRfqMatches(id, { skipAi: true, signal }),
+            staleTime: 60_000,
+          }));
         if (cancelled || bootSeq !== loadSeqRef.current) return;
         if (fastData.ok) {
           const list = (fastData.matches || []) as ProductMatch[];
@@ -4744,17 +4764,11 @@ export default function RfqDetailPage() {
   }
   if (!rfq) {
     return (
-      <div className="rounded-2xl border border-light-green/25 bg-white/55 px-6 py-12 text-center shadow-[0_8px_30px_rgba(11,43,38,0.05)]">
-        <p className="text-sm font-medium text-dark-primary">
-          {error || "RFQ not found"}
-        </p>
-        <Link
-          href="/leads"
-          className="mt-4 inline-flex h-9 items-center rounded-full bg-mid-green px-3.5 text-sm font-medium text-background hover:bg-dark-secondary"
-        >
-          Back to leads
-        </Link>
-      </div>
+      <SectionNotFound
+        title={error || "RFQ not found"}
+        backHref="/leads"
+        backLabel="Back to leads"
+      />
     );
   }
 
