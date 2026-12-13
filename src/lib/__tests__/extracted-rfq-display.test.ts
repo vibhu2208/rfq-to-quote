@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
   formatLeadExtractedRfqLineCount,
+  formatLeadRequirementQtyPill,
   leadExtractedRfqLineCount,
   leadExtractedRfqLineCountForDisplay,
+  leadRequirementQtyPillLabel,
+  shouldShowLeadRequirementQtyPill,
 } from "@/lib/leads/extracted-rfq-display";
 
 describe("lead extracted RFQ line count", () => {
@@ -49,5 +52,48 @@ describe("lead extracted RFQ line count", () => {
         extractedRfqLineCount: 99,
       })
     ).toBe(3);
+  });
+});
+
+describe("lead requirement qty pill", () => {
+  it("shouldShowLeadRequirementQtyPill is only true for a single line", () => {
+    expect(shouldShowLeadRequirementQtyPill(0)).toBe(false);
+    expect(shouldShowLeadRequirementQtyPill(1)).toBe(true);
+    expect(shouldShowLeadRequirementQtyPill(2)).toBe(false);
+    expect(shouldShowLeadRequirementQtyPill(3)).toBe(false);
+  });
+
+  it("formatLeadRequirementQtyPill labels positive quantities", () => {
+    expect(formatLeadRequirementQtyPill(2)).toBe("Qty 2");
+    expect(formatLeadRequirementQtyPill(0)).toBeNull();
+  });
+
+  it("hides lead-level qty when multiple extracted items exist (L-2026-00083 style)", () => {
+    const lead = {
+      parsedSpecs: {
+        quantity: 2,
+        items: [
+          { description: "2MP Dome Camera", quantity: 2, unit: "pcs" },
+          { description: "8CH HD DVR", quantity: 1, unit: "pcs" },
+          { description: "Outdoor bullet camera", quantity: 1, unit: "pcs" },
+        ],
+      },
+      rawText: "2MP Dome Camera x 2\n8CH HD DVR x 1\nOutdoor bullet camera x 1",
+      extractedRfqLineCount: 3,
+    };
+    expect(leadRequirementQtyPillLabel(lead)).toBeNull();
+  });
+
+  it("shows lead-level qty for single-item leads", () => {
+    expect(
+      leadRequirementQtyPillLabel({
+        parsedSpecs: {
+          quantity: 4,
+          items: [{ description: "Office laptop", quantity: 4, unit: "pcs" }],
+        },
+        rawText: "Office laptop x 4",
+        extractedRfqLineCount: 1,
+      })
+    ).toBe("Qty 4");
   });
 });

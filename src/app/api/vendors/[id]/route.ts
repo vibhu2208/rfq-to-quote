@@ -17,6 +17,18 @@ export async function GET(request: NextRequest, { params }: Params) {
   const vendor = await prisma.vendor.findUnique({
     where: { id },
     include: {
+      party: {
+        select: {
+          code: true,
+          gstin: true,
+          remarks: true,
+          addresses: {
+            where: { type: "BILLING" },
+            take: 1,
+            select: { city: true, state: true },
+          },
+        },
+      },
       categories: { orderBy: [{ category: "asc" }, { subcategory: "asc" }] },
       contacts: {
         orderBy: [{ isPrimary: "desc" }, { name: "asc" }],

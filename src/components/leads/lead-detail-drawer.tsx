@@ -49,6 +49,7 @@ import {
   formatLeadExtractedRfqLineCount,
   leadExtractedRfqItems,
   leadExtractedRfqLineCountForDisplay,
+  leadRequirementQtyPillLabel,
 } from "@/lib/leads/extracted-rfq-display";
 import { leadEmailFieldError } from "@/lib/lead-email";
 import { leadPhoneFieldError } from "@/lib/lead-phone";
@@ -938,6 +939,7 @@ export function LeadDetailDrawer({
       : false;
   const rfqItems = lead ? leadExtractedRfqItems(lead) : [];
   const rfqLineCount = lead ? leadExtractedRfqLineCountForDisplay(lead) : 0;
+  const requirementQtyPill = lead ? leadRequirementQtyPillLabel(lead) : null;
   const categoryLabel = lead
     ? lead.category || lead.parsedCategory || ""
     : "";
@@ -1359,6 +1361,11 @@ export function LeadDetailDrawer({
                   <p className="mt-2 text-sm font-medium text-dark-primary">
                     {lead.subject}
                   </p>
+                ) : null}
+                {requirementQtyPill ? (
+                  <span className="mt-2 inline-flex rounded-full bg-dark-secondary/[0.08] px-2.5 py-0.5 text-[11px] font-medium tabular-nums text-dark-primary">
+                    {requirementQtyPill}
+                  </span>
                 ) : null}
                 <textarea
                   defaultValue={lead.rawText}

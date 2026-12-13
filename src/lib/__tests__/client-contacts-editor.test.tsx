@@ -28,10 +28,12 @@ function DialogShell({ children }: { children: React.ReactNode }) {
 }
 
 describe("ClientContactsEditor Escape", () => {
-  it("contact name input uses autoComplete off", () => {
+  it("contact name input uses autoComplete off", async () => {
+    const user = userEvent.setup();
     render(
       <ClientContactsEditor partyId="p1" contacts={[]} onChange={() => {}} />
     );
+    await user.click(screen.getByRole("button", { name: "Add contact" }));
     const name = screen.getByPlaceholderText("Contact name");
     expect(name.getAttribute("autocomplete")).toBe("off");
   });
@@ -44,6 +46,7 @@ describe("ClientContactsEditor Escape", () => {
       </DialogShell>
     );
 
+    await user.click(screen.getByRole("button", { name: "Add contact" }));
     const name = screen.getByPlaceholderText("Contact name");
     await user.click(name);
     await user.type(name, "Jane");

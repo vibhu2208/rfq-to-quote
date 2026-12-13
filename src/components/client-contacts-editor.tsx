@@ -68,7 +68,7 @@ export function ClientContactsEditor({
   const [adding, setAdding] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState("");
-  const [showForm, setShowForm] = useState(contacts.length === 0);
+  const [showForm, setShowForm] = useState(false);
 
   async function addContact(e: FormEvent) {
     e.preventDefault();
@@ -235,7 +235,6 @@ export function ClientContactsEditor({
                 placeholder="Contact name"
                 autoComplete={CONTACT_FIELD_AUTOCOMPLETE}
                 data-form-type="other"
-                autoFocus
               />
             </label>
             <label className="block text-sm">
