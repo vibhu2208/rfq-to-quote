@@ -5,6 +5,7 @@ import {
   decideLeadsUrlSync,
   defaultWorkbenchIntakeKind,
   normalizeLeadsWorkbenchPriorityParam,
+  leadsWorkbenchSearchParamsNeedNormalize,
   normalizeLeadsWorkbenchStageParam,
   parseLeadsWorkbenchSearchParams,
   pushLeadsWorkbenchHistory,
@@ -77,6 +78,29 @@ describe("leads workbench URL state", () => {
     );
     expect(parsed.stage).toBe("");
     expect(parsed.priority).toBe("");
+  });
+
+  it("flags invalid date and stray from/to params for URL cleanup", () => {
+    expect(
+      leadsWorkbenchSearchParamsNeedNormalize(
+        new URLSearchParams("dateFrom=not-a-date&stage=NEW_LEAD")
+      )
+    ).toBe(true);
+    expect(
+      leadsWorkbenchSearchParamsNeedNormalize(
+        new URLSearchParams("from=bad&to=2026-02-30")
+      )
+    ).toBe(true);
+    expect(
+      leadsWorkbenchSearchParamsNeedNormalize(
+        new URLSearchParams("stage=INVALID")
+      )
+    ).toBe(true);
+    expect(
+      leadsWorkbenchSearchParamsNeedNormalize(
+        new URLSearchParams("dateFrom=2026-11-01&stage=NEW_LEAD")
+      )
+    ).toBe(false);
   });
 
   it("keeps the open-RFQ drill-down in the URL", () => {

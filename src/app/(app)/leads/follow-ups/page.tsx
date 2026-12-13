@@ -1,4 +1,5 @@
 import {
+  followUpItemsForScope,
   followUpListQueryForScope,
   parseFollowUpScope,
 } from "@/lib/leads/follow-up-scope-cache";
@@ -49,10 +50,11 @@ export default async function FollowUpsPage({ searchParams }: Props) {
   await refreshOverdueFollowUps();
 
   const listQuery = followUpListQueryForScope(scope);
-  const [items, counts] = await Promise.all([
+  const [rawItems, counts] = await Promise.all([
     listFollowUps({ ...listQuery, take: 200 }),
     followUpScopeCounts(),
   ]);
+  const items = followUpItemsForScope(rawItems, scope);
 
   return (
     <FollowUpsWorkbench

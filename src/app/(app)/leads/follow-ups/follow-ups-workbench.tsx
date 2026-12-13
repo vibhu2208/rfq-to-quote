@@ -2,12 +2,13 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { format } from "date-fns";
 import { LEAD_STAGE_LABELS } from "@/lib/leads/constants";
 import { formatFollowUpTypeLabel } from "@/lib/leads/follow-up-type-label";
 import { formatFollowUpStatusLabel } from "@/lib/leads/follow-up-status-label";
 import {
+  filterFollowUpsByScope,
   followUpScopeUrlNeedsNormalize,
   invalidateFollowUpScopeCache,
   parseFollowUpScope,
@@ -75,14 +76,16 @@ export function FollowUpsWorkbench({
   initialCounts,
 }: Props) {
   const searchParams = useSearchParams();
-  const [items, setItems] = useState<FollowUpRow[]>(initialItems);
+  const [items, setItems] = useState<FollowUpRow[]>(() =>
+    filterFollowUpsByScope(initialItems, initialScope)
+  );
   const [scope, setScope] = useState<FollowUpScope>(initialScope);
   const [counts, setCounts] = useState<FollowUpScopeCounts | null>(initialCounts);
   const [scopeFetching, setScopeFetching] = useState(false);
   const [initialLoad, setInitialLoad] = useState(initialItems.length === 0);
 
   const scopeCacheRef = useRef<FollowUpScopeItemCache<FollowUpRow>>({
-    [initialScope]: initialItems,
+    [initialScope]: filterFollowUpsByScope(initialItems, initialScope),
   });
   const hasCountsRef = useRef(true);
   const fetchGenRef = useRef(0);
@@ -118,8 +121,9 @@ export function FollowUpsWorkbench({
         const data = await res.json();
         if (gen !== fetchGenRef.current || opts?.signal?.aborted) return;
 
-        const rows = serializeFollowUps(
-          Array.isArray(data.items) ? data.items : []
+        const rows = filterFollowUpsByScope(
+          serializeFollowUps(Array.isArray(data.items) ? data.items : []),
+          targetScope
         );
         scopeCacheRef.current[targetScope] = rows;
         if (targetScope === "all") {
@@ -190,6 +194,10 @@ export function FollowUpsWorkbench({
   }
 
   const showFullTableLoading = initialLoad && items.length === 0;
+  const visibleItems = useMemo(
+    () => filterFollowUpsByScope(items, scope),
+    [items, scope]
+  );
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-4">
@@ -247,14 +255,14 @@ export function FollowUpsWorkbench({
                   Loading…
                 </td>
               </tr>
-            ) : items.length === 0 ? (
+            ) : visibleItems.length === 0 ? (
               <tr>
                 <td colSpan={7} className="px-3 py-8 text-center text-mid-green">
                   No follow-ups in this view.
                 </td>
               </tr>
             ) : (
-              items.map((item) => (
+              visibleItems.map((item) => (
                 <tr key={item.id} className="border-t border-dark-primary/5">
                   <td className="px-3 py-2 whitespace-nowrap">
                     {format(new Date(item.dueAt), "dd MMM yyyy HH:mm")}

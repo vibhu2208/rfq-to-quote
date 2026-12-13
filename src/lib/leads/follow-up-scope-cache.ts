@@ -66,6 +66,15 @@ function isOpenFollowUpStatus(status: string) {
   return status === "PENDING" || status === "OVERDUE";
 }
 
+/** Enforce scope bounds on a fetched list (guards SSR / cache / stale rows). */
+export function followUpItemsForScope<T extends { status: string; dueAt: string | Date }>(
+  items: T[],
+  scope: FollowUpScope,
+  now = new Date()
+): T[] {
+  return filterFollowUpsByScope(items, scope, now);
+}
+
 /** Mirrors /api/leads/follow-ups scope filters for client-side derivation from cached "all". */
 export function filterFollowUpsByScope<T extends { status: string; dueAt: string | Date }>(
   items: T[],
