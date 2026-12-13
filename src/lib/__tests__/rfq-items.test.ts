@@ -339,6 +339,23 @@ describe("extractRfqItems", () => {
     expect(items[5].quantity).toBe(4);
   });
 
+  it("drops stale Qty-only rows from stored parsedSpecs items", () => {
+    const items = extractRfqItems(
+      {
+        quantity: 2,
+        items: [
+          { description: "2MP Dome Camera", quantity: 2, unit: "pcs" },
+          { description: "8CH HD DVR", quantity: 1, unit: "pcs" },
+          { description: "CAT6 cable 305m box", quantity: 1, unit: "box" },
+          { description: "Qty", quantity: 2, unit: "pcs" },
+        ],
+      },
+      "2MP Dome Camera x 2\n8CH HD DVR x 1\nCAT6 cable 305m box x 1\nQty: 2"
+    );
+    expect(items).toHaveLength(3);
+    expect(items.some((row) => /^qty$/i.test(row.description))).toBe(false);
+  });
+
   it("keeps spreadsheet unit prices on structured items", () => {
     const items = extractRfqItems({
       items: [

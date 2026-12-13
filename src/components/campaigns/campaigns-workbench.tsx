@@ -573,30 +573,51 @@ function CampaignDrawer({
     }
   }
 
+  const dismissBlocked = saving;
+  const dismiss = dismissBlocked ? () => {} : onClose;
+  useDismissOnEscape(!dismissBlocked, onClose);
+
   return (
     <div className="fixed inset-0 z-[80] flex justify-end">
       <button
         type="button"
         className="absolute inset-0 bg-dark-primary/35"
         aria-label="Close campaign panel"
-        onClick={onClose}
+        disabled={dismissBlocked}
+        {...dialogBackdropDismissProps(dismiss)}
       />
-      <aside className="relative flex h-full w-full max-w-xl flex-col bg-background shadow-[-12px_0_40px_rgba(11,43,38,0.18)]">
+      <aside
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="campaign-detail-title"
+        className="relative flex h-full w-full max-w-xl flex-col bg-background shadow-[-12px_0_40px_rgba(11,43,38,0.18)]"
+      >
         <div className="flex items-start justify-between border-b border-dark-primary/8 px-5 py-4">
           <div className="min-w-0 flex-1 pr-3">
             {loading && !campaign ? (
-              <p className="text-lg font-semibold text-dark-primary">Loading campaign…</p>
+              <p
+                id="campaign-detail-title"
+                className="text-lg font-semibold text-dark-primary"
+              >
+                Loading campaign…
+              </p>
             ) : campaign ? (
               <>
                 {canEdit ? (
                   <input
+                    id="campaign-detail-title"
                     className={`${fieldClass} w-full text-lg font-semibold`}
                     value={editName}
                     onChange={(e) => setEditName(e.target.value)}
                     aria-label="Campaign name"
                   />
                 ) : (
-                  <h2 className="text-lg font-semibold text-dark-primary">{campaign.name}</h2>
+                  <h2
+                    id="campaign-detail-title"
+                    className="text-lg font-semibold text-dark-primary"
+                  >
+                    {campaign.name}
+                  </h2>
                 )}
                 <div className="mt-1 flex flex-wrap items-center gap-2">
                   <StatusPill status={campaign.status} />
@@ -607,10 +628,20 @@ function CampaignDrawer({
                 </div>
               </>
             ) : (
-              <h2 className="text-lg font-semibold text-dark-primary">Campaign</h2>
+              <h2
+                id="campaign-detail-title"
+                className="text-lg font-semibold text-dark-primary"
+              >
+                Campaign
+              </h2>
             )}
           </div>
-          <button type="button" aria-label="Close" onClick={onClose}>
+          <button
+            type="button"
+            aria-label="Close"
+            disabled={dismissBlocked}
+            onClick={dismiss}
+          >
             <X className="h-5 w-5 text-mid-green" />
           </button>
         </div>
