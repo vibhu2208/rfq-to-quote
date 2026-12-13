@@ -8,8 +8,74 @@ import {
   productMrpForStorage,
   productPatchBodySchema,
   productPatchPrismaData,
+  productTaxRateBoundsError,
   productWriteMrpAndOffer,
 } from "@/lib/product-write-fields";
+
+describe("productTaxRateBoundsError", () => {
+  it("accepts boundary and typical values (0, 18, 100)", () => {
+    expect(productTaxRateBoundsError(0)).toBeNull();
+    expect(productTaxRateBoundsError(18)).toBeNull();
+    expect(productTaxRateBoundsError(100)).toBeNull();
+  });
+
+  it("rejects out-of-range rates (-1, 101)", () => {
+    expect(productTaxRateBoundsError(-1)).toMatch(/0 and 100/i);
+    expect(productTaxRateBoundsError(101)).toMatch(/0 and 100/i);
+  });
+
+  it("ignores null and undefined", () => {
+    expect(productTaxRateBoundsError(null)).toBeNull();
+    expect(productTaxRateBoundsError(undefined)).toBeNull();
+  });
+});
+
+describe("product create/patch taxRate (GST rate %) validation", () => {
+  const baseCreate = {
+    code: "GST1",
+    name: "Item",
+    basePrice: 100,
+    offerPrice: 100,
+  };
+
+  it("accepts taxRate 0, 18, and 100 on create", () => {
+    for (const taxRate of [0, 18, 100]) {
+      expect(productCreateBodySchema.safeParse({ ...baseCreate, taxRate }).success).toBe(
+        true
+      );
+    }
+  });
+
+  it("rejects taxRate -1 and 101 on create", () => {
+    expect(productCreateBodySchema.safeParse({ ...baseCreate, taxRate: -1 }).success).toBe(
+      false
+    );
+    expect(productCreateBodySchema.safeParse({ ...baseCreate, taxRate: 101 }).success).toBe(
+      false
+    );
+  });
+
+  it("rejects taxRate -1 and 101 on patch", () => {
+    expect(productPatchBodySchema.safeParse({ taxRate: -1 }).success).toBe(false);
+    expect(productPatchBodySchema.safeParse({ taxRate: 101 }).success).toBe(false);
+  });
+
+  it("rejects negative MRP, cost, offer, and last price on patch", () => {
+    expect(productPatchBodySchema.safeParse({ mrp: -1 }).success).toBe(false);
+    expect(productPatchBodySchema.safeParse({ basePrice: -0.01 }).success).toBe(false);
+    expect(productPatchBodySchema.safeParse({ offerPrice: -5 }).success).toBe(false);
+    expect(productPatchBodySchema.safeParse({ lastPrice: -1 }).success).toBe(false);
+  });
+
+  it("rejects negative cost and offer on create", () => {
+    expect(
+      productCreateBodySchema.safeParse({ ...baseCreate, basePrice: -1 }).success
+    ).toBe(false);
+    expect(
+      productCreateBodySchema.safeParse({ ...baseCreate, offerPrice: -1 }).success
+    ).toBe(false);
+  });
+});
 
 describe("product MRP and offer persistence", () => {
   it("parse create/update bodies keep mrp and offer separate", () => {

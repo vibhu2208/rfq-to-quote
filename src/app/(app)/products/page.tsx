@@ -116,6 +116,8 @@ const NON_NEGATIVE_NUMERIC_KEYS = new Set([
   "openingUnitCost",
 ]);
 
+const GST_RATE_PERCENT_KEY = "taxRate";
+
 function productNumberFieldValue(value: number | null | undefined): string {
   if (value == null) return "";
   return String(value);
@@ -755,6 +757,7 @@ export default function ProductsPage() {
           className="fixed inset-0 z-50 flex items-center justify-center bg-dark-primary/40 px-4"
           role="dialog"
           aria-modal="true"
+          aria-labelledby="product-modal-title"
           {...dialogBackdropDismissProps(closeProductModal)}
         >
           <form
@@ -762,7 +765,9 @@ export default function ProductsPage() {
             onClick={(e) => e.stopPropagation()}
             className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-xl bg-background p-6 shadow-xl"
           >
-            <h2 className="text-lg font-semibold">{editing ? "Edit product" : "Add product"}</h2>
+            <h2 id="product-modal-title" className="text-lg font-semibold">
+              {editing ? "Edit product" : "Add product"}
+            </h2>
             <div className="mt-4 grid gap-3 sm:grid-cols-2">
               {editing ? (
                 <label className="block text-sm sm:col-span-2">
@@ -811,12 +816,14 @@ export default function ProductsPage() {
                 const fieldKey = key as keyof ProductFormFieldErrors;
                 const fieldError = productFieldErrors[fieldKey];
                 const isNonNegativeNumeric = NON_NEGATIVE_NUMERIC_KEYS.has(key);
+                const isGstRatePercent = key === GST_RATE_PERCENT_KEY;
                 return (
                 <label key={key} className="block text-sm sm:col-span-1">
                   <span className="mb-1 block text-mid-green">{label}</span>
                   <input
                     type={type}
-                    min={isNonNegativeNumeric ? 0 : undefined}
+                    min={isNonNegativeNumeric || isGstRatePercent ? 0 : undefined}
+                    max={isGstRatePercent ? 100 : undefined}
                     step={type === "number" ? "0.01" : undefined}
                     placeholder={isNonNegativeNumeric ? "0" : undefined}
                     value={form[key] as string | number}
