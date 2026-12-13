@@ -380,8 +380,10 @@ export function CampaignsWorkbench() {
           <div className="relative min-w-[12rem] flex-1">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-mid-green/60" />
             <input
+              type="search"
               className={`${fieldClass} w-full pl-9`}
               placeholder="Search campaigns"
+              aria-label="Search campaigns"
               value={q}
               onChange={(e) => setQ(e.target.value)}
             />
@@ -618,30 +620,28 @@ function CampaignDrawer({
         aria-labelledby="campaign-detail-title"
         className="relative flex h-full w-full max-w-xl flex-col bg-background shadow-[-12px_0_40px_rgba(11,43,38,0.18)]"
       >
+        <h2 id="campaign-detail-title" className="sr-only">
+          {loading && !campaign
+            ? "Loading campaign…"
+            : campaign?.name || "Campaign details"}
+        </h2>
         <div className="flex items-start justify-between border-b border-dark-primary/8 px-5 py-4">
           <div className="min-w-0 flex-1 pr-3">
             {loading && !campaign ? (
-              <p
-                id="campaign-detail-title"
-                className="text-lg font-semibold text-dark-primary"
-              >
+              <p className="text-lg font-semibold text-dark-primary">
                 Loading campaign…
               </p>
             ) : campaign ? (
               <>
                 {canEdit ? (
                   <input
-                    id="campaign-detail-title"
                     className={`${fieldClass} w-full text-lg font-semibold`}
                     value={editName}
                     onChange={(e) => setEditName(e.target.value)}
                     aria-label="Campaign name"
                   />
                 ) : (
-                  <h2
-                    id="campaign-detail-title"
-                    className="text-lg font-semibold text-dark-primary"
-                  >
+                  <h2 className="text-lg font-semibold text-dark-primary">
                     {campaign.name}
                   </h2>
                 )}
@@ -654,12 +654,7 @@ function CampaignDrawer({
                 </div>
               </>
             ) : (
-              <h2
-                id="campaign-detail-title"
-                className="text-lg font-semibold text-dark-primary"
-              >
-                Campaign
-              </h2>
+              <h2 className="text-lg font-semibold text-dark-primary">Campaign</h2>
             )}
           </div>
           <button
@@ -739,14 +734,20 @@ function CampaignDrawer({
                   )}
                 </tbody>
               </table>
-              <p className="mt-4 text-xs font-medium uppercase text-mid-green">Message</p>
+              <label
+                htmlFor="campaign-detail-message"
+                className="mt-4 block text-xs font-medium uppercase text-mid-green"
+              >
+                Message
+              </label>
               {canEdit ? (
                 <textarea
+                  id="campaign-detail-message"
                   className="mt-1 w-full rounded-xl border border-dark-primary/10 p-3 text-sm"
                   rows={4}
                   value={editMessage}
                   onChange={(e) => setEditMessage(e.target.value)}
-                  aria-label="Campaign message body"
+                  aria-label="Campaign message"
                 />
               ) : null}
               <p className="mt-4 text-xs font-medium uppercase text-mid-green">

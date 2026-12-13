@@ -25,6 +25,18 @@ const BOARD_TOKEN = new Set([
   "up",
 ]);
 
+/** Whole-word board tokens in multi-word tags (e.g. "CBSE Unit"). */
+const BOARD_WORD_TOKEN = new Set([
+  "cbse",
+  "icse",
+  "isc",
+  "ib",
+  "igcse",
+  "cisce",
+  "nios",
+  "board",
+]);
+
 function boardTokenLooksLikeBoard(token: string): boolean {
   const t = token.trim().toLowerCase();
   if (!t) return false;
@@ -48,6 +60,11 @@ export function isTelemarketingBoardTag(tag: string): boolean {
 
   const ampParts = raw.split(/\s*&\s*/).map((p) => p.trim()).filter(Boolean);
   if (ampParts.length > 1 && ampParts.every((p) => boardTokenLooksLikeBoard(p))) {
+    return true;
+  }
+
+  const words = t.split(/\s+/).filter(Boolean);
+  if (words.some((word) => BOARD_WORD_TOKEN.has(word))) {
     return true;
   }
 

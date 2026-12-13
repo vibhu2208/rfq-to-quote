@@ -148,6 +148,7 @@ export function ProformasListTable({ rows }: { rows: ProformaListRow[] }) {
           filtersActive,
           filteredRows.length
         )}
+        listKind="proforma"
       />
       <table className="w-full text-left text-sm">
         <thead className="bg-dark-secondary/5 text-mid-green">
