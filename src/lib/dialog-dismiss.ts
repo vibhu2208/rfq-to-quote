@@ -35,3 +35,12 @@ export function dialogBackdropDismissProps(onClose: () => void) {
     onMouseDown: dismiss,
   };
 }
+
+/** Stable `id` for `ModalShell` headings (`aria-labelledby`). */
+export function modalShellTitleId(title: string): string {
+  const slug = title
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  return slug ? `modal-shell-${slug}` : "modal-shell-title";
+}

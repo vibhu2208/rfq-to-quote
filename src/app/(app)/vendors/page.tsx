@@ -49,6 +49,10 @@ import {
   VendorDetailDialog,
   type VendorDetailData,
 } from "@/components/vendor-detail-dialog";
+import {
+  dialogBackdropDismissProps,
+  useDismissOnEscape,
+} from "@/lib/dialog-dismiss";
 
 type VendorCategory = {
   id?: string;
@@ -382,6 +386,11 @@ export default function VendorsPage() {
     [form, editingId, vendorNameTouched, vendorSubmitAttempted]
   );
   const formValid = vendorFormIsValid(form);
+  const closeVendorModal = useCallback(() => {
+    if (saving) return;
+    setModalOpen(false);
+  }, [saving]);
+  useDismissOnEscape(modalOpen && !saving, closeVendorModal);
   const hasRowsRef = useRef(false);
   const debouncedQRef = useRef(debouncedQ);
   const searchParamsRef = useRef(searchParams);
@@ -527,15 +536,6 @@ export default function VendorsPage() {
   useEffect(() => {
     void load();
   }, [load]);
-
-  useEffect(() => {
-    if (!modalOpen) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setModalOpen(false);
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [modalOpen]);
 
   async function syncFromClients() {
     setSyncing(true);
@@ -1009,21 +1009,25 @@ export default function VendorsPage() {
       {modalOpen ? (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-dark-primary/40 px-4"
-          role="presentation"
-          onClick={() => setModalOpen(false)}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="vendor-modal-title"
+          {...dialogBackdropDismissProps(closeVendorModal)}
         >
           <form
             onSubmit={save}
             className="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-xl bg-background p-6 shadow-xl"
-            role="dialog"
-            aria-modal="true"
             onClick={(event) => event.stopPropagation()}
           >
             <div className="flex items-center justify-between">
-              <h2 className="text-lg font-semibold">
+              <h2 id="vendor-modal-title" className="text-lg font-semibold">
                 {editingId ? "Edit vendor" : "Add vendor"}
               </h2>
-              <button type="button" onClick={() => setModalOpen(false)}>
+              <button
+                type="button"
+                aria-label="Close"
+                onClick={closeVendorModal}
+              >
                 <X className="h-5 w-5 text-mid-green" />
               </button>
             </div>
@@ -1189,6 +1193,7 @@ export default function VendorsPage() {
                         updateContact(index, { name: event.target.value })
                       }
                       placeholder="Name"
+                      aria-label="POC name"
                       className="rounded-lg border border-light-green/40 bg-background px-2 py-2 text-sm"
                     />
                     <input
@@ -1197,6 +1202,7 @@ export default function VendorsPage() {
                         updateContact(index, { role: event.target.value })
                       }
                       placeholder="Role, e.g. Sales"
+                      aria-label="POC role"
                       className="rounded-lg border border-light-green/40 bg-background px-2 py-2 text-sm"
                     />
                     <input
@@ -1205,6 +1211,7 @@ export default function VendorsPage() {
                         updateContact(index, { email: event.target.value })
                       }
                       placeholder="Email"
+                      aria-label="POC email"
                       aria-invalid={
                         fieldErrors[`contacts.${index}.email`] ? true : undefined
                       }
@@ -1225,6 +1232,7 @@ export default function VendorsPage() {
                         updateContact(index, { phone: event.target.value })
                       }
                       placeholder="WhatsApp / phone (+91…)"
+                      aria-label="POC WhatsApp or phone"
                       aria-invalid={
                         fieldErrors[`contacts.${index}.phone`] ? true : undefined
                       }
@@ -1326,6 +1334,7 @@ export default function VendorsPage() {
                       onChange={(event) =>
                         updateCategory(index, { category: event.target.value })
                       }
+                      aria-label="Category"
                       className="rounded-lg border border-light-green/40 bg-background px-2 py-2 text-sm"
                     >
                       {PRODUCT_CATEGORIES.map((option) => (
@@ -1342,6 +1351,7 @@ export default function VendorsPage() {
                         })
                       }
                       placeholder="Subcategory, e.g. gaming"
+                      aria-label="Subcategory"
                       className="rounded-lg border border-light-green/40 bg-background px-2 py-2 text-sm"
                     />
                     <input
@@ -1355,6 +1365,7 @@ export default function VendorsPage() {
                         })
                       }
                       placeholder="Keywords: led, monitor, display"
+                      aria-label="Category keywords"
                       className="rounded-lg border border-light-green/40 bg-background px-2 py-2 text-sm sm:col-span-2"
                     />
                     {form.categories.length > 1 ? (
@@ -1398,7 +1409,7 @@ export default function VendorsPage() {
             <div className="mt-6 flex justify-end gap-2">
               <button
                 type="button"
-                onClick={() => setModalOpen(false)}
+                onClick={closeVendorModal}
                 className="rounded-lg px-4 py-2 text-sm text-mid-green hover:bg-light-green/20"
               >
                 Cancel
