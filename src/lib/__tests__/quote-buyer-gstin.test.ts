@@ -11,6 +11,10 @@ describe("isBuyerGstinSameAsSeller", () => {
     expect(isBuyerGstinSameAsSeller(" 09aanpa0445n1zk ", seller)).toBe(true);
   });
 
+  it("matches when internal whitespace differs", () => {
+    expect(isBuyerGstinSameAsSeller("09aan pa0445n1zk", seller)).toBe(true);
+  });
+
   it("returns false when GSTINs differ", () => {
     expect(isBuyerGstinSameAsSeller("27AAAAA0000A1Z5", seller)).toBe(false);
   });

@@ -3518,6 +3518,7 @@ export function QuoteBuilder({
       <QuotePreviewModal
         open={previewOpen}
         onClose={() => setPreviewOpen(false)}
+        dismissDisabled={saveInFlight}
         quoteNumber={form.quoteNumber}
         quoteDate={form.quoteDate}
         introText={form.introText}

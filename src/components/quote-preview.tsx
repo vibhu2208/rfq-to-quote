@@ -1,6 +1,10 @@
 "use client";
 
 import type { ReactNode } from "react";
+import {
+  dialogBackdropDismissProps,
+  useDismissOnEscape,
+} from "@/lib/dialog-dismiss";
 import type { QuoteCalcResult } from "@/lib/tax";
 import { amountInWords } from "@/lib/accounting/money";
 import {
@@ -110,6 +114,8 @@ type Props = {
   discountPercent?: number;
   open: boolean;
   onClose: () => void;
+  /** When true, Escape and backdrop dismiss are disabled (e.g. while saving). */
+  dismissDisabled?: boolean;
   sidebar?: ReactNode;
   activeSection?: PreviewSection | null;
   onSelectSection?: (section: PreviewSection) => void;
@@ -178,10 +184,14 @@ export function QuotePreviewModal({
   discountPercent,
   open,
   onClose,
+  dismissDisabled = false,
   sidebar,
   activeSection,
   onSelectSection,
 }: Props) {
+  const dismiss = dismissDisabled ? () => {} : onClose;
+  useDismissOnEscape(open && !dismissDisabled, onClose);
+
   if (!open) return null;
 
   const buyerTitle = buyer.company || buyer.name || "Buyer name";
@@ -227,7 +237,7 @@ export function QuotePreviewModal({
   return (
     <div
       className="fixed inset-x-0 bottom-0 top-0 z-[80] flex items-center justify-center bg-dark-primary/45 px-3 py-4 sm:px-6"
-      onClick={onClose}
+      {...dialogBackdropDismissProps(dismiss)}
     >
       <div
         className="flex max-h-[92vh] w-full max-w-[90rem] flex-col items-stretch gap-3 lg:flex-row"

@@ -2389,6 +2389,7 @@ function LeadsWorkbenchInner({ title, subtitle, presetQuery }: Props) {
           <>
             <select
               className="h-8 rounded-full bg-dark-secondary/[0.05] px-3 text-xs"
+              aria-label="Saved views"
               value={selectedViewId}
               onChange={(e) => {
                 const view = savedViews.find((v) => v.id === e.target.value);
@@ -2435,6 +2436,7 @@ function LeadsWorkbenchInner({ title, subtitle, presetQuery }: Props) {
           value={saveViewName}
           onChange={(e) => setSaveViewName(e.target.value)}
           placeholder="Save view as…"
+          aria-label="Save view name"
           className="h-8 min-w-[8rem] rounded-full bg-dark-secondary/[0.05] px-3 text-xs sm:max-w-[11rem]"
         />
         <button
