@@ -5391,7 +5391,7 @@ export default function RfqDetailPage() {
                 value={missingItemText}
                 onChange={(event) => setMissingItemText(event.target.value)}
                 placeholder="Add a line the parser missed"
-                aria-label="Missing item description"
+                aria-label="Add a missing RFQ line"
                 maxLength={300}
                 className="h-8 min-w-0 flex-1 rounded-full border border-light-green/40 bg-white px-3 text-xs text-dark-primary outline-none focus:border-mid-green"
               />

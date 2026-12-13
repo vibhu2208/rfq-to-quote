@@ -186,6 +186,7 @@ export function RfqProductSearch({
   onAddMissing,
 }: ProductSearchProps) {
   const listId = useId();
+  const inputId = useId();
   const rootRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const [q, setQ] = useState("");
@@ -347,13 +348,16 @@ export function RfqProductSearch({
   return (
     <div ref={rootRef} className="relative">
       {label ? (
-        <label className="mb-1.5 block text-xs font-medium text-mid-green">{label}</label>
+        <label htmlFor={inputId} className="mb-1.5 block text-xs font-medium text-mid-green">
+          {label}
+        </label>
       ) : null}
       <div className="flex items-center gap-2">
         <div className="relative min-w-0 flex-1">
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-mid-green" />
           <input
             ref={inputRef}
+            id={inputId}
             value={q}
             onChange={(e) => {
               setQ(e.target.value);
@@ -365,6 +369,7 @@ export function RfqProductSearch({
               updateRect();
             }}
             placeholder={placeholder}
+            aria-label={label || "Search catalog"}
             className="w-full rounded-lg border border-light-green/40 bg-background py-2 pl-9 pr-3 text-sm outline-none focus:border-mid-green"
           />
         </div>

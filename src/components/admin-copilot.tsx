@@ -721,6 +721,7 @@ export function AdminCopilot({
                 }
               }}
               placeholder="Ask anything about quotes, invoices, GST, stock…"
+              aria-label={compact ? "Ask Quote Agent" : "Message Quote Agent"}
               className="max-h-40 min-h-10 flex-1 resize-none bg-transparent px-2 py-2 text-sm outline-none placeholder:text-mid-green/70"
             />
             <button

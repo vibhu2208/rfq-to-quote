@@ -34,6 +34,7 @@ import {
 } from "@/lib/dialog-dismiss";
 import { useTelemarketingChrome } from "@/components/telemarketing/telemarketing-chrome";
 import { partitionTelemarketingTags } from "@/lib/telemarketing/tag-groups";
+import { telemarketingTagFacetSearchParams } from "@/lib/telemarketing/tag-facets";
 import {
   contactRequiresPhoneOrEmail,
   validateEmailInput,
@@ -290,6 +291,11 @@ export function TelemarketingWorkbench() {
     return p.toString();
   }, [qDebounced, status, source, view, assignee, districtTag, boardTag, sortAsc, sortBy]);
 
+  const tagFacetQuery = useMemo(
+    () => telemarketingTagFacetSearchParams(new URLSearchParams(listQueryBase)).toString(),
+    [listQueryBase]
+  );
+
   const initialLoadedRef = useRef(false);
 
   const listPending = loading || listFetching || !initialLoaded;
@@ -340,7 +346,7 @@ export function TelemarketingWorkbench() {
         const [listRes, usersRes, tagsRes] = await Promise.all([
           fetch(`/api/telemarketing/contacts?${params}`, { signal: ac.signal }),
           fetch("/api/leads/users", { signal: ac.signal }),
-          fetch("/api/telemarketing/tags", { signal: ac.signal }),
+          fetch(`/api/telemarketing/tags?${tagFacetQuery}`, { signal: ac.signal }),
         ]);
         if (gen !== fetchGenRef.current) return;
 
@@ -367,7 +373,7 @@ export function TelemarketingWorkbench() {
         }
       }
     },
-    [listQueryBase]
+    [listQueryBase, tagFacetQuery]
   );
 
   const prevListQueryBaseRef = useRef(listQueryBase);
