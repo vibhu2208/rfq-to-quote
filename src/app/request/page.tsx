@@ -1,18 +1,63 @@
 "use client";
 
-import { FormEvent, useState } from "react";
+import { FormEvent, useMemo, useState } from "react";
 import Link from "next/link";
+import {
+  publicRfqFormCanSubmit,
+  publicRfqFormFieldErrors,
+  type PublicRfqFormDraft,
+  type PublicRfqFormTouched,
+} from "@/lib/public-rfq-form-validation";
+
+const emptyDraft: PublicRfqFormDraft = {
+  company: "",
+  contactName: "",
+  productNeeded: "",
+  email: "",
+  phone: "",
+  quantity: "",
+  notes: "",
+};
 
 export default function PublicRequestPage() {
+  const [draft, setDraft] = useState<PublicRfqFormDraft>(emptyDraft);
+  const [touched, setTouched] = useState<PublicRfqFormTouched>({});
+  const [submitAttempted, setSubmitAttempted] = useState(false);
   const [loading, setLoading] = useState(false);
   const [done, setDone] = useState(false);
   const [error, setError] = useState("");
 
+  const fieldErrors = useMemo(
+    () => publicRfqFormFieldErrors(draft, { touched, submitAttempted }),
+    [draft, touched, submitAttempted]
+  );
+
+  const canSubmit = publicRfqFormCanSubmit(draft) && !loading;
+
+  function markTouched(field: keyof PublicRfqFormTouched) {
+    setTouched((prev) => ({ ...prev, [field]: true }));
+  }
+
   async function onSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    setSubmitAttempted(true);
+    const errors = publicRfqFormFieldErrors(draft, {
+      touched,
+      submitAttempted: true,
+    });
+    if (Object.keys(errors).length > 0 || !publicRfqFormCanSubmit(draft)) {
+      return;
+    }
     setLoading(true);
     setError("");
-    const form = new FormData(e.currentTarget);
+    const form = new FormData();
+    form.set("company", draft.company.trim());
+    form.set("contactName", draft.contactName.trim());
+    form.set("email", draft.email.trim());
+    form.set("phone", draft.phone.trim());
+    form.set("productNeeded", draft.productNeeded.trim());
+    form.set("quantity", draft.quantity.trim());
+    form.set("notes", draft.notes.trim());
     const res = await fetch("/api/public/rfq", { method: "POST", body: form });
     const data = await res.json();
     setLoading(false);
@@ -21,6 +66,9 @@ export default function PublicRequestPage() {
       return;
     }
     setDone(true);
+    setDraft(emptyDraft);
+    setTouched({});
+    setSubmitAttempted(false);
   }
 
   return (
@@ -49,12 +97,17 @@ export default function PublicRequestPage() {
         ) : (
           <form
             onSubmit={onSubmit}
+            noValidate
             className="mt-8 space-y-4 rounded-xl bg-white/60 p-6 shadow-[0_8px_30px_rgba(11,43,38,0.08)]"
           >
             <label className="block text-sm">
               <span className="mb-1.5 block text-dark-secondary">Company</span>
               <input
                 name="company"
+                value={draft.company}
+                onChange={(e) =>
+                  setDraft((d) => ({ ...d, company: e.target.value }))
+                }
                 className="w-full rounded-lg border border-light-green/40 bg-background px-3 py-2 outline-none focus:border-mid-green"
               />
             </label>
@@ -62,9 +115,21 @@ export default function PublicRequestPage() {
               <span className="mb-1.5 block text-dark-secondary">Contact name *</span>
               <input
                 name="contactName"
-                required
-                className="w-full rounded-lg border border-light-green/40 bg-background px-3 py-2 outline-none focus:border-mid-green"
+                value={draft.contactName}
+                onChange={(e) =>
+                  setDraft((d) => ({ ...d, contactName: e.target.value }))
+                }
+                onBlur={() => markTouched("contactName")}
+                className={`w-full rounded-lg border border-light-green/40 bg-background px-3 py-2 outline-none focus:border-mid-green${
+                  fieldErrors.contactName ? " ring-1 ring-red-500/50" : ""
+                }`}
+                aria-invalid={Boolean(fieldErrors.contactName)}
               />
+              {fieldErrors.contactName ? (
+                <span className="mt-1 block text-[11px] text-red-600">
+                  {fieldErrors.contactName}
+                </span>
+              ) : null}
             </label>
             <div className="grid gap-4 sm:grid-cols-2">
               <label className="block text-sm">
@@ -72,45 +137,98 @@ export default function PublicRequestPage() {
                 <input
                   name="email"
                   type="email"
-                  className="w-full rounded-lg border border-light-green/40 bg-background px-3 py-2 outline-none focus:border-mid-green"
+                  value={draft.email}
+                  onChange={(e) => setDraft((d) => ({ ...d, email: e.target.value }))}
+                  onBlur={() => markTouched("email")}
+                  className={`w-full rounded-lg border border-light-green/40 bg-background px-3 py-2 outline-none focus:border-mid-green${
+                    fieldErrors.email ? " ring-1 ring-red-500/50" : ""
+                  }`}
+                  aria-invalid={Boolean(fieldErrors.email)}
                 />
+                {fieldErrors.email ? (
+                  <span className="mt-1 block text-[11px] text-red-600">
+                    {fieldErrors.email}
+                  </span>
+                ) : null}
               </label>
               <label className="block text-sm">
                 <span className="mb-1.5 block text-dark-secondary">Phone</span>
                 <input
                   name="phone"
-                  className="w-full rounded-lg border border-light-green/40 bg-background px-3 py-2 outline-none focus:border-mid-green"
+                  value={draft.phone}
+                  onChange={(e) => setDraft((d) => ({ ...d, phone: e.target.value }))}
+                  onBlur={() => markTouched("phone")}
+                  className={`w-full rounded-lg border border-light-green/40 bg-background px-3 py-2 outline-none focus:border-mid-green${
+                    fieldErrors.phone ? " ring-1 ring-red-500/50" : ""
+                  }`}
+                  aria-invalid={Boolean(fieldErrors.phone)}
                 />
+                {fieldErrors.phone ? (
+                  <span className="mt-1 block text-[11px] text-red-600">
+                    {fieldErrors.phone}
+                  </span>
+                ) : null}
               </label>
             </div>
             <label className="block text-sm">
-              <span className="mb-1.5 block text-dark-secondary">Product / service needed *</span>
+              <span className="mb-1.5 block text-dark-secondary">
+                Product / service needed *
+              </span>
               <textarea
                 name="productNeeded"
-                required
                 rows={3}
-                className="w-full rounded-lg border border-light-green/40 bg-background px-3 py-2 outline-none focus:border-mid-green"
+                value={draft.productNeeded}
+                onChange={(e) =>
+                  setDraft((d) => ({ ...d, productNeeded: e.target.value }))
+                }
+                onBlur={() => markTouched("productNeeded")}
+                className={`w-full rounded-lg border border-light-green/40 bg-background px-3 py-2 outline-none focus:border-mid-green${
+                  fieldErrors.productNeeded ? " ring-1 ring-red-500/50" : ""
+                }`}
+                aria-invalid={Boolean(fieldErrors.productNeeded)}
               />
+              {fieldErrors.productNeeded ? (
+                <span className="mt-1 block text-[11px] text-red-600">
+                  {fieldErrors.productNeeded}
+                </span>
+              ) : null}
             </label>
             <label className="block text-sm">
               <span className="mb-1.5 block text-dark-secondary">Quantity</span>
               <input
                 name="quantity"
-                className="w-full rounded-lg border border-light-green/40 bg-background px-3 py-2 outline-none focus:border-mid-green"
+                inputMode="numeric"
+                min={1}
+                value={draft.quantity}
+                onChange={(e) =>
+                  setDraft((d) => ({ ...d, quantity: e.target.value }))
+                }
+                onBlur={() => markTouched("quantity")}
+                className={`w-full rounded-lg border border-light-green/40 bg-background px-3 py-2 outline-none focus:border-mid-green${
+                  fieldErrors.quantity ? " ring-1 ring-red-500/50" : ""
+                }`}
+                aria-invalid={Boolean(fieldErrors.quantity)}
               />
+              {fieldErrors.quantity ? (
+                <span className="mt-1 block text-[11px] text-red-600">
+                  {fieldErrors.quantity}
+                </span>
+              ) : null}
             </label>
             <label className="block text-sm">
               <span className="mb-1.5 block text-dark-secondary">Notes</span>
               <textarea
                 name="notes"
                 rows={2}
+                value={draft.notes}
+                onChange={(e) => setDraft((d) => ({ ...d, notes: e.target.value }))}
                 className="w-full rounded-lg border border-light-green/40 bg-background px-3 py-2 outline-none focus:border-mid-green"
               />
             </label>
             {error ? <p className="text-sm text-dark-primary">{error}</p> : null}
             <button
               type="submit"
-              disabled={loading}
+              disabled={!canSubmit}
               className="w-full rounded-lg bg-mid-green px-4 py-2.5 font-medium text-background hover:bg-dark-secondary disabled:opacity-60"
             >
               {loading ? "Sending…" : "Submit request"}
