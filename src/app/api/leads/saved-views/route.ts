@@ -26,6 +26,10 @@ const createSchema = z.object({
   isDefault: z.boolean().optional().default(false),
 });
 
+function normalizeSavedViewName(name: string) {
+  return name.trim();
+}
+
 export async function POST(req: NextRequest) {
   const { session, error } = await requireSession();
   if (error) return error;
@@ -33,28 +37,64 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const body = await req.json();
+  let body: unknown;
+  try {
+    body = await req.json();
+  } catch {
+    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
+  }
+
   const parsed = createSchema.safeParse(body);
   if (!parsed.success) {
     return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
   }
 
-  if (parsed.data.isDefault) {
-    await prisma.savedLeadView.updateMany({
-      where: { userId: session.user.id, isDefault: true },
-      data: { isDefault: false },
-    });
+  const name = normalizeSavedViewName(parsed.data.name);
+  if (!name) {
+    return NextResponse.json({ error: "View name is required" }, { status: 400 });
   }
 
-  const item = await prisma.savedLeadView.create({
-    data: {
-      userId: session.user.id,
-      name: parsed.data.name,
-      filters: parsed.data.filters as Prisma.InputJsonValue,
-      columns: parsed.data.columns as Prisma.InputJsonValue,
-      isDefault: parsed.data.isDefault,
-    },
-  });
+  const userId = session.user.id;
+  const viewData = {
+    filters: parsed.data.filters as Prisma.InputJsonValue,
+    columns: parsed.data.columns as Prisma.InputJsonValue,
+    isDefault: parsed.data.isDefault,
+  };
 
-  return NextResponse.json(item, { status: 201 });
+  try {
+    if (parsed.data.isDefault) {
+      await prisma.savedLeadView.updateMany({
+        where: { userId, isDefault: true },
+        data: { isDefault: false },
+      });
+    }
+
+    const existing = await prisma.savedLeadView.findFirst({
+      where: { userId, name },
+    });
+
+    if (existing) {
+      const item = await prisma.savedLeadView.update({
+        where: { id: existing.id },
+        data: viewData,
+      });
+      return NextResponse.json(item, { status: 200 });
+    }
+
+    const item = await prisma.savedLeadView.create({
+      data: {
+        userId,
+        name,
+        ...viewData,
+      },
+    });
+
+    return NextResponse.json(item, { status: 201 });
+  } catch (err) {
+    console.error("POST /api/leads/saved-views failed:", err);
+    return NextResponse.json(
+      { error: "Could not save view. Try again." },
+      { status: 500 }
+    );
+  }
 }

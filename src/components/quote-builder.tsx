@@ -164,7 +164,8 @@ import {
   type BuyerFieldErrors,
 } from "@/lib/quote-buyer-fields";
 import { hsnFieldError, sanitizeHsnInput } from "@/lib/hsn";
-import { collectReadinessGaps, type ReadinessGap } from "@/lib/quote-readiness";
+import { collectReadinessGaps, waiveableReadinessGaps, type ReadinessGap } from "@/lib/quote-readiness";
+import { QuoteReadinessModal } from "@/components/quote-readiness-modal";
 import {
   BUYER_GSTIN_MATCHES_SELLER_MESSAGE,
   isBuyerGstinSameAsSeller,
@@ -3040,7 +3041,7 @@ export function QuoteBuilder({
       requirementContext?.items,
     ]
   );
-  const waiveableGaps = readinessGaps.filter((gap) => gap.id !== "validity");
+  const waiveableGaps = waiveableReadinessGaps(readinessGaps);
   const readinessKey = waiveableGaps.map((gap) => gap.id).join("|");
   const readinessWaived = waivedForKey === readinessKey && readinessKey.length > 0;
 
@@ -3768,116 +3769,17 @@ export function QuoteBuilder({
         Ready to send checklist anchor
       </section>
 
-      {readinessPopupOpen ? (
-        <div
-          className="fixed inset-0 z-[60] flex items-center justify-center bg-dark-primary/40 px-4"
-          onClick={() => setReadinessPopupOpen(false)}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="quote-readiness-title"
-            className="w-full max-w-md rounded-xl bg-background p-5 shadow-xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-start justify-between gap-3">
-              <div className="flex items-start gap-2.5">
-                <div
-                  className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${
-                    readyToSend
-                      ? "bg-emerald-100 text-emerald-800"
-                      : "bg-rose-100 text-rose-800"
-                  }`}
-                >
-                  {readyToSend ? (
-                    <CheckCircle2 className="h-5 w-5" strokeWidth={2} />
-                  ) : (
-                    <CircleAlert className="h-5 w-5" strokeWidth={2} />
-                  )}
-                </div>
-                <div>
-                  <h2
-                    id="quote-readiness-title"
-                    className="text-lg font-semibold text-dark-primary"
-                  >
-                    {readyToSend ? "Ready to send" : "Not ready to send"}
-                  </h2>
-                  <p className="mt-0.5 text-sm text-mid-green">
-                    {readyToSend
-                      ? "Buyer details, prices, and HSN look complete."
-                      : "Fix these gaps before PDF or email, or acknowledge them below."}
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setReadinessPopupOpen(false)}
-                className="rounded-md p-1 text-mid-green hover:bg-dark-secondary/8 hover:text-dark-primary"
-                aria-label="Close"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-
-            {readinessGaps.length > 0 ? (
-              <>
-                <ul className="mt-4 max-h-[50vh] space-y-2 overflow-y-auto">
-                  {readinessGaps.map((gap) => (
-                    <li
-                      key={gap.id}
-                      className="flex items-center justify-between gap-3 rounded-lg border border-dark-primary/8 bg-white px-3 py-2.5 text-sm"
-                    >
-                      <span className="min-w-0 text-dark-primary">{gap.message}</span>
-                      <button
-                        type="button"
-                        className="shrink-0 rounded-md bg-dark-secondary px-2.5 py-1 text-xs font-medium text-background hover:bg-dark-primary"
-                        onClick={() => fixReadinessGap(gap)}
-                      >
-                        Fix
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-                {waiveableGaps.length > 0 ? (
-                  <label className="mt-4 flex items-start gap-2 text-xs text-dark-primary">
-                    <input
-                      type="checkbox"
-                      className="mt-0.5"
-                      checked={readinessWaived}
-                      onChange={(e) =>
-                        setWaivedForKey(e.target.checked ? readinessKey : null)
-                      }
-                    />
-                    <span>
-                      I have reviewed these gaps and want to continue anyway. Empty
-                      validity and buyer details cannot be waived. Buyer company, address,
-                      and state are still required to generate the PDF.
-                    </span>
-                  </label>
-                ) : null}
-              </>
-            ) : (
-              <p className="mt-4 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-3 text-sm text-emerald-900">
-                All readiness checks passed. You can preview, download PDF, or send.
-              </p>
-            )}
-
-            <div className="mt-5 flex justify-end">
-              <button
-                type="button"
-                onClick={() => setReadinessPopupOpen(false)}
-                className={`rounded-lg px-4 py-2 text-sm font-medium text-background ${
-                  readyToSend
-                    ? "bg-emerald-700 hover:bg-emerald-800"
-                    : "bg-dark-secondary hover:bg-dark-primary"
-                }`}
-              >
-                {readyToSend ? "Done" : "Close"}
-              </button>
-            </div>
-          </div>
-        </div>
-      ) : null}
+      <QuoteReadinessModal
+        open={readinessPopupOpen}
+        onClose={() => setReadinessPopupOpen(false)}
+        readyToSend={readyToSend}
+        readinessGaps={readinessGaps}
+        readinessWaived={readinessWaived}
+        onWaivedChange={(waived) =>
+          setWaivedForKey(waived ? readinessKey : null)
+        }
+        onFixGap={fixReadinessGap}
+      />
 
       {renderCatalogSearchPortal()}
       {renderPreviewModal()}

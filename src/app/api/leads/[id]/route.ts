@@ -14,6 +14,7 @@ import { leadContactNormPatch } from "@/lib/leads/contact-norm";
 import { leadEmailFieldError } from "@/lib/lead-email";
 import { leadPhoneFieldError } from "@/lib/lead-phone";
 import { leadPatchActivityTitles } from "@/lib/leads/patch-field-activity";
+import { leadExpectedValuePatchZod } from "@/lib/leads/expected-value";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -27,7 +28,7 @@ const patchSchema = z.object({
   category: z.string().optional(),
   priority: z.enum(["HOT", "HIGH", "MEDIUM", "LOW"]).optional(),
   stageDetail: z.string().optional(),
-  expectedValue: z.number().nullable().optional(),
+  expectedValue: leadExpectedValuePatchZod,
   expectedClosureAt: z.string().nullable().optional(),
   referralSource: z.string().optional(),
   assignedToUserId: z.string().nullable().optional(),
@@ -320,10 +321,11 @@ export async function PATCH(req: NextRequest, { params }: Params) {
     const flat = parsed.error.flatten();
     const phoneMsg = flat.fieldErrors.customerPhone?.[0];
     const emailMsg = flat.fieldErrors.customerEmail?.[0];
-    if (phoneMsg || emailMsg) {
+    const expectedValueMsg = flat.fieldErrors.expectedValue?.[0];
+    if (phoneMsg || emailMsg || expectedValueMsg) {
       return NextResponse.json(
         {
-          error: phoneMsg ?? emailMsg,
+          error: phoneMsg ?? emailMsg ?? expectedValueMsg,
           fieldErrors: flat.fieldErrors,
         },
         { status: 400 }

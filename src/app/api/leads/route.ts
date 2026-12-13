@@ -27,6 +27,7 @@ import {
 } from "@/lib/leads/sort";
 import { resolveLeadNextFollowUpAt } from "@/lib/leads/primary-open-follow-up";
 import { leadExtractedRfqLineCount } from "@/lib/leads/extracted-rfq-display";
+import { leadExpectedValueCreateZod } from "@/lib/leads/expected-value";
 
 function truncate(text: string, max: number) {
   if (!text || text.length <= max) return text || "";
@@ -247,7 +248,7 @@ const createSchema = z.object({
   requirement: z.string().min(1),
   category: z.string().optional().default(""),
   priority: z.enum(["HOT", "HIGH", "MEDIUM", "LOW"]).optional().default("MEDIUM"),
-  expectedValue: z.number().optional(),
+  expectedValue: leadExpectedValueCreateZod,
   expectedClosureAt: z.string().optional(),
   referralSource: z.string().optional().default(""),
   assignedToUserId: z.string().optional().nullable(),
