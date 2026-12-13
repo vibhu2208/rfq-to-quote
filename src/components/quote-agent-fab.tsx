@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { GripVertical, Sparkles, X } from "lucide-react";
 import { AdminCopilot } from "@/components/admin-copilot";
 import { useTelemarketingChrome } from "@/components/telemarketing/telemarketing-chrome";
+import { useDismissOnEscape } from "@/lib/dialog-dismiss";
 
 type Pos = { x: number; y: number };
 
@@ -72,14 +73,7 @@ export function QuoteAgentFab() {
     );
   }, [telemarketingPage]);
 
-  useEffect(() => {
-    if (!open) return;
-    function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape") setOpen(false);
-    }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [open]);
+  useDismissOnEscape(open, () => setOpen(false));
 
   useEffect(() => {
     function onResize() {
@@ -161,7 +155,11 @@ export function QuoteAgentFab() {
     >
       <div className="pointer-events-none relative flex flex-col items-end">
         {open ? (
-          <div className="pointer-events-auto absolute bottom-full right-0 mb-3 flex h-[min(38rem,calc(100dvh-6.5rem-env(safe-area-inset-top)-env(safe-area-inset-bottom)))] w-[min(26rem,calc(100vw-1.5rem-env(safe-area-inset-left)-env(safe-area-inset-right)))] flex-col overflow-hidden rounded-2xl border border-dark-primary/10 bg-background shadow-[0_20px_60px_rgba(11,43,38,0.28)] sm:w-[min(28rem,calc(100vw-2rem-env(safe-area-inset-left)-env(safe-area-inset-right)))]">
+          <div
+            role="dialog"
+            aria-labelledby="quote-agent-panel-title"
+            className="pointer-events-auto absolute bottom-full right-0 mb-3 flex h-[min(38rem,calc(100dvh-6.5rem-env(safe-area-inset-top)-env(safe-area-inset-bottom)))] w-[min(26rem,calc(100vw-1.5rem-env(safe-area-inset-left)-env(safe-area-inset-right)))] flex-col overflow-hidden rounded-2xl border border-dark-primary/10 bg-background shadow-[0_20px_60px_rgba(11,43,38,0.28)] sm:w-[min(28rem,calc(100vw-2rem-env(safe-area-inset-left)-env(safe-area-inset-right)))]"
+          >
             <div
               onPointerDown={startDrag}
               className="flex shrink-0 cursor-grab items-center justify-between gap-2 border-b border-dark-primary/8 bg-dark-secondary px-3 py-2.5 text-background active:cursor-grabbing"
@@ -176,7 +174,12 @@ export function QuoteAgentFab() {
                   <Sparkles className="h-3.5 w-3.5" strokeWidth={1.6} />
                 </span>
                 <div className="min-w-0">
-                  <p className="truncate text-sm font-semibold tracking-tight">Quote Agent</p>
+                  <p
+                    id="quote-agent-panel-title"
+                    className="truncate text-sm font-semibold tracking-tight"
+                  >
+                    Quote Agent
+                  </p>
                   <p className="truncate text-[11px] text-light-green/85">
                     Drag to move · Live quotes, GST, and stock
                   </p>
