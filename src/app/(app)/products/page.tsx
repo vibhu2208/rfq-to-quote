@@ -490,12 +490,14 @@ export default function ProductsPage() {
             value={q}
             onChange={(e) => setQ(e.target.value)}
             placeholder="Search ID, name, category, brand, HSN…"
+            aria-label="Search products"
             aria-busy={pending}
             className="w-full rounded-lg border border-light-green/40 bg-white/50 py-2 pl-9 pr-3 text-sm outline-none focus:border-mid-green"
           />
         </div>
         <select
           value={activeFilter}
+          aria-label="Product status"
           onChange={(e) => {
             setActiveFilter(e.target.value as typeof activeFilter);
             const params = new URLSearchParams(searchParams.toString());

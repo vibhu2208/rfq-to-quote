@@ -49,7 +49,10 @@ import {
   patchCampaignListStatusParam,
 } from "@/lib/campaigns/list-url";
 import { canonicalListSearch } from "@/lib/list-search-params-sync";
-import { useListSearchParamsSync } from "@/lib/use-list-search-params-sync";
+import {
+  type ListUrlEchoGuardRef,
+  useListSearchParamsSync,
+} from "@/lib/use-list-search-params-sync";
 import {
   newCampaignCanLaunch,
   newCampaignCanSaveDraft,
@@ -102,6 +105,7 @@ export function CampaignsWorkbench() {
   statusRef.current = status;
 
   const searchString = searchParams.toString();
+  const listUrlEchoGuardRef = useRef<ListUrlEchoGuardRef["current"]>(null);
 
   const noteListUrlWrite = useListSearchParamsSync<
     ReturnType<typeof parseCampaignListUrlState>
@@ -121,9 +125,11 @@ export function CampaignsWorkbench() {
       []
     ),
     isQueryDebounceActive: useCallback(() => false, []),
+    listUrlEchoGuardRef,
   });
 
   useEffect(() => {
+    if (listUrlEchoGuardRef.current?.() === "apply_external") return;
     const params = mergeCampaignListUrlParams(new URLSearchParams(searchString), {
       q,
       status,

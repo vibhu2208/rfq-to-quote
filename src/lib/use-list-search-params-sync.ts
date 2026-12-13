@@ -1,10 +1,15 @@
 "use client";
 
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, type MutableRefObject } from "react";
 import {
   canonicalListSearch,
   resolveListSearchParamsEcho,
+  type ListSearchParamsEcho,
 } from "@/lib/list-search-params-sync";
+
+export type ListUrlEchoGuardRef = MutableRefObject<
+  (() => ListSearchParamsEcho) | null
+>;
 
 export type UseListSearchParamsSyncOptions<T> = {
   searchParams: Pick<URLSearchParams, "toString" | "get">;
@@ -12,6 +17,8 @@ export type UseListSearchParamsSyncOptions<T> = {
   applyFromUrl: (parsed: T) => void;
   buildCommittedSearch: () => string;
   isQueryDebounceActive: () => boolean;
+  /** Optional ref populated each render for list URL commit hooks (billing, campaigns). */
+  listUrlEchoGuardRef?: ListUrlEchoGuardRef;
 };
 
 /**
@@ -24,10 +31,14 @@ export function useListSearchParamsSync<T>({
   applyFromUrl,
   buildCommittedSearch,
   isQueryDebounceActive,
+  listUrlEchoGuardRef,
 }: UseListSearchParamsSyncOptions<T>): (params: URLSearchParams | string) => void {
   const incomingSearch = searchParams.toString();
+  const searchParamsRef = useRef(searchParams);
+  searchParamsRef.current = searchParams;
   const lastWrittenRef = useRef("");
   const pendingWrittenRef = useRef<string | null>(null);
+  const awaitingStateCatchUpRef = useRef(false);
   const seededRef = useRef(false);
 
   const buildCommittedSearchRef = useRef(buildCommittedSearch);
@@ -39,6 +50,19 @@ export function useListSearchParamsSync<T>({
   isQueryDebounceActiveRef.current = isQueryDebounceActive;
   parseFromUrlRef.current = parseFromUrl;
   applyFromUrlRef.current = applyFromUrl;
+
+  if (listUrlEchoGuardRef) {
+    listUrlEchoGuardRef.current = () => {
+      if (awaitingStateCatchUpRef.current) return "apply_external";
+      return resolveListSearchParamsEcho({
+        incomingSearch: searchParamsRef.current.toString(),
+        lastWrittenSearch: lastWrittenRef.current,
+        pendingWrittenSearch: pendingWrittenRef.current,
+        committedSearch: buildCommittedSearchRef.current(),
+        queryDebounceActive: isQueryDebounceActiveRef.current(),
+      });
+    };
+  }
 
   const noteListUrlWrite = useCallback((params: URLSearchParams | string) => {
     const canonical = canonicalListSearch(
@@ -72,9 +96,17 @@ export function useListSearchParamsSync<T>({
 
     if (echo === "apply_external") {
       pendingWrittenRef.current = null;
+      awaitingStateCatchUpRef.current = true;
       const parsed = parseFromUrlRef.current(new URLSearchParams(incoming));
       applyFromUrlRef.current(parsed);
       lastWrittenRef.current = canonicalListSearch(incoming);
+    }
+
+    if (awaitingStateCatchUpRef.current) {
+      const committed = canonicalListSearch(buildCommittedSearchRef.current());
+      if (committed === canonicalListSearch(incoming)) {
+        awaitingStateCatchUpRef.current = false;
+      }
     }
   }, [incomingSearch]);
 

@@ -22,7 +22,10 @@ import {
   patchBillingListStatusParam,
 } from "@/lib/billing-list-url";
 import { useBillingListUrlCommit } from "@/lib/use-billing-list-url-commit";
-import { useListSearchParamsSync } from "@/lib/use-list-search-params-sync";
+import {
+  type ListUrlEchoGuardRef,
+  useListSearchParamsSync,
+} from "@/lib/use-list-search-params-sync";
 import { format } from "date-fns";
 
 export type InvoiceListRow = {
@@ -53,6 +56,8 @@ export function InvoicesListTable({ rows }: { rows: InvoiceListRow[] }) {
   queryRef.current = query;
   statusFilterRef.current = statusFilter;
 
+  const listUrlEchoGuardRef = useRef<ListUrlEchoGuardRef["current"]>(null);
+
   const noteListUrlWrite = useListSearchParamsSync<{
     q: string;
     status: BillingListStatusFilter;
@@ -75,6 +80,7 @@ export function InvoicesListTable({ rows }: { rows: InvoiceListRow[] }) {
       []
     ),
     isQueryDebounceActive: useCallback(() => false, []),
+    listUrlEchoGuardRef,
   });
 
   useEffect(() => {
@@ -100,6 +106,10 @@ export function InvoicesListTable({ rows }: { rows: InvoiceListRow[] }) {
     statusFilter,
     noteListUrlWrite,
     router,
+    listUrlEchoGuard: useCallback(
+      () => listUrlEchoGuardRef.current?.() ?? "idle",
+      []
+    ),
   });
 
   const statusCounts = useMemo(
