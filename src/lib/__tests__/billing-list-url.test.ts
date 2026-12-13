@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { INVOICE_LIST_STATUS_FILTERS } from "@/lib/billing-list-filter";
 import {
   billingListStatusUrlNeedsNormalize,
+  mergeBillingListUrlParams,
   parseBillingListStatusParam,
 } from "@/lib/billing-list-url";
 
@@ -31,5 +32,24 @@ describe("billing list status URL", () => {
     expect(billingListStatusUrlNeedsNormalize(null, INVOICE_LIST_STATUS_FILTERS)).toBe(
       false
     );
+  });
+
+  it("merges q and status into existing params", () => {
+    const base = new URLSearchParams("foo=bar&q=keep");
+    expect(
+      mergeBillingListUrlParams(base, { q: "search", status: "ISSUED" }).toString()
+    ).toBe("foo=bar&q=search&status=ISSUED");
+    expect(
+      mergeBillingListUrlParams(new URLSearchParams("status=DRAFT"), {
+        q: "",
+        status: "ALL",
+      }).toString()
+    ).toBe("");
+    expect(
+      mergeBillingListUrlParams(new URLSearchParams("q=abc"), {
+        q: "abc",
+        status: "PAID",
+      }).toString()
+    ).toBe("q=abc&status=PAID");
   });
 });

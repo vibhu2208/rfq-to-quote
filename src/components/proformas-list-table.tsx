@@ -19,6 +19,7 @@ import {
   billingListUrlPath,
   parseBillingListStatusParam,
   parseBillingListUrlState,
+  mergeBillingListUrlParams,
   patchBillingListStatusParam,
 } from "@/lib/billing-list-url";
 import { useListSearchParamsSync } from "@/lib/use-list-search-params-sync";
@@ -92,6 +93,22 @@ export function ProformasListTable({ rows }: { rows: ProformaListRow[] }) {
     router.replace(billingListUrlPath("/proformas", params));
   }, [router, searchParams, noteListUrlWrite]);
 
+  const replaceListUrl = useCallback(
+    (next: { q?: string; status?: BillingListStatusFilter }) => {
+      const params = mergeBillingListUrlParams(
+        new URLSearchParams(searchParams.toString()),
+        {
+          q: next.q !== undefined ? next.q : queryRef.current,
+          status:
+            next.status !== undefined ? next.status : statusFilterRef.current,
+        }
+      );
+      noteListUrlWrite(params);
+      router.replace(billingListUrlPath("/proformas", params), { scroll: false });
+    },
+    [router, searchParams, noteListUrlWrite]
+  );
+
   const statusCounts = useMemo(
     () => billingListStatusCounts(rows, PROFORMA_LIST_STATUS_FILTERS, "proforma"),
     [rows]
@@ -107,6 +124,7 @@ export function ProformasListTable({ rows }: { rows: ProformaListRow[] }) {
   const clearFilters = () => {
     setQuery("");
     setStatusFilter("ALL");
+    replaceListUrl({ q: "", status: "ALL" });
   };
 
   return (
@@ -116,7 +134,10 @@ export function ProformasListTable({ rows }: { rows: ProformaListRow[] }) {
         query={query}
         onQueryChange={setQuery}
         statusFilter={statusFilter}
-        onStatusFilterChange={setStatusFilter}
+        onStatusFilterChange={(value) => {
+          setStatusFilter(value);
+          replaceListUrl({ status: value });
+        }}
         statusFilterKeys={PROFORMA_LIST_STATUS_FILTERS}
         statusCounts={statusCounts}
         onClearFilters={clearFilters}

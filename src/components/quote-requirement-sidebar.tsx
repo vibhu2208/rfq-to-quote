@@ -1,8 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ChevronLeft, ChevronRight, FileText, MessageSquareText } from "lucide-react";
+import { leadRequirementRawTextForDisplay } from "@/lib/leads/extracted-rfq-display";
 
 export type QuoteRequirementLine = {
   lineNumber: number;
@@ -22,6 +23,7 @@ export type QuoteRequirementContext = {
   customerName?: string | null;
   customerCompany?: string | null;
   rawText: string;
+  parsedSpecs?: unknown | null;
   items: QuoteRequirementLine[];
 };
 
@@ -59,7 +61,15 @@ export function QuoteRequirementSidebar({ context }: Props) {
     context.customerName ||
     context.leadNumber ||
     "Client requirement";
-  const message = context.rawText.trim() || context.subject?.trim() || "";
+  const displayRawText = useMemo(
+    () =>
+      leadRequirementRawTextForDisplay({
+        parsedSpecs: context.parsedSpecs,
+        rawText: context.rawText,
+      }),
+    [context.parsedSpecs, context.rawText]
+  );
+  const message = displayRawText.trim() || context.subject?.trim() || "";
 
   if (collapsed) {
     return (

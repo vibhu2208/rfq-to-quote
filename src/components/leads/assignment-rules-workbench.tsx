@@ -86,7 +86,11 @@ export function AssignmentRulesWorkbench({ initialRules, initialUsers }: Props) 
         <h2 className="text-sm font-semibold">Create rule</h2>
         <div className="mt-3 grid gap-3 md:grid-cols-2">
           <div>
+            <label htmlFor="assignment-rule-name" className="sr-only">
+              Rule name
+            </label>
             <input
+              id="assignment-rule-name"
               value={name}
               onChange={(e) => setName(e.target.value)}
               onBlur={() => setTouched((t) => ({ ...t, name: true }))}
@@ -98,16 +102,23 @@ export function AssignmentRulesWorkbench({ initialRules, initialUsers }: Props) 
               <p className="mt-1 text-xs text-red-600">{fieldErrors.name}</p>
             ) : null}
           </div>
-          <select
-            value={type}
-            onChange={(e) => setType(e.target.value)}
-            className="h-9 rounded-lg bg-dark-secondary/[0.05] px-3 text-sm"
-          >
-            <option value="ROUND_ROBIN">Round robin</option>
-            <option value="CATEGORY">By category</option>
-            <option value="GEOGRAPHY">By geography</option>
-            <option value="WORKLOAD">By workload</option>
-          </select>
+          <div>
+            <label htmlFor="assignment-rule-type" className="sr-only">
+              Rule type
+            </label>
+            <select
+              id="assignment-rule-type"
+              value={type}
+              onChange={(e) => setType(e.target.value)}
+              aria-label="Rule type"
+              className="h-9 w-full rounded-lg bg-dark-secondary/[0.05] px-3 text-sm"
+            >
+              <option value="ROUND_ROBIN">Round robin</option>
+              <option value="CATEGORY">By category</option>
+              <option value="GEOGRAPHY">By geography</option>
+              <option value="WORKLOAD">By workload</option>
+            </select>
+          </div>
           <div className="md:col-span-2">
             <p className="mb-1 text-xs text-mid-green">Assignees</p>
             <div
