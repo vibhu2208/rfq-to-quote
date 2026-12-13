@@ -45,6 +45,10 @@ import {
   vendorFormFieldErrors,
   vendorFormIsValid,
 } from "@/lib/vendor-form-validation";
+import {
+  VendorDetailDialog,
+  type VendorDetailData,
+} from "@/components/vendor-detail-dialog";
 
 type VendorCategory = {
   id?: string;
@@ -130,10 +134,12 @@ function apiError(value: unknown): string {
 
 function VendorRows({
   vendors,
+  onView,
   onEdit,
   onDeactivate,
 }: {
   vendors: Vendor[];
+  onView: (vendor: Vendor) => void;
   onEdit: (vendor: Vendor) => void;
   onDeactivate: (id: string) => void;
 }) {
@@ -194,11 +200,18 @@ function VendorRows({
             return (
               <tr
                 key={vendor.id}
-                className={absoluteIndex % 2 === 1 ? "bg-light-green/10" : undefined}
+                className={`cursor-pointer hover:bg-light-green/20 ${
+                  absoluteIndex % 2 === 1 ? "bg-light-green/10" : ""
+                }`}
                 style={{
                   height: ROW_HEIGHT,
                   contentVisibility: "auto",
                   containIntrinsicSize: `auto ${ROW_HEIGHT}px`,
+                }}
+                onClick={(event) => {
+                  const target = event.target as HTMLElement;
+                  if (target.closest("a,button")) return;
+                  onView(vendor);
                 }}
               >
                 <td className="px-4 py-3 font-medium">{vendor.name}</td>
@@ -259,6 +272,7 @@ function VendorRows({
                   <Link
                     href={`/admin/vendors?vendorId=${vendor.id}`}
                     className="mt-1 inline-block text-[11px] text-mid-green underline underline-offset-2 hover:text-dark-secondary"
+                    onClick={(e) => e.stopPropagation()}
                   >
                     Departments
                   </Link>
@@ -282,7 +296,10 @@ function VendorRows({
                   <div className="flex justify-end gap-1">
                     <button
                       type="button"
-                      onClick={() => onEdit(vendor)}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onEdit(vendor);
+                      }}
                       className="rounded p-1.5 text-mid-green hover:bg-light-green/30"
                       title="Edit vendor"
                     >
@@ -291,7 +308,10 @@ function VendorRows({
                     {vendor.active ? (
                       <button
                         type="button"
-                        onClick={() => onDeactivate(vendor.id)}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onDeactivate(vendor.id);
+                        }}
                         className="rounded p-1.5 text-mid-green hover:bg-light-green/30"
                         title="Deactivate vendor"
                       >
@@ -349,6 +369,9 @@ export default function VendorsPage() {
   const requestIdRef = useRef(0);
   const abortRef = useRef<AbortController | null>(null);
   const vendorEditLoadRef = useRef(0);
+  const vendorDetailLoadRef = useRef(0);
+  const [detailVendor, setDetailVendor] = useState<VendorDetailData | null>(null);
+  const [detailLoading, setDetailLoading] = useState(false);
 
   const fieldErrors = useMemo(
     () =>
@@ -533,6 +556,62 @@ export default function VendorsPage() {
       await load();
     } finally {
       setSyncing(false);
+    }
+  }
+
+  function vendorToDetailSnapshot(vendor: Vendor): VendorDetailData {
+    return {
+      id: vendor.id,
+      name: vendor.name,
+      phone: vendor.phone,
+      email: vendor.email,
+      whatsappId: vendor.whatsappId,
+      preferredChannel: vendor.preferredChannel,
+      active: vendor.active,
+      declinedCount: vendor.declinedCount,
+      categories: vendor.categories.map((c) => ({
+        category: c.category,
+        subcategory: c.subcategory,
+        keywords: c.keywords || [],
+      })),
+      contacts: (vendor.contacts || []).map((c) => ({
+        name: c.name,
+        email: c.email,
+        phone: c.phone,
+        role: c.role,
+        isPrimary: c.isPrimary,
+      })),
+      party: null,
+    };
+  }
+
+  function closeDetail() {
+    vendorDetailLoadRef.current += 1;
+    setDetailVendor(null);
+    setDetailLoading(false);
+  }
+
+  async function openDetail(vendor: Vendor) {
+    const loadId = ++vendorDetailLoadRef.current;
+    setDetailVendor(vendorToDetailSnapshot(vendor));
+    setDetailLoading(true);
+    try {
+      const response = await fetch(`/api/vendors/${vendor.id}`);
+      const full = (await response.json()) as Vendor & {
+        party?: VendorDetailData["party"];
+      };
+      if (loadId !== vendorDetailLoadRef.current) return;
+      if (!response.ok) return;
+      setDetailVendor({
+        ...vendorToDetailSnapshot(full),
+        party: full.party ?? null,
+      });
+    } catch {
+      // Keep list-row snapshot.
+    } finally {
+      if (loadId === vendorDetailLoadRef.current) {
+        setDetailLoading(false);
+      }
     }
   }
 
@@ -866,6 +945,7 @@ export default function VendorsPage() {
             ) : null}
             <VendorRows
               vendors={vendors}
+              onView={(vendor) => void openDetail(vendor)}
               onEdit={(vendor) => void openEdit(vendor)}
               onDeactivate={(id) => void deactivate(id)}
             />
@@ -897,6 +977,31 @@ export default function VendorsPage() {
             </button>
           </div>
         </div>
+      ) : null}
+
+      {detailVendor ? (
+        <VendorDetailDialog
+          vendor={detailVendor}
+          loading={detailLoading}
+          onClose={closeDetail}
+          onEdit={() => {
+            const v = detailVendor;
+            closeDetail();
+            const row = vendors.find((x) => x.id === v.id) ?? ({
+              id: v.id,
+              name: v.name,
+              phone: v.phone,
+              email: v.email,
+              whatsappId: v.whatsappId,
+              preferredChannel: v.preferredChannel,
+              active: v.active,
+              categories: v.categories,
+              contacts: v.contacts,
+              declinedCount: v.declinedCount,
+            } as Vendor);
+            void openEdit(row);
+          }}
+        />
       ) : null}
 
       {modalOpen ? (

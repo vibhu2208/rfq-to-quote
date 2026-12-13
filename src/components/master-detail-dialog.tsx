@@ -1,8 +1,12 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { X } from "lucide-react";
 import { groupMasterData } from "@/lib/master-data";
+import {
+  dialogBackdropDismissProps,
+  useDismissOnEscape,
+} from "@/lib/dialog-dismiss";
 import {
   Dialog,
   DialogClose,
@@ -69,12 +73,18 @@ export function MasterDetailDialog({
   const [showEmpty, setShowEmpty] = useState(false);
   const visible = groupMasterData(data, kind, showEmpty);
   const contentRef = useRef<HTMLDivElement>(null);
+  const titleId = useId();
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
 
   const dismiss = () => {
     onCloseRef.current();
   };
+
+  useDismissOnEscape(open, () => {
+    if (masterDetailEscapeBlockedByNestedLayer(contentRef.current)) return;
+    dismiss();
+  });
 
   useEffect(() => {
     return () => {
@@ -99,19 +109,6 @@ export function MasterDetailDialog({
     return () => cancelAnimationFrame(frame);
   }, [open, loading, visible.length]);
 
-  useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (!masterDetailEscapeShouldClose(event.key, event)) return;
-      if (masterDetailEscapeBlockedByNestedLayer(contentRef.current)) return;
-      event.preventDefault();
-      event.stopPropagation();
-      dismiss();
-    };
-    document.addEventListener("keydown", onKeyDown, true);
-    return () => document.removeEventListener("keydown", onKeyDown, true);
-  }, [open]);
-
   return (
     <Dialog
       open={open}
@@ -120,10 +117,16 @@ export function MasterDetailDialog({
       }}
     >
       <DialogPortal>
-        <DialogOverlay data-testid="master-detail-overlay" />
+        <DialogOverlay
+          data-testid="master-detail-overlay"
+          {...dialogBackdropDismissProps(dismiss)}
+        />
         <DialogContent
           ref={contentRef}
           tabIndex={-1}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby={titleId}
           aria-describedby={undefined}
           onEscapeKeyDown={(event) => {
             if (masterDetailEscapeBlockedByNestedLayer(contentRef.current)) {
@@ -136,7 +139,12 @@ export function MasterDetailDialog({
           <div className="flex items-start justify-between gap-3 border-b border-light-green/20 px-6 py-4">
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
-                <DialogTitle className="truncate text-lg font-semibold">{title}</DialogTitle>
+                <DialogTitle
+                  id={titleId}
+                  className="truncate text-lg font-semibold"
+                >
+                  {title}
+                </DialogTitle>
                 {badge ? (
                   <span className="rounded bg-mid-green/20 px-2 py-0.5 text-xs font-medium text-mid-green">
                     {badge}
@@ -148,7 +156,7 @@ export function MasterDetailDialog({
             <DialogClose
               type="button"
               className="shrink-0 p-1 text-mid-green"
-              aria-label="Close"
+              aria-label="Close dialog"
             >
               <X className="h-4 w-4" />
             </DialogClose>
@@ -193,15 +201,7 @@ export function MasterDetailDialog({
               />
               Show empty fields
             </label>
-            <div className="flex flex-wrap items-center gap-2">
-              {actions}
-              <DialogClose
-                type="button"
-                className="rounded-lg px-3 py-1.5 text-sm text-mid-green hover:bg-light-green/20"
-              >
-                Close
-              </DialogClose>
-            </div>
+            <div className="flex flex-wrap items-center gap-2">{actions}</div>
           </div>
         </DialogContent>
       </DialogPortal>
