@@ -4356,6 +4356,7 @@ export function QuoteBuilder({
                         const warn = gstModeMismatchWarning({
                           withGst: form.withGst,
                           buyerState: form.buyerState,
+                          buyerGstin: form.buyerGstin,
                           sellerState,
                           gstMode: next,
                         });
@@ -4369,7 +4370,13 @@ export function QuoteBuilder({
                       <option value="IGST">IGST</option>
                     </select>
                     {form.gstMode === "AUTO" ? (
-                      <span>{describeGstAuto(form.buyerState, sellerState)}</span>
+                      <span>
+                        {describeGstAuto(
+                          form.buyerState,
+                          sellerState,
+                          form.buyerGstin
+                        )}
+                      </span>
                     ) : null}
                   </label>
                   {showVendorCost ? null : (

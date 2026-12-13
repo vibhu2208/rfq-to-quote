@@ -3,6 +3,7 @@ import {
   getStateCode,
   getStateName,
   normalizeState,
+  resolveBuyerStateForGst,
 } from "@/lib/accounting/states";
 import {
   formatMoney,
@@ -67,6 +68,7 @@ export type QuoteCalcInput = {
   lines: LineInput[];
   withGst: boolean;
   buyerState: string;
+  buyerGstin?: string | null;
   sellerState: string;
   gstMode?: "AUTO" | "CGST_SGST" | "IGST";
   deliveryCharge?: number;
@@ -108,18 +110,20 @@ export function resolveGstSplit(
   withGst: boolean,
   buyerState: string,
   sellerState: string,
-  gstMode: "AUTO" | "CGST_SGST" | "IGST" = "AUTO"
+  gstMode: "AUTO" | "CGST_SGST" | "IGST" = "AUTO",
+  buyerGstin?: string | null
 ): "CGST_SGST" | "IGST" | "NONE" {
   if (!withGst) return "NONE";
   if (gstMode === "CGST_SGST") return "CGST_SGST";
   if (gstMode === "IGST") return "IGST";
-  const buyerCode = getStateCode(buyerState);
+  const buyerForGst = resolveBuyerStateForGst(buyerState, buyerGstin);
+  const buyerCode = getStateCode(buyerForGst);
   // Fall back to GSTIN-derived seller code so Auto never treats a UP seller as MH.
   const sellerCode = getStateCode(sellerState) || getSellerStateCode();
   if (buyerCode) {
     return buyerCode === sellerCode ? "CGST_SGST" : "IGST";
   }
-  const buyer = normalizeState(buyerState);
+  const buyer = normalizeState(buyerForGst);
   const seller =
     normalizeState(sellerState) ||
     normalizeState(getStateName(sellerCode) || "");
@@ -130,11 +134,25 @@ export function resolveGstSplit(
 /** Short explanation for the GST auto option, including the no-buyer fallback. */
 export function describeGstAuto(
   buyerState: string,
-  sellerState: string
+  sellerState: string,
+  buyerGstin?: string | null
 ): string {
-  const split = resolveGstSplit(true, buyerState, sellerState, "AUTO");
-  if (!buyerState.trim()) {
+  const effectiveBuyer = resolveBuyerStateForGst(buyerState, buyerGstin);
+  const split = resolveGstSplit(
+    true,
+    buyerState,
+    sellerState,
+    "AUTO",
+    buyerGstin
+  );
+  const fromGstin = !buyerState.trim() && Boolean(effectiveBuyer.trim());
+  if (!buyerState.trim() && !effectiveBuyer.trim()) {
     return "Auto: intra-state (CGST + SGST) — no buyer state set";
+  }
+  const kind =
+    split === "IGST" ? "inter-state (IGST)" : "intra-state (CGST + SGST)";
+  if (fromGstin) {
+    return `Auto: ${kind} — ${effectiveBuyer} (from GSTIN)`;
   }
   return split === "IGST"
     ? "Auto: inter-state (IGST)"
@@ -190,12 +208,17 @@ export function calculateQuoteTotals(input: QuoteCalcInput): QuoteCalcResult {
       : round2(input.otherTaxAmount ?? 0);
 
   const sellerCode = getStateCode(input.sellerState) || getSellerStateCode();
-  const buyerCode = getStateCode(input.buyerState) || sellerCode;
+  const effectiveBuyerState = resolveBuyerStateForGst(
+    input.buyerState,
+    input.buyerGstin
+  );
+  const buyerCode = getStateCode(effectiveBuyerState) || sellerCode;
   let gstSplit = resolveGstSplit(
     input.withGst,
     input.buyerState,
     input.sellerState,
-    input.gstMode ?? "AUTO"
+    input.gstMode ?? "AUTO",
+    input.buyerGstin
   );
 
   let taxable = round2(Math.max(0, subtotal - discountAmount));

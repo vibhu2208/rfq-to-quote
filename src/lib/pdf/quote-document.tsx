@@ -451,6 +451,7 @@ function QuoteDocument({ data }: { data: QuotePdfData }) {
     })),
     withGst: data.withGst,
     buyerState: data.buyerState,
+    buyerGstin: data.buyerGstin,
     sellerState: companyConfig.sellerState,
     deliveryCharge: data.deliveryCharge,
     discountAmount: data.discountAmount,

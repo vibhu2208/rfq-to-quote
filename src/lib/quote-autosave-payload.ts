@@ -29,6 +29,7 @@ export type QuoteAutosaveFormSlice = {
   lineItems: QuoteAutosaveLine[];
   withGst: boolean;
   buyerState: string;
+  buyerGstin?: string | null;
   gstMode: "AUTO" | "CGST_SGST" | "IGST";
   deliveryCharge: number;
   discountPercent: number;
@@ -57,6 +58,7 @@ export function liveQuoteTotalsFromLines(
     })),
     withGst: form.withGst,
     buyerState: form.buyerState,
+    buyerGstin: form.buyerGstin,
     sellerState,
     gstMode: form.gstMode,
     deliveryCharge: form.deliveryCharge,

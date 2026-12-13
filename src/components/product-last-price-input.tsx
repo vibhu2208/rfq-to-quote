@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { createPortal } from "react-dom";
 import { format } from "date-fns";
 import { History, X } from "lucide-react";
@@ -52,6 +52,7 @@ export function ProductLastPriceInput({
   const [historyError, setHistoryError] = useState("");
   const [history, setHistory] = useState<PriceHistoryResponse | null>(null);
   const [mounted, setMounted] = useState(false);
+  const fieldErrorId = useId();
 
   useEffect(() => {
     setMounted(true);
@@ -155,6 +156,7 @@ export function ProductLastPriceInput({
           disabled={saving}
           aria-label="Last price"
           aria-invalid={displayError != null}
+          aria-describedby={displayError ? fieldErrorId : undefined}
           onChange={(e) => {
             setDraft(e.target.value);
             setError("");
@@ -178,7 +180,9 @@ export function ProductLastPriceInput({
       {saving ? (
         <span className="text-[10px] font-normal text-mid-green">Saving…</span>
       ) : displayError ? (
-        <span className="text-[10px] font-normal text-red-600">{displayError}</span>
+        <span id={fieldErrorId} className="text-[10px] font-normal text-red-600">
+          {displayError}
+        </span>
       ) : (
         <button
           type="button"

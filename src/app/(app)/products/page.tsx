@@ -46,6 +46,10 @@ import {
   productFormIsValid,
   type ProductFormFieldErrors,
 } from "@/lib/products/product-form-validation";
+import {
+  dialogBackdropDismissProps,
+  useDismissOnEscape,
+} from "@/lib/dialog-dismiss";
 
 type Product = {
   id: string;
@@ -157,6 +161,13 @@ export default function ProductsPage() {
   const productFormValid = productFormIsValid(form, {
     includeOpening: productModalValidatesOpening,
   });
+
+  const closeProductModal = useCallback(() => {
+    if (saving) return;
+    setModalOpen(false);
+  }, [saving]);
+
+  useDismissOnEscape(modalOpen && !saving, closeProductModal);
 
   const searchParamsForQRef = useRef(searchParams);
   searchParamsForQRef.current = searchParams;
@@ -738,9 +749,15 @@ export default function ProductsPage() {
       ) : null}
 
       {modalOpen ? (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-dark-primary/40 px-4">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-dark-primary/40 px-4"
+          role="dialog"
+          aria-modal="true"
+          {...dialogBackdropDismissProps(closeProductModal)}
+        >
           <form
             onSubmit={onSave}
+            onClick={(e) => e.stopPropagation()}
             className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-xl bg-background p-6 shadow-xl"
           >
             <h2 className="text-lg font-semibold">{editing ? "Edit product" : "Add product"}</h2>
@@ -895,7 +912,7 @@ export default function ProductsPage() {
             <div className="mt-6 flex justify-end gap-2">
               <button
                 type="button"
-                onClick={() => setModalOpen(false)}
+                onClick={closeProductModal}
                 className="rounded-lg px-4 py-2 text-sm text-mid-green hover:bg-light-green/20"
               >
                 Cancel
