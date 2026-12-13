@@ -60,21 +60,32 @@ export default async function ProformaDetailPage({ params }: Props) {
         }
       />
 
-      <div className="overflow-hidden rounded-xl bg-white/40">
-        <table className="w-full text-left text-sm">
+      <div className="overflow-x-auto rounded-xl bg-white/40">
+        <table className="w-full min-w-[20rem] table-fixed text-left text-sm">
+          <colgroup>
+            <col className="w-auto" />
+            <col className="w-20" />
+            <col className="w-28" />
+          </colgroup>
           <thead className="bg-dark-secondary/5 text-mid-green">
             <tr>
-              <th className="px-4 py-3">Description</th>
-              <th className="px-4 py-3 text-right">Qty</th>
-              <th className="px-4 py-3 text-right">Total</th>
+              <th className="px-3 py-3 text-left font-medium">Description</th>
+              <th className="whitespace-nowrap px-2 py-3 text-right font-medium tabular-nums">
+                Qty
+              </th>
+              <th className="whitespace-nowrap px-2 py-3 text-right font-medium tabular-nums">
+                Total
+              </th>
             </tr>
           </thead>
           <tbody>
             {proforma.lines.map((l) => (
               <tr key={l.id} className="border-t border-light-green/20">
-                <td className="px-4 py-2">{l.description}</td>
-                <td className="px-4 py-2 text-right">{decimalToNumber(l.quantity)}</td>
-                <td className="px-4 py-2 text-right">
+                <td className="px-3 py-2 align-top break-words">{l.description}</td>
+                <td className="whitespace-nowrap px-2 py-2 text-right align-top tabular-nums">
+                  {decimalToNumber(l.quantity)}
+                </td>
+                <td className="whitespace-nowrap px-2 py-2 text-right align-top tabular-nums">
                   <Money value={decimalToNumber(l.lineTotal)} />
                 </td>
               </tr>

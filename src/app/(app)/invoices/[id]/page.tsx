@@ -69,8 +69,8 @@ export default async function InvoiceDetailPage({ params }: Props) {
         proformaNumber={invoice.proformaInvoice?.number ?? null}
       />
 
-      <div className="overflow-hidden rounded-xl bg-white/40 shadow-[0_4px_20px_rgba(11,43,38,0.06)]">
-        <table className="w-full text-left text-sm">
+      <div className="overflow-x-auto rounded-xl bg-white/40 shadow-[0_4px_20px_rgba(11,43,38,0.06)]">
+        <table className="w-full min-w-[48rem] table-fixed text-left text-sm">
           <thead className="bg-dark-secondary/5 text-mid-green">
             <tr>
               <th className="px-4 py-3">#</th>

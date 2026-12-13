@@ -54,6 +54,10 @@ import {
   newCampaignFieldErrors,
   type NewCampaignTouched,
 } from "@/lib/campaigns/new-campaign-validation";
+import {
+  dialogBackdropDismissProps,
+  useDismissOnEscape,
+} from "@/lib/dialog-dismiss";
 
 type CampaignRow = {
   id: string;
@@ -120,6 +124,7 @@ export function CampaignsWorkbench() {
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
+  const [createSaving, setCreateSaving] = useState(false);
   const [launchConfirm, setLaunchConfirm] = useState<string | null>(null);
   const [draft, setDraft] = useState({
     name: "",
@@ -233,6 +238,8 @@ export function CampaignsWorkbench() {
   );
 
   async function saveCampaign(andLaunch: boolean) {
+    setCreateSaving(true);
+    try {
     const res = await fetch("/api/campaigns", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -247,7 +254,9 @@ export function CampaignsWorkbench() {
     });
     const data = await res.json();
     const campaignId = data.campaign?.id as string;
-    if (!campaignId) return;
+    if (!campaignId) {
+      return;
+    }
 
     const recipientBody: Record<string, unknown> = { mode: draft.recipientMode };
     if (draft.recipientMode === "CSV" && draft.csvRows.length) {
@@ -271,6 +280,9 @@ export function CampaignsWorkbench() {
       setLaunchConfirm(campaignId);
     } else {
       void refresh();
+    }
+    } finally {
+      setCreateSaving(false);
     }
   }
 
@@ -458,6 +470,7 @@ export function CampaignsWorkbench() {
         <CreateCampaignDrawer
           draft={draft}
           setDraft={setDraft}
+          saving={createSaving}
           onClose={() => setCreateOpen(false)}
           onCsvFile={onCsvFile}
           onSave={(launch) => void saveCampaign(launch)}
@@ -705,10 +718,12 @@ function CampaignDrawer({
 function CreateCampaignDrawer({
   draft,
   setDraft,
+  saving,
   onClose,
   onCsvFile,
   onSave,
 }: {
+  saving: boolean;
   draft: {
     name: string;
     messageBody: string;
@@ -817,18 +832,34 @@ function CreateCampaignDrawer({
         )
       : null;
 
+  const dismiss = saving ? () => {} : onClose;
+  useDismissOnEscape(!saving, onClose);
+
   return (
     <div className="fixed inset-0 z-[80] flex justify-end">
       <button
         type="button"
         className="absolute inset-0 bg-dark-primary/35"
         aria-label="Close new campaign panel"
-        onClick={onClose}
+        disabled={saving}
+        {...dialogBackdropDismissProps(dismiss)}
       />
-      <aside className="relative flex h-full w-full max-w-lg flex-col bg-background shadow-[-12px_0_40px_rgba(11,43,38,0.18)]">
+      <aside
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="new-campaign-title"
+        className="relative flex h-full w-full max-w-lg flex-col bg-background shadow-[-12px_0_40px_rgba(11,43,38,0.18)]"
+      >
         <div className="flex items-center justify-between border-b border-dark-primary/8 px-5 py-4">
-          <h2 className="text-lg font-semibold text-dark-primary">New campaign</h2>
-          <button type="button" aria-label="Close" onClick={onClose}>
+          <h2 id="new-campaign-title" className="text-lg font-semibold text-dark-primary">
+            New campaign
+          </h2>
+          <button
+            type="button"
+            aria-label="Close"
+            disabled={saving}
+            onClick={dismiss}
+          >
             <X className="h-5 w-5" />
           </button>
         </div>
@@ -945,16 +976,17 @@ function CreateCampaignDrawer({
         <div className="flex gap-2 border-t border-dark-primary/8 px-5 py-4">
           <button
             type="button"
-            disabled={!canSaveDraft}
+            disabled={saving || !canSaveDraft}
             onClick={() => attemptSave(false)}
             className="flex-1 rounded-full border border-dark-primary/10 py-2 text-sm disabled:opacity-50"
           >
-            Save draft
+            {saving ? "Saving…" : "Save draft"}
           </button>
           <button
             type="button"
             disabled={
-              draft.launchMode === "INSTANT" ? !canLaunchNow : !canSchedule
+              saving ||
+              (draft.launchMode === "INSTANT" ? !canLaunchNow : !canSchedule)
             }
             onClick={() => attemptSave(draft.launchMode === "INSTANT")}
             className="flex-1 rounded-full bg-mid-green py-2 text-sm font-medium text-white disabled:opacity-50"

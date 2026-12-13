@@ -21,6 +21,7 @@ import {
   relativeTime,
   slaLabel,
 } from "@/components/leads/leads-workbench-helpers";
+import { formatLeadExtractedRfqLineCount } from "@/lib/leads/extracted-rfq-display";
 import { formatLeadQuotePillSubtitle } from "@/lib/leads/quote-pill-label";
 import { formatLeadPhoneDisplay } from "@/lib/lead-phone";
 import {
@@ -294,6 +295,16 @@ export const LeadsTableRow = memo(function LeadsTableRow({
                 {row.junkReason ? `${row.junkReason} · ` : ""}
                 {row.subject || row.rawText.slice(0, 60) || "—"}
               </p>
+              {(() => {
+                const rfqLinesLabel = formatLeadExtractedRfqLineCount(
+                  row.extractedRfqLineCount ?? 0
+                );
+                return rfqLinesLabel ? (
+                  <p className="text-[10px] font-medium tabular-nums text-mid-green">
+                    {rfqLinesLabel}
+                  </p>
+                ) : null;
+              })()}
             </div>
           ) : null}
           {col === "stage" ? (

@@ -45,7 +45,11 @@ import {
 } from "@/lib/leads/drawer-seed";
 import { leadDetailFetchErrorStatus } from "@/lib/leads/lead-detail-query";
 import { leadsKeys } from "@/lib/leads/query";
-import { extractRfqItems } from "@/lib/rfq-items";
+import {
+  formatLeadExtractedRfqLineCount,
+  leadExtractedRfqItems,
+  leadExtractedRfqLineCountForDisplay,
+} from "@/lib/leads/extracted-rfq-display";
 import { leadEmailFieldError } from "@/lib/lead-email";
 import { leadPhoneFieldError } from "@/lib/lead-phone";
 
@@ -191,6 +195,7 @@ type LeadDetail = {
   parsedCategory: string | null;
   parsedSpecs: unknown;
   productSelections?: unknown;
+  extractedRfqLineCount?: number | null;
   parseConfidence: number | null;
   parseError: string | null;
   leadStage: string;
@@ -931,9 +936,8 @@ export function LeadDetailDrawer({
     : isPlaceholderData && lead?.nextFollowUpAt
       ? isSeededNextFollowUpOverdue(lead.nextFollowUpAt)
       : false;
-  const rfqItems = lead
-    ? extractRfqItems(lead.parsedSpecs, lead.rawText)
-    : [];
+  const rfqItems = lead ? leadExtractedRfqItems(lead) : [];
+  const rfqLineCount = lead ? leadExtractedRfqLineCountForDisplay(lead) : 0;
   const categoryLabel = lead
     ? lead.category || lead.parsedCategory || ""
     : "";
@@ -1538,7 +1542,7 @@ export function LeadDetailDrawer({
                   meta={
                     [
                       confidence != null ? `${confidence}%` : null,
-                      rfqItems.length ? `${rfqItems.length} lines` : null,
+                      formatLeadExtractedRfqLineCount(rfqLineCount),
                       categoryLabel || null,
                     ]
                       .filter(Boolean)

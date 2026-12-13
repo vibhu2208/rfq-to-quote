@@ -27,6 +27,10 @@ import type { TelemarketingCallStatus } from "@prisma/client";
 import { useToast } from "@/components/app-toast";
 import { CallbackDueModal } from "@/components/telemarketing/callback-due-modal";
 import { ConfirmModal } from "@/components/telemarketing/confirm-modal";
+import {
+  dialogBackdropDismissProps,
+  useDismissOnEscape,
+} from "@/lib/dialog-dismiss";
 import { useTelemarketingChrome } from "@/components/telemarketing/telemarketing-chrome";
 import { partitionTelemarketingTags } from "@/lib/telemarketing/tag-groups";
 import {
@@ -1326,7 +1330,11 @@ export function TelemarketingWorkbench() {
       ) : null}
 
       {newOpen ? (
-        <ModalShell onClose={() => setNewOpen(false)} title="New contact(s)">
+        <ModalShell
+          onClose={() => setNewOpen(false)}
+          title="New contact(s)"
+          dismissDisabled={newSubmitting}
+        >
           <p className="text-sm text-mid-green">Phone or email is required for each contact.</p>
           {newContacts.map((c, i) => (
             <div key={i} className="mt-3 space-y-2 rounded-lg border border-dark-primary/8 p-3">
@@ -1585,17 +1593,39 @@ function ModalShell({
   title,
   children,
   onClose,
+  dismissDisabled = false,
 }: {
   title: string;
   children: ReactNode;
   onClose: () => void;
+  dismissDisabled?: boolean;
 }) {
+  const titleId = `modal-shell-${title.replace(/\s+/g, "-").toLowerCase()}`;
+  const dismiss = dismissDisabled ? () => {} : onClose;
+  useDismissOnEscape(!dismissDisabled, onClose);
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-dark-primary/40 p-4">
-      <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-background p-5 shadow-xl">
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-dark-primary/40 p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby={titleId}
+      {...dialogBackdropDismissProps(dismiss)}
+    >
+      <div
+        className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-background p-5 shadow-xl"
+        onClick={(e) => e.stopPropagation()}
+      >
         <div className="mb-3 flex items-center justify-between">
-          <h2 className="text-lg font-semibold text-dark-primary">{title}</h2>
-          <button type="button" onClick={onClose} aria-label="Close">
+          <h2 id={titleId} className="text-lg font-semibold text-dark-primary">
+            {title}
+          </h2>
+          <button
+            type="button"
+            onClick={dismiss}
+            disabled={dismissDisabled}
+            aria-label="Close"
+          >
             <X className="h-5 w-5 text-mid-green" />
           </button>
         </div>
