@@ -792,6 +792,7 @@ export async function persistQuoteFullUpdate(
     })),
     withGst: data.withGst ?? true,
     buyerState: data.buyerState ?? "",
+    buyerGstin: data.buyerGstin ?? "",
     sellerState: company.sellerState,
     gstMode: data.gstMode ?? "AUTO",
     deliveryCharge: data.deliveryCharge ?? 0,

@@ -12,6 +12,7 @@ export type GstModeMismatch = {
 export function gstModeMismatchWarning(input: {
   withGst: boolean;
   buyerState: string;
+  buyerGstin?: string | null;
   sellerState: string;
   gstMode: "AUTO" | "CGST_SGST" | "IGST";
 }): GstModeMismatch {
@@ -22,7 +23,8 @@ export function gstModeMismatchWarning(input: {
     true,
     input.buyerState,
     input.sellerState,
-    "AUTO"
+    "AUTO",
+    input.buyerGstin
   );
   if (input.gstMode === "IGST" && auto === "CGST_SGST") {
     return {
