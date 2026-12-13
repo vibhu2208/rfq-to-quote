@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   LEADS_PAGE_SIZE,
   clampLeadsPageIndex,
+  leadsWorkbenchUrlPageClamp,
   parseLeadsPageParam,
 } from "@/lib/leads/query";
 
@@ -26,5 +27,12 @@ describe("clampLeadsPageIndex", () => {
   it("keeps a valid later page when total spans multiple pages", () => {
     const total = 120;
     expect(clampLeadsPageIndex(1, total, LEADS_PAGE_SIZE)).toBe(1);
+  });
+});
+
+describe("leadsWorkbenchUrlPageClamp", () => {
+  it("returns clamped index for stale high ?page= values (138 rows → page index 2)", () => {
+    expect(leadsWorkbenchUrlPageClamp("999", 138, LEADS_PAGE_SIZE)).toBe(2);
+    expect(leadsWorkbenchUrlPageClamp("2", 138, LEADS_PAGE_SIZE)).toBeNull();
   });
 });

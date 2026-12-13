@@ -12,6 +12,15 @@ export function parseFollowUpScope(
     : "pending";
 }
 
+/** True when the address bar `scope` should be replaced with the normalized value. */
+export function followUpScopeUrlNeedsNormalize(
+  scope: string | null | undefined
+): boolean {
+  const raw = (scope ?? "").trim();
+  if (!raw) return false;
+  return raw.toLowerCase() !== parseFollowUpScope(scope);
+}
+
 /** Query filters for `listFollowUps`, mirroring GET /api/leads/follow-ups. */
 export function followUpListQueryForScope(
   scope: FollowUpScope,

@@ -333,6 +333,7 @@ export default function VendorsPage() {
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [filtering, setFiltering] = useState(false);
+  const [listReady, setListReady] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState<VendorForm>(emptyForm);
@@ -409,6 +410,7 @@ export default function VendorsPage() {
     abortRef.current = ac;
     if (!hasRowsRef.current) setLoading(true);
     setFiltering(true);
+    setListReady(false);
     const params = new URLSearchParams({
       list: "1",
       page: String(pageFromUrl),
@@ -429,6 +431,7 @@ export default function VendorsPage() {
           hasRowsRef.current = rows.length > 0;
           setVendors(rows);
           setTotal(rows.length);
+          setListReady(true);
         });
       } else {
         const items = Array.isArray(data.items) ? data.items : [];
@@ -438,6 +441,7 @@ export default function VendorsPage() {
           hasRowsRef.current = items.length > 0;
           setVendors(items);
           setTotal(totalCount);
+          setListReady(true);
         });
       }
     } catch (err) {
@@ -447,6 +451,7 @@ export default function VendorsPage() {
         hasRowsRef.current = false;
         setVendors([]);
         setTotal(0);
+        setListReady(true);
       }
     } finally {
       if (requestId === requestIdRef.current) {
@@ -688,6 +693,7 @@ export default function VendorsPage() {
     total,
     pageSize: PAGE_SIZE,
     pending,
+    listReady,
     replacePage: goPage,
   });
   const filtersActive = vendorsListFiltersActive(debouncedQ, activeFromUrl);

@@ -1,12 +1,14 @@
 "use client";
 
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { format } from "date-fns";
 import { LEAD_STAGE_LABELS } from "@/lib/leads/constants";
 import { formatFollowUpTypeLabel } from "@/lib/leads/follow-up-type-label";
 import { formatFollowUpStatusLabel } from "@/lib/leads/follow-up-status-label";
 import {
+  followUpScopeUrlNeedsNormalize,
   invalidateFollowUpScopeCache,
   parseFollowUpScope,
   replaceFollowUpScopeHistory,
@@ -72,6 +74,7 @@ export function FollowUpsWorkbench({
   initialItems,
   initialCounts,
 }: Props) {
+  const searchParams = useSearchParams();
   const [items, setItems] = useState<FollowUpRow[]>(initialItems);
   const [scope, setScope] = useState<FollowUpScope>(initialScope);
   const [counts, setCounts] = useState<FollowUpScopeCounts | null>(initialCounts);
@@ -163,6 +166,15 @@ export function FollowUpsWorkbench({
     setScope(value);
     replaceFollowUpScopeHistory(value);
   }, []);
+
+  useEffect(() => {
+    const rawScope = searchParams.get("scope");
+    const normalized = parseFollowUpScope(rawScope);
+    setScope((prev) => (prev === normalized ? prev : normalized));
+    if (followUpScopeUrlNeedsNormalize(rawScope)) {
+      replaceFollowUpScopeHistory(normalized);
+    }
+  }, [searchParams]);
 
   async function complete(id: string) {
     const leadId = items.find((i) => i.id === id)?.rfq.id;

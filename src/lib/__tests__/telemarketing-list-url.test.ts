@@ -1,16 +1,20 @@
 import { describe, expect, it } from "vitest";
-import { telemarketingListUrlPath } from "@/lib/telemarketing/list-url";
+import {
+  patchTelemarketingListUrlPage,
+  telemarketingPageFromSearchParams,
+} from "@/lib/telemarketing/list-url";
 
-describe("telemarketingListUrlPath", () => {
-  it("includes q when set", () => {
-    const params = new URLSearchParams();
-    params.set("q", "QA bugfinder");
-    expect(telemarketingListUrlPath(params)).toBe(
-      "/telemarketing?q=QA+bugfinder"
-    );
+describe("telemarketing list url page", () => {
+  it("reads 1-based page from search params", () => {
+    const params = new URLSearchParams("page=35");
+    expect(telemarketingPageFromSearchParams(params)).toBe(35);
   });
 
-  it("returns bare path when empty", () => {
-    expect(telemarketingListUrlPath(new URLSearchParams())).toBe("/telemarketing");
+  it("patches page into the query string", () => {
+    const params = new URLSearchParams("q=test&page=999");
+    patchTelemarketingListUrlPage(params, 61);
+    expect(params.get("page")).toBe("61");
+    patchTelemarketingListUrlPage(params, 1);
+    expect(params.has("page")).toBe(false);
   });
 });

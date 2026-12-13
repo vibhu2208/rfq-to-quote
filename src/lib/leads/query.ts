@@ -25,6 +25,19 @@ export function clampLeadsPageIndex(
   return Math.min(Math.max(parseLeadsPageParam(String(page)), 0), maxPage);
 }
 
+/**
+ * When the URL `page` is out of range, returns the clamped index to write back; otherwise null.
+ */
+export function leadsWorkbenchUrlPageClamp(
+  urlPageRaw: string | null | undefined,
+  total: number,
+  pageSize: number = LEADS_PAGE_SIZE
+): number | null {
+  const urlPage = parseLeadsPageParam(urlPageRaw);
+  const clamped = clampLeadsPageIndex(urlPage, total, pageSize);
+  return clamped !== urlPage ? clamped : null;
+}
+
 export type LeadsListFilters = {
   take?: number;
   skip?: number;
