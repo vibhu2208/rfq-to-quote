@@ -3,6 +3,7 @@ import { istDayBounds } from "@/lib/datetime/ist-day-bounds";
 import {
   filterFollowUpsByScope,
   followUpListQueryForScope,
+  followUpScopeUrlNeedsNormalize,
   parseFollowUpScope,
   resolveCachedFollowUpScopeItems,
 } from "@/lib/leads/follow-up-scope-cache";
@@ -31,6 +32,15 @@ describe("parseFollowUpScope", () => {
     expect(parseFollowUpScope("")).toBe("pending");
     expect(parseFollowUpScope("  ")).toBe("pending");
     expect(parseFollowUpScope("nope")).toBe("pending");
+    expect(parseFollowUpScope("INVALID")).toBe("pending");
+  });
+});
+
+describe("followUpScopeUrlNeedsNormalize", () => {
+  it("flags invalid scope query values for URL cleanup", () => {
+    expect(followUpScopeUrlNeedsNormalize("INVALID")).toBe(true);
+    expect(followUpScopeUrlNeedsNormalize("pending")).toBe(false);
+    expect(followUpScopeUrlNeedsNormalize(null)).toBe(false);
   });
 });
 

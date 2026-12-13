@@ -98,6 +98,7 @@ import type { LeadIntakeFilter } from "@/lib/leads/filters";
 import {
   LEADS_PAGE_SIZE,
   clampLeadsPageIndex,
+  leadsWorkbenchUrlPageClamp,
   buildLeadsWorkbenchSearchParams,
   kickLeadsWorkbenchListFetches,
   leadsAddressBarSearch,
@@ -732,6 +733,48 @@ function LeadsWorkbenchInner({ title, subtitle, presetQuery }: Props) {
     const clamped = clampLeadsPageIndex(page, total, LEADS_PAGE_SIZE);
     if (clamped !== page) setPage(clamped);
   }, [page, total, countsPending, loading]);
+
+  useEffect(() => {
+    if (countsPending || loading) return;
+    const urlPageClamp = leadsWorkbenchUrlPageClamp(
+      searchParams.get("page"),
+      total,
+      LEADS_PAGE_SIZE
+    );
+    if (urlPageClamp == null) return;
+    const desired = buildLeadsWorkbenchSearchParams(
+      {
+        ...workbenchUrlSnapshot(),
+        q: debouncedQ,
+        page: urlPageClamp,
+      },
+      presetQuery
+    ).toString();
+    replaceLeadsWorkbenchHistory(pathname, desired);
+  }, [
+    countsPending,
+    loading,
+    total,
+    searchParams,
+    pathname,
+    presetQuery,
+    debouncedQ,
+    page,
+    intakeKind,
+    stage,
+    priority,
+    channel,
+    assignee,
+    category,
+    datePreset,
+    dateFrom,
+    dateTo,
+    slaStatus,
+    drawerLeadId,
+    openRfq,
+    sortCol,
+    sortDir,
+  ]);
 
   const { data: users = [] } = useQuery({
     queryKey: leadsKeys.users(),

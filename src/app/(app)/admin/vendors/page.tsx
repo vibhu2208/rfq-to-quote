@@ -43,6 +43,7 @@ import {
   vendorHasCategoryMapping,
 } from "@/lib/vendor-taxonomy-counts";
 import { vendorMappingHref } from "@/lib/vendor-mapping-url";
+import { shouldShowVendorMappingCategoryDetail } from "@/lib/vendor-mapping-category-filter";
 import { useToast } from "@/components/app-toast";
 import { AppPageSkeleton } from "@/components/page-skeleton";
 
@@ -754,6 +755,22 @@ function AdminVendorsPageInner() {
       return true;
     });
   }, [taxonomy, categoryQuery, categoryListFilter]);
+
+  const showCategoryDetail = useMemo(
+    () =>
+      shouldShowVendorMappingCategoryDetail(
+        filteredCategories,
+        selectedCategory,
+        categoryQuery,
+        categoryListFilter
+      ),
+    [
+      filteredCategories,
+      selectedCategory,
+      categoryQuery,
+      categoryListFilter,
+    ]
+  );
 
   const taxonomyStats = useMemo(
     () => summarizeTaxonomyCoverage(taxonomy),
@@ -1889,6 +1906,24 @@ function AdminVendorsPageInner() {
           </MappingPanel>
 
           <MappingPanel className="space-y-5 p-5">
+            {!showCategoryDetail ? (
+              <div className="flex flex-col items-center justify-center gap-3 py-16 text-center">
+                <MappingEmptyState>
+                  No categories match the current filter
+                </MappingEmptyState>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCategoryQuery("");
+                    setCategoryListFilter("all");
+                  }}
+                  className="rounded-xl border border-light-green/35 bg-background/60 px-3.5 py-2 text-sm font-medium text-dark-primary transition hover:bg-light-green/15"
+                >
+                  Clear filter
+                </button>
+              </div>
+            ) : (
+            <>
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-light-green/20 pb-4">
               <div>
                 <h2 className="text-xl font-semibold tracking-tight text-dark-primary">
@@ -2143,6 +2178,8 @@ function AdminVendorsPageInner() {
               <MappingEmptyState>
                 Select a subcategory to view mapped vendors and POCs.
               </MappingEmptyState>
+            )}
+            </>
             )}
           </MappingPanel>
         </div>

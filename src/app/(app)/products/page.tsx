@@ -130,6 +130,7 @@ export default function ProductsPage() {
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [filtering, setFiltering] = useState(false);
+  const [listReady, setListReady] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<Product | null>(null);
   const [form, setForm] = useState(emptyForm);
@@ -188,6 +189,7 @@ export default function ProductsPage() {
     abortRef.current = ac;
     if (!hasRowsRef.current) setLoading(true);
     setFiltering(true);
+    setListReady(false);
     const params = new URLSearchParams({
       page: String(pageFromUrl),
       pageSize: String(PAGE_SIZE),
@@ -206,6 +208,7 @@ export default function ProductsPage() {
           hasRowsRef.current = rows.length > 0;
           setProducts(rows);
           setTotal(rows.length);
+          setListReady(true);
         });
       } else {
         const items = Array.isArray(data.items) ? data.items : [];
@@ -215,6 +218,7 @@ export default function ProductsPage() {
           hasRowsRef.current = items.length > 0;
           setProducts(items);
           setTotal(totalCount);
+          setListReady(true);
         });
       }
     } catch (err) {
@@ -370,6 +374,7 @@ export default function ProductsPage() {
     total,
     pageSize: PAGE_SIZE,
     pending,
+    listReady,
     replacePage: goPage,
   });
 
