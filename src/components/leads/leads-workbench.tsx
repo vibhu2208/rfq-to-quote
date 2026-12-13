@@ -611,8 +611,22 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
     data: listData,
     isLoading,
     isFetching,
+    isError: listIsError,
+    error: listError,
     refetch,
   } = useLeadsList(listFilters, true, () => activeListFilterKeyRef.current);
+
+  const listFetchFailed = Boolean(
+    listIsError &&
+      listError &&
+      !(
+        listError instanceof DOMException && listError.name === "AbortError"
+      )
+  );
+  const listFetchErrorMessage =
+    listFetchFailed && listError instanceof Error
+      ? listError.message
+      : "Could not load leads";
 
   const countsFilterKey = useMemo(
     () => ({
@@ -662,15 +676,15 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
     refetchOnMount: (query) => query.state.data === undefined,
   });
 
-  const rows = listData?.items ?? [];
+  const rows = listFetchFailed ? [] : (listData?.items ?? []);
   const drawerPlaceholder = useMemo(() => {
     if (!drawerLeadId) return undefined;
     const row = rows.find((r) => r.id === drawerLeadId);
     return row ? leadListRowToDrawerDetail(row) : undefined;
   }, [drawerLeadId, rows]);
-  const total = listData?.total ?? 0;
+  const total = listFetchFailed ? 0 : (listData?.total ?? 0);
   const stageCounts = countsData?.stageCounts ?? {};
-  const loading = isLoading && rows.length === 0;
+  const loading = isLoading && rows.length === 0 && !listFetchFailed;
   const listPending = isFetching || (isLoading && rows.length > 0);
   const countsPending = countsFetching || (isLoading && !countsData);
   const scopeDataPending = listPending || countsPending;
@@ -2006,7 +2020,9 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
             {title}
           </h1>
           <span className="hidden shrink-0 text-sm tabular-nums text-mid-green sm:inline">
-            {loading || dateFilterPending
+            {listFetchFailed
+              ? "—"
+              : loading || dateFilterPending
               ? "…"
               : `${total} ${
                   intakeKind === "JUNK" || intakeKind === "SKIPPED"
@@ -2015,6 +2031,24 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
                 }${total === 1 ? "" : "s"}`}
           </span>
         </div>
+
+        {listFetchFailed ? (
+          <div
+            className="flex w-full flex-wrap items-center justify-between gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-900 sm:w-auto"
+            role="alert"
+          >
+            <p className="min-w-0">
+              {listFetchErrorMessage}. Try again.
+            </p>
+            <button
+              type="button"
+              onClick={() => void refetch()}
+              className="shrink-0 rounded-md bg-red-900/10 px-2.5 py-1 text-xs font-semibold text-red-950 hover:bg-red-900/15"
+            >
+              Retry
+            </button>
+          </div>
+        ) : null}
 
         <div
           className="inline-flex items-center rounded-xl border border-dark-primary/10 bg-white p-0.5"
@@ -2567,7 +2601,7 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
                   ))}
                 </tr>
               ))
-            ) : rows.length === 0 && !loading && !isFetching ? (
+            ) : rows.length === 0 && !loading && !isFetching && !listFetchFailed ? (
               <tr>
                 <td
                   colSpan={visibleColumns.length + 1}
