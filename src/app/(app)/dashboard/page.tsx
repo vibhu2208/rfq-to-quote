@@ -4,6 +4,10 @@ import { decimalToNumber } from "@/lib/quotes";
 import { LEAD_STAGE_LABELS } from "@/lib/leads/constants";
 import { dashboardDrilldowns } from "@/lib/dashboard-links";
 import {
+  DASHBOARD_HOT_HIGH_KPI_LABEL,
+  DASHBOARD_HOT_HIGH_KPI_TITLE,
+} from "@/lib/leads/hot-leads-copy";
+import {
   DASHBOARD_LEADS_ACTIVE_QUOTE_STAGES_LABEL,
   wonThisMonthKpiHint,
 } from "@/lib/dashboard/summary";
@@ -242,10 +246,10 @@ export default async function DashboardPage() {
               title: "Requirements in the New Lead stage",
             },
             {
-              label: "Hot / Urgent",
+              label: DASHBOARD_HOT_HIGH_KPI_LABEL,
               value: leadKpis.hotUrgent,
               href: links.hotLeads,
-              title: "Hot and high priority requirements",
+              title: DASHBOARD_HOT_HIGH_KPI_TITLE,
             },
             {
               label: "Won",

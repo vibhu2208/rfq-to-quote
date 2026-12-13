@@ -1,4 +1,5 @@
 import type { Prisma, QuoteStatus } from "@prisma/client";
+import { clampOneBasedListPage } from "@/lib/products-list-url";
 
 /** Small enough that a few dozen quotes paginate instead of rendering the full set. */
 export const QUOTE_LIST_PAGE_SIZE = 25;
@@ -76,6 +77,14 @@ export function normalizeQuoteListStatusParam(raw: string): string {
     (QUOTE_LIST_STATUSES as readonly string[]).includes(s)
   );
   return valid.join(",");
+}
+
+export function clampQuoteListPage(
+  page: number,
+  total: number,
+  pageSize: number = QUOTE_LIST_PAGE_SIZE
+): number {
+  return clampOneBasedListPage(page, total, pageSize);
 }
 
 export function parseQuoteListFilters(

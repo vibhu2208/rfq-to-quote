@@ -16,6 +16,8 @@ import {
   parseClientsPageParam,
   shouldResetClientsPageOnSearch,
 } from "@/lib/clients-list-url";
+import { oneBasedListPageSlice } from "@/lib/products-list-url";
+import { useSyncOneBasedListPageUrl } from "@/lib/use-sync-list-page-url";
 import { prepareClientMasterDetailView } from "@/lib/client-master-display";
 import { partyClientDisplay } from "@/lib/party-display-name";
 import { formatPartyCityState } from "@/lib/party-city-state";
@@ -211,9 +213,13 @@ export default function ClientsPage() {
       }
       const loadedTotal =
         typeof data.total === "number" ? data.total : Array.isArray(data) ? data.length : 0;
-      const loadedFrom = loadedTotal === 0 ? 0 : (pageFromUrl - 1) * PAGE_SIZE + 1;
-      const loadedTo = Math.min(pageFromUrl * PAGE_SIZE, loadedTotal);
-      setRangeLabel({ from: loadedFrom, to: loadedTo, total: loadedTotal });
+      const slice = oneBasedListPageSlice({
+        page:
+          typeof data.page === "number" ? data.page : pageFromUrl,
+        total: loadedTotal,
+        pageSize: PAGE_SIZE,
+      });
+      setRangeLabel({ from: slice.from, to: slice.to, total: loadedTotal });
     } catch (err) {
       if (ac.signal.aborted) return;
       if (err instanceof DOMException && err.name === "AbortError") return;
@@ -255,17 +261,34 @@ export default function ClientsPage() {
     setMessage("");
   }
 
-  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
-  const from = total === 0 ? 0 : (pageFromUrl - 1) * PAGE_SIZE + 1;
-  const to = Math.min(pageFromUrl * PAGE_SIZE, total);
+  const { page: listPage, totalPages, from, to } = useMemo(
+    () =>
+      oneBasedListPageSlice({
+        page: pageFromUrl,
+        total,
+        pageSize: PAGE_SIZE,
+      }),
+    [pageFromUrl, total]
+  );
   const filtered = Boolean(
     debouncedQ || clientListTypeFilterIsActive(type, types) || gst || vendor
   );
 
-  function goPage(next: number) {
-    const clamped = Math.max(1, Math.min(next, totalPages));
-    replaceListUrl({ page: clamped <= 1 ? null : String(clamped) });
-  }
+  const goPage = useCallback(
+    (next: number) => {
+      const clamped = Math.max(1, Math.min(next, totalPages));
+      replaceListUrl({ page: clamped <= 1 ? null : String(clamped) });
+    },
+    [replaceListUrl, totalPages]
+  );
+
+  useSyncOneBasedListPageUrl({
+    pageFromUrl,
+    total,
+    pageSize: PAGE_SIZE,
+    pending: loading,
+    replacePage: goPage,
+  });
 
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden rounded-xl bg-white/80 shadow-[0_4px_16px_rgba(11,43,38,0.06)]">
@@ -510,20 +533,20 @@ export default function ClientsPage() {
           </p>
           {totalPages > 1 ? (
             <div className="flex gap-1.5">
-              {pageFromUrl > 1 ? (
+              {listPage > 1 ? (
                 <button
                   type="button"
-                  onClick={() => goPage(pageFromUrl - 1)}
+                  onClick={() => goPage(listPage - 1)}
                   disabled={loading}
                   className="rounded-md border border-light-green/40 px-2.5 py-1 hover:bg-white/70 disabled:opacity-40"
                 >
                   Previous
                 </button>
               ) : null}
-              {pageFromUrl < totalPages ? (
+              {listPage < totalPages ? (
                 <button
                   type="button"
-                  onClick={() => goPage(pageFromUrl + 1)}
+                  onClick={() => goPage(listPage + 1)}
                   disabled={loading}
                   className="rounded-md border border-light-green/40 px-2.5 py-1 hover:bg-white/70 disabled:opacity-40"
                 >

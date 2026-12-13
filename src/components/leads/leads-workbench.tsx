@@ -207,6 +207,7 @@ const LEAD_DOC_ACCEPT =
 
 type Props = {
   title: string;
+  subtitle?: string;
   presetQuery?: Record<string, string>;
 };
 
@@ -218,7 +219,7 @@ export function LeadsWorkbench(props: Props) {
   );
 }
 
-function LeadsWorkbenchInner({ title, presetQuery }: Props) {
+function LeadsWorkbenchInner({ title, subtitle, presetQuery }: Props) {
   const pathname = usePathname();
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -2015,11 +2016,16 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
     <div className="flex min-h-0 flex-1 flex-col gap-3">
       <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
       <div className="flex flex-wrap items-center gap-2">
-        <div className="mr-1 flex min-w-0 items-baseline gap-2.5">
-          <h1 className="truncate text-2xl font-semibold tracking-tight text-dark-primary sm:text-[1.75rem]">
-            {title}
-          </h1>
-          <span className="hidden shrink-0 text-sm tabular-nums text-mid-green sm:inline">
+        <div className="mr-1 flex min-w-0 flex-col gap-0.5 sm:flex-row sm:items-baseline sm:gap-2.5">
+          <div className="min-w-0">
+            <h1 className="truncate text-2xl font-semibold tracking-tight text-dark-primary sm:text-[1.75rem]">
+              {title}
+            </h1>
+            {subtitle ? (
+              <p className="mt-0.5 max-w-2xl text-sm text-mid-green">{subtitle}</p>
+            ) : null}
+          </div>
+          <span className="hidden shrink-0 text-sm tabular-nums text-mid-green sm:inline sm:self-center">
             {listFetchFailed
               ? "—"
               : loading || dateFilterPending

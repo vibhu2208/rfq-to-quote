@@ -16,9 +16,11 @@ import { MasterDetailDialog } from "@/components/master-detail-dialog";
 import { AppPageSkeleton } from "@/components/page-skeleton";
 import { hasMasterFields, productMasterFallback } from "@/lib/master-data";
 import {
+  oneBasedListPageSlice,
   parseProductsPageParam,
   shouldResetProductsPageOnSearch,
 } from "@/lib/products-list-url";
+import { useSyncOneBasedListPageUrl } from "@/lib/use-sync-list-page-url";
 import { formatCategoryDisplayLabel } from "@/lib/categories";
 import {
   formatProductGstDisplay,
@@ -339,11 +341,37 @@ export default function ProductsPage() {
     await load();
   }
 
-  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
-  const from = total === 0 ? 0 : (pageFromUrl - 1) * PAGE_SIZE + 1;
-  const to = Math.min(pageFromUrl * PAGE_SIZE, total);
   const pending = loading || filtering;
+  const { page: listPage, totalPages, from, to } = useMemo(
+    () =>
+      oneBasedListPageSlice({
+        page: pageFromUrl,
+        total,
+        pageSize: PAGE_SIZE,
+      }),
+    [pageFromUrl, total]
+  );
   const filtersActive = productsListFiltersActive(debouncedQ, activeFilter);
+
+  const goPage = useCallback(
+    (next: number) => {
+      const clamped = Math.max(1, Math.min(next, totalPages));
+      const params = new URLSearchParams(searchParams.toString());
+      if (clamped <= 1) params.delete("page");
+      else params.set("page", String(clamped));
+      const qs = params.toString();
+      router.replace(qs ? `/products?${qs}` : "/products");
+    },
+    [router, searchParams, totalPages]
+  );
+
+  useSyncOneBasedListPageUrl({
+    pageFromUrl,
+    total,
+    pageSize: PAGE_SIZE,
+    pending,
+    replacePage: goPage,
+  });
 
   function clearListFilters() {
     setQ("");
@@ -352,15 +380,6 @@ export default function ProductsPage() {
     params.delete("q");
     params.delete("page");
     router.replace("/products");
-  }
-
-  function goPage(next: number) {
-    const clamped = Math.max(1, Math.min(next, totalPages));
-    const params = new URLSearchParams(searchParams.toString());
-    if (clamped <= 1) params.delete("page");
-    else params.set("page", String(clamped));
-    const qs = params.toString();
-    router.replace(qs ? `/products?${qs}` : "/products");
   }
 
   // Initial client fetch: keep a route-level skeleton so soft-nav never lands on
@@ -448,19 +467,19 @@ export default function ProductsPage() {
           <div className="flex items-center gap-2 text-sm">
             <button
               type="button"
-              disabled={pageFromUrl <= 1 || pending}
-              onClick={() => goPage(pageFromUrl - 1)}
+              disabled={listPage <= 1 || pending}
+              onClick={() => goPage(listPage - 1)}
               className="rounded-lg border border-light-green/50 bg-white/50 px-3 py-1.5 disabled:opacity-50"
             >
               Previous
             </button>
             <span className="tabular-nums text-mid-green">
-              Page {pageFromUrl} of {totalPages}
+              Page {listPage} of {totalPages}
             </span>
             <button
               type="button"
-              disabled={pageFromUrl >= totalPages || pending}
-              onClick={() => goPage(pageFromUrl + 1)}
+              disabled={listPage >= totalPages || pending}
+              onClick={() => goPage(listPage + 1)}
               className="rounded-lg border border-light-green/50 bg-white/50 px-3 py-1.5 disabled:opacity-50"
             >
               Next
@@ -608,21 +627,21 @@ export default function ProductsPage() {
       {total > 0 ? (
         <div className="flex flex-wrap items-center justify-between gap-3 pb-24 text-sm">
           <p className="text-mid-green tabular-nums">
-            {from}–{to} of {pending ? "…" : total} · Page {pageFromUrl} of {totalPages}
+            {from}–{to} of {pending ? "…" : total} · Page {listPage} of {totalPages}
           </p>
           <div className="flex gap-2">
             <button
               type="button"
-              disabled={pageFromUrl <= 1 || pending}
-              onClick={() => goPage(pageFromUrl - 1)}
+              disabled={listPage <= 1 || pending}
+              onClick={() => goPage(listPage - 1)}
               className="rounded-lg border border-light-green/50 bg-white/50 px-3 py-1.5 disabled:opacity-50"
             >
               Previous
             </button>
             <button
               type="button"
-              disabled={pageFromUrl >= totalPages || pending}
-              onClick={() => goPage(pageFromUrl + 1)}
+              disabled={listPage >= totalPages || pending}
+              onClick={() => goPage(listPage + 1)}
               className="rounded-lg border border-light-green/50 bg-white/50 px-3 py-1.5 disabled:opacity-50"
             >
               Next
