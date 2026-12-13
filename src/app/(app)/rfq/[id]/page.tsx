@@ -39,7 +39,12 @@ import { collectRfqWorkspaceProductIds } from "@/lib/rfq-inventory-ids";
 import { buildRfqProductSelectionsPayload } from "@/lib/rfq-product-selections-payload";
 import { clearRfqConvertQuoteBusy } from "@/lib/rfq-convert-quote-busy";
 import { rfqConvertQuoteClickable } from "@/lib/rfq-convert-gate";
-import { productKeyForLine } from "@/lib/vendor-match";
+import {
+  productKeyForLine,
+  resolveLineCategory,
+} from "@/lib/vendor-match";
+import { leadRequirementRawTextForDisplay } from "@/lib/leads/extracted-rfq-display";
+import { formatProductKeyDisplayLabel } from "@/lib/product-key-display";
 import { LEAD_STAGE_LABELS } from "@/lib/leads/constants";
 import { formatLeadCompactTimestamp } from "@/components/leads/leads-workbench-helpers";
 import { catalogBindingLooksMismatched } from "@/lib/product-match";
@@ -4699,6 +4704,17 @@ export default function RfqDetailPage() {
     return vendorProductKey;
   }, [activeVendorLine, rfq, vendorProductKey]);
 
+  const displayVendorProductKeyLabel = useMemo(() => {
+    if (!displayVendorProductKey) return null;
+    const preferred =
+      activeVendorLine && rfq
+        ? resolveLineCategory(activeVendorLine, rfq.parsedCategory)
+        : null;
+    return formatProductKeyDisplayLabel(displayVendorProductKey, {
+      preferredCategory: preferred,
+    });
+  }, [activeVendorLine, displayVendorProductKey, rfq]);
+
   if (loading) {
     return (
       <div className="w-full space-y-5 animate-pulse">
@@ -4794,6 +4810,10 @@ export default function RfqDetailPage() {
     return !chosen || !(chosen.offerPrice > 0);
   }).length;
   const commercialAsks = extractCommercialAsks(rfq.rawText || "");
+  const originalRfqDisplayText = leadRequirementRawTextForDisplay({
+    parsedSpecs: rfq.parsedSpecs,
+    rawText: rfq.rawText,
+  });
   const draftQuote =
     (rfq.quotes ?? []).find((quote) => quote.status === "DRAFT") ?? null;
   const leadStage = rfq.leadStage || "NEW_LEAD";
@@ -5221,7 +5241,7 @@ export default function RfqDetailPage() {
             </ul>
           ) : null}
           <pre className="mt-3 whitespace-pre-wrap font-sans text-xs leading-relaxed text-dark-primary">
-            {rfq.rawText?.trim() || "No message content."}
+            {originalRfqDisplayText.trim() || "No message content."}
           </pre>
         </aside>
         <section className="min-w-0 overflow-hidden rounded-2xl border border-light-green/25 bg-white/60 shadow-[0_8px_24px_rgba(11,43,38,0.04)]">
@@ -5738,9 +5758,9 @@ export default function RfqDetailPage() {
             <span className="rounded-full bg-dark-secondary/8 px-2 py-0.5 text-[11px] font-medium tabular-nums text-mid-green">
               {vendorMatches.length}
             </span>
-            {displayVendorProductKey ? (
+            {displayVendorProductKeyLabel ? (
               <span className="truncate text-[11px] text-mid-green">
-                {displayVendorProductKey}
+                {displayVendorProductKeyLabel}
               </span>
             ) : null}
             <div className="ml-auto flex items-center gap-1">

@@ -22,8 +22,13 @@ export function normalizeBillingListStatusKey(status: string | null | undefined)
     .replace(/\s+/g, "_");
 }
 
-export function billingListStatusLabel(statusKey: string): string {
-  return formatLedgerStatusLabel(normalizeBillingListStatusKey(statusKey));
+export function billingListStatusLabel(
+  statusKey: string,
+  kind?: "proforma" | "invoice"
+): string {
+  const key = normalizeBillingListStatusKey(statusKey);
+  if (kind === "invoice" && key === "ISSUED") return "Issued (unpaid)";
+  return formatLedgerStatusLabel(key);
 }
 
 function invoiceStatusMatchesFilter(displayStatusKey: string, filterKey: string): boolean {

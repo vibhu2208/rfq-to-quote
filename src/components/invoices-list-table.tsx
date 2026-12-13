@@ -124,6 +124,7 @@ export function InvoicesListTable({ rows }: { rows: InvoiceListRow[] }) {
           filtersActive,
           filteredRows.length
         )}
+        listKind="invoice"
       />
       <table className="w-full text-left text-sm">
         <thead className="bg-dark-secondary/5 text-mid-green">
