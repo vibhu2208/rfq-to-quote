@@ -47,6 +47,32 @@ describe("useBillingListUrlCommit", () => {
     vi.clearAllMocks();
   });
 
+  it("commits ?q= when search text diverges from the URL", async () => {
+    const replace = vi.fn();
+    function QHarness() {
+      const [query, setQuery] = useState("");
+      const noteListUrlWrite = vi.fn();
+      useBillingListUrlCommit({
+        pathname: "/proformas",
+        searchParams: new URLSearchParams(),
+        query,
+        statusFilter: "ALL",
+        noteListUrlWrite,
+        router: { replace, push: vi.fn() },
+      });
+      return (
+        <button type="button" onClick={() => setQuery("acme")}>
+          Search
+        </button>
+      );
+    }
+    const { getByRole } = render(<QHarness />);
+    fireEvent.click(getByRole("button", { name: "Search" }));
+    await waitFor(() => {
+      expect(replace).toHaveBeenCalledWith("/proformas?q=acme", { scroll: false });
+    });
+  });
+
   it("commits ?status= when filter state diverges from the URL", async () => {
     const replace = vi.fn();
     const { getByRole } = render(

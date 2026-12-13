@@ -286,9 +286,12 @@ export function QuotesFilters({
   const debounceTimerRef = useRef<number | null>(null);
 
   useLayoutEffect(() => {
-    snapshotRef.current = { filters, dates, q, client, minAmount, maxAmount };
     filtersRef.current = filters;
     textRef.current = { q, client, min: minAmount, max: maxAmount };
+    // Props can lag `router.replace`; keep navigate()'s snapshot until the URL echo acks.
+    if (pendingNavRef.current === null) {
+      snapshotRef.current = { filters, dates, q, client, minAmount, maxAmount };
+    }
   });
 
   useEffect(() => {
@@ -304,7 +307,10 @@ export function QuotesFilters({
 
   function commitTextFiltersToUrl() {
     const generation = navGenerationRef.current;
-    const href = quoteListHrefForTextFilters(filtersRef.current, textRef.current);
+    const href = quoteListHrefForTextFilters(
+      snapshotRef.current.filters,
+      textRef.current
+    );
     pendingNavRef.current = { generation, href };
     startTransition(() => {
       router.replace(href);

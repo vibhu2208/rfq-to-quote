@@ -67,6 +67,25 @@ function one(v: string | string[] | undefined): string {
   return (v || "").trim();
 }
 
+/** Parse `min` / `max` list params as finite amounts ≥ 0; invalid tokens become "". */
+export function parseQuoteListMoneyParam(raw: string | null | undefined): string {
+  const trimmed = (raw ?? "").trim();
+  if (!trimmed) return "";
+  const n = Number(trimmed);
+  if (!Number.isFinite(n) || n < 0) return "";
+  return trimmed;
+}
+
+/** True when the URL still carries an invalid or non-canonical money query value. */
+export function quoteListMoneyParamNeedsNormalize(
+  raw: string | null | undefined,
+  parsed: string
+): boolean {
+  const trimmed = (raw ?? "").trim();
+  if (!trimmed) return false;
+  return parsed !== trimmed;
+}
+
 /** Drop unknown status tokens from comma-separated list filters. */
 export function normalizeQuoteListStatusParam(raw: string): string {
   const parts = raw
@@ -102,8 +121,8 @@ export function parseQuoteListFilters(
     status: normalizeQuoteListStatusParam(one(sp.status)),
     gst: one(sp.gst),
     assist: one(sp.assist),
-    min: one(sp.min),
-    max: one(sp.max),
+    min: parseQuoteListMoneyParam(one(sp.min)),
+    max: parseQuoteListMoneyParam(one(sp.max)),
     sort,
     dir: one(sp.dir) === "asc" ? "asc" : "desc",
     updatedFrom: one(sp.updatedFrom),

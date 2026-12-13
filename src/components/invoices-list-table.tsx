@@ -21,6 +21,7 @@ import {
   parseBillingListUrlState,
   patchBillingListStatusParam,
 } from "@/lib/billing-list-url";
+import { useBillingListDebouncedQuery } from "@/lib/use-billing-list-debounced-query";
 import { useBillingListUrlCommit } from "@/lib/use-billing-list-url-commit";
 import {
   type ListUrlEchoGuardRef,
@@ -44,16 +45,23 @@ export type InvoiceListRow = {
 export function InvoicesListTable({ rows }: { rows: InvoiceListRow[] }) {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const [query, setQuery] = useState(() => searchParams.get("q") || "");
+  const {
+    query,
+    debouncedQuery,
+    setQuery,
+    applyQueryFromUrl,
+    clearQuery,
+    isQueryDebounceActive,
+  } = useBillingListDebouncedQuery(searchParams.get("q") || "");
   const [statusFilter, setStatusFilter] = useState(() =>
     parseBillingListStatusParam(
       searchParams.get("status"),
       INVOICE_LIST_STATUS_FILTERS
     )
   );
-  const queryRef = useRef(query);
+  const debouncedQueryRef = useRef(debouncedQuery);
   const statusFilterRef = useRef(statusFilter);
-  queryRef.current = query;
+  debouncedQueryRef.current = debouncedQuery;
   statusFilterRef.current = statusFilter;
 
   const listUrlEchoGuardRef = useRef<ListUrlEchoGuardRef["current"]>(null);
@@ -68,18 +76,18 @@ export function InvoicesListTable({ rows }: { rows: InvoiceListRow[] }) {
       []
     ),
     applyFromUrl: useCallback((parsed) => {
-      setQuery(parsed.q);
+      applyQueryFromUrl(parsed.q);
       setStatusFilter(parsed.status);
-    }, []),
+    }, [applyQueryFromUrl]),
     buildCommittedSearch: useCallback(
       () =>
         buildBillingListCommittedSearch({
-          q: queryRef.current,
+          q: debouncedQueryRef.current,
           status: statusFilterRef.current,
         }),
       []
     ),
-    isQueryDebounceActive: useCallback(() => false, []),
+    isQueryDebounceActive,
     listUrlEchoGuardRef,
   });
 
@@ -102,7 +110,7 @@ export function InvoicesListTable({ rows }: { rows: InvoiceListRow[] }) {
   const replaceListUrl = useBillingListUrlCommit({
     pathname: "/invoices",
     searchParams,
-    query,
+    query: debouncedQuery,
     statusFilter,
     noteListUrlWrite,
     router,
@@ -118,14 +126,14 @@ export function InvoicesListTable({ rows }: { rows: InvoiceListRow[] }) {
   );
 
   const filteredRows = useMemo(
-    () => filterBillingListRows(rows, query, statusFilter, "invoice"),
-    [rows, query, statusFilter]
+    () => filterBillingListRows(rows, debouncedQuery, statusFilter, "invoice"),
+    [rows, debouncedQuery, statusFilter]
   );
 
-  const filtersActive = billingListFiltersActive(query, statusFilter);
+  const filtersActive = billingListFiltersActive(debouncedQuery, statusFilter);
 
   const clearFilters = () => {
-    setQuery("");
+    clearQuery();
     setStatusFilter("ALL");
     replaceListUrl({ q: "", status: "ALL" });
   };
