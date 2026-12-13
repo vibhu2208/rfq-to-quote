@@ -59,7 +59,7 @@ function normalizeItem(raw: unknown, lineNumber: number): RfqRequirementItem | n
   const finalDescription = named || model || brand || code || "";
   if (!finalDescription) return null;
 
-  return {
+  return rejectQuantityLabelOnly({
     lineNumber,
     description: finalDescription,
     quantity,
@@ -71,7 +71,21 @@ function normalizeItem(raw: unknown, lineNumber: number): RfqRequirementItem | n
     extraNotes: extraNotes || null,
     unitPrice: unitPrice && unitPrice > 0 ? unitPrice : null,
     taxRate,
-  };
+  });
+}
+
+/** Drop trailing standalone `Qty: N` lines when the text already has multiple product lines. */
+export function stripRedundantStandaloneQtyLinesFromText(rawText: string): string {
+  const trimmed = rawText.trimEnd();
+  if (!trimmed) return rawText;
+  if (extractRequirementsFromText(trimmed).length < 2) return rawText;
+  const lines = rawText.split(/\r?\n/);
+  const kept = lines.filter((line) => {
+    const t = line.trim();
+    return !t || !STANDALONE_QTY_ONLY_LINE.test(t);
+  });
+  if (kept.length === lines.length) return rawText;
+  return kept.join("\n").replace(/\n{3,}/g, "\n\n");
 }
 
 /**

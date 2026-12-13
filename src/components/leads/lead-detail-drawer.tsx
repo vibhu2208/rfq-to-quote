@@ -50,6 +50,7 @@ import {
   leadExtractedRfqItems,
   leadExtractedRfqLineCountForDisplay,
   leadRequirementQtyPillLabel,
+  leadRequirementRawTextForDisplay,
 } from "@/lib/leads/extracted-rfq-display";
 import { leadEmailFieldError } from "@/lib/lead-email";
 import { leadPhoneFieldError } from "@/lib/lead-phone";
@@ -940,6 +941,7 @@ export function LeadDetailDrawer({
   const rfqItems = lead ? leadExtractedRfqItems(lead) : [];
   const rfqLineCount = lead ? leadExtractedRfqLineCountForDisplay(lead) : 0;
   const requirementQtyPill = lead ? leadRequirementQtyPillLabel(lead) : null;
+  const requirementDisplayRawText = lead ? leadRequirementRawTextForDisplay(lead) : "";
   const categoryLabel = lead
     ? lead.category || lead.parsedCategory || ""
     : "";
@@ -1368,11 +1370,15 @@ export function LeadDetailDrawer({
                   </span>
                 ) : null}
                 <textarea
-                  defaultValue={lead.rawText}
-                  key={`rq-${lead.id}-${lead.rawText.slice(0, 24)}`}
+                  defaultValue={requirementDisplayRawText}
+                  key={`rq-${lead.id}-${requirementDisplayRawText.slice(0, 24)}`}
                   rows={8}
                   onBlur={(e) => {
-                    blurFieldSave("rawText", e.target.value, lead.rawText);
+                    blurFieldSave(
+                      "rawText",
+                      e.target.value,
+                      requirementDisplayRawText
+                    );
                   }}
                   className="mt-3 w-full resize-y rounded-none border-0 border-b border-dark-primary/15 bg-transparent px-0 py-2 text-[15px] leading-relaxed text-dark-primary outline-none focus:border-mid-green"
                   placeholder="Customer requirement…"

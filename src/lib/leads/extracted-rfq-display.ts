@@ -1,4 +1,8 @@
-import { extractRfqItems, type RfqRequirementItem } from "@/lib/rfq-items";
+import {
+  extractRfqItems,
+  stripRedundantStandaloneQtyLinesFromText,
+  type RfqRequirementItem,
+} from "@/lib/rfq-items";
 
 export type LeadExtractedRfqSource = {
   parsedSpecs?: unknown | null;
@@ -84,4 +88,17 @@ export function leadRequirementQtyPillLabel(
   const qty = leadRequirementHeadlineQuantity(lead);
   if (qty == null) return null;
   return formatLeadRequirementQtyPill(qty);
+}
+
+/** Requirement textarea display — omits redundant standalone qty lines on multi-item leads. */
+export function leadRequirementRawTextForDisplay(
+  lead: LeadExtractedRfqSource & {
+    rawText?: string | null;
+    extractedRfqLineCount?: number | null;
+  }
+): string {
+  const raw = lead.rawText ?? "";
+  const lineCount = leadExtractedRfqLineCountForDisplay(lead);
+  if (shouldShowLeadRequirementQtyPill(lineCount)) return raw;
+  return stripRedundantStandaloneQtyLinesFromText(raw);
 }

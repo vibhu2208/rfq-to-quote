@@ -5,6 +5,7 @@ import {
   leadExtractedRfqLineCount,
   leadExtractedRfqLineCountForDisplay,
   leadRequirementQtyPillLabel,
+  leadRequirementRawTextForDisplay,
   shouldShowLeadRequirementQtyPill,
 } from "@/lib/leads/extracted-rfq-display";
 
@@ -95,5 +96,38 @@ describe("lead requirement qty pill", () => {
         extractedRfqLineCount: 1,
       })
     ).toBe("Qty 4");
+  });
+});
+
+describe("leadRequirementRawTextForDisplay", () => {
+  const multiLine =
+    "2MP Dome Camera x 2\n8CH HD DVR x 1\nCAT6 cable 305m box x 1\nQty: 2";
+
+  it("strips standalone Qty line for multi-item leads (L-2026-00083 style)", () => {
+    const lead = {
+      parsedSpecs: {
+        quantity: 2,
+        items: [
+          { description: "2MP Dome Camera", quantity: 2, unit: "pcs" },
+          { description: "8CH HD DVR", quantity: 1, unit: "pcs" },
+          { description: "CAT6 cable 305m box", quantity: 1, unit: "box" },
+          { description: "Qty", quantity: 2, unit: "pcs" },
+        ],
+      },
+      rawText: multiLine,
+    };
+    expect(leadRequirementRawTextForDisplay(lead)).toBe(
+      "2MP Dome Camera x 2\n8CH HD DVR x 1\nCAT6 cable 305m box x 1"
+    );
+    expect(leadExtractedRfqLineCount(lead)).toBe(3);
+  });
+
+  it("keeps Qty line on single-item requirements", () => {
+    expect(
+      leadRequirementRawTextForDisplay({
+        parsedSpecs: { quantity: 3, items: [{ description: "Patch panel", quantity: 3, unit: "pcs" }] },
+        rawText: "Patch panel\nQty: 3",
+      })
+    ).toBe("Patch panel\nQty: 3");
   });
 });
