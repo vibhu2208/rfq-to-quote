@@ -283,6 +283,7 @@ export default function ClientsPage() {
   );
 
   useSyncOneBasedListPageUrl({
+    pageParamRaw: searchParams.get("page"),
     pageFromUrl,
     total,
     pageSize: PAGE_SIZE,

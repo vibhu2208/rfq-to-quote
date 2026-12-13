@@ -3,6 +3,32 @@ export function parseProductsPageParam(raw: string | null | undefined): number {
   return Number.isFinite(n) && n >= 1 ? Math.floor(n) : 1;
 }
 
+/**
+ * True when `?page=` should be rewritten (invalid, non-canonical, or omitted page 1).
+ */
+export function oneBasedListPageParamNeedsNormalize(
+  raw: string | null | undefined,
+  parsedPage: number = parseProductsPageParam(raw)
+): boolean {
+  const trimmed = (raw ?? "").trim();
+  if (!trimmed) return false;
+  const n = Number(trimmed);
+  if (!Number.isFinite(n) || n < 1) return true;
+  const floored = Math.floor(n);
+  if (floored !== n) return true;
+  if (floored === 1) return true;
+  if (String(floored) !== trimmed) return true;
+  return parsedPage !== floored;
+}
+
+export function patchOneBasedListPageParam(
+  params: URLSearchParams,
+  pageOneBased: number
+): void {
+  if (pageOneBased <= 1) params.delete("page");
+  else params.set("page", String(pageOneBased));
+}
+
 /** 1-based page index clamped to valid range for a known total (empty list → page 1). */
 export function clampOneBasedListPage(
   page: number,

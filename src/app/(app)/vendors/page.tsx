@@ -689,6 +689,7 @@ export default function VendorsPage() {
   );
 
   useSyncOneBasedListPageUrl({
+    pageParamRaw: searchParams.get("page"),
     pageFromUrl,
     total,
     pageSize: PAGE_SIZE,

@@ -1,5 +1,8 @@
 import { useEffect } from "react";
-import { clampOneBasedListPage } from "@/lib/products-list-url";
+import {
+  clampOneBasedListPage,
+  oneBasedListPageParamNeedsNormalize,
+} from "@/lib/products-list-url";
 
 export function listPageUrlSyncReady(input: {
   pending: boolean;
@@ -20,6 +23,7 @@ export function oneBasedListPageUrlClamp(
 
 /** Replace `?page=` when the URL page is out of range for the loaded total. */
 export function useSyncOneBasedListPageUrl(input: {
+  pageParamRaw: string | null;
   pageFromUrl: number;
   total: number;
   pageSize: number;
@@ -28,7 +32,20 @@ export function useSyncOneBasedListPageUrl(input: {
   listReady?: boolean;
   replacePage: (page: number) => void;
 }): void {
-  const { pageFromUrl, total, pageSize, pending, replacePage } = input;
+  const {
+    pageParamRaw,
+    pageFromUrl,
+    total,
+    pageSize,
+    pending,
+    replacePage,
+  } = input;
+
+  useEffect(() => {
+    if (!oneBasedListPageParamNeedsNormalize(pageParamRaw, pageFromUrl)) return;
+    replacePage(pageFromUrl);
+  }, [pageParamRaw, pageFromUrl, replacePage]);
+
   useEffect(() => {
     if (!listPageUrlSyncReady({ pending, listReady: input.listReady })) return;
     const clamped = oneBasedListPageUrlClamp(pageFromUrl, total, pageSize);

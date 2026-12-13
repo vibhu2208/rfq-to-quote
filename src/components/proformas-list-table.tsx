@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useEffect, useMemo, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Money, StatusBadge } from "@/components/ui";
 import { BillingListFilterBar } from "@/components/billing-list-filter-bar";
 import {
@@ -12,6 +12,12 @@ import {
   billingListToolbarClearFiltersVisible,
   filterBillingListRows,
 } from "@/lib/billing-list-filter";
+import {
+  billingListStatusUrlNeedsNormalize,
+  billingListUrlPath,
+  parseBillingListStatusParam,
+  patchBillingListStatusParam,
+} from "@/lib/billing-list-url";
 import { format } from "date-fns";
 
 export type ProformaListRow = {
@@ -29,8 +35,29 @@ export type ProformaListRow = {
 
 export function ProformasListTable({ rows }: { rows: ProformaListRow[] }) {
   const router = useRouter();
-  const [query, setQuery] = useState("");
-  const [statusFilter, setStatusFilter] = useState("ALL");
+  const searchParams = useSearchParams();
+  const [query, setQuery] = useState(() => searchParams.get("q") || "");
+  const [statusFilter, setStatusFilter] = useState(() =>
+    parseBillingListStatusParam(
+      searchParams.get("status"),
+      PROFORMA_LIST_STATUS_FILTERS
+    )
+  );
+
+  useEffect(() => {
+    const rawStatus = searchParams.get("status");
+    if (
+      !billingListStatusUrlNeedsNormalize(rawStatus, PROFORMA_LIST_STATUS_FILTERS)
+    ) {
+      return;
+    }
+    const params = new URLSearchParams(searchParams.toString());
+    patchBillingListStatusParam(
+      params,
+      parseBillingListStatusParam(rawStatus, PROFORMA_LIST_STATUS_FILTERS)
+    );
+    router.replace(billingListUrlPath("/proformas", params));
+  }, [router, searchParams]);
 
   const statusCounts = useMemo(
     () => billingListStatusCounts(rows, PROFORMA_LIST_STATUS_FILTERS, "proforma"),

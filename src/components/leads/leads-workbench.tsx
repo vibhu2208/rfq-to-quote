@@ -98,6 +98,7 @@ import type { LeadIntakeFilter } from "@/lib/leads/filters";
 import {
   LEADS_PAGE_SIZE,
   clampLeadsPageIndex,
+  leadsListPageUrlNeedsNormalize,
   leadsWorkbenchUrlPageClamp,
   buildLeadsWorkbenchSearchParams,
   kickLeadsWorkbenchListFetches,
@@ -110,6 +111,7 @@ import {
   fetchLeadSavedViews,
   fetchLeadUsers,
   leadsKeys,
+  parseLeadsPageParam,
   parseLeadsWorkbenchSearchParams,
   type LeadsListFilters,
   type LeadsListResponse,
@@ -736,12 +738,11 @@ function LeadsWorkbenchInner({ title, subtitle, presetQuery }: Props) {
 
   useEffect(() => {
     if (countsPending || loading) return;
-    const urlPageClamp = leadsWorkbenchUrlPageClamp(
-      searchParams.get("page"),
-      total,
-      LEADS_PAGE_SIZE
-    );
-    if (urlPageClamp == null) return;
+    const urlPageRaw = searchParams.get("page");
+    if (!leadsListPageUrlNeedsNormalize(urlPageRaw, total, LEADS_PAGE_SIZE)) return;
+    const urlPageClamp =
+      leadsWorkbenchUrlPageClamp(urlPageRaw, total, LEADS_PAGE_SIZE) ??
+      clampLeadsPageIndex(parseLeadsPageParam(urlPageRaw), total, LEADS_PAGE_SIZE);
     const desired = buildLeadsWorkbenchSearchParams(
       {
         ...workbenchUrlSnapshot(),
