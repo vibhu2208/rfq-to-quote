@@ -25,6 +25,7 @@ export function useListSearchParamsSync<T>({
   buildCommittedSearch,
   isQueryDebounceActive,
 }: UseListSearchParamsSyncOptions<T>): (params: URLSearchParams | string) => void {
+  const incomingSearch = searchParams.toString();
   const lastWrittenRef = useRef("");
   const pendingWrittenRef = useRef<string | null>(null);
   const seededRef = useRef(false);
@@ -47,7 +48,7 @@ export function useListSearchParamsSync<T>({
   }, []);
 
   useEffect(() => {
-    const incoming = searchParams.toString();
+    const incoming = incomingSearch;
     if (!seededRef.current) {
       seededRef.current = true;
       lastWrittenRef.current = canonicalListSearch(incoming);
@@ -75,7 +76,7 @@ export function useListSearchParamsSync<T>({
       applyFromUrlRef.current(parsed);
       lastWrittenRef.current = canonicalListSearch(incoming);
     }
-  }, [searchParams]);
+  }, [incomingSearch]);
 
   return noteListUrlWrite;
 }

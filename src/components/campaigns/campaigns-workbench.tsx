@@ -3,6 +3,7 @@
 import Papa from "papaparse";
 import { format } from "date-fns";
 import {
+  startTransition,
   useCallback,
   useEffect,
   useMemo,
@@ -42,10 +43,12 @@ import {
   buildCampaignListCommittedSearch,
   campaignListStatusUrlNeedsNormalize,
   campaignsListUrlPath,
+  mergeCampaignListUrlParams,
   parseCampaignListStatusParam,
   parseCampaignListUrlState,
   patchCampaignListStatusParam,
 } from "@/lib/campaigns/list-url";
+import { canonicalListSearch } from "@/lib/list-search-params-sync";
 import { useListSearchParamsSync } from "@/lib/use-list-search-params-sync";
 import {
   newCampaignCanLaunch,
@@ -98,6 +101,8 @@ export function CampaignsWorkbench() {
   qRef.current = q;
   statusRef.current = status;
 
+  const searchString = searchParams.toString();
+
   const noteListUrlWrite = useListSearchParamsSync<
     ReturnType<typeof parseCampaignListUrlState>
   >({
@@ -117,6 +122,20 @@ export function CampaignsWorkbench() {
     ),
     isQueryDebounceActive: useCallback(() => false, []),
   });
+
+  useEffect(() => {
+    const params = mergeCampaignListUrlParams(new URLSearchParams(searchString), {
+      q,
+      status,
+    });
+    const committed = canonicalListSearch(params.toString());
+    const incoming = canonicalListSearch(searchString);
+    if (committed === incoming) return;
+    noteListUrlWrite(params);
+    startTransition(() => {
+      router.replace(campaignsListUrlPath(params));
+    });
+  }, [q, status, searchString, noteListUrlWrite, router]);
 
   const [loading, setLoading] = useState(true);
   const [drawerId, setDrawerId] = useState<string | null>(null);
@@ -365,6 +384,7 @@ export function CampaignsWorkbench() {
             className={fieldClass}
             value={status}
             onChange={(e) => setStatus(e.target.value)}
+            aria-label="Filter by status"
           >
             <option value="ALL">All statuses</option>
             {CAMPAIGN_STATUSES.map((s) => (

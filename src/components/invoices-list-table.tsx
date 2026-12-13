@@ -19,9 +19,9 @@ import {
   billingListUrlPath,
   parseBillingListStatusParam,
   parseBillingListUrlState,
-  mergeBillingListUrlParams,
   patchBillingListStatusParam,
 } from "@/lib/billing-list-url";
+import { useBillingListUrlCommit } from "@/lib/use-billing-list-url-commit";
 import { useListSearchParamsSync } from "@/lib/use-list-search-params-sync";
 import { format } from "date-fns";
 
@@ -93,21 +93,14 @@ export function InvoicesListTable({ rows }: { rows: InvoiceListRow[] }) {
     router.replace(billingListUrlPath("/invoices", params));
   }, [router, searchParams, noteListUrlWrite]);
 
-  const replaceListUrl = useCallback(
-    (next: { q?: string; status?: BillingListStatusFilter }) => {
-      const params = mergeBillingListUrlParams(
-        new URLSearchParams(searchParams.toString()),
-        {
-          q: next.q !== undefined ? next.q : queryRef.current,
-          status:
-            next.status !== undefined ? next.status : statusFilterRef.current,
-        }
-      );
-      noteListUrlWrite(params);
-      router.replace(billingListUrlPath("/invoices", params), { scroll: false });
-    },
-    [router, searchParams, noteListUrlWrite]
-  );
+  const replaceListUrl = useBillingListUrlCommit({
+    pathname: "/invoices",
+    searchParams,
+    query,
+    statusFilter,
+    noteListUrlWrite,
+    router,
+  });
 
   const statusCounts = useMemo(
     () => billingListStatusCounts(rows, INVOICE_LIST_STATUS_FILTERS, "invoice"),

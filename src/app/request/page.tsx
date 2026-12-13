@@ -131,6 +131,9 @@ export default function PublicRequestPage() {
                 </span>
               ) : null}
             </label>
+            <p className="text-xs text-mid-green/90">
+              Optional: add an email or phone so we can send your quote and follow up.
+            </p>
             <div className="grid gap-4 sm:grid-cols-2">
               <label className="block text-sm">
                 <span className="mb-1.5 block text-dark-secondary">Email</span>
