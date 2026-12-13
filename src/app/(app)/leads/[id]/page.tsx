@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { SectionNotFound } from "@/components/section-not-found";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { format, formatDistanceToNowStrict } from "date-fns";
@@ -410,7 +411,13 @@ export default function LeadDetailPage() {
     return <p className="p-4 text-sm text-mid-green">Loading lead…</p>;
   }
   if (!lead) {
-    return <p className="p-4 text-sm text-mid-green">Lead not found.</p>;
+    return (
+      <SectionNotFound
+        title="Lead not found"
+        backHref="/leads"
+        backLabel="Back to leads"
+      />
+    );
   }
 
   const { active: activeFollowUps, history: historyFollowUps } =
