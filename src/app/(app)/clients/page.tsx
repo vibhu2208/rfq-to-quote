@@ -21,6 +21,10 @@ import { partyClientDisplay } from "@/lib/party-display-name";
 import { formatPartyCityState } from "@/lib/party-city-state";
 import { formatPartyTypeLabel } from "@/lib/party-type-label";
 import { clientsListLoadSettles } from "@/lib/clients-list-fetch";
+import {
+  clientListTypeFilterIsActive,
+  normalizeClientListTypeFilter,
+} from "@/lib/clients-list-filters";
 
 type BillingAddress = {
   id?: string;
@@ -107,6 +111,10 @@ export default function ClientsPage() {
   const [gst, setGst] = useState(() => searchParams.get("gst") || "");
   const [vendor, setVendor] = useState(() => searchParams.get("vendor") || "");
   const [types, setTypes] = useState<string[]>([]);
+  const effectiveType = useMemo(
+    () => normalizeClientListTypeFilter(type, types),
+    [type, types]
+  );
   const pageFromUrl = useMemo(
     () => parseClientsPageParam(searchParams.get("page")),
     [searchParams]
@@ -165,6 +173,15 @@ export default function ClientsPage() {
     [router, searchParams]
   );
 
+  useEffect(() => {
+    const normalized = normalizeClientListTypeFilter(type, types);
+    if (normalized === type) return;
+    setType(normalized);
+    if (type.trim()) {
+      replaceListUrl({ type: normalized || null });
+    }
+  }, [type, types, replaceListUrl]);
+
   const load = useCallback(async () => {
     const requestId = ++requestIdRef.current;
     abortRef.current?.abort();
@@ -177,7 +194,7 @@ export default function ClientsPage() {
       pageSize: String(PAGE_SIZE),
     });
     if (debouncedQ) params.set("q", debouncedQ);
-    if (type) params.set("type", type);
+    if (effectiveType) params.set("type", effectiveType);
     if (gst) params.set("gst", gst);
     if (vendor) params.set("vendor", vendor);
     try {
@@ -205,7 +222,7 @@ export default function ClientsPage() {
         setLoading(false);
       }
     }
-  }, [debouncedQ, pageFromUrl, type, gst, vendor]);
+  }, [debouncedQ, pageFromUrl, effectiveType, gst, vendor]);
 
   useEffect(() => {
     void load();
@@ -241,7 +258,9 @@ export default function ClientsPage() {
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
   const from = total === 0 ? 0 : (pageFromUrl - 1) * PAGE_SIZE + 1;
   const to = Math.min(pageFromUrl * PAGE_SIZE, total);
-  const filtered = Boolean(debouncedQ || type || gst || vendor);
+  const filtered = Boolean(
+    debouncedQ || clientListTypeFilterIsActive(type, types) || gst || vendor
+  );
 
   function goPage(next: number) {
     const clamped = Math.max(1, Math.min(next, totalPages));
@@ -280,7 +299,7 @@ export default function ClientsPage() {
           </div>
 
           <select
-            value={type}
+            value={effectiveType}
             onChange={(e) => {
               setType(e.target.value);
               replaceListUrl({ type: e.target.value || null, page: null });

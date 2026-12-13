@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  normalizeQuoteListStatusParam,
   parseQuoteListFilters,
   QUOTE_LIST_PAGE_SIZE,
   quoteListCsv,
@@ -102,6 +103,19 @@ describe("quoteListWhere", () => {
     expect(quoteListExportHref(filters)).toBe(
       "/api/quotes/export?q=panel&sort=buyer&dir=asc"
     );
+  });
+
+  it("drops unknown status params from filters and export query", () => {
+    expect(normalizeQuoteListStatusParam("INVALID")).toBe("");
+    expect(parseQuoteListFilters({ status: "INVALID" }).status).toBe("");
+    expect(quoteListHasFilters(parseQuoteListFilters({ status: "INVALID" }))).toBe(
+      false
+    );
+    expect(
+      quoteListExportHref(parseQuoteListFilters({ status: "INVALID", q: "x" }))
+    ).toBe("/api/quotes/export?q=x");
+    const mixed = parseQuoteListFilters({ status: "SENT,INVALID,VIEWED" });
+    expect(mixed.status).toBe("SENT,VIEWED");
   });
 
   it("filters a comma-separated status list and an updated-from bound", () => {

@@ -334,7 +334,19 @@ export async function GET(req: NextRequest) {
 
   const extraFilters: Prisma.PartyWhereInput[] = [];
   if (q && "OR" in listFilter) extraFilters.push({ OR: listFilter.OR });
-  if (typeParam) extraFilters.push({ clientTypeName: typeParam });
+  let appliedTypeParam = "";
+  if (typeParam) {
+    const typeRow = await prisma.party.findFirst({
+      where: {
+        organisationId,
+        type: { not: "OTHER" as const },
+        clientTypeName: typeParam,
+      },
+      select: { id: true },
+    });
+    if (typeRow) appliedTypeParam = typeParam;
+  }
+  if (appliedTypeParam) extraFilters.push({ clientTypeName: appliedTypeParam });
   if (gstParam === "yes") {
     extraFilters.push({ gstin: { not: null } }, { NOT: { gstin: "" } });
   }

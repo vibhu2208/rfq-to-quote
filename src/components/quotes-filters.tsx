@@ -519,10 +519,6 @@ export function QuotesFilters({
           className={`${fieldClass} w-[8.5rem]`}
         >
           <option value="">Status</option>
-          {filters.status &&
-          !(QUOTE_LIST_STATUSES as readonly string[]).includes(filters.status) ? (
-            <option value={filters.status}>Filtered statuses</option>
-          ) : null}
           {QUOTE_LIST_STATUSES.map((s) => (
             <option key={s} value={s}>
               {statusLabel(s)}

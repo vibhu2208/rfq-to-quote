@@ -4,6 +4,8 @@ import {
   canonicalSearch,
   decideLeadsUrlSync,
   defaultWorkbenchIntakeKind,
+  normalizeLeadsWorkbenchPriorityParam,
+  normalizeLeadsWorkbenchStageParam,
   parseLeadsWorkbenchSearchParams,
   pushLeadsWorkbenchHistory,
 } from "@/lib/leads/query";
@@ -65,6 +67,16 @@ describe("leads workbench URL state", () => {
       leadId: null,
     });
     expect(params.toString()).toBe("");
+  });
+
+  it("drops unknown stage and priority params from workbench state", () => {
+    expect(normalizeLeadsWorkbenchStageParam("INVALID")).toBe("");
+    expect(normalizeLeadsWorkbenchPriorityParam("INVALID")).toBe("");
+    const parsed = parseLeadsWorkbenchSearchParams(
+      new URLSearchParams("stage=INVALID&priority=INVALID")
+    );
+    expect(parsed.stage).toBe("");
+    expect(parsed.priority).toBe("");
   });
 
   it("keeps the open-RFQ drill-down in the URL", () => {

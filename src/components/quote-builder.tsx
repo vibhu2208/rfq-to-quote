@@ -199,6 +199,17 @@ import {
   lineItemsHsnForAutosave,
 } from "@/lib/quote-autosave-payload";
 import {
+  parseProductNonNegativeNumber,
+} from "@/lib/products/product-form-validation";
+import {
+  quoteFooterDraftsFromCharges,
+  quoteFooterNumericBlocksAutosave,
+  quoteFooterNumericDraftFromNumber,
+  quoteFooterNumericFieldError,
+  quoteFooterNumericParsedValue,
+  type QuoteFooterNumericDrafts,
+} from "@/lib/quote-footer-numeric";
+import {
   deriveQuoteSaveStatus,
   quoteSaveStatusLabel,
   quoteSaveStatusShowsRetry,
@@ -537,6 +548,17 @@ function quoteLineTableHasInvalidInputs(
   return quoteLineTableBlocksAutosave(lineItems, { showHsn });
 }
 
+function quoteAutosaveBlockedByInvalidInputs(
+  lineItems: QuoteFormState["lineItems"],
+  showHsn: boolean,
+  footerDrafts: QuoteFooterNumericDrafts
+): boolean {
+  return (
+    quoteLineTableHasInvalidInputs(lineItems, showHsn) ||
+    quoteFooterNumericBlocksAutosave(footerDrafts)
+  );
+}
+
 function savePayloadFromState(
   form: QuoteFormState,
   commercial: CommercialTerms,
@@ -814,6 +836,18 @@ export function QuoteBuilder({
   const [form, setForm] = useState<QuoteFormState>(() =>
     withDocumentDefaults(initial || emptyQuote(), company)
   );
+  const initialQuote = initial || emptyQuote();
+  const [footerNumericDrafts, setFooterNumericDrafts] =
+    useState<QuoteFooterNumericDrafts>(() =>
+      quoteFooterDraftsFromCharges(
+        initialQuote.deliveryCharge,
+        initialQuote.otherTaxAmount
+      )
+    );
+  const footerNumericDraftsRef = useRef(footerNumericDrafts);
+  footerNumericDraftsRef.current = footerNumericDrafts;
+  const deliveryChargeCommittedRef = useRef(form.deliveryCharge);
+  const otherTaxCommittedRef = useRef(form.otherTaxAmount);
   const [commercialOverride, setCommercialOverride] =
     useState<CommercialTerms | null>(null);
   const [deferredRequirementRawText, setDeferredRequirementRawText] = useState("");
@@ -1471,10 +1505,45 @@ export function QuoteBuilder({
     }
   }
 
+  const formForTotals = useMemo(() => {
+    const deliveryCharge = quoteFooterNumericParsedValue(
+      footerNumericDrafts.deliveryCharge,
+      form.deliveryCharge
+    );
+    const otherTaxAmount = quoteFooterNumericParsedValue(
+      footerNumericDrafts.otherTaxAmount,
+      form.otherTaxAmount
+    );
+    if (
+      deliveryCharge === form.deliveryCharge &&
+      otherTaxAmount === form.otherTaxAmount
+    ) {
+      return form;
+    }
+    return { ...form, deliveryCharge, otherTaxAmount };
+  }, [form, footerNumericDrafts]);
+
   const calc = useMemo(
-    () => liveQuoteTotalsFromLines(form, sellerState),
-    [form, sellerState]
+    () => liveQuoteTotalsFromLines(formForTotals, sellerState),
+    [formForTotals, sellerState]
   );
+
+  useEffect(() => {
+    if (deliveryChargeCommittedRef.current !== form.deliveryCharge) {
+      deliveryChargeCommittedRef.current = form.deliveryCharge;
+      setFooterNumericDrafts((d) => ({
+        ...d,
+        deliveryCharge: quoteFooterNumericDraftFromNumber(form.deliveryCharge),
+      }));
+    }
+    if (otherTaxCommittedRef.current !== form.otherTaxAmount) {
+      otherTaxCommittedRef.current = form.otherTaxAmount;
+      setFooterNumericDrafts((d) => ({
+        ...d,
+        otherTaxAmount: quoteFooterNumericDraftFromNumber(form.otherTaxAmount),
+      }));
+    }
+  }, [form.deliveryCharge, form.otherTaxAmount]);
 
   const commercial = useMemo(
     () =>
@@ -1976,9 +2045,10 @@ export function QuoteBuilder({
     const currentJson = JSON.stringify(current);
     if (currentJson === lastSavedJsonRef.current) return;
     if (
-      quoteLineTableHasInvalidInputs(
+      quoteAutosaveBlockedByInvalidInputs(
         formRef.current.lineItems,
-        formRef.current.showHsn
+        formRef.current.showHsn,
+        footerNumericDraftsRef.current
       )
     ) {
       return;
@@ -2069,7 +2139,13 @@ export function QuoteBuilder({
       return;
     }
     saveGenerationRef.current += 1;
-    if (quoteLineTableHasInvalidInputs(form.lineItems, form.showHsn)) {
+    if (
+      quoteAutosaveBlockedByInvalidInputs(
+        form.lineItems,
+        form.showHsn,
+        footerNumericDrafts
+      )
+    ) {
       return;
     }
     if (lastSavedJson == null || currentPayloadJson === lastSavedJson) {
@@ -2097,7 +2173,18 @@ export function QuoteBuilder({
         autosaveDebounceRef.current = null;
       }
     };
-  }, [currentPayloadJson, lastSavedJson, form.lineItems, form.showHsn, patchAutosave, saveQuote, commercial, form, sellerState]);
+  }, [
+    currentPayloadJson,
+    lastSavedJson,
+    form.lineItems,
+    form.showHsn,
+    footerNumericDrafts,
+    patchAutosave,
+    saveQuote,
+    commercial,
+    form,
+    sellerState,
+  ]);
 
   const UNLOAD_SYNC_POLL_MS = [500, 1200, 2500] as const;
 
@@ -5106,22 +5193,43 @@ export function QuoteBuilder({
                       Freight
                     </span>
                     <input
-                      type="number"
-                      min={0}
-                      step="0.01"
-                      value={form.deliveryCharge}
-                      onChange={(e) =>
+                      inputMode="decimal"
+                      autoComplete="off"
+                      value={footerNumericDrafts.deliveryCharge}
+                      onChange={(e) => {
+                        const draft = e.target.value;
+                        setFooterNumericDrafts((d) => ({
+                          ...d,
+                          deliveryCharge: draft,
+                        }));
+                        if (quoteFooterNumericFieldError(draft)) return;
+                        const next = parseProductNonNegativeNumber(draft);
+                        deliveryChargeCommittedRef.current = next;
                         setForm((f) => ({
                           ...f,
-                          deliveryCharge: Number(e.target.value) || 0,
+                          deliveryCharge: next,
                           manualOverrides: {
                             ...f.manualOverrides,
                             deliveryCharge: false,
                           },
-                        }))
-                      }
+                        }));
+                      }}
                       className={`${chargeInput} w-[6.5rem]`}
+                      aria-invalid={
+                        quoteFooterNumericFieldError(
+                          footerNumericDrafts.deliveryCharge
+                        ) != null
+                      }
                     />
+                    {quoteFooterNumericFieldError(
+                      footerNumericDrafts.deliveryCharge
+                    ) ? (
+                      <span className="mt-0.5 block text-[10px] text-red-600">
+                        {quoteFooterNumericFieldError(
+                          footerNumericDrafts.deliveryCharge
+                        )}
+                      </span>
+                    ) : null}
                   </label>
                   <div className="block">
                     <span className="mb-0.5 block text-[10px] uppercase tracking-wide text-mid-green">
@@ -5131,7 +5239,7 @@ export function QuoteBuilder({
                       className={`${chargeInput} flex h-8 w-[6.5rem] items-center justify-end bg-light-green/10 px-2.5 text-sm tabular-nums text-dark-primary`}
                       aria-readonly="true"
                     >
-                      {form.deliveryCharge > 0
+                      {calc.deliveryCharge > 0
                         ? formatMoney(calc.deliveryCharge)
                         : "—"}
                     </div>
@@ -5152,23 +5260,44 @@ export function QuoteBuilder({
                       Value
                     </span>
                     <input
-                      type="number"
-                      min={0}
-                      step="0.01"
-                      value={form.otherTaxAmount}
-                      onChange={(e) =>
+                      inputMode="decimal"
+                      autoComplete="off"
+                      value={footerNumericDrafts.otherTaxAmount}
+                      onChange={(e) => {
+                        const draft = e.target.value;
+                        setFooterNumericDrafts((d) => ({
+                          ...d,
+                          otherTaxAmount: draft,
+                        }));
+                        if (quoteFooterNumericFieldError(draft)) return;
+                        const next = parseProductNonNegativeNumber(draft);
+                        otherTaxCommittedRef.current = next;
                         setForm((f) => ({
                           ...f,
-                          otherTaxAmount: Number(e.target.value) || 0,
+                          otherTaxAmount: next,
                           manualOverrides: {
                             ...f.manualOverrides,
                             otherTaxAmount: false,
                           },
-                        }))
-                      }
+                        }));
+                      }}
                       className={`${chargeInput} w-[6.5rem]`}
                       title="Other tax value applied to the quote"
+                      aria-invalid={
+                        quoteFooterNumericFieldError(
+                          footerNumericDrafts.otherTaxAmount
+                        ) != null
+                      }
                     />
+                    {quoteFooterNumericFieldError(
+                      footerNumericDrafts.otherTaxAmount
+                    ) ? (
+                      <span className="mt-0.5 block text-[10px] text-red-600">
+                        {quoteFooterNumericFieldError(
+                          footerNumericDrafts.otherTaxAmount
+                        )}
+                      </span>
+                    ) : null}
                   </label>
                   <div className="block">
                     <span className="mb-0.5 block text-[10px] uppercase tracking-wide text-mid-green">

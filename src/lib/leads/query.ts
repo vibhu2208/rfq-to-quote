@@ -1,6 +1,9 @@
 import type { LeadRow, LeadUser } from "@/components/leads/types";
 import type { LeadIntakeFilter } from "@/lib/leads/filters";
+import { normalizeLeadPriorityQuery } from "@/lib/leads/filters";
 import { leadsWorkbenchDefaultIntakeKind } from "@/lib/dashboard/lead-kpi-scope";
+import { LEAD_STAGES } from "@/lib/leads/constants";
+import type { LeadStage } from "@prisma/client";
 
 export const LEADS_PAGE_SIZE = 50;
 
@@ -81,6 +84,18 @@ export function defaultWorkbenchIntakeKind(
   return leadsWorkbenchDefaultIntakeKind(presetQuery);
 }
 
+export function normalizeLeadsWorkbenchStageParam(raw: string): string {
+  const t = raw.trim();
+  if (!t) return "";
+  return LEAD_STAGES.includes(t as LeadStage) ? t : "";
+}
+
+export function normalizeLeadsWorkbenchPriorityParam(raw: string): string {
+  const t = raw.trim();
+  if (!t) return "";
+  return normalizeLeadPriorityQuery(t) ?? "";
+}
+
 export function parseLeadsWorkbenchSearchParams(
   params: URLSearchParams,
   presetQuery?: Record<string, string>
@@ -97,8 +112,8 @@ export function parseLeadsWorkbenchSearchParams(
   return {
     intakeKind,
     q: params.get("q") || "",
-    stage: params.get("stage") || "",
-    priority: params.get("priority") || "",
+    stage: normalizeLeadsWorkbenchStageParam(params.get("stage") || ""),
+    priority: normalizeLeadsWorkbenchPriorityParam(params.get("priority") || ""),
     channel: params.get("channel") || "",
     assignee: params.get("assignedToUserId") || "",
     category: params.get("category") || "",
