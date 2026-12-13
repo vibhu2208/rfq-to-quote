@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   clampOneBasedListPage,
+  oneBasedListPageParamNeedsNormalize,
   oneBasedListPageSlice,
   parseProductsPageParam,
   shouldResetProductsPageOnSearch,
@@ -27,6 +28,17 @@ describe("products list url", () => {
       from: 1701,
       to: 1730,
     });
+  });
+
+  it("flags invalid or non-canonical page query values for cleanup", () => {
+    expect(oneBasedListPageParamNeedsNormalize(null)).toBe(false);
+    expect(oneBasedListPageParamNeedsNormalize("")).toBe(false);
+    expect(oneBasedListPageParamNeedsNormalize("abc")).toBe(true);
+    expect(oneBasedListPageParamNeedsNormalize("0")).toBe(true);
+    expect(oneBasedListPageParamNeedsNormalize("-5")).toBe(true);
+    expect(oneBasedListPageParamNeedsNormalize("1")).toBe(true);
+    expect(oneBasedListPageParamNeedsNormalize("2.7")).toBe(true);
+    expect(oneBasedListPageParamNeedsNormalize("2")).toBe(false);
   });
 
   it("never reports from greater than total for empty lists", () => {

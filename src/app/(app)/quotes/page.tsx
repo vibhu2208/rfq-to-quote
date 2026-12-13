@@ -14,6 +14,7 @@ import {
   quoteListWhere,
   QUOTE_LIST_PAGE_SIZE,
 } from "@/lib/quote-list";
+import { oneBasedListPageParamNeedsNormalize } from "@/lib/products-list-url";
 import {
   getQuoteListFilteredStats,
   getQuotesNeedsHelpCount,
@@ -25,8 +26,15 @@ type Props = {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 };
 
+function oneQueryValue(
+  v: string | string[] | undefined
+): string {
+  return Array.isArray(v) ? (v[0] || "").trim() : (v || "").trim();
+}
+
 export default async function QuotesPage({ searchParams }: Props) {
-  const rawFilters = parseQuoteListFilters(await searchParams);
+  const sp = await searchParams;
+  const rawFilters = parseQuoteListFilters(sp);
   const where = quoteListWhere(rawFilters);
   const statsKey = quoteListFilterStatsKey(rawFilters);
 
@@ -41,7 +49,11 @@ export default async function QuotesPage({ searchParams }: Props) {
     total,
     QUOTE_LIST_PAGE_SIZE
   );
-  if (page !== rawFilters.page) {
+  const rawPage = oneQueryValue(sp.page);
+  if (
+    oneBasedListPageParamNeedsNormalize(rawPage || null, page) ||
+    page !== rawFilters.page
+  ) {
     redirect(quoteListQuery({ ...rawFilters, page }, page));
   }
   const filters = rawFilters;

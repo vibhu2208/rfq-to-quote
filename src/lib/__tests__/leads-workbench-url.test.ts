@@ -37,7 +37,7 @@ describe("leads workbench URL state", () => {
     expect(params.get("intakeKind")).toBe("review");
     expect(params.get("q")).toBe("cameras");
     expect(params.get("priority")).toBe("HOT");
-    expect(params.get("page")).toBe("2");
+    expect(params.get("page")).toBe("3");
     expect(params.get("leadId")).toBe("lead_123");
 
     const parsed = parseLeadsWorkbenchSearchParams(params);

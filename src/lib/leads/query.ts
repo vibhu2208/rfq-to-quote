@@ -4,14 +4,16 @@ import { normalizeLeadPriorityQuery } from "@/lib/leads/filters";
 import { leadsWorkbenchDefaultIntakeKind } from "@/lib/dashboard/lead-kpi-scope";
 import { LEAD_STAGES } from "@/lib/leads/constants";
 import type { LeadStage } from "@prisma/client";
+import {
+  oneBasedListPageParamNeedsNormalize,
+  parseProductsPageParam,
+} from "@/lib/products-list-url";
 
 export const LEADS_PAGE_SIZE = 50;
 
-/** 0-based page index from the URL (`page=0` is first). */
+/** 0-based page index from the URL (`?page=1` or omitted is first). */
 export function parseLeadsPageParam(raw: string | null | undefined): number {
-  const n = Number(raw ?? "0");
-  if (!Number.isFinite(n)) return 0;
-  return Math.max(0, Math.floor(n));
+  return Math.max(0, parseProductsPageParam(raw) - 1);
 }
 
 /** Clamp an out-of-range page index (e.g. stale `?page=1` on a single-page list). */
@@ -22,7 +24,8 @@ export function clampLeadsPageIndex(
 ): number {
   if (total <= 0) return 0;
   const maxPage = Math.max(0, Math.ceil(total / pageSize) - 1);
-  return Math.min(Math.max(parseLeadsPageParam(String(page)), 0), maxPage);
+  const index = Number.isFinite(page) ? Math.max(0, Math.floor(page)) : 0;
+  return Math.min(index, maxPage);
 }
 
 /**
@@ -36,6 +39,18 @@ export function leadsWorkbenchUrlPageClamp(
   const urlPage = parseLeadsPageParam(urlPageRaw);
   const clamped = clampLeadsPageIndex(urlPage, total, pageSize);
   return clamped !== urlPage ? clamped : null;
+}
+
+/** True when `?page=` should be rewritten (invalid, clamped, or canonical page 1). */
+export function leadsListPageUrlNeedsNormalize(
+  urlPageRaw: string | null | undefined,
+  total: number,
+  pageSize: number = LEADS_PAGE_SIZE
+): boolean {
+  const index = parseLeadsPageParam(urlPageRaw);
+  const clamped = clampLeadsPageIndex(index, total, pageSize);
+  if (clamped !== index) return true;
+  return oneBasedListPageParamNeedsNormalize(urlPageRaw, clamped + 1);
 }
 
 export type LeadsListFilters = {
@@ -166,7 +181,7 @@ export function buildLeadsWorkbenchSearchParams(
     if (state.dateTo) params.set("dateTo", state.dateTo);
   }
   if (state.slaStatus) params.set("slaStatus", state.slaStatus);
-  if (state.page > 0) params.set("page", String(state.page));
+  if (state.page > 0) params.set("page", String(state.page + 1));
   if (state.leadId) params.set("leadId", state.leadId);
   if (state.openRfq) params.set("openRfq", "1");
   if (state.sort && state.sort !== "created") params.set("sort", state.sort);

@@ -10,6 +10,7 @@ import {
   type Dispatch,
   type SetStateAction,
 } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { AlertTriangle, Plus, Search, X } from "lucide-react";
 import {
   CAMPAIGN_TEMPLATE_HINT,
@@ -36,6 +37,12 @@ import {
   campaignsListEmptyStateMessage,
   campaignsListFiltersActive,
 } from "@/lib/campaigns/list-empty";
+import {
+  campaignListStatusUrlNeedsNormalize,
+  campaignsListUrlPath,
+  parseCampaignListStatusParam,
+  patchCampaignListStatusParam,
+} from "@/lib/campaigns/list-url";
 import {
   newCampaignCanLaunch,
   newCampaignCanSaveDraft,
@@ -65,6 +72,8 @@ const fieldClass =
   "h-9 rounded-full border-0 bg-dark-secondary/[0.05] px-3 text-[13px] text-dark-primary outline-none focus:bg-white focus:ring-1 focus:ring-mid-green/30";
 
 export function CampaignsWorkbench() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
   const [items, setItems] = useState<CampaignRow[]>([]);
   const [summary, setSummary] = useState({
     totalCampaigns: 0,
@@ -72,8 +81,10 @@ export function CampaignsWorkbench() {
     delivered: 0,
     replies: 0,
   });
-  const [q, setQ] = useState("");
-  const [status, setStatus] = useState<string>("ALL");
+  const [q, setQ] = useState(() => searchParams.get("q") || "");
+  const [status, setStatus] = useState(() =>
+    parseCampaignListStatusParam(searchParams.get("status"))
+  );
   const [loading, setLoading] = useState(true);
   const [drawerId, setDrawerId] = useState<string | null>(null);
   const [detail, setDetail] = useState<CampaignDetailRecord | null>(null);
@@ -125,6 +136,14 @@ export function CampaignsWorkbench() {
   useEffect(() => {
     void refresh();
   }, [refresh]);
+
+  useEffect(() => {
+    const rawStatus = searchParams.get("status");
+    if (!campaignListStatusUrlNeedsNormalize(rawStatus)) return;
+    const params = new URLSearchParams(searchParams.toString());
+    patchCampaignListStatusParam(params, parseCampaignListStatusParam(rawStatus));
+    router.replace(campaignsListUrlPath(params));
+  }, [router, searchParams]);
 
   const openCampaignDrawer = useCallback(async (id: string) => {
     setDrawerId(id);

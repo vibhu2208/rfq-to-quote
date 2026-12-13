@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { oneBasedListPageParamNeedsNormalize } from "@/lib/products-list-url";
 import {
   listPageUrlSyncReady,
   oneBasedListPageUrlClamp,
@@ -25,5 +26,12 @@ describe("oneBasedListPageUrlClamp", () => {
   it("clamps high pages once total is known", () => {
     expect(oneBasedListPageUrlClamp(99, 1730, 50)).toBe(35);
     expect(oneBasedListPageUrlClamp(35, 1730, 50)).toBeNull();
+  });
+});
+
+describe("oneBasedListPageParamNeedsNormalize", () => {
+  it("detects invalid page query strings", () => {
+    expect(oneBasedListPageParamNeedsNormalize("abc", 1)).toBe(true);
+    expect(oneBasedListPageParamNeedsNormalize("2", 2)).toBe(false);
   });
 });
