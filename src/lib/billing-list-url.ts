@@ -65,3 +65,16 @@ export function parseBillingListUrlState(
     status: parseBillingListStatusParam(params.get("status"), allowed),
   };
 }
+
+/** Merge list filter state into existing query params (preserves unrelated keys). */
+export function mergeBillingListUrlParams(
+  base: URLSearchParams,
+  input: { q: string; status: BillingListStatusFilter }
+): URLSearchParams {
+  const params = new URLSearchParams(base.toString());
+  const trimmedQ = input.q.trim();
+  if (trimmedQ) params.set("q", trimmedQ);
+  else params.delete("q");
+  patchBillingListStatusParam(params, input.status);
+  return params;
+}

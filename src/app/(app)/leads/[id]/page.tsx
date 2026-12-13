@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { format, formatDistanceToNowStrict } from "date-fns";
 import type { LeadStage } from "@prisma/client";
 import { continueQuoteTarget } from "@/components/leads/leads-workbench-helpers";
@@ -31,6 +31,7 @@ import {
   CONVERT_QUOTE_FAILED_MESSAGE,
   userFacingConvertQuoteError,
 } from "@/lib/fetch-error";
+import { leadRequirementRawTextForDisplay } from "@/lib/leads/extracted-rfq-display";
 
 type LeadDetail = {
   id: string;
@@ -38,6 +39,7 @@ type LeadDetail = {
   channel: string;
   subject: string;
   rawText: string;
+  parsedSpecs?: unknown | null;
   customerName: string;
   customerCompany: string;
   customerEmail: string;
@@ -168,6 +170,11 @@ export default function LeadDetailPage() {
   const [followBusy, setFollowBusy] = useState<string | null>(null);
   const [schedulingFollowUp, setSchedulingFollowUp] = useState(false);
   const { toast } = useToast();
+
+  const requirementDisplayRawText = useMemo(
+    () => (lead ? leadRequirementRawTextForDisplay(lead) : ""),
+    [lead]
+  );
 
   const load = useCallback(async (opts?: { silent?: boolean }) => {
     if (!opts?.silent) setLoading(true);
@@ -897,10 +904,11 @@ export default function LeadDetailPage() {
               <label className="text-xs text-mid-green sm:col-span-2">
                 Requirement
                 <textarea
-                  defaultValue={lead.rawText}
+                  key={`rq-${lead.id}-${requirementDisplayRawText.slice(0, 24)}`}
+                  defaultValue={requirementDisplayRawText}
                   rows={4}
                   onBlur={(e) => {
-                    if (e.target.value !== lead.rawText) {
+                    if (e.target.value !== requirementDisplayRawText) {
                       void patch({ rawText: e.target.value });
                     }
                   }}

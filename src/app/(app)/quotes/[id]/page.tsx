@@ -78,7 +78,8 @@ export default async function EditQuotePage({ params }: Props) {
         customerName: quote.rfq.customerName,
         customerCompany: quote.rfq.customerCompany,
         rawText: quote.rfq.rawText ?? "",
-        items: extractRfqItems(quote.rfq.parsedSpecs).map(
+        parsedSpecs: quote.rfq.parsedSpecs,
+        items: extractRfqItems(quote.rfq.parsedSpecs, quote.rfq.rawText ?? "").map(
           (item) => ({
             lineNumber: item.lineNumber,
             description: item.description,
