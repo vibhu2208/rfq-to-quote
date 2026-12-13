@@ -66,6 +66,18 @@ function one(v: string | string[] | undefined): string {
   return (v || "").trim();
 }
 
+/** Drop unknown status tokens from comma-separated list filters. */
+export function normalizeQuoteListStatusParam(raw: string): string {
+  const parts = raw
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const valid = parts.filter((s): s is QuoteStatus =>
+    (QUOTE_LIST_STATUSES as readonly string[]).includes(s)
+  );
+  return valid.join(",");
+}
+
 export function parseQuoteListFilters(
   sp: Record<string, string | string[] | undefined>
 ): QuoteListFilters {
@@ -78,7 +90,7 @@ export function parseQuoteListFilters(
     product: one(sp.product),
     from: one(sp.from),
     to: one(sp.to),
-    status: one(sp.status),
+    status: normalizeQuoteListStatusParam(one(sp.status)),
     gst: one(sp.gst),
     assist: one(sp.assist),
     min: one(sp.min),
