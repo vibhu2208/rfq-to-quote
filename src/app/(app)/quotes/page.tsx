@@ -9,6 +9,7 @@ import {
   parseQuoteListFilters,
   quoteListFilterStatsKey,
   quoteListHasFilters,
+  quoteListMoneyParamNeedsNormalize,
   quoteListOrderBy,
   quoteListQuery,
   quoteListWhere,
@@ -50,9 +51,13 @@ export default async function QuotesPage({ searchParams }: Props) {
     QUOTE_LIST_PAGE_SIZE
   );
   const rawPage = oneQueryValue(sp.page);
+  const rawMin = oneQueryValue(sp.min);
+  const rawMax = oneQueryValue(sp.max);
   if (
     oneBasedListPageParamNeedsNormalize(rawPage || null, page) ||
-    page !== rawFilters.page
+    page !== rawFilters.page ||
+    quoteListMoneyParamNeedsNormalize(rawMin || null, rawFilters.min) ||
+    quoteListMoneyParamNeedsNormalize(rawMax || null, rawFilters.max)
   ) {
     redirect(quoteListQuery({ ...rawFilters, page }, page));
   }

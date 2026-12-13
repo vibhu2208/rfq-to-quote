@@ -141,6 +141,34 @@ describe("QuotesFilters search", () => {
     expect(replace).toHaveBeenCalledWith("/quotes");
   });
 
+  it("preserves status=SENT when min commits after a status change on a paginated list", () => {
+    render(
+      <QuotesFilters
+        filters={parseQuoteListFilters({ page: "9" })}
+        total={200}
+        needsHelpCount={0}
+      />
+    );
+    fireEvent.change(screen.getByLabelText("Filter by status"), {
+      target: { value: "SENT" },
+    });
+    expect(replace).toHaveBeenCalledWith(expect.stringContaining("status=SENT"));
+    expect(replace).toHaveBeenCalledWith(
+      expect.not.stringContaining("page=9")
+    );
+
+    fireEvent.change(screen.getByLabelText("Minimum total"), {
+      target: { value: "5000" },
+    });
+    act(() => {
+      vi.advanceTimersByTime(350);
+    });
+    const last = replace.mock.calls[replace.mock.calls.length - 1]?.[0] as string;
+    expect(last).toContain("status=SENT");
+    expect(last).toContain("min=5000");
+    expect(last).not.toContain("page=9");
+  });
+
   it("syncs the search box from the URL on browser back/forward (popstate)", () => {
     render(
       <QuotesFilters
