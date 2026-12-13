@@ -49,6 +49,8 @@ describe("billing list status labels", () => {
     expect(normalizeBillingListStatusKey(" issued ")).toBe("ISSUED");
     expect(billingListStatusLabel("draft")).toBe("Draft");
     expect(billingListStatusLabel("PARTIALLY_PAID")).toBe("Partially paid");
+    expect(billingListStatusLabel("ISSUED", "invoice")).toBe("Issued (unpaid)");
+    expect(billingListStatusLabel("ISSUED", "proforma")).toBe("Issued");
   });
 });
 

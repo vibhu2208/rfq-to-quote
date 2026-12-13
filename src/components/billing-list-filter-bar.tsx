@@ -13,6 +13,7 @@ type Props = {
   statusCounts: Record<string, number>;
   onClearFilters: () => void;
   clearFiltersVisible: boolean;
+  listKind?: "proforma" | "invoice";
 };
 
 export function BillingListFilterBar({
@@ -25,6 +26,7 @@ export function BillingListFilterBar({
   statusCounts,
   onClearFilters,
   clearFiltersVisible,
+  listKind,
 }: Props) {
   const allSelected = !statusFilter || statusFilter === "ALL";
 
@@ -60,7 +62,7 @@ export function BillingListFilterBar({
             <StatusFilterPill
               key={key}
               selected={statusFilter === key}
-              label={billingListStatusLabel(key)}
+              label={billingListStatusLabel(key, listKind)}
               count={statusCounts[key] ?? 0}
               onClick={() => onStatusFilterChange(statusFilter === key ? "ALL" : key)}
             />
