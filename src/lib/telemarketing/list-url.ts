@@ -26,3 +26,18 @@ export function shouldResetTelemarketingPageOnSearch(
 ): boolean {
   return previousDebounced !== nextDebounced;
 }
+
+export function buildTelemarketingListCommittedSearch(input: {
+  q: string;
+  page: number;
+}): string {
+  const params = new URLSearchParams();
+  const trimmedQ = input.q.trim();
+  if (trimmedQ) params.set("q", trimmedQ);
+  if (input.page > 1) params.set("page", String(input.page));
+  return params.toString();
+}
+
+export function parseTelemarketingListUrlState(params: URLSearchParams): { q: string } {
+  return { q: params.get("q") || "" };
+}

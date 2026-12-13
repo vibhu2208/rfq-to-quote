@@ -36,3 +36,24 @@ export function patchCampaignListStatusParam(
   if (!status || status === "ALL") params.delete("status");
   else params.set("status", status);
 }
+
+export function buildCampaignListCommittedSearch(input: {
+  q: string;
+  status: string;
+}): string {
+  const params = new URLSearchParams();
+  const trimmedQ = input.q.trim();
+  if (trimmedQ) params.set("q", trimmedQ);
+  if (input.status && input.status !== "ALL") params.set("status", input.status);
+  return params.toString();
+}
+
+export function parseCampaignListUrlState(params: URLSearchParams): {
+  q: string;
+  status: string;
+} {
+  return {
+    q: params.get("q") || "",
+    status: parseCampaignListStatusParam(params.get("status")),
+  };
+}

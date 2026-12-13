@@ -6,10 +6,13 @@ import {
   vendorHasPoc,
 } from "@/lib/vendor-poc-mapping";
 import {
+  buildVendorsListCommittedSearch,
+  parseVendorsListUrlState,
   parseVendorsPageParam,
   shouldResetVendorsPageOnSearch,
   vendorsListUrlPath,
 } from "@/lib/vendors-list-url";
+import { useListSearchParamsSync } from "@/lib/use-list-search-params-sync";
 import {
   parseVendorsListActiveFilter,
   vendorsListActiveFilterToStatusParam,
@@ -359,6 +362,41 @@ export default function VendorsPage() {
   const hasRowsRef = useRef(false);
   const debouncedQRef = useRef(debouncedQ);
   const searchParamsRef = useRef(searchParams);
+  const qRef = useRef(q);
+  const debouncedQForSyncRef = useRef(debouncedQ);
+  const pageFromUrlRef = useRef(pageFromUrl);
+  const activeFromUrlRef = useRef(activeFromUrl);
+
+  qRef.current = q;
+  debouncedQForSyncRef.current = debouncedQ;
+  pageFromUrlRef.current = pageFromUrl;
+  activeFromUrlRef.current = activeFromUrl;
+
+  const noteListUrlWrite = useListSearchParamsSync<
+    ReturnType<typeof parseVendorsListUrlState>
+  >({
+    searchParams,
+    parseFromUrl: parseVendorsListUrlState,
+    applyFromUrl: useCallback((parsed) => {
+      setQ(parsed.q);
+      const trimmed = parsed.q.trim();
+      setDebouncedQ(trimmed);
+      debouncedQRef.current = trimmed;
+    }, []),
+    buildCommittedSearch: useCallback(
+      () =>
+        buildVendorsListCommittedSearch({
+          q: debouncedQForSyncRef.current,
+          active: activeFromUrlRef.current,
+          page: pageFromUrlRef.current,
+        }),
+      []
+    ),
+    isQueryDebounceActive: useCallback(
+      () => qRef.current.trim() !== debouncedQForSyncRef.current,
+      []
+    ),
+  });
 
   useEffect(() => {
     searchParamsRef.current = searchParams;
@@ -376,9 +414,10 @@ export default function VendorsPage() {
         else params.set(key, value);
       }
       if (!params.has("status")) params.delete("active");
+      noteListUrlWrite(params);
       router.replace(vendorsListUrlPath(params));
     },
-    [router, searchParams]
+    [router, searchParams, noteListUrlWrite]
   );
 
   useEffect(() => {
@@ -397,11 +436,12 @@ export default function VendorsPage() {
         if (next) params.set("q", next);
         else params.delete("q");
         params.delete("page");
+        noteListUrlWrite(params);
         router.replace(vendorsListUrlPath(params));
       }
     }, 300);
     return () => clearTimeout(timeout);
-  }, [q, router]);
+  }, [q, router, noteListUrlWrite]);
 
   const load = useCallback(async () => {
     const requestId = ++requestIdRef.current;

@@ -16,10 +16,13 @@ import { MasterDetailDialog } from "@/components/master-detail-dialog";
 import { AppPageSkeleton } from "@/components/page-skeleton";
 import { hasMasterFields, productMasterFallback } from "@/lib/master-data";
 import {
+  buildProductsListCommittedSearch,
   oneBasedListPageSlice,
+  parseProductsListUrlState,
   parseProductsPageParam,
   shouldResetProductsPageOnSearch,
 } from "@/lib/products-list-url";
+import { useListSearchParamsSync } from "@/lib/use-list-search-params-sync";
 import { useSyncOneBasedListPageUrl } from "@/lib/use-sync-list-page-url";
 import { formatCategoryDisplayLabel } from "@/lib/categories";
 import {
@@ -158,6 +161,38 @@ export default function ProductsPage() {
   const searchParamsForQRef = useRef(searchParams);
   searchParamsForQRef.current = searchParams;
   const debouncedQRef = useRef(debouncedQ);
+  const qRef = useRef(q);
+  const debouncedQForSyncRef = useRef(debouncedQ);
+  const pageFromUrlRef = useRef(pageFromUrl);
+
+  qRef.current = q;
+  debouncedQForSyncRef.current = debouncedQ;
+  pageFromUrlRef.current = pageFromUrl;
+
+  const noteListUrlWrite = useListSearchParamsSync<
+    ReturnType<typeof parseProductsListUrlState>
+  >({
+    searchParams,
+    parseFromUrl: parseProductsListUrlState,
+    applyFromUrl: useCallback((parsed) => {
+      setQ(parsed.q);
+      const trimmed = parsed.q.trim();
+      debouncedQRef.current = trimmed;
+      setDebouncedQ(trimmed);
+    }, []),
+    buildCommittedSearch: useCallback(
+      () =>
+        buildProductsListCommittedSearch({
+          q: debouncedQForSyncRef.current,
+          page: pageFromUrlRef.current,
+        }),
+      []
+    ),
+    isQueryDebounceActive: useCallback(
+      () => qRef.current.trim() !== debouncedQForSyncRef.current,
+      []
+    ),
+  });
 
   useEffect(() => {
     // Invalidate as soon as the box changes — don't wait for debounce, or a
@@ -176,11 +211,12 @@ export default function ProductsPage() {
         else params.delete("q");
         params.delete("page");
         const qs = params.toString();
+        noteListUrlWrite(params);
         router.replace(qs ? `/products?${qs}` : "/products");
       }
     }, 250);
     return () => clearTimeout(timeout);
-  }, [q, router]);
+  }, [q, router, noteListUrlWrite]);
 
   const load = useCallback(async () => {
     const requestId = ++requestIdRef.current;
@@ -364,9 +400,10 @@ export default function ProductsPage() {
       if (clamped <= 1) params.delete("page");
       else params.set("page", String(clamped));
       const qs = params.toString();
+      noteListUrlWrite(params);
       router.replace(qs ? `/products?${qs}` : "/products");
     },
-    [router, searchParams, totalPages]
+    [router, searchParams, totalPages, noteListUrlWrite]
   );
 
   useSyncOneBasedListPageUrl({
@@ -385,6 +422,7 @@ export default function ProductsPage() {
     const params = new URLSearchParams(searchParams.toString());
     params.delete("q");
     params.delete("page");
+    noteListUrlWrite(params);
     router.replace("/products");
   }
 
@@ -452,6 +490,7 @@ export default function ProductsPage() {
             const params = new URLSearchParams(searchParams.toString());
             params.delete("page");
             const qs = params.toString();
+            noteListUrlWrite(params);
             router.replace(qs ? `/products?${qs}` : "/products");
           }}
           className="rounded-lg border border-light-green/40 bg-white/50 px-3 py-2 text-sm outline-none"

@@ -6,6 +6,7 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type Dispatch,
   type SetStateAction,
@@ -38,11 +39,14 @@ import {
   campaignsListFiltersActive,
 } from "@/lib/campaigns/list-empty";
 import {
+  buildCampaignListCommittedSearch,
   campaignListStatusUrlNeedsNormalize,
   campaignsListUrlPath,
   parseCampaignListStatusParam,
+  parseCampaignListUrlState,
   patchCampaignListStatusParam,
 } from "@/lib/campaigns/list-url";
+import { useListSearchParamsSync } from "@/lib/use-list-search-params-sync";
 import {
   newCampaignCanLaunch,
   newCampaignCanSaveDraft,
@@ -85,6 +89,31 @@ export function CampaignsWorkbench() {
   const [status, setStatus] = useState(() =>
     parseCampaignListStatusParam(searchParams.get("status"))
   );
+  const qRef = useRef(q);
+  const statusRef = useRef(status);
+  qRef.current = q;
+  statusRef.current = status;
+
+  const noteListUrlWrite = useListSearchParamsSync<
+    ReturnType<typeof parseCampaignListUrlState>
+  >({
+    searchParams,
+    parseFromUrl: parseCampaignListUrlState,
+    applyFromUrl: useCallback((parsed) => {
+      setQ(parsed.q);
+      setStatus(parsed.status);
+    }, []),
+    buildCommittedSearch: useCallback(
+      () =>
+        buildCampaignListCommittedSearch({
+          q: qRef.current,
+          status: statusRef.current,
+        }),
+      []
+    ),
+    isQueryDebounceActive: useCallback(() => false, []),
+  });
+
   const [loading, setLoading] = useState(true);
   const [drawerId, setDrawerId] = useState<string | null>(null);
   const [detail, setDetail] = useState<CampaignDetailRecord | null>(null);
@@ -142,8 +171,9 @@ export function CampaignsWorkbench() {
     if (!campaignListStatusUrlNeedsNormalize(rawStatus)) return;
     const params = new URLSearchParams(searchParams.toString());
     patchCampaignListStatusParam(params, parseCampaignListStatusParam(rawStatus));
+    noteListUrlWrite(params);
     router.replace(campaignsListUrlPath(params));
-  }, [router, searchParams]);
+  }, [router, searchParams, noteListUrlWrite]);
 
   const openCampaignDrawer = useCallback(async (id: string) => {
     setDrawerId(id);
