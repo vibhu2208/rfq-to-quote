@@ -515,7 +515,7 @@ export function QuotesFilters({
           name="status"
           value={filters.status}
           onChange={(e) => navigate({ status: e.target.value, q })}
-          aria-label="Status"
+          aria-label="Filter by status"
           className={`${fieldClass} w-[8.5rem]`}
         >
           <option value="">Status</option>

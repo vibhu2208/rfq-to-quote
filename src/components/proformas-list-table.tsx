@@ -19,9 +19,9 @@ import {
   billingListUrlPath,
   parseBillingListStatusParam,
   parseBillingListUrlState,
-  mergeBillingListUrlParams,
   patchBillingListStatusParam,
 } from "@/lib/billing-list-url";
+import { useBillingListUrlCommit } from "@/lib/use-billing-list-url-commit";
 import { useListSearchParamsSync } from "@/lib/use-list-search-params-sync";
 import { format } from "date-fns";
 
@@ -93,21 +93,14 @@ export function ProformasListTable({ rows }: { rows: ProformaListRow[] }) {
     router.replace(billingListUrlPath("/proformas", params));
   }, [router, searchParams, noteListUrlWrite]);
 
-  const replaceListUrl = useCallback(
-    (next: { q?: string; status?: BillingListStatusFilter }) => {
-      const params = mergeBillingListUrlParams(
-        new URLSearchParams(searchParams.toString()),
-        {
-          q: next.q !== undefined ? next.q : queryRef.current,
-          status:
-            next.status !== undefined ? next.status : statusFilterRef.current,
-        }
-      );
-      noteListUrlWrite(params);
-      router.replace(billingListUrlPath("/proformas", params), { scroll: false });
-    },
-    [router, searchParams, noteListUrlWrite]
-  );
+  const replaceListUrl = useBillingListUrlCommit({
+    pathname: "/proformas",
+    searchParams,
+    query,
+    statusFilter,
+    noteListUrlWrite,
+    router,
+  });
 
   const statusCounts = useMemo(
     () => billingListStatusCounts(rows, PROFORMA_LIST_STATUS_FILTERS, "proforma"),
