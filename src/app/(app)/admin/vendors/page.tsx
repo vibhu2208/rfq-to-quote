@@ -1829,6 +1829,7 @@ function AdminVendorsPageInner() {
                 value={categoryQuery}
                 onChange={(event) => setCategoryQuery(event.target.value)}
                 placeholder="Filter categories"
+                aria-label="Filter categories"
                 className="w-full rounded-xl border border-light-green/35 bg-background/60 py-2 pl-8 pr-2 text-sm outline-none transition focus:border-mid-green focus:ring-2 focus:ring-mid-green/15"
               />
             </div>
@@ -1946,6 +1947,7 @@ function AdminVendorsPageInner() {
                   value={newSubcategory}
                   onChange={(event) => setNewSubcategory(event.target.value)}
                   placeholder="New subcategory"
+                  aria-label="New subcategory name"
                   className="rounded-xl border border-light-green/35 bg-background/60 px-3 py-2 text-sm outline-none transition focus:border-mid-green focus:ring-2 focus:ring-mid-green/15"
                   onKeyDown={(event) => {
                     if (event.key === "Enter") {
@@ -2195,6 +2197,7 @@ function AdminVendorsPageInner() {
                   setVendorPage(1);
                 }}
                 placeholder="Search vendors"
+                aria-label="Search vendors"
                 className="w-full rounded-xl border border-light-green/35 bg-background/60 py-2 pl-8 pr-2 text-sm outline-none transition focus:border-mid-green focus:ring-2 focus:ring-mid-green/15"
               />
             </div>
