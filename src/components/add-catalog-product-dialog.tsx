@@ -10,6 +10,10 @@ import {
 import { quoteUnitOptions } from "@/lib/quote-format";
 import { apiFetch, parseApiJson, userFacingFetchError } from "@/lib/fetch-error";
 import type { PickableProduct } from "@/components/rfq-product-picker";
+import {
+  dialogBackdropDismissProps,
+  useDismissOnEscape,
+} from "@/lib/dialog-dismiss";
 
 type CreatedProduct = PickableProduct & {
   sellPrice?: number;
@@ -103,13 +107,15 @@ export function AddCatalogProductDialog({
 
   const units = quoteUnitOptions(form.unit);
 
+  useDismissOnEscape(true, onClose);
+
   return (
     <div
       className="fixed inset-0 z-[70] flex items-center justify-center bg-dark-primary/40 px-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="add-catalog-title"
-      onClick={onClose}
+      {...dialogBackdropDismissProps(onClose)}
     >
       <form
         onSubmit={onSave}

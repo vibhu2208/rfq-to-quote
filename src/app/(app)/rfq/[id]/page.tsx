@@ -101,6 +101,14 @@ import {
   saveRecoreDraft,
   type RecoreChannel,
 } from "@/lib/recore-draft";
+import {
+  dialogBackdropDismissProps,
+  useDismissOnEscape,
+} from "@/lib/dialog-dismiss";
+import {
+  rfqLinkedQuoteDisplayDate,
+  rfqLinkedQuoteGrandTotalNumber,
+} from "@/lib/rfq-linked-quote-row";
 
 function EmailBodyText({
   body,
@@ -177,6 +185,8 @@ type RfqDetail = {
     quoteNumber: string;
     status: string;
     grandTotal: unknown;
+    createdAt: string;
+    updatedAt: string;
   }>;
 };
 
@@ -702,6 +712,8 @@ function VendorPriceDetailModal({
   const pricedCount = lines.filter((line) => line.unitPrice != null).length;
   const [mounted, setMounted] = useState(false);
 
+  useDismissOnEscape(true, onClose);
+
   useEffect(() => {
     setMounted(true);
   }, []);
@@ -729,7 +741,7 @@ function VendorPriceDetailModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="vendor-price-title"
-      onClick={onClose}
+      {...dialogBackdropDismissProps(onClose)}
       onWheel={(event) => event.stopPropagation()}
       onTouchMove={(event) => event.stopPropagation()}
     >
@@ -967,6 +979,8 @@ function VendorNegotiateModal({
   const [localError, setLocalError] = useState("");
   const [mounted, setMounted] = useState(false);
 
+  useDismissOnEscape(true, onClose);
+
   useEffect(() => {
     setMounted(true);
   }, []);
@@ -1025,7 +1039,7 @@ function VendorNegotiateModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="negotiate-title"
-      onClick={onClose}
+      {...dialogBackdropDismissProps(onClose)}
     >
       <div
         className="flex max-h-[min(92vh,860px)] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-light-green/30 bg-white shadow-[0_24px_80px_rgba(11,43,38,0.22)]"
@@ -1723,6 +1737,8 @@ function VendorRecoreLinePickerModal({
   const allLinesSelected = items.length > 0 && checked.size === items.length;
   const [mounted, setMounted] = useState(false);
 
+  useDismissOnEscape(true, handleClose);
+
   useEffect(() => {
     setMounted(true);
   }, []);
@@ -1757,7 +1773,7 @@ function VendorRecoreLinePickerModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="recore-lines-title"
-      onClick={handleClose}
+      {...dialogBackdropDismissProps(handleClose)}
       onWheel={(event) => event.stopPropagation()}
       onTouchMove={(event) => event.stopPropagation()}
     >
@@ -2244,13 +2260,15 @@ function VendorThreadModal({
   loading: boolean;
   onClose: () => void;
 }) {
+  useDismissOnEscape(true, onClose);
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-dark-primary/40 p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="vendor-thread-title"
-      onClick={onClose}
+      {...dialogBackdropDismissProps(onClose)}
     >
       <div
         className="flex max-h-[85vh] w-full max-w-2xl flex-col overflow-hidden rounded-xl bg-white shadow-xl"
@@ -2617,6 +2635,26 @@ export default function RfqDetailPage() {
     existingLabel: string;
   } | null>(null);
   const [missingItemText, setMissingItemText] = useState("");
+
+  const rfqSimpleOverlayOpen =
+    customerDetailsOpen ||
+    aiParseDetailsOpen ||
+    threadOpen ||
+    linkedQuotesOpen ||
+    rawMessageOpen ||
+    requestedProductsOpen;
+
+  const dismissRfqSimpleOverlays = useCallback(() => {
+    setCustomerDetailsOpen(false);
+    setAiParseDetailsOpen(false);
+    setThreadOpen(false);
+    setLinkedQuotesOpen(false);
+    setRawMessageOpen(false);
+    setRequestedProductsOpen(false);
+  }, []);
+
+  useDismissOnEscape(rfqSimpleOverlayOpen, dismissRfqSimpleOverlays);
+
   const selectionsHydrated = useRef(false);
   const skipNextSave = useRef(true);
   const selectionDirtyRef = useRef(false);
@@ -6267,7 +6305,7 @@ export default function RfqDetailPage() {
           role="dialog"
           aria-modal="true"
           aria-labelledby="customer-details-title"
-          onClick={() => setCustomerDetailsOpen(false)}
+          {...dialogBackdropDismissProps(() => setCustomerDetailsOpen(false))}
         >
           <div
             className="w-full max-w-md rounded-xl bg-background p-6 shadow-xl"
@@ -6326,7 +6364,7 @@ export default function RfqDetailPage() {
           role="dialog"
           aria-modal="true"
           aria-labelledby="requested-products-title"
-          onClick={() => setRequestedProductsOpen(false)}
+          {...dialogBackdropDismissProps(() => setRequestedProductsOpen(false))}
         >
           <div
             className="flex max-h-[85vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-light-green/25 bg-background shadow-xl"
@@ -6440,7 +6478,7 @@ export default function RfqDetailPage() {
           role="dialog"
           aria-modal="true"
           aria-labelledby="ai-parse-details-title"
-          onClick={() => setAiParseDetailsOpen(false)}
+          {...dialogBackdropDismissProps(() => setAiParseDetailsOpen(false))}
         >
           <div
             className="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-xl bg-background p-6 shadow-xl"
@@ -6525,7 +6563,7 @@ export default function RfqDetailPage() {
           role="dialog"
           aria-modal="true"
           aria-labelledby="thread-title"
-          onClick={() => setThreadOpen(false)}
+          {...dialogBackdropDismissProps(() => setThreadOpen(false))}
         >
           <div
             className="max-h-[85vh] w-full max-w-2xl overflow-y-auto rounded-xl bg-background p-6 shadow-xl"
@@ -6580,7 +6618,7 @@ export default function RfqDetailPage() {
           role="dialog"
           aria-modal="true"
           aria-labelledby="linked-quotes-title"
-          onClick={() => setLinkedQuotesOpen(false)}
+          {...dialogBackdropDismissProps(() => setLinkedQuotesOpen(false))}
         >
           <div
             className="w-full max-w-md rounded-xl bg-background p-6 shadow-xl"
@@ -6598,21 +6636,34 @@ export default function RfqDetailPage() {
               <p className="mt-4 text-sm text-mid-green">No linked quotes yet.</p>
             ) : (
               <ul className="mt-4 space-y-2 text-sm">
-                {(rfq.quotes ?? []).map((q) => (
-                  <li
-                    key={q.id}
-                    className="flex items-center justify-between rounded-lg bg-light-green/10 px-3 py-2"
-                  >
-                    <Link
-                      href={`/quotes/${q.id}`}
-                      className="font-medium text-mid-green hover:underline"
-                      onClick={() => setLinkedQuotesOpen(false)}
+                {(rfq.quotes ?? []).map((q) => {
+                  const total = rfqLinkedQuoteGrandTotalNumber(q.grandTotal);
+                  const dateIso = rfqLinkedQuoteDisplayDate(q);
+                  return (
+                    <li
+                      key={q.id}
+                      className="flex items-start justify-between gap-3 rounded-lg bg-light-green/10 px-3 py-2"
                     >
-                      {q.quoteNumber}
-                    </Link>
-                    <StatusBadge status={q.status} />
-                  </li>
-                ))}
+                      <Link
+                        href={`/quotes/${q.id}`}
+                        className="min-w-0 font-medium text-mid-green hover:underline"
+                        onClick={() => setLinkedQuotesOpen(false)}
+                      >
+                        <span className="block">{q.quoteNumber}</span>
+                        <span className="mt-0.5 block text-xs font-normal tabular-nums text-mid-green">
+                          {total != null ? <Money value={total} /> : "—"}
+                          {dateIso ? (
+                            <>
+                              {" · "}
+                              {format(new Date(dateIso), "dd MMM yyyy")}
+                            </>
+                          ) : null}
+                        </span>
+                      </Link>
+                      <StatusBadge status={q.status} />
+                    </li>
+                  );
+                })}
               </ul>
             )}
           </div>
@@ -6625,7 +6676,7 @@ export default function RfqDetailPage() {
           role="dialog"
           aria-modal="true"
           aria-labelledby="raw-message-title"
-          onClick={() => setRawMessageOpen(false)}
+          {...dialogBackdropDismissProps(() => setRawMessageOpen(false))}
         >
           <div
             className="max-h-[85vh] w-full max-w-2xl overflow-y-auto rounded-xl bg-background p-6 shadow-xl"
