@@ -29,6 +29,7 @@ import { CallbackDueModal } from "@/components/telemarketing/callback-due-modal"
 import { ConfirmModal } from "@/components/telemarketing/confirm-modal";
 import {
   dialogBackdropDismissProps,
+  modalShellTitleId,
   useDismissOnEscape,
 } from "@/lib/dialog-dismiss";
 import { useTelemarketingChrome } from "@/components/telemarketing/telemarketing-chrome";
@@ -1040,6 +1041,7 @@ export function TelemarketingWorkbench() {
                   <select
                     className={`${fieldClass} w-full`}
                     value={assignee}
+                    aria-label="Filter by assignee"
                     onChange={(e) => setAssignee(e.target.value)}
                   >
                     <option value="ALL">All</option>
@@ -1413,6 +1415,7 @@ export function TelemarketingWorkbench() {
                 <select
                   className={fieldClass}
                   value={c.assignedToUserId}
+                  aria-label="Assignee"
                   onChange={(e) => {
                     const next = [...newContacts];
                     next[i] = { ...next[i], assignedToUserId: e.target.value };
@@ -1603,7 +1606,7 @@ function ModalShell({
   onClose: () => void;
   dismissDisabled?: boolean;
 }) {
-  const titleId = `modal-shell-${title.replace(/\s+/g, "-").toLowerCase()}`;
+  const titleId = modalShellTitleId(title);
   const dismiss = dismissDisabled ? () => {} : onClose;
   useDismissOnEscape(!dismissDisabled, onClose);
 
