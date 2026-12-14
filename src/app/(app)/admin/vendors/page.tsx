@@ -21,7 +21,7 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { PRODUCT_CATEGORIES } from "@/lib/categories";
+import { formatCategoryDisplayLabel, PRODUCT_CATEGORIES } from "@/lib/categories";
 import {
   countNamedSubcategoryRows,
   countVendorMappingCategories,
@@ -43,6 +43,7 @@ import {
   vendorHasCategoryMapping,
 } from "@/lib/vendor-taxonomy-counts";
 import { vendorMappingHref } from "@/lib/vendor-mapping-url";
+import { shouldShowVendorMappingCategoryDetail } from "@/lib/vendor-mapping-category-filter";
 import { useToast } from "@/components/app-toast";
 import { AppPageSkeleton } from "@/components/page-skeleton";
 
@@ -629,7 +630,6 @@ function AdminVendorsPageInner() {
         setVendorSearching(true);
         try {
           const params = new URLSearchParams({
-            active: "true",
             light: "1",
             page: String(vendorPage),
             pageSize: "25",
@@ -696,7 +696,6 @@ function AdminVendorsPageInner() {
         setMapSearching(true);
         try {
           const params = new URLSearchParams({
-            active: "true",
             light: "1",
             limit: "30",
             q,
@@ -756,6 +755,22 @@ function AdminVendorsPageInner() {
       return true;
     });
   }, [taxonomy, categoryQuery, categoryListFilter]);
+
+  const showCategoryDetail = useMemo(
+    () =>
+      shouldShowVendorMappingCategoryDetail(
+        filteredCategories,
+        selectedCategory,
+        categoryQuery,
+        categoryListFilter
+      ),
+    [
+      filteredCategories,
+      selectedCategory,
+      categoryQuery,
+      categoryListFilter,
+    ]
+  );
 
   const taxonomyStats = useMemo(
     () => summarizeTaxonomyCoverage(taxonomy),
@@ -1814,6 +1829,7 @@ function AdminVendorsPageInner() {
                 value={categoryQuery}
                 onChange={(event) => setCategoryQuery(event.target.value)}
                 placeholder="Filter categories"
+                aria-label="Filter categories"
                 className="w-full rounded-xl border border-light-green/35 bg-background/60 py-2 pl-8 pr-2 text-sm outline-none transition focus:border-mid-green focus:ring-2 focus:ring-mid-green/15"
               />
             </div>
@@ -1872,7 +1888,7 @@ function AdminVendorsPageInner() {
                       }`}
                     >
                       <span className="truncate pr-2 font-medium">
-                        {row.category}
+                        {formatCategoryDisplayLabel(row.category)}
                       </span>
                       <span
                         className={`shrink-0 rounded-md px-1.5 py-0.5 text-[11px] tabular-nums ${
@@ -1891,10 +1907,28 @@ function AdminVendorsPageInner() {
           </MappingPanel>
 
           <MappingPanel className="space-y-5 p-5">
+            {!showCategoryDetail ? (
+              <div className="flex flex-col items-center justify-center gap-3 py-16 text-center">
+                <MappingEmptyState>
+                  No categories match the current filter
+                </MappingEmptyState>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCategoryQuery("");
+                    setCategoryListFilter("all");
+                  }}
+                  className="rounded-xl border border-light-green/35 bg-background/60 px-3.5 py-2 text-sm font-medium text-dark-primary transition hover:bg-light-green/15"
+                >
+                  Clear filter
+                </button>
+              </div>
+            ) : (
+            <>
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-light-green/20 pb-4">
               <div>
                 <h2 className="text-xl font-semibold tracking-tight text-dark-primary">
-                  {selectedCategory}
+                  {formatCategoryDisplayLabel(selectedCategory)}
                 </h2>
                 <p
                   className="mt-0.5 text-xs text-mid-green"
@@ -1913,6 +1947,7 @@ function AdminVendorsPageInner() {
                   value={newSubcategory}
                   onChange={(event) => setNewSubcategory(event.target.value)}
                   placeholder="New subcategory"
+                  aria-label="New subcategory name"
                   className="rounded-xl border border-light-green/35 bg-background/60 px-3 py-2 text-sm outline-none transition focus:border-mid-green focus:ring-2 focus:ring-mid-green/15"
                   onKeyDown={(event) => {
                     if (event.key === "Enter") {
@@ -1937,7 +1972,8 @@ function AdminVendorsPageInner() {
               {subcategoryRows.length === 0 ? (
                 <div className="md:col-span-2 xl:col-span-3 space-y-3">
                   <MappingEmptyState>
-                    No subcategories yet. Map vendors to {selectedCategory}{" "}
+                    No subcategories yet. Map vendors to{" "}
+                    {formatCategoryDisplayLabel(selectedCategory)}{" "}
                     itself, or add a subcategory above. Category-level maps
                     still match RFQs in this category.
                   </MappingEmptyState>
@@ -2145,6 +2181,8 @@ function AdminVendorsPageInner() {
                 Select a subcategory to view mapped vendors and POCs.
               </MappingEmptyState>
             )}
+            </>
+            )}
           </MappingPanel>
         </div>
       ) : (
@@ -2159,6 +2197,7 @@ function AdminVendorsPageInner() {
                   setVendorPage(1);
                 }}
                 placeholder="Search vendors"
+                aria-label="Search vendors"
                 className="w-full rounded-xl border border-light-green/35 bg-background/60 py-2 pl-8 pr-2 text-sm outline-none transition focus:border-mid-green focus:ring-2 focus:ring-mid-green/15"
               />
             </div>
@@ -2515,7 +2554,7 @@ function AdminVendorsPageInner() {
                                         colSpan={7}
                                         className="px-3.5 py-2.5 font-semibold text-dark-primary"
                                       >
-                                        {category}
+                                        {formatCategoryDisplayLabel(category)}
                                         <span className="ml-2 text-xs font-normal text-mid-green">
                                           {groupLabel}
                                         </span>
@@ -2816,7 +2855,7 @@ function AdminVendorsPageInner() {
                   >
                     Add vendors
                     <span className="ml-2 text-sm font-normal text-mid-green">
-                      {selectedCategory}
+                      {formatCategoryDisplayLabel(selectedCategory)}
                       {selectedSubcategory
                         ? ` / ${selectedSubcategory}`
                         : " · category-level"}
@@ -3369,7 +3408,7 @@ function AdminVendorsPageInner() {
                   >
                     {PRODUCT_CATEGORIES.map((category) => (
                       <option key={category} value={category}>
-                        {category}
+                        {formatCategoryDisplayLabel(category)}
                       </option>
                     ))}
                   </select>

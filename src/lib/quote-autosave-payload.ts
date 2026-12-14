@@ -2,6 +2,7 @@ import {
   composeCommercialTerms,
   type CommercialTerms,
 } from "@/lib/quote-commercial";
+import { round2 } from "@/lib/accounting/money";
 import {
   buildQuoteHydrationBaseline,
   diffQuoteSavePayload,
@@ -28,6 +29,7 @@ export type QuoteAutosaveFormSlice = {
   lineItems: QuoteAutosaveLine[];
   withGst: boolean;
   buyerState: string;
+  buyerGstin?: string | null;
   gstMode: "AUTO" | "CGST_SGST" | "IGST";
   deliveryCharge: number;
   discountPercent: number;
@@ -56,6 +58,7 @@ export function liveQuoteTotalsFromLines(
     })),
     withGst: form.withGst,
     buyerState: form.buyerState,
+    buyerGstin: form.buyerGstin,
     sellerState,
     gstMode: form.gstMode,
     deliveryCharge: form.deliveryCharge,
@@ -101,6 +104,22 @@ export function lineItemsWithFocusedInput<T extends QuoteAutosaveLine>(
         line.discountPercent ?? 0
       );
       if (result.ok) next.discountPercent = result.value;
+    } else if (field === "price") {
+      const trimmed = active.value.trim().replace(/,/g, "");
+      if (trimmed) {
+        const plain = Number(trimmed);
+        if (Number.isFinite(plain) && plain >= 0) {
+          next.unitPrice = round2(plain);
+        }
+      }
+    } else if (field === "tax") {
+      const trimmed = active.value.trim();
+      if (trimmed) {
+        const plain = Number(trimmed);
+        if (Number.isFinite(plain) && plain >= 0) {
+          next.taxRate = plain;
+        }
+      }
     }
     return next;
   });

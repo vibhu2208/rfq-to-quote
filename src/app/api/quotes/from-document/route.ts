@@ -147,6 +147,7 @@ export async function POST(req: NextRequest) {
       })),
       withGst: true,
       buyerState: billing?.state || "",
+      buyerGstin: party?.gstin || "",
       sellerState: company.sellerState,
       gstMode: "AUTO",
       deliveryCharge: 0,

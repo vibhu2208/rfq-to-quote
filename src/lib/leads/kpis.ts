@@ -9,7 +9,10 @@ import {
 import { prisma } from "@/lib/prisma";
 import { LEAD_STAGES } from "@/lib/leads/constants";
 import { buildLeadWhere, type LeadFilters } from "@/lib/leads/filters";
-import { refreshOverdueFollowUps } from "@/lib/leads/follow-ups";
+import {
+  dashboardFollowUpKpisFromStatusCounts,
+  refreshOverdueFollowUps,
+} from "@/lib/leads/follow-ups";
 
 export type LeadKpis = {
   totalLeads: number;
@@ -72,8 +75,7 @@ export async function computeLeadKpis(
     monthlyRows,
     sourceGroups,
     assigneeGroups,
-    pendingFollowUps,
-    overdueFollowUps,
+    followUpStatusGroups,
     excludedIntake,
   ] = await Promise.all([
     prisma.rfq.count({ where: totalWhere }),
@@ -132,14 +134,21 @@ export async function computeLeadKpis(
           where: filteredWhere,
           _count: { _all: true },
         }),
-    prisma.leadFollowUp.count({
+    prisma.leadFollowUp.groupBy({
+      by: ["status"],
       where: { status: { in: ["PENDING", "OVERDUE"] } },
+      _count: { _all: true },
     }),
-    prisma.leadFollowUp.count({ where: { status: "OVERDUE" } }),
     prisma.rfq.count({
       where: { archivedAt: null, intakeKind: { in: ["JUNK", "SKIPPED"] } },
     }),
   ]);
+
+  const followUpCountByStatus = Object.fromEntries(
+    followUpStatusGroups.map((row) => [row.status, row._count._all])
+  ) as Partial<Record<"PENDING" | "OVERDUE", number>>;
+  const { pending: pendingFollowUps, overdue: overdueFollowUps } =
+    dashboardFollowUpKpisFromStatusCounts(followUpCountByStatus);
 
   const byStage = Object.fromEntries(
     LEAD_STAGES.map((s) => [s, 0])

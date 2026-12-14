@@ -27,6 +27,25 @@ describe("quote catalog pick", () => {
     expect(patch.unitPrice).toBeGreaterThan(0);
   });
 
+  it("never stores cost/basePrice as catalog MRP", () => {
+    const patch = buildCatalogPickLinePatch(
+      {
+        id: "dome",
+        code: "CCTV-CAM-DOME",
+        name: "2MP Dome Camera",
+        unit: "pcs",
+        description: "",
+        offerPrice: 1100,
+        basePrice: 750,
+        mrp: null,
+        taxRate: 18,
+      },
+      {}
+    );
+    expect(patch.catalogMrp).toBeNull();
+    expect(patch.costPrice).toBe(750);
+  });
+
   it("does not map pcs to nos when the line still has the default unit", () => {
     const patch = buildCatalogPickLinePatch(
       {

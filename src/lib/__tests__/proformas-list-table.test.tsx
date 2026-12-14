@@ -8,7 +8,8 @@ import { ProformasListTable } from "@/components/proformas-list-table";
 const push = vi.fn();
 
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ push }),
+  useRouter: () => ({ push, replace: vi.fn() }),
+  useSearchParams: () => new URLSearchParams(),
 }));
 
 describe("ProformasListTable", () => {

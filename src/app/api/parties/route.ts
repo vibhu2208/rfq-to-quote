@@ -23,6 +23,86 @@ import {
   loadOnboardedParty,
 } from "@/lib/client-onboard-save";
 import { withServerTiming } from "@/lib/server-timing";
+import { clampOneBasedListPage } from "@/lib/products-list-url";
+
+function serializePartyListItem(
+  party: {
+    id: string;
+    code: string;
+    type: string;
+    legalName: string;
+    tradeName: string | null;
+    gstin: string | null;
+    pan?: string | null;
+    email: string | null;
+    phone: string | null;
+    phone2?: string | null;
+    website?: string | null;
+    placeOfSupplyCode: string | null;
+    gstinVerifiedAt: Date | null;
+    gstinLegalName?: string | null;
+    gstinStatus: string | null;
+    clientTypeName?: string | null;
+    sourceClientId?: string | null;
+    ledgerGroup?: string | null;
+    managedByName?: string | null;
+    active: boolean;
+    addresses: Array<{
+      id: string;
+      type: string;
+      isDefault: boolean;
+      addressLine1: string;
+      addressLine2: string | null;
+      city: string;
+      district: string | null;
+      state: string;
+      stateCode: string;
+      postalCode: string;
+    }>;
+    contacts?: PartyContactRecord[];
+  }
+) {
+  const billing =
+    party.addresses.find((a) => a.type === "BILLING" && a.isDefault) ||
+    party.addresses.find((a) => a.type === "BILLING") ||
+    party.addresses[0] ||
+    null;
+  return {
+    id: party.id,
+    code: party.code,
+    type: party.type,
+    legalName: party.legalName,
+    tradeName: party.tradeName,
+    gstin: party.gstin,
+    pan: party.pan ?? null,
+    email: party.email,
+    phone: party.phone,
+    phone2: party.phone2 ?? null,
+    website: party.website ?? null,
+    placeOfSupplyCode: party.placeOfSupplyCode,
+    gstinVerifiedAt: party.gstinVerifiedAt,
+    gstinLegalName: party.gstinLegalName ?? null,
+    gstinStatus: party.gstinStatus,
+    clientTypeName: party.clientTypeName ?? null,
+    sourceClientId: party.sourceClientId ?? null,
+    ledgerGroup: party.ledgerGroup ?? null,
+    managedByName: party.managedByName ?? null,
+    active: party.active,
+    billingAddress: billing
+      ? {
+          id: billing.id,
+          addressLine1: billing.addressLine1,
+          addressLine2: billing.addressLine2,
+          city: billing.city,
+          district: billing.district,
+          state: billing.state,
+          stateCode: billing.stateCode,
+          postalCode: billing.postalCode,
+        }
+      : null,
+    contacts: serializePartyContacts(party.contacts),
+  };
+}
 
 function serializeParty(
   party: {
@@ -200,8 +280,7 @@ export async function GET(req: NextRequest) {
   const pageSize = paginated
     ? Math.min(Math.max(Number(pageSizeParam) || 50, 1), 100)
     : Math.min(take, 5000);
-  const page = paginated ? Math.max(Number(pageParam) || 1, 1) : 1;
-  const skip = paginated ? (page - 1) * pageSize : 0;
+  const requestedPage = paginated ? Math.max(Number(pageParam) || 1, 1) : 1;
 
   const baseWhere = {
     organisationId,
@@ -255,7 +334,19 @@ export async function GET(req: NextRequest) {
 
   const extraFilters: Prisma.PartyWhereInput[] = [];
   if (q && "OR" in listFilter) extraFilters.push({ OR: listFilter.OR });
-  if (typeParam) extraFilters.push({ clientTypeName: typeParam });
+  let appliedTypeParam = "";
+  if (typeParam) {
+    const typeRow = await prisma.party.findFirst({
+      where: {
+        organisationId,
+        type: { not: "OTHER" as const },
+        clientTypeName: typeParam,
+      },
+      select: { id: true },
+    });
+    if (typeRow) appliedTypeParam = typeParam;
+  }
+  if (appliedTypeParam) extraFilters.push({ clientTypeName: appliedTypeParam });
   if (gstParam === "yes") {
     extraFilters.push({ gstin: { not: null } }, { NOT: { gstin: "" } });
   }
@@ -286,8 +377,6 @@ export async function GET(req: NextRequest) {
     ledgerGroup: true,
     managedByName: true,
     active: true,
-    createdAt: true,
-    updatedAt: true,
     addresses: {
       where: { type: "BILLING" as const },
       orderBy: { isDefault: "desc" as const },
@@ -312,7 +401,16 @@ export async function GET(req: NextRequest) {
     },
   };
 
-  const [parties, total, typeRows] = await Promise.all([
+  let page = requestedPage;
+  let skip = 0;
+  let total = 0;
+  if (paginated) {
+    total = await prisma.party.count({ where });
+    page = clampOneBasedListPage(requestedPage, total, pageSize);
+    skip = (page - 1) * pageSize;
+  }
+
+  const [parties, typeRows] = await Promise.all([
     prisma.party.findMany({
       where,
       select: listSelect,
@@ -320,10 +418,9 @@ export async function GET(req: NextRequest) {
         activeParam === "true" || activeParam === "false"
           ? [{ legalName: "asc" }]
           : [{ active: "desc" }, { legalName: "asc" }],
-      skip,
+      skip: paginated ? skip : 0,
       take: pageSize,
     }),
-    paginated ? prisma.party.count({ where }) : Promise.resolve(0),
     paginated
       ? prisma.party.groupBy({
           by: ["clientTypeName"],
@@ -337,7 +434,7 @@ export async function GET(req: NextRequest) {
       : Promise.resolve([]),
   ]);
 
-  const items = parties.map(serializeParty);
+  const items = parties.map(serializePartyListItem);
   if (paginated) {
     const types = typeRows
       .map((row) => row.clientTypeName)
@@ -349,7 +446,7 @@ export async function GET(req: NextRequest) {
   }
 
   const ranked = q ? rankPartiesByQuery(parties, q) : parties;
-  return NextResponse.json(ranked.map(serializeParty));
+  return NextResponse.json(ranked.map(serializePartyListItem));
 }
 
 const onboardSchema = z.object({

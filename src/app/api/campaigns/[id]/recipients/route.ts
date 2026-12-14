@@ -2,6 +2,10 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { requireSession } from "@/lib/api";
 import { prisma } from "@/lib/prisma";
+import {
+  fetchLeadsForCampaign,
+  fetchTelemarketingContactsForCampaign,
+} from "@/lib/campaigns/recipient-eligibility";
 import { buildCampaignRecipients, type CsvRecipientRow } from "@/lib/campaigns/recipients";
 import { pickMappedColumn, type ImportRow } from "@/lib/telemarketing/import";
 
@@ -64,39 +68,12 @@ export async function POST(req: NextRequest, { params }: Params) {
 
   const telemarketingContacts =
     parsed.data.mode === "TELEMARKETING"
-      ? await prisma.telemarketingContact.findMany({
-          where: {
-            archivedAt: null,
-            phone: { not: "" },
-            ...(parsed.data.selectedIds?.length
-              ? { id: { in: parsed.data.selectedIds } }
-              : {}),
-          },
-          select: { id: true, phone: true, name: true, company: true, email: true },
-          take: 5000,
-        })
+      ? await fetchTelemarketingContactsForCampaign(prisma, parsed.data.selectedIds)
       : [];
 
   const leads =
     parsed.data.mode === "LEADS"
-      ? await prisma.rfq.findMany({
-          where: {
-            archivedAt: null,
-            intakeKind: "REQUIREMENT",
-            customerPhone: { not: "" },
-            ...(parsed.data.selectedIds?.length
-              ? { id: { in: parsed.data.selectedIds } }
-              : {}),
-          },
-          select: {
-            id: true,
-            customerPhone: true,
-            customerName: true,
-            customerCompany: true,
-            customerEmail: true,
-          },
-          take: 5000,
-        })
+      ? await fetchLeadsForCampaign(prisma, parsed.data.selectedIds)
       : [];
 
   const built = buildCampaignRecipients({

@@ -8,6 +8,9 @@ import {
   productMasterFallback,
   type ProductMasterSeed,
 } from "@/lib/master-data";
+import { formatCategoryDisplayLabel } from "@/lib/categories";
+import { formatProductGstDisplay } from "@/lib/product-list-display";
+import { prepareProductMasterDetailView } from "@/lib/product-master-display";
 
 export type ProductDetailRecord = ProductMasterSeed & {
   id: string;
@@ -16,6 +19,7 @@ export type ProductDetailRecord = ProductMasterSeed & {
   description?: string;
   unit?: string;
   taxRate?: number;
+  taxCategory?: string;
   masterData?: Record<string, unknown> | null;
   active?: boolean;
 };
@@ -76,35 +80,32 @@ export function ProductDetailDialog({
     name: undefined,
   });
   const category = detail?.category ?? seed?.category;
-  const badge =
-    detail?.gstTaxName ||
-    seed?.gstTaxName ||
-    (detail?.taxRate != null
-      ? `GST ${detail.taxRate}%`
-      : seed?.taxRate != null
-        ? `GST ${seed.taxRate}%`
-        : null);
+  const gstBadge = formatProductGstDisplay({
+    gstTaxName: detail?.gstTaxName ?? seed?.gstTaxName,
+    taxCategory: detail?.taxCategory ?? seed?.taxCategory,
+    taxRate: detail?.taxRate ?? seed?.taxRate,
+  });
+  const badge = gstBadge === "—" ? null : gstBadge;
 
   const masterSource = detail || seed;
-  const data = masterSource
-    ? {
-        ...(hasMasterFields(detail?.masterData)
-          ? detail!.masterData!
-          : productMasterFallback(masterSource)),
-        LastPrice:
-          detail?.lastPrice != null
-            ? detail.lastPrice
-            : seed?.lastPrice != null
-              ? seed.lastPrice
-              : "",
-      }
+  const rawMaster = masterSource
+    ? hasMasterFields(detail?.masterData)
+      ? (detail!.masterData as Record<string, unknown>)
+      : productMasterFallback(masterSource)
     : {};
+  const data =
+    masterSource && Object.keys(rawMaster).length > 0
+      ? prepareProductMasterDetailView(rawMaster, masterSource)
+      : {};
 
   return (
     <MasterDetailDialog
       kind="product"
       title={title}
-      subtitle={[subtitle !== "Mapped product" ? subtitle : null, category]
+      subtitle={[
+        subtitle !== "Mapped product" ? subtitle : null,
+        category ? formatCategoryDisplayLabel(category) : null,
+      ]
         .filter(Boolean)
         .join(" · ")}
       badge={badge}

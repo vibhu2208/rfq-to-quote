@@ -6,10 +6,24 @@ import {
   vendorHasPoc,
 } from "@/lib/vendor-poc-mapping";
 import {
+  buildVendorsListCommittedSearch,
+  parseVendorsListUrlState,
   parseVendorsPageParam,
   shouldResetVendorsPageOnSearch,
   vendorsListUrlPath,
 } from "@/lib/vendors-list-url";
+import { useListSearchParamsSync } from "@/lib/use-list-search-params-sync";
+import {
+  parseVendorsListActiveFilter,
+  vendorsListActiveFilterToStatusParam,
+} from "@/lib/vendors-list-filters";
+import { oneBasedListPageSlice } from "@/lib/products-list-url";
+import { useSyncOneBasedListPageUrl } from "@/lib/use-sync-list-page-url";
+import {
+  vendorsListEmptyStateMessage,
+  vendorsListFiltersActive,
+  vendorsListRangeSummary,
+} from "@/lib/vendors-list-empty";
 import {
   FormEvent,
   useCallback,
@@ -21,13 +35,24 @@ import {
 } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Pencil, Plus, RefreshCw, Search, Upload, X } from "lucide-react";
-import { PRODUCT_CATEGORIES } from "@/lib/categories";
+import {
+  formatCategoryDisplayLabel,
+  PRODUCT_CATEGORIES,
+} from "@/lib/categories";
 import {
   applyVendorContactPrimaryChange,
   normalizeVendorContactPrimaries,
   vendorFormFieldErrors,
   vendorFormIsValid,
 } from "@/lib/vendor-form-validation";
+import {
+  VendorDetailDialog,
+  type VendorDetailData,
+} from "@/components/vendor-detail-dialog";
+import {
+  dialogBackdropDismissProps,
+  useDismissOnEscape,
+} from "@/lib/dialog-dismiss";
 
 type VendorCategory = {
   id?: string;
@@ -113,10 +138,12 @@ function apiError(value: unknown): string {
 
 function VendorRows({
   vendors,
+  onView,
   onEdit,
   onDeactivate,
 }: {
   vendors: Vendor[];
+  onView: (vendor: Vendor) => void;
   onEdit: (vendor: Vendor) => void;
   onDeactivate: (id: string) => void;
 }) {
@@ -177,11 +204,18 @@ function VendorRows({
             return (
               <tr
                 key={vendor.id}
-                className={absoluteIndex % 2 === 1 ? "bg-light-green/10" : undefined}
+                className={`cursor-pointer hover:bg-light-green/20 ${
+                  absoluteIndex % 2 === 1 ? "bg-light-green/10" : ""
+                }`}
                 style={{
                   height: ROW_HEIGHT,
                   contentVisibility: "auto",
                   containIntrinsicSize: `auto ${ROW_HEIGHT}px`,
+                }}
+                onClick={(event) => {
+                  const target = event.target as HTMLElement;
+                  if (target.closest("a,button")) return;
+                  onView(vendor);
                 }}
               >
                 <td className="px-4 py-3 font-medium">{vendor.name}</td>
@@ -227,7 +261,7 @@ function VendorRows({
                               : undefined
                           }
                         >
-                          {category.category}
+                          {formatCategoryDisplayLabel(category.category)}
                           {category.subcategory ? ` / ${category.subcategory}` : ""}
                           {departmentPoc?.name ? (
                             <span className="text-dark-secondary/70">
@@ -242,6 +276,7 @@ function VendorRows({
                   <Link
                     href={`/admin/vendors?vendorId=${vendor.id}`}
                     className="mt-1 inline-block text-[11px] text-mid-green underline underline-offset-2 hover:text-dark-secondary"
+                    onClick={(e) => e.stopPropagation()}
                   >
                     Departments
                   </Link>
@@ -265,7 +300,10 @@ function VendorRows({
                   <div className="flex justify-end gap-1">
                     <button
                       type="button"
-                      onClick={() => onEdit(vendor)}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onEdit(vendor);
+                      }}
                       className="rounded p-1.5 text-mid-green hover:bg-light-green/30"
                       title="Edit vendor"
                     >
@@ -274,7 +312,10 @@ function VendorRows({
                     {vendor.active ? (
                       <button
                         type="button"
-                        onClick={() => onDeactivate(vendor.id)}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onDeactivate(vendor.id);
+                        }}
                         className="rounded p-1.5 text-mid-green hover:bg-light-green/30"
                         title="Deactivate vendor"
                       >
@@ -309,7 +350,7 @@ export default function VendorsPage() {
     (searchParams.get("q") || "").trim()
   );
   const activeFromUrl = useMemo(
-    () => searchParams.get("active") || "all",
+    () => parseVendorsListActiveFilter(searchParams),
     [searchParams]
   );
   const pageFromUrl = useMemo(
@@ -319,22 +360,75 @@ export default function VendorsPage() {
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [filtering, setFiltering] = useState(false);
+  const [listReady, setListReady] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState<VendorForm>(emptyForm);
   const [saving, setSaving] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [message, setMessage] = useState("");
+  const [vendorNameTouched, setVendorNameTouched] = useState(false);
+  const [vendorSubmitAttempted, setVendorSubmitAttempted] = useState(false);
   const [, startTransition] = useTransition();
   const requestIdRef = useRef(0);
   const abortRef = useRef<AbortController | null>(null);
   const vendorEditLoadRef = useRef(0);
+  const vendorDetailLoadRef = useRef(0);
+  const [detailVendor, setDetailVendor] = useState<VendorDetailData | null>(null);
+  const [detailLoading, setDetailLoading] = useState(false);
 
-  const fieldErrors = useMemo(() => vendorFormFieldErrors(form), [form]);
+  const fieldErrors = useMemo(
+    () =>
+      vendorFormFieldErrors(form, {
+        showNameRequired:
+          Boolean(editingId) || vendorNameTouched || vendorSubmitAttempted,
+      }),
+    [form, editingId, vendorNameTouched, vendorSubmitAttempted]
+  );
   const formValid = vendorFormIsValid(form);
+  const closeVendorModal = useCallback(() => {
+    if (saving) return;
+    setModalOpen(false);
+  }, [saving]);
+  useDismissOnEscape(modalOpen && !saving, closeVendorModal);
   const hasRowsRef = useRef(false);
   const debouncedQRef = useRef(debouncedQ);
   const searchParamsRef = useRef(searchParams);
+  const qRef = useRef(q);
+  const debouncedQForSyncRef = useRef(debouncedQ);
+  const pageFromUrlRef = useRef(pageFromUrl);
+  const activeFromUrlRef = useRef(activeFromUrl);
+
+  qRef.current = q;
+  debouncedQForSyncRef.current = debouncedQ;
+  pageFromUrlRef.current = pageFromUrl;
+  activeFromUrlRef.current = activeFromUrl;
+
+  const noteListUrlWrite = useListSearchParamsSync<
+    ReturnType<typeof parseVendorsListUrlState>
+  >({
+    searchParams,
+    parseFromUrl: parseVendorsListUrlState,
+    applyFromUrl: useCallback((parsed) => {
+      setQ(parsed.q);
+      const trimmed = parsed.q.trim();
+      setDebouncedQ(trimmed);
+      debouncedQRef.current = trimmed;
+    }, []),
+    buildCommittedSearch: useCallback(
+      () =>
+        buildVendorsListCommittedSearch({
+          q: debouncedQForSyncRef.current,
+          active: activeFromUrlRef.current,
+          page: pageFromUrlRef.current,
+        }),
+      []
+    ),
+    isQueryDebounceActive: useCallback(
+      () => qRef.current.trim() !== debouncedQForSyncRef.current,
+      []
+    ),
+  });
 
   useEffect(() => {
     searchParamsRef.current = searchParams;
@@ -351,9 +445,11 @@ export default function VendorsPage() {
         if (value == null || value === "" || value === "all") params.delete(key);
         else params.set(key, value);
       }
+      if (!params.has("status")) params.delete("active");
+      noteListUrlWrite(params);
       router.replace(vendorsListUrlPath(params));
     },
-    [router, searchParams]
+    [router, searchParams, noteListUrlWrite]
   );
 
   useEffect(() => {
@@ -372,11 +468,12 @@ export default function VendorsPage() {
         if (next) params.set("q", next);
         else params.delete("q");
         params.delete("page");
+        noteListUrlWrite(params);
         router.replace(vendorsListUrlPath(params));
       }
     }, 300);
     return () => clearTimeout(timeout);
-  }, [q, router]);
+  }, [q, router, noteListUrlWrite]);
 
   const load = useCallback(async () => {
     const requestId = ++requestIdRef.current;
@@ -385,6 +482,7 @@ export default function VendorsPage() {
     abortRef.current = ac;
     if (!hasRowsRef.current) setLoading(true);
     setFiltering(true);
+    setListReady(false);
     const params = new URLSearchParams({
       list: "1",
       page: String(pageFromUrl),
@@ -405,6 +503,7 @@ export default function VendorsPage() {
           hasRowsRef.current = rows.length > 0;
           setVendors(rows);
           setTotal(rows.length);
+          setListReady(true);
         });
       } else {
         const items = Array.isArray(data.items) ? data.items : [];
@@ -414,6 +513,7 @@ export default function VendorsPage() {
           hasRowsRef.current = items.length > 0;
           setVendors(items);
           setTotal(totalCount);
+          setListReady(true);
         });
       }
     } catch (err) {
@@ -423,6 +523,7 @@ export default function VendorsPage() {
         hasRowsRef.current = false;
         setVendors([]);
         setTotal(0);
+        setListReady(true);
       }
     } finally {
       if (requestId === requestIdRef.current) {
@@ -435,15 +536,6 @@ export default function VendorsPage() {
   useEffect(() => {
     void load();
   }, [load]);
-
-  useEffect(() => {
-    if (!modalOpen) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setModalOpen(false);
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [modalOpen]);
 
   async function syncFromClients() {
     setSyncing(true);
@@ -467,11 +559,69 @@ export default function VendorsPage() {
     }
   }
 
+  function vendorToDetailSnapshot(vendor: Vendor): VendorDetailData {
+    return {
+      id: vendor.id,
+      name: vendor.name,
+      phone: vendor.phone,
+      email: vendor.email,
+      whatsappId: vendor.whatsappId,
+      preferredChannel: vendor.preferredChannel,
+      active: vendor.active,
+      declinedCount: vendor.declinedCount,
+      categories: vendor.categories.map((c) => ({
+        category: c.category,
+        subcategory: c.subcategory,
+        keywords: c.keywords || [],
+      })),
+      contacts: (vendor.contacts || []).map((c) => ({
+        name: c.name,
+        email: c.email,
+        phone: c.phone,
+        role: c.role,
+        isPrimary: c.isPrimary,
+      })),
+      party: null,
+    };
+  }
+
+  function closeDetail() {
+    vendorDetailLoadRef.current += 1;
+    setDetailVendor(null);
+    setDetailLoading(false);
+  }
+
+  async function openDetail(vendor: Vendor) {
+    const loadId = ++vendorDetailLoadRef.current;
+    setDetailVendor(vendorToDetailSnapshot(vendor));
+    setDetailLoading(true);
+    try {
+      const response = await fetch(`/api/vendors/${vendor.id}`);
+      const full = (await response.json()) as Vendor & {
+        party?: VendorDetailData["party"];
+      };
+      if (loadId !== vendorDetailLoadRef.current) return;
+      if (!response.ok) return;
+      setDetailVendor({
+        ...vendorToDetailSnapshot(full),
+        party: full.party ?? null,
+      });
+    } catch {
+      // Keep list-row snapshot.
+    } finally {
+      if (loadId === vendorDetailLoadRef.current) {
+        setDetailLoading(false);
+      }
+    }
+  }
+
   function openCreate() {
     vendorEditLoadRef.current += 1;
     setEditingId(null);
     setForm(emptyForm());
     setMessage("");
+    setVendorNameTouched(false);
+    setVendorSubmitAttempted(false);
     setModalOpen(true);
   }
 
@@ -479,6 +629,8 @@ export default function VendorsPage() {
     const loadId = ++vendorEditLoadRef.current;
     setEditingId(vendor.id);
     setMessage("");
+    setVendorNameTouched(false);
+    setVendorSubmitAttempted(false);
     setModalOpen(true);
     setForm({
       name: vendor.name,
@@ -583,6 +735,7 @@ export default function VendorsPage() {
 
   async function save(event: FormEvent) {
     event.preventDefault();
+    setVendorSubmitAttempted(true);
     setSaving(true);
     setMessage("");
     const contacts = form.contacts
@@ -635,15 +788,43 @@ export default function VendorsPage() {
     await load();
   }
 
-  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
-  const from = total === 0 ? 0 : (pageFromUrl - 1) * PAGE_SIZE + 1;
-  const to = Math.min(pageFromUrl * PAGE_SIZE, total);
-
-  function goPage(next: number) {
-    const clamped = Math.max(1, Math.min(next, totalPages));
-    replaceListUrl({ page: clamped <= 1 ? null : String(clamped) });
-  }
   const pending = loading || filtering;
+  const { page: listPage, totalPages, from, to } = useMemo(
+    () =>
+      oneBasedListPageSlice({
+        page: pageFromUrl,
+        total,
+        pageSize: PAGE_SIZE,
+      }),
+    [pageFromUrl, total]
+  );
+
+  const goPage = useCallback(
+    (next: number) => {
+      const clamped = Math.max(1, Math.min(next, totalPages));
+      replaceListUrl({ page: clamped <= 1 ? null : String(clamped) });
+    },
+    [replaceListUrl, totalPages]
+  );
+
+  useSyncOneBasedListPageUrl({
+    pageParamRaw: searchParams.get("page"),
+    pageFromUrl,
+    total,
+    pageSize: PAGE_SIZE,
+    pending,
+    listReady,
+    replacePage: goPage,
+  });
+  const filtersActive = vendorsListFiltersActive(debouncedQ, activeFromUrl);
+  const rangeLabel = vendorsListRangeSummary({ total, from, to, pending });
+
+  function clearListFilters() {
+    setQ("");
+    setDebouncedQ("");
+    debouncedQRef.current = "";
+    replaceListUrl({ q: null, status: null, active: null, page: null });
+  }
 
   return (
     <div className="space-y-6">
@@ -704,16 +885,23 @@ export default function VendorsPage() {
             value={q}
             onChange={(event) => setQ(event.target.value)}
             placeholder="Search vendor, POC, phone, email, category…"
+            aria-label="Search vendors"
             aria-busy={pending}
             className="w-full rounded-lg border border-light-green/40 bg-white/50 py-2 pl-9 pr-3 text-sm outline-none focus:border-mid-green"
           />
         </div>
         <select
           value={activeFromUrl}
+          aria-label="Vendor status"
           onChange={(event) => {
             setFiltering(true);
+            const next =
+              event.target.value === "all"
+                ? "all"
+                : (event.target.value as "true" | "false");
             replaceListUrl({
-              active: event.target.value === "all" ? null : event.target.value,
+              status: vendorsListActiveFilterToStatusParam(next),
+              active: null,
               page: null,
             });
           }}
@@ -723,15 +911,13 @@ export default function VendorsPage() {
           <option value="true">Active</option>
           <option value="false">Inactive</option>
         </select>
-        {pending ? (
-          <span className="text-sm text-mid-green" role="status">
-            {q !== debouncedQ || filtering ? "Filtering…" : "Loading…"}
-          </span>
-        ) : (
-          <span className="text-sm text-mid-green">
-            {total === 0 ? "No vendors" : `${from}–${to} of ${total}`}
-          </span>
-        )}
+        <span className="text-sm text-mid-green" role="status">
+          {pending && q !== debouncedQ
+            ? "Filtering…"
+            : pending && total === 0
+              ? "Loading…"
+              : rangeLabel}
+        </span>
       </div>
 
       <div className="overflow-hidden rounded-xl bg-white/40 shadow-[0_4px_20px_rgba(11,43,38,0.06)]">
@@ -741,7 +927,16 @@ export default function VendorsPage() {
           </div>
         ) : vendors.length === 0 ? (
           <div className="px-4 py-10 text-center text-sm text-mid-green">
-            No vendors found
+            <p>{vendorsListEmptyStateMessage(filtersActive)}</p>
+            {filtersActive ? (
+              <button
+                type="button"
+                className="mt-2 text-sm font-medium text-mid-green hover:underline"
+                onClick={clearListFilters}
+              >
+                Clear filters
+              </button>
+            ) : null}
           </div>
         ) : (
           <div className={pending ? "relative opacity-60" : undefined}>
@@ -752,6 +947,7 @@ export default function VendorsPage() {
             ) : null}
             <VendorRows
               vendors={vendors}
+              onView={(vendor) => void openDetail(vendor)}
               onEdit={(vendor) => void openEdit(vendor)}
               onDeactivate={(id) => void deactivate(id)}
             />
@@ -762,21 +958,21 @@ export default function VendorsPage() {
       {total > 0 ? (
         <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-light-green/20 px-3 py-2 pb-24 text-sm">
           <p className="text-mid-green">
-            Page {pageFromUrl} of {totalPages}
+            Page {listPage} of {totalPages}
           </p>
           <div className="flex gap-2">
             <button
               type="button"
-              disabled={pageFromUrl <= 1 || pending}
-              onClick={() => goPage(pageFromUrl - 1)}
+              disabled={listPage <= 1 || pending}
+              onClick={() => goPage(listPage - 1)}
               className="rounded-lg border border-light-green/50 bg-white/50 px-3 py-1.5 disabled:opacity-50"
             >
               Previous
             </button>
             <button
               type="button"
-              disabled={pageFromUrl >= totalPages || pending}
-              onClick={() => goPage(pageFromUrl + 1)}
+              disabled={listPage >= totalPages || pending}
+              onClick={() => goPage(listPage + 1)}
               className="rounded-lg border border-light-green/50 bg-white/50 px-3 py-1.5 disabled:opacity-50"
             >
               Next
@@ -785,24 +981,53 @@ export default function VendorsPage() {
         </div>
       ) : null}
 
+      {detailVendor ? (
+        <VendorDetailDialog
+          vendor={detailVendor}
+          loading={detailLoading}
+          onClose={closeDetail}
+          onEdit={() => {
+            const v = detailVendor;
+            closeDetail();
+            const row = vendors.find((x) => x.id === v.id) ?? ({
+              id: v.id,
+              name: v.name,
+              phone: v.phone,
+              email: v.email,
+              whatsappId: v.whatsappId,
+              preferredChannel: v.preferredChannel,
+              active: v.active,
+              categories: v.categories,
+              contacts: v.contacts,
+              declinedCount: v.declinedCount,
+            } as Vendor);
+            void openEdit(row);
+          }}
+        />
+      ) : null}
+
       {modalOpen ? (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-dark-primary/40 px-4"
-          role="presentation"
-          onClick={() => setModalOpen(false)}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="vendor-modal-title"
+          {...dialogBackdropDismissProps(closeVendorModal)}
         >
           <form
             onSubmit={save}
             className="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-xl bg-background p-6 shadow-xl"
-            role="dialog"
-            aria-modal="true"
             onClick={(event) => event.stopPropagation()}
           >
             <div className="flex items-center justify-between">
-              <h2 className="text-lg font-semibold">
+              <h2 id="vendor-modal-title" className="text-lg font-semibold">
                 {editingId ? "Edit vendor" : "Add vendor"}
               </h2>
-              <button type="button" onClick={() => setModalOpen(false)}>
+              <button
+                type="button"
+                aria-label="Close"
+                onClick={closeVendorModal}
+              >
                 <X className="h-5 w-5 text-mid-green" />
               </button>
             </div>
@@ -812,12 +1037,14 @@ export default function VendorsPage() {
                 <span className="mb-1 block text-mid-green">Name *</span>
                 <input
                   value={form.name}
-                  onChange={(event) =>
+                  onChange={(event) => {
+                    setVendorNameTouched(true);
                     setForm((current) => ({
                       ...current,
                       name: event.target.value,
-                    }))
-                  }
+                    }));
+                  }}
+                  onBlur={() => setVendorNameTouched(true)}
                   aria-invalid={fieldErrors.name ? true : undefined}
                   className={`w-full rounded-lg border bg-white/60 px-3 py-2 outline-none focus:border-mid-green ${
                     fieldErrors.name
@@ -917,11 +1144,22 @@ export default function VendorsPage() {
                     }))
                   }
                   placeholder="+919876543210"
-                  className="w-full rounded-lg border border-light-green/40 bg-white/60 px-3 py-2 outline-none focus:border-mid-green"
+                  aria-invalid={fieldErrors.whatsappId ? true : undefined}
+                  className={`w-full rounded-lg border bg-white/60 px-3 py-2 outline-none focus:border-mid-green ${
+                    fieldErrors.whatsappId
+                      ? "border-red-400"
+                      : "border-light-green/40"
+                  }`}
                 />
-                <span className="mt-1 block text-[11px] text-mid-green/80">
-                  E.164 with country code. Used for product Recore via WhatsApp.
-                </span>
+                {fieldErrors.whatsappId ? (
+                  <span className="mt-1 block text-[11px] text-red-600">
+                    {fieldErrors.whatsappId}
+                  </span>
+                ) : (
+                  <span className="mt-1 block text-[11px] text-mid-green/80">
+                    E.164 with country code. Used for product Recore via WhatsApp.
+                  </span>
+                )}
               </label>
             </div>
 
@@ -955,6 +1193,7 @@ export default function VendorsPage() {
                         updateContact(index, { name: event.target.value })
                       }
                       placeholder="Name"
+                      aria-label="POC name"
                       className="rounded-lg border border-light-green/40 bg-background px-2 py-2 text-sm"
                     />
                     <input
@@ -963,6 +1202,7 @@ export default function VendorsPage() {
                         updateContact(index, { role: event.target.value })
                       }
                       placeholder="Role, e.g. Sales"
+                      aria-label="POC role"
                       className="rounded-lg border border-light-green/40 bg-background px-2 py-2 text-sm"
                     />
                     <input
@@ -971,6 +1211,7 @@ export default function VendorsPage() {
                         updateContact(index, { email: event.target.value })
                       }
                       placeholder="Email"
+                      aria-label="POC email"
                       aria-invalid={
                         fieldErrors[`contacts.${index}.email`] ? true : undefined
                       }
@@ -991,6 +1232,7 @@ export default function VendorsPage() {
                         updateContact(index, { phone: event.target.value })
                       }
                       placeholder="WhatsApp / phone (+91…)"
+                      aria-label="POC WhatsApp or phone"
                       aria-invalid={
                         fieldErrors[`contacts.${index}.phone`] ? true : undefined
                       }
@@ -1092,11 +1334,12 @@ export default function VendorsPage() {
                       onChange={(event) =>
                         updateCategory(index, { category: event.target.value })
                       }
+                      aria-label="Category"
                       className="rounded-lg border border-light-green/40 bg-background px-2 py-2 text-sm"
                     >
                       {PRODUCT_CATEGORIES.map((option) => (
                         <option key={option} value={option}>
-                          {option}
+                          {formatCategoryDisplayLabel(option)}
                         </option>
                       ))}
                     </select>
@@ -1108,6 +1351,7 @@ export default function VendorsPage() {
                         })
                       }
                       placeholder="Subcategory, e.g. gaming"
+                      aria-label="Subcategory"
                       className="rounded-lg border border-light-green/40 bg-background px-2 py-2 text-sm"
                     />
                     <input
@@ -1121,6 +1365,7 @@ export default function VendorsPage() {
                         })
                       }
                       placeholder="Keywords: led, monitor, display"
+                      aria-label="Category keywords"
                       className="rounded-lg border border-light-green/40 bg-background px-2 py-2 text-sm sm:col-span-2"
                     />
                     {form.categories.length > 1 ? (
@@ -1164,7 +1409,7 @@ export default function VendorsPage() {
             <div className="mt-6 flex justify-end gap-2">
               <button
                 type="button"
-                onClick={() => setModalOpen(false)}
+                onClick={closeVendorModal}
                 className="rounded-lg px-4 py-2 text-sm text-mid-green hover:bg-light-green/20"
               >
                 Cancel

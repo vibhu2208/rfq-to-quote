@@ -1,6 +1,12 @@
 import { isHsnMissingOrInvalid } from "@/lib/hsn";
+import {
+  BUYER_GSTIN_MATCHES_SELLER_MESSAGE,
+  isBuyerGstinSameAsSeller,
+} from "@/lib/quote-buyer-gstin";
 import { buyerRequiredGaps } from "@/lib/quote-buyer-required";
 import { normalizeQuoteUnit } from "@/lib/quote-format";
+
+import { collectFractionalDiscreteLines } from "@/lib/quote-discrete-units";
 
 export type ReadinessFix =
   | "buyer"
@@ -9,7 +15,8 @@ export type ReadinessFix =
   | "warranty"
   | "stock"
   | "terms"
-  | "rfq";
+  | "rfq"
+  | "qty";
 
 export type ReadinessGap = {
   id: string;
@@ -46,6 +53,14 @@ function unitsDiffer(a?: string | null, b?: string | null) {
   return left !== right;
 }
 
+const LINE_GAP_PREFIX_RE = /^Line \d+:\s/i;
+
+/** Prefix per-line checklist messages with a 1-based line number. */
+function formatLineGapMessage(lineNumber: number, message: string): string {
+  if (LINE_GAP_PREFIX_RE.test(message.trim())) return message;
+  return `Line ${lineNumber}: ${message}`;
+}
+
 function lineCoversRfqItem(
   line: ReadinessLine,
   item: RfqCoverageItem
@@ -60,6 +75,8 @@ export function collectReadinessGaps(input: {
   buyerCompany?: string | null;
   buyerAddress?: string | null;
   buyerState?: string | null;
+  buyerGstin?: string | null;
+  sellerGstin?: string | null;
   validityMissing?: boolean;
   lines: ReadinessLine[];
   warrantyAsked?: boolean;
@@ -82,12 +99,24 @@ export function collectReadinessGaps(input: {
     });
   }
 
+  if (isBuyerGstinSameAsSeller(input.buyerGstin, input.sellerGstin)) {
+    gaps.push({
+      id: "buyer-gstin-matches-seller",
+      message: BUYER_GSTIN_MATCHES_SELLER_MESSAGE,
+      fix: "buyer",
+    });
+  }
+
   input.lines.forEach((line, index) => {
-    const name = line.name?.trim() || `Line ${index + 1}`;
+    const lineNumber = index + 1;
+    const name = line.name?.trim() || `Line ${lineNumber}`;
     if (!(Number(line.unitPrice) > 0)) {
       gaps.push({
         id: `price-${index}`,
-        message: `${name} has no sell price`,
+        message: formatLineGapMessage(
+          lineNumber,
+          `${name} has no sell price`
+        ),
         fix: "price",
         lineIndex: index,
       });
@@ -95,7 +124,10 @@ export function collectReadinessGaps(input: {
     if (isHsnMissingOrInvalid(line.hsnCode)) {
       gaps.push({
         id: `hsn-${index}`,
-        message: `${name} is missing a valid HSN`,
+        message: formatLineGapMessage(
+          lineNumber,
+          `${name} is missing a valid HSN`
+        ),
         fix: "hsn",
         lineIndex: index,
       });
@@ -114,14 +146,17 @@ export function collectReadinessGaps(input: {
     ) {
       gaps.push({
         id: `stock-${index}`,
-        message: `${name} exceeds available stock (${stock} on hand)`,
+        message: formatLineGapMessage(
+          lineNumber,
+          `${name} exceeds available stock (${stock} on hand)`
+        ),
         fix: "stock",
         lineIndex: index,
       });
     } else if (line.productId && stock != null && stock <= 0 && lineQty > 0) {
       gaps.push({
         id: `stock-${index}`,
-        message: `${name} is out of stock`,
+        message: formatLineGapMessage(lineNumber, `${name} is out of stock`),
         fix: "stock",
         lineIndex: index,
       });
@@ -129,7 +164,10 @@ export function collectReadinessGaps(input: {
     if (input.warrantyAsked && !(Number(line.warrantyQty) > 0)) {
       gaps.push({
         id: `warranty-${index}`,
-        message: `${name} has no warranty, and the RFQ asked for one`,
+        message: formatLineGapMessage(
+          lineNumber,
+          `${name} has no warranty, and the RFQ asked for one`
+        ),
         fix: "warranty",
         lineIndex: index,
       });
@@ -167,7 +205,8 @@ export function collectReadinessGaps(input: {
     }
 
     input.lines.forEach((line, index) => {
-      const name = line.name?.trim() || `Line ${index + 1}`;
+      const lineNumber = index + 1;
+      const name = line.name?.trim() || `Line ${lineNumber}`;
       const match = rfqItems.find((item) => lineCoversRfqItem(line, item));
       if (!match) return;
       const lineQty = Number(line.qty);
@@ -181,7 +220,10 @@ export function collectReadinessGaps(input: {
       ) {
         gaps.push({
           id: `rfq-qty-${index}`,
-          message: `${name} qty ${lineQty} does not match RFQ (${rfqQty})`,
+          message: formatLineGapMessage(
+            lineNumber,
+            `${name} qty ${lineQty} does not match RFQ (${rfqQty})`
+          ),
           fix: "rfq",
           lineIndex: index,
         });
@@ -189,7 +231,10 @@ export function collectReadinessGaps(input: {
       if (unitsDiffer(line.unit, match.unit)) {
         gaps.push({
           id: `rfq-unit-${index}`,
-          message: `${name} unit (${line.unit || "pcs"}) does not match RFQ (${match.unit || "pcs"})`,
+          message: formatLineGapMessage(
+            lineNumber,
+            `${name} unit (${line.unit || "pcs"}) does not match RFQ (${match.unit || "pcs"})`
+          ),
           fix: "rfq",
           lineIndex: index,
         });
@@ -197,5 +242,29 @@ export function collectReadinessGaps(input: {
     });
   }
 
+  for (const row of collectFractionalDiscreteLines(input.lines)) {
+    gaps.push({
+      id: `fractional-discrete-qty-${row.lineIndex}`,
+      message: formatLineGapMessage(
+        row.lineIndex + 1,
+        `${row.lineLabel} has fractional quantity ${row.qty} ${row.unit} on a count unit`
+      ),
+      fix: "qty",
+      lineIndex: row.lineIndex,
+    });
+  }
+
   return gaps;
+}
+
+/** Gaps that cannot be waived in the ready-to-send dialog (export/send still gated separately). */
+export function isNonWaivableReadinessGap(gap: ReadinessGap): boolean {
+  if (gap.id === "validity") return true;
+  if (gap.id === "buyer-gstin-matches-seller") return true;
+  if (gap.id.startsWith("buyer-")) return true;
+  return false;
+}
+
+export function waiveableReadinessGaps(gaps: ReadinessGap[]): ReadinessGap[] {
+  return gaps.filter((gap) => !isNonWaivableReadinessGap(gap));
 }

@@ -1,16 +1,21 @@
 import Link from "next/link";
-import { prisma } from "@/lib/prisma";
 import { Money, StatusBadge } from "@/components/ui";
 import { decimalToNumber } from "@/lib/quotes";
-import { getDashboardLeadKpis } from "@/lib/dashboard/stats-cache";
 import { LEAD_STAGE_LABELS } from "@/lib/leads/constants";
 import { dashboardDrilldowns } from "@/lib/dashboard-links";
-import { getDefaultOrganisationId } from "@/lib/accounting/context";
 import {
-  PIPELINE_QUOTE_STATUSES,
-  WON_QUOTE_STATUSES,
-} from "@/lib/quote-list";
-import { format, startOfMonth, subDays } from "date-fns";
+  DASHBOARD_HOT_HIGH_KPI_LABEL,
+  DASHBOARD_HOT_HIGH_KPI_TITLE,
+} from "@/lib/leads/hot-leads-copy";
+import {
+  DASHBOARD_LEADS_ACTIVE_QUOTE_STAGES_LABEL,
+  wonThisMonthKpiHint,
+} from "@/lib/dashboard/summary";
+import {
+  loadDashboardPageData,
+  WON_STATUSES,
+} from "@/lib/dashboard/page-data";
+import { format } from "date-fns";
 import { formatQuoteListUpdated } from "@/lib/quote-format";
 import {
   ArrowUpRight,
@@ -22,9 +27,6 @@ import {
   TrendingUp,
 } from "lucide-react";
 
-const PIPELINE_STATUSES = PIPELINE_QUOTE_STATUSES;
-const WON_STATUSES = WON_QUOTE_STATUSES;
-
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
@@ -33,12 +35,9 @@ function formatLabel(status: string) {
 }
 
 export default async function DashboardPage() {
-  const now = new Date();
-  const monthStart = startOfMonth(now);
-  const weekAgo = subDays(now, 7);
-  const links = dashboardDrilldowns(now);
-
-  const [
+  const data = await loadDashboardPageData();
+  const {
+    now,
     productCount,
     quoteCount,
     rfqCount,
@@ -53,77 +52,21 @@ export default async function DashboardPage() {
     recentQuotes,
     assistQuotes,
     pipelineQuotes,
-    statusGroups,
-    pipelineAgg,
-    wonAgg,
+    statusCount,
+    pipelineValue,
+    wonValue,
     newThisWeek,
     leadKpis,
-  ] = await Promise.all([
-    prisma.product.count({ where: { active: true } }),
-    prisma.quote.count(),
-    prisma.rfq.count({
-      where: {
-        archivedAt: null,
-        status: { in: ["NEW", "NEEDS_REVIEW", "PARSED"] },
-      },
-    }),
-    prisma.quote.count({ where: { needsAssistance: true } }),
-    prisma.quote.count({ where: { status: "DRAFT" } }),
-    prisma.quote.count({ where: { status: { in: [...PIPELINE_STATUSES] } } }),
-    prisma.quote.count({
-      where: { status: { in: [...WON_STATUSES] }, updatedAt: { gte: monthStart } },
-    }),
-    prisma.quote.count({ where: { createdAt: { gte: monthStart } } }),
-    getDefaultOrganisationId().then((organisationId) =>
-      prisma.party.count({
-        where: { organisationId, active: true, type: { not: "OTHER" } },
-      })
-    ),
-    prisma.vendor.count({ where: { active: true, isLedgerHead: false } }),
-    prisma.invoice.count({
-      where: { status: { in: ["ISSUED", "PARTIALLY_PAID"] }, balanceDue: { gt: 0 } },
-    }),
-    prisma.quote.findMany({
-      orderBy: { updatedAt: "desc" },
-      take: 6,
-    }),
-    prisma.quote.findMany({
-      where: { needsAssistance: true },
-      orderBy: { lastBuyerReplyAt: "desc" },
-      take: 6,
-    }),
-    prisma.quote.findMany({
-      where: { status: { in: [...PIPELINE_STATUSES] } },
-      orderBy: { updatedAt: "desc" },
-      take: 5,
-    }),
-    prisma.quote.groupBy({
-      by: ["status"],
-      _count: { _all: true },
-    }),
-    prisma.quote.aggregate({
-      where: { status: { in: [...PIPELINE_STATUSES] } },
-      _sum: { grandTotal: true },
-    }),
-    prisma.quote.aggregate({
-      where: { status: { in: [...WON_STATUSES] }, updatedAt: { gte: monthStart } },
-      _sum: { grandTotal: true },
-    }),
-    prisma.quote.count({ where: { createdAt: { gte: weekAgo } } }),
-    getDashboardLeadKpis(),
-  ]);
-  const pipelineValue = decimalToNumber(pipelineAgg._sum.grandTotal);
-  const wonValue = decimalToNumber(wonAgg._sum.grandTotal);
-  const winRate =
-    quotesThisMonth > 0 ? Math.round((wonThisMonth / quotesThisMonth) * 100) : null;
+  } = data;
+  const links = dashboardDrilldowns(now);
+  const wonThisMonthHint = wonThisMonthKpiHint({
+    wonThisMonthCount: wonThisMonth,
+    quotesCreatedThisMonth: quotesThisMonth,
+  });
   const leadStageMax = Math.max(
     ...leadKpis.stageDistribution.map((s) => s.count),
     1
   );
-
-  const statusCount = Object.fromEntries(
-    statusGroups.map((g) => [g.status, g._count._all])
-  ) as Record<string, number>;
 
   const pipelineSteps = [
     { key: "DRAFT", label: "Draft", count: statusCount.DRAFT ?? 0 },
@@ -170,9 +113,10 @@ export default async function DashboardPage() {
     {
       label: "Won this month",
       valueNode: <Money value={wonValue} />,
-      hint: winRate != null ? `${winRate}% of ${quotesThisMonth} quotes` : "No quotes yet",
+      hint: wonThisMonthHint,
       href: links.wonThisMonth,
-      title: "Won quotes updated since the start of this month",
+      title:
+        "Won quotes updated this month, compared to quotes created since the start of this month",
       icon: FileText,
     },
   ];
@@ -265,8 +209,13 @@ export default async function DashboardPage() {
           </div>
           <div className="flex gap-2">
             <Link
-              href={links.followUps}
+              href={
+                leadKpis.overdueFollowUps > 0
+                  ? links.followUpsOverdue
+                  : links.followUpsPending
+              }
               className="text-xs font-medium text-mid-green hover:underline"
+              title="Open follow-ups (pending and overdue)"
             >
               Follow-ups
               {leadKpis.overdueFollowUps > 0
@@ -297,10 +246,10 @@ export default async function DashboardPage() {
               title: "Requirements in the New Lead stage",
             },
             {
-              label: "Hot / Urgent",
+              label: DASHBOARD_HOT_HIGH_KPI_LABEL,
               value: leadKpis.hotUrgent,
               href: links.hotLeads,
-              title: "Hot and high priority requirements",
+              title: DASHBOARD_HOT_HIGH_KPI_TITLE,
             },
             {
               label: "Won",
@@ -309,10 +258,10 @@ export default async function DashboardPage() {
               title: "Requirements closed won",
             },
             {
-              label: "Pending follow-ups",
+              label: "Open follow-ups",
               value: leadKpis.pendingFollowUps,
-              href: links.followUps,
-              title: "Pending and overdue follow-ups",
+              href: links.followUpsPending,
+              title: "Same count as Pending on /leads/follow-ups (due now or overdue)",
             },
           ].map((card) => (
             <Link
@@ -378,8 +327,13 @@ export default async function DashboardPage() {
                   {leadKpis.qualified}
                 </p>
               </div>
-              <div className="rounded-xl border border-dark-primary/8 px-3 py-2.5">
-                <p className="text-[11px] text-mid-green">Quotes sent</p>
+              <div
+                className="rounded-xl border border-dark-primary/8 px-3 py-2.5"
+                title="Requirements in Quote sent or Negotiation (stage distribution shows each separately)"
+              >
+                <p className="text-[11px] text-mid-green">
+                  {DASHBOARD_LEADS_ACTIVE_QUOTE_STAGES_LABEL}
+                </p>
                 <p className="mt-0.5 text-lg font-semibold tabular-nums">
                   {leadKpis.quotationsSent}
                 </p>

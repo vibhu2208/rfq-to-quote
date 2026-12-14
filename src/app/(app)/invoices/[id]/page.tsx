@@ -3,8 +3,13 @@ import { notFound } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { Money, StatusBadge } from "@/components/ui";
 import { decimalToNumber } from "@/lib/quotes";
+import { invoicePartyDisplayName, resolveInvoiceLineHsn } from "@/lib/invoice-display";
 import { format } from "date-fns";
 import { InvoiceActions } from "@/components/invoice-actions";
+import {
+  ISSUED_TAX_INVOICE_STATUSES,
+} from "@/lib/accounting/proforma-detail";
+import { resolveInvoiceLedgerDisplay } from "@/lib/accounting/invoice-ledger-balance";
 
 type Props = { params: Promise<{ id: string }> };
 
@@ -15,10 +20,28 @@ export default async function InvoiceDetailPage({ params }: Props) {
     include: {
       party: true,
       lines: { include: { product: true }, orderBy: { lineNumber: "asc" } },
-      proformaInvoice: true,
+      proformaInvoice: { include: { quote: true } },
     },
   });
   if (!invoice) notFound();
+
+  const issuedSiblingInvoice = invoice.proformaInvoiceId
+    ? await prisma.invoice.findFirst({
+        where: {
+          proformaInvoiceId: invoice.proformaInvoiceId,
+          id: { not: invoice.id },
+          status: { in: [...ISSUED_TAX_INVOICE_STATUSES] },
+        },
+        select: { id: true, number: true },
+      })
+    : null;
+
+  const ledger = resolveInvoiceLedgerDisplay(invoice, invoice.proformaInvoice);
+
+  const clientName = invoicePartyDisplayName(
+    invoice.party,
+    invoice.proformaInvoice?.quote
+  );
 
   return (
     <div className="space-y-6">
@@ -29,23 +52,25 @@ export default async function InvoiceDetailPage({ params }: Props) {
           </Link>
           <h1 className="mt-2 text-2xl font-semibold">{invoice.number}</h1>
           <p className="mt-1 text-sm text-mid-green">
-            {invoice.party.legalName} · {format(invoice.issueDate, "dd MMM yyyy")} · POS{" "}
+            {clientName} · {format(invoice.issueDate, "dd MMM yyyy")} · POS{" "}
             {invoice.placeOfSupplyCode}
           </p>
         </div>
-        <StatusBadge status={invoice.status} />
+        <StatusBadge status={ledger.status} />
       </div>
 
       <InvoiceActions
         invoiceId={invoice.id}
         status={invoice.status}
         partyId={invoice.partyId}
-        partyName={invoice.party.legalName}
+        partyName={clientName}
         partyGstin={invoice.party.gstin}
+        issuedSiblingInvoice={issuedSiblingInvoice}
+        proformaNumber={invoice.proformaInvoice?.number ?? null}
       />
 
-      <div className="overflow-hidden rounded-xl bg-white/40 shadow-[0_4px_20px_rgba(11,43,38,0.06)]">
-        <table className="w-full text-left text-sm">
+      <div className="overflow-x-auto rounded-xl bg-white/40 shadow-[0_4px_20px_rgba(11,43,38,0.06)]">
+        <table className="w-full min-w-[48rem] table-fixed text-left text-sm">
           <thead className="bg-dark-secondary/5 text-mid-green">
             <tr>
               <th className="px-4 py-3">#</th>
@@ -63,7 +88,9 @@ export default async function InvoiceDetailPage({ params }: Props) {
               <tr key={l.id} className="border-t border-light-green/20">
                 <td className="px-4 py-2">{l.lineNumber}</td>
                 <td className="px-4 py-2">{l.description}</td>
-                <td className="px-4 py-2">{l.hsnCode || "—"}</td>
+                <td className="px-4 py-2">
+                  {resolveInvoiceLineHsn(l) || "—"}
+                </td>
                 <td className="px-4 py-2 text-right">{decimalToNumber(l.quantity)}</td>
                 <td className="px-4 py-2 text-right">
                   <Money value={decimalToNumber(l.unitPrice)} />
@@ -105,7 +132,7 @@ export default async function InvoiceDetailPage({ params }: Props) {
           </div>
           <div className="mt-1 flex justify-between text-mid-green">
             <span>Balance due</span>
-            <Money value={decimalToNumber(invoice.balanceDue)} />
+            <Money value={ledger.balanceDue} />
           </div>
         </div>
         {invoice.proformaInvoice ? (

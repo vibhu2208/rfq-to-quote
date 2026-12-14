@@ -2,14 +2,68 @@
 
 import Papa from "papaparse";
 import { format } from "date-fns";
-import { useCallback, useEffect, useMemo, useState, type Dispatch, type SetStateAction } from "react";
+import {
+  startTransition,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type Dispatch,
+  type SetStateAction,
+} from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { AlertTriangle, Plus, Search, X } from "lucide-react";
-import { CAMPAIGN_TEMPLATE_HINT } from "@/lib/campaigns/template";
+import {
+  CAMPAIGN_TEMPLATE_HINT,
+  renderCampaignPreview,
+} from "@/lib/campaigns/template";
 import {
   CAMPAIGN_STATUSES,
   CAMPAIGN_STATUS_LABELS,
 } from "@/lib/campaigns/constants";
+import {
+  normalizeCampaignDetailFromApi,
+  type CampaignDetailRecord,
+} from "@/lib/campaigns/campaign-detail";
+import {
+  isCampaignRowActivationKey,
+  shouldIgnoreCampaignRowActivation,
+} from "@/lib/campaigns/campaign-row";
 import type { CampaignStatus } from "@prisma/client";
+import {
+  bulkRecipientPreviewLabel,
+  type BulkCampaignRecipientMode,
+} from "@/lib/campaigns/recipient-eligibility";
+import {
+  campaignsListEmptyStateMessage,
+  campaignsListFiltersActive,
+} from "@/lib/campaigns/list-empty";
+import {
+  buildCampaignListCommittedSearch,
+  campaignListStatusUrlNeedsNormalize,
+  campaignsListUrlPath,
+  mergeCampaignListUrlParams,
+  parseCampaignListStatusParam,
+  parseCampaignListUrlState,
+  patchCampaignListStatusParam,
+} from "@/lib/campaigns/list-url";
+import { canonicalListSearch } from "@/lib/list-search-params-sync";
+import {
+  type ListUrlEchoGuardRef,
+  useListSearchParamsSync,
+} from "@/lib/use-list-search-params-sync";
+import {
+  newCampaignCanLaunch,
+  newCampaignCanSaveDraft,
+  newCampaignCanSchedule,
+  newCampaignFieldErrors,
+  type NewCampaignTouched,
+} from "@/lib/campaigns/new-campaign-validation";
+import {
+  dialogBackdropDismissProps,
+  useDismissOnEscape,
+} from "@/lib/dialog-dismiss";
 
 type CampaignRow = {
   id: string;
@@ -28,22 +82,12 @@ type CampaignRow = {
   updatedAt: string;
 };
 
-type CampaignDetail = CampaignRow & {
-  recipients: Array<{
-    id: string;
-    phone: string;
-    name: string;
-    status: string;
-    skipReason: string;
-    messageBody: string;
-    replyText: string;
-  }>;
-};
-
 const fieldClass =
   "h-9 rounded-full border-0 bg-dark-secondary/[0.05] px-3 text-[13px] text-dark-primary outline-none focus:bg-white focus:ring-1 focus:ring-mid-green/30";
 
 export function CampaignsWorkbench() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
   const [items, setItems] = useState<CampaignRow[]>([]);
   const [summary, setSummary] = useState({
     totalCampaigns: 0,
@@ -51,12 +95,61 @@ export function CampaignsWorkbench() {
     delivered: 0,
     replies: 0,
   });
-  const [q, setQ] = useState("");
-  const [status, setStatus] = useState<string>("ALL");
+  const [q, setQ] = useState(() => searchParams.get("q") || "");
+  const [status, setStatus] = useState(() =>
+    parseCampaignListStatusParam(searchParams.get("status"))
+  );
+  const qRef = useRef(q);
+  const statusRef = useRef(status);
+  qRef.current = q;
+  statusRef.current = status;
+
+  const searchString = searchParams.toString();
+  const listUrlEchoGuardRef = useRef<ListUrlEchoGuardRef["current"]>(null);
+
+  const noteListUrlWrite = useListSearchParamsSync<
+    ReturnType<typeof parseCampaignListUrlState>
+  >({
+    searchParams,
+    parseFromUrl: parseCampaignListUrlState,
+    applyFromUrl: useCallback((parsed) => {
+      setQ(parsed.q);
+      setStatus(parsed.status);
+    }, []),
+    buildCommittedSearch: useCallback(
+      () =>
+        buildCampaignListCommittedSearch({
+          q: qRef.current,
+          status: statusRef.current,
+        }),
+      []
+    ),
+    isQueryDebounceActive: useCallback(() => false, []),
+    listUrlEchoGuardRef,
+  });
+
+  useEffect(() => {
+    if (listUrlEchoGuardRef.current?.() === "apply_external") return;
+    const params = mergeCampaignListUrlParams(new URLSearchParams(searchString), {
+      q,
+      status,
+    });
+    const committed = canonicalListSearch(params.toString());
+    const incoming = canonicalListSearch(searchString);
+    if (committed === incoming) return;
+    noteListUrlWrite(params);
+    startTransition(() => {
+      router.replace(campaignsListUrlPath(params));
+    });
+  }, [q, status, searchString, noteListUrlWrite, router]);
+
   const [loading, setLoading] = useState(true);
   const [drawerId, setDrawerId] = useState<string | null>(null);
-  const [detail, setDetail] = useState<CampaignDetail | null>(null);
+  const [detail, setDetail] = useState<CampaignDetailRecord | null>(null);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [detailError, setDetailError] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
+  const [createSaving, setCreateSaving] = useState(false);
   const [launchConfirm, setLaunchConfirm] = useState<string | null>(null);
   const [draft, setDraft] = useState({
     name: "",
@@ -76,6 +169,16 @@ export function CampaignsWorkbench() {
     return p.toString();
   }, [q, status]);
 
+  const filtersActive = useMemo(
+    () => campaignsListFiltersActive(q, status),
+    [q, status]
+  );
+
+  const clearFilters = useCallback(() => {
+    setQ("");
+    setStatus("ALL");
+  }, []);
+
   const refresh = useCallback(async () => {
     setLoading(true);
     try {
@@ -93,14 +196,75 @@ export function CampaignsWorkbench() {
     void refresh();
   }, [refresh]);
 
-  const loadDetail = useCallback(async (id: string) => {
-    const res = await fetch(`/api/campaigns/${id}`);
-    const data = await res.json();
-    setDetail(data.campaign || null);
+  useEffect(() => {
+    const rawStatus = searchParams.get("status");
+    if (!campaignListStatusUrlNeedsNormalize(rawStatus)) return;
+    const params = new URLSearchParams(searchParams.toString());
+    patchCampaignListStatusParam(params, parseCampaignListStatusParam(rawStatus));
+    noteListUrlWrite(params);
+    router.replace(campaignsListUrlPath(params));
+  }, [router, searchParams, noteListUrlWrite]);
+
+  const openCampaignDrawer = useCallback(async (id: string) => {
     setDrawerId(id);
+    setDetail(null);
+    setDetailError(null);
+    setDetailLoading(true);
+    try {
+      const res = await fetch(`/api/campaigns/${id}`);
+      const data = (await res.json()) as { campaign?: Record<string, unknown>; error?: string };
+      if (!res.ok) {
+        setDetailError(
+          typeof data.error === "string" ? data.error : "Could not load campaign"
+        );
+        return;
+      }
+      if (!data.campaign) {
+        setDetailError("Campaign not found");
+        return;
+      }
+      setDetail(normalizeCampaignDetailFromApi(data.campaign));
+    } catch {
+      setDetailError("Could not load campaign");
+    } finally {
+      setDetailLoading(false);
+    }
   }, []);
 
+  const closeCampaignDrawer = useCallback(() => {
+    setDrawerId(null);
+    setDetail(null);
+    setDetailError(null);
+    setDetailLoading(false);
+  }, []);
+
+  const saveCampaignEdits = useCallback(
+    async (patch: { name: string; messageBody: string }) => {
+      if (!detail?.id) return false;
+      const res = await fetch(`/api/campaigns/${detail.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(patch),
+      });
+      const data = (await res.json()) as { campaign?: Record<string, unknown>; error?: string };
+      if (!res.ok || !data.campaign) {
+        setDetailError(
+          typeof data.error === "string" ? data.error : "Could not save changes"
+        );
+        return false;
+      }
+      setDetail(normalizeCampaignDetailFromApi(data.campaign));
+      setDetailError(null);
+      void refresh();
+      return true;
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- refresh is stable enough for save hook
+    [detail?.id]
+  );
+
   async function saveCampaign(andLaunch: boolean) {
+    setCreateSaving(true);
+    try {
     const res = await fetch("/api/campaigns", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -115,7 +279,9 @@ export function CampaignsWorkbench() {
     });
     const data = await res.json();
     const campaignId = data.campaign?.id as string;
-    if (!campaignId) return;
+    if (!campaignId) {
+      return;
+    }
 
     const recipientBody: Record<string, unknown> = { mode: draft.recipientMode };
     if (draft.recipientMode === "CSV" && draft.csvRows.length) {
@@ -140,12 +306,15 @@ export function CampaignsWorkbench() {
     } else {
       void refresh();
     }
+    } finally {
+      setCreateSaving(false);
+    }
   }
 
   async function launchCampaign(id: string) {
     await fetch(`/api/campaigns/${id}/launch`, { method: "POST" });
     setLaunchConfirm(null);
-    setDrawerId(null);
+    closeCampaignDrawer();
     void refresh();
   }
 
@@ -211,8 +380,10 @@ export function CampaignsWorkbench() {
           <div className="relative min-w-[12rem] flex-1">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-mid-green/60" />
             <input
+              type="search"
               className={`${fieldClass} w-full pl-9`}
               placeholder="Search campaigns"
+              aria-label="Search campaigns"
               value={q}
               onChange={(e) => setQ(e.target.value)}
             />
@@ -221,6 +392,7 @@ export function CampaignsWorkbench() {
             className={fieldClass}
             value={status}
             onChange={(e) => setStatus(e.target.value)}
+            aria-label="Filter by status"
           >
             <option value="ALL">All statuses</option>
             {CAMPAIGN_STATUSES.map((s) => (
@@ -252,12 +424,40 @@ export function CampaignsWorkbench() {
                   Loading…
                 </td>
               </tr>
+            ) : items.length === 0 ? (
+              <tr>
+                <td colSpan={7} className="px-3 py-10 text-center text-mid-green">
+                  <p>{campaignsListEmptyStateMessage(filtersActive)}</p>
+                  {filtersActive ? (
+                    <button
+                      type="button"
+                      className="mt-2 text-sm font-medium text-mid-green hover:underline"
+                      onClick={clearFilters}
+                    >
+                      Clear filters
+                    </button>
+                  ) : null}
+                </td>
+              </tr>
             ) : (
               items.map((row) => (
                 <tr
                   key={row.id}
-                  className="cursor-pointer border-t border-dark-primary/6 hover:bg-dark-secondary/[0.03]"
-                  onClick={() => void loadDetail(row.id)}
+                  role="button"
+                  tabIndex={0}
+                  aria-label={`Open campaign ${row.name}`}
+                  aria-current={drawerId === row.id ? "true" : undefined}
+                  className="cursor-pointer border-t border-dark-primary/6 hover:bg-dark-secondary/[0.03] focus-visible:outline focus-visible:outline-2 focus-visible:outline-mid-green/60"
+                  onClick={(e) => {
+                    if (shouldIgnoreCampaignRowActivation(e.target)) return;
+                    void openCampaignDrawer(row.id);
+                  }}
+                  onKeyDown={(e) => {
+                    if (!isCampaignRowActivationKey(e.key)) return;
+                    e.preventDefault();
+                    if (shouldIgnoreCampaignRowActivation(e.target)) return;
+                    void openCampaignDrawer(row.id);
+                  }}
                 >
                   <td className="px-3 py-2 font-medium text-dark-primary">{row.name}</td>
                   <td className="px-3 py-2">
@@ -281,14 +481,16 @@ export function CampaignsWorkbench() {
         </table>
       </div>
 
-      {drawerId && detail ? (
+      {drawerId ? (
         <CampaignDrawer
-          campaign={detail}
-          onClose={() => {
-            setDrawerId(null);
-            setDetail(null);
+          campaign={detail?.id === drawerId ? detail : null}
+          loading={detailLoading}
+          error={detailError}
+          onClose={closeCampaignDrawer}
+          onLaunch={() => {
+            if (detail?.id === drawerId) setLaunchConfirm(detail.id);
           }}
-          onLaunch={() => setLaunchConfirm(detail.id)}
+          onSave={saveCampaignEdits}
         />
       ) : null}
 
@@ -296,6 +498,7 @@ export function CampaignsWorkbench() {
         <CreateCampaignDrawer
           draft={draft}
           setDraft={setDraft}
+          saving={createSaving}
           onClose={() => setCreateOpen(false)}
           onCsvFile={onCsvFile}
           onSave={(launch) => void saveCampaign(launch)}
@@ -349,77 +552,222 @@ function StatusPill({ status }: { status: CampaignStatus }) {
   );
 }
 
+const RECIPIENT_MODE_LABELS: Record<string, string> = {
+  TELEMARKETING: "Telemarketing contacts",
+  LEADS: "Leads",
+  CSV: "CSV upload",
+};
+
 function CampaignDrawer({
   campaign,
+  loading,
+  error,
   onClose,
   onLaunch,
+  onSave,
 }: {
-  campaign: CampaignDetail;
+  campaign: CampaignDetailRecord | null;
+  loading: boolean;
+  error: string | null;
   onClose: () => void;
   onLaunch: () => void;
+  onSave: (patch: { name: string; messageBody: string }) => Promise<boolean>;
 }) {
-  const canLaunch = ["DRAFT", "SCHEDULED", "PAUSED"].includes(campaign.status);
+  const canEdit = campaign
+    ? ["DRAFT", "SCHEDULED", "PAUSED"].includes(campaign.status)
+    : false;
+  const canLaunch = canEdit;
+  const [editName, setEditName] = useState(campaign?.name ?? "");
+  const [editMessage, setEditMessage] = useState(campaign?.messageBody ?? "");
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (!campaign) return;
+    setEditName(campaign.name);
+    setEditMessage(campaign.messageBody);
+  }, [campaign]);
+
+  const previewRecipient = campaign?.recipients[0];
+  const messageForPreview = canEdit ? editMessage : campaign?.messageBody ?? "";
+  const preview = renderCampaignPreview(messageForPreview, previewRecipient);
+
+  async function handleSave() {
+    if (!canEdit || !campaign) return;
+    setSaving(true);
+    try {
+      await onSave({ name: editName.trim(), messageBody: editMessage.trim() });
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const dismissBlocked = saving;
+  const dismiss = dismissBlocked ? () => {} : onClose;
+  useDismissOnEscape(!dismissBlocked, onClose);
+
   return (
-    <div className="fixed inset-0 z-50 flex justify-end">
-      <button type="button" className="absolute inset-0 bg-dark-primary/35" onClick={onClose} />
-      <aside className="relative flex h-full w-full max-w-xl flex-col bg-background shadow-[-12px_0_40px_rgba(11,43,38,0.18)]">
+    <div className="fixed inset-0 z-[80] flex justify-end">
+      <button
+        type="button"
+        className="absolute inset-0 bg-dark-primary/35"
+        aria-label="Close campaign panel"
+        disabled={dismissBlocked}
+        {...dialogBackdropDismissProps(dismiss)}
+      />
+      <aside
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="campaign-detail-title"
+        className="relative flex h-full w-full max-w-xl flex-col bg-background shadow-[-12px_0_40px_rgba(11,43,38,0.18)]"
+      >
+        <h2 id="campaign-detail-title" className="sr-only">
+          {loading && !campaign
+            ? "Loading campaign…"
+            : campaign?.name || "Campaign details"}
+        </h2>
         <div className="flex items-start justify-between border-b border-dark-primary/8 px-5 py-4">
-          <div>
-            <h2 className="text-lg font-semibold text-dark-primary">{campaign.name}</h2>
-            <StatusPill status={campaign.status} />
+          <div className="min-w-0 flex-1 pr-3">
+            {loading && !campaign ? (
+              <p className="text-lg font-semibold text-dark-primary">
+                Loading campaign…
+              </p>
+            ) : campaign ? (
+              <>
+                {canEdit ? (
+                  <input
+                    className={`${fieldClass} w-full text-lg font-semibold`}
+                    value={editName}
+                    onChange={(e) => setEditName(e.target.value)}
+                    aria-label="Campaign name"
+                  />
+                ) : (
+                  <h2 className="text-lg font-semibold text-dark-primary">
+                    {campaign.name}
+                  </h2>
+                )}
+                <div className="mt-1 flex flex-wrap items-center gap-2">
+                  <StatusPill status={campaign.status} />
+                  <span className="text-xs text-mid-green">
+                    Channel:{" "}
+                    {RECIPIENT_MODE_LABELS[campaign.recipientMode] ?? campaign.recipientMode}
+                  </span>
+                </div>
+              </>
+            ) : (
+              <h2 className="text-lg font-semibold text-dark-primary">Campaign</h2>
+            )}
           </div>
-          <button type="button" onClick={onClose}>
+          <button
+            type="button"
+            aria-label="Close"
+            disabled={dismissBlocked}
+            onClick={dismiss}
+          >
             <X className="h-5 w-5 text-mid-green" />
           </button>
         </div>
-        <div className="grid grid-cols-3 gap-2 border-b border-dark-primary/8 px-5 py-3 text-center text-xs">
-          {[
-            ["Pending", campaign.pendingCount],
-            ["Queued", campaign.queuedCount],
-            ["Failed", campaign.failedCount],
-          ].map(([label, val]) => (
-            <div key={label as string}>
-              <p className="text-mid-green">{label as string}</p>
-              <p className="text-lg font-semibold text-dark-primary">{val as number}</p>
+        {error ? (
+          <p className="border-b border-rose-200 bg-rose-50 px-5 py-2 text-sm text-rose-800">
+            {error}
+          </p>
+        ) : null}
+        {campaign ? (
+          <>
+            <div className="grid grid-cols-3 gap-2 border-b border-dark-primary/8 px-5 py-3 text-center text-xs">
+              {[
+                ["Pending", campaign.pendingCount],
+                ["Queued", campaign.queuedCount],
+                ["Failed", campaign.failedCount],
+              ].map(([label, val]) => (
+                <div key={label as string}>
+                  <p className="text-mid-green">{label as string}</p>
+                  <p className="text-lg font-semibold text-dark-primary">{val as number}</p>
+                </div>
+              ))}
             </div>
-          ))}
-        </div>
-        {canLaunch ? (
-          <div className="border-b border-dark-primary/8 px-5 py-3">
-            <button
-              type="button"
-              onClick={onLaunch}
-              className="w-full rounded-full bg-mid-green py-2 text-sm font-medium text-white"
-            >
-              Launch campaign
-            </button>
+            {canLaunch ? (
+              <div className="flex flex-col gap-2 border-b border-dark-primary/8 px-5 py-3">
+                {canEdit ? (
+                  <button
+                    type="button"
+                    disabled={saving || !editName.trim() || !editMessage.trim()}
+                    onClick={() => void handleSave()}
+                    className="w-full rounded-full border border-dark-primary/15 py-2 text-sm font-medium disabled:opacity-50"
+                  >
+                    {saving ? "Saving…" : "Save changes"}
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  onClick={onLaunch}
+                  className="w-full rounded-full bg-mid-green py-2 text-sm font-medium text-white"
+                >
+                  Launch campaign
+                </button>
+              </div>
+            ) : null}
+            <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+              <p className="text-xs font-medium uppercase text-mid-green">Recipients</p>
+              <table className="mt-2 w-full text-left text-xs">
+                <thead>
+                  <tr className="text-mid-green">
+                    <th className="pb-1">Phone</th>
+                    <th className="pb-1">Status</th>
+                    <th className="pb-1">Skip reason</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {campaign.recipients.length === 0 ? (
+                    <tr>
+                      <td colSpan={3} className="py-3 text-mid-green">
+                        No recipients yet.
+                      </td>
+                    </tr>
+                  ) : (
+                    campaign.recipients.map((r) => (
+                      <tr key={r.id} className="border-t border-dark-primary/6">
+                        <td className="py-1.5">{r.phone}</td>
+                        <td className="py-1.5">{r.status}</td>
+                        <td className="py-1.5 text-mid-green">{r.skipReason || "—"}</td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+              <label
+                htmlFor="campaign-detail-message"
+                className="mt-4 block text-xs font-medium uppercase text-mid-green"
+              >
+                Message
+              </label>
+              {canEdit ? (
+                <textarea
+                  id="campaign-detail-message"
+                  className="mt-1 w-full rounded-xl border border-dark-primary/10 p-3 text-sm"
+                  rows={4}
+                  value={editMessage}
+                  onChange={(e) => setEditMessage(e.target.value)}
+                  aria-label="Campaign message"
+                />
+              ) : null}
+              <p className="mt-4 text-xs font-medium uppercase text-mid-green">
+                Message preview
+                {preview.isSample ? (
+                  <span className="ml-2 font-normal normal-case text-mid-green/80">
+                    Sample preview
+                  </span>
+                ) : null}
+              </p>
+              <pre className="mt-1 whitespace-pre-wrap rounded-lg bg-dark-secondary/[0.06] p-3 text-xs text-dark-primary">
+                {preview.text}
+              </pre>
+            </div>
+          </>
+        ) : loading ? (
+          <div className="flex flex-1 items-center justify-center px-5 py-12 text-sm text-mid-green">
+            Loading campaign details…
           </div>
         ) : null}
-        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
-          <p className="text-xs font-medium uppercase text-mid-green">Recipients</p>
-          <table className="mt-2 w-full text-left text-xs">
-            <thead>
-              <tr className="text-mid-green">
-                <th className="pb-1">Phone</th>
-                <th className="pb-1">Status</th>
-                <th className="pb-1">Skip reason</th>
-              </tr>
-            </thead>
-            <tbody>
-              {campaign.recipients.map((r) => (
-                <tr key={r.id} className="border-t border-dark-primary/6">
-                  <td className="py-1.5">{r.phone}</td>
-                  <td className="py-1.5">{r.status}</td>
-                  <td className="py-1.5 text-mid-green">{r.skipReason || "—"}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          <p className="mt-4 text-xs font-medium uppercase text-mid-green">Message preview</p>
-          <pre className="mt-1 whitespace-pre-wrap rounded-lg bg-dark-secondary/[0.06] p-3 text-xs text-dark-primary">
-            {campaign.messageBody}
-          </pre>
-        </div>
       </aside>
     </div>
   );
@@ -428,10 +776,12 @@ function CampaignDrawer({
 function CreateCampaignDrawer({
   draft,
   setDraft,
+  saving,
   onClose,
   onCsvFile,
   onSave,
 }: {
+  saving: boolean;
   draft: {
     name: string;
     messageBody: string;
@@ -447,13 +797,127 @@ function CreateCampaignDrawer({
   onCsvFile: (f: File) => void;
   onSave: (launch: boolean) => void;
 }) {
+  const [touched, setTouched] = useState<NewCampaignTouched>({});
+  const [submitAttempted, setSubmitAttempted] = useState(false);
+
+  const validationDraft = useMemo(
+    () => ({
+      name: draft.name,
+      launchMode: draft.launchMode,
+      scheduledAt: draft.scheduledAt,
+      recipientMode: draft.recipientMode,
+      csvRowCount: draft.csvRows.length,
+    }),
+    [
+      draft.name,
+      draft.launchMode,
+      draft.scheduledAt,
+      draft.recipientMode,
+      draft.csvRows.length,
+    ]
+  );
+
+  const fieldErrors = useMemo(
+    () =>
+      newCampaignFieldErrors(validationDraft, { touched, submitAttempted }),
+    [validationDraft, touched, submitAttempted]
+  );
+
+  const canSaveDraft = newCampaignCanSaveDraft(validationDraft);
+  const canLaunchNow =
+    newCampaignCanLaunch(validationDraft) && draft.messageBody.trim().length > 0;
+  const canSchedule =
+    newCampaignCanSchedule(validationDraft) &&
+    draft.messageBody.trim().length > 0;
+
+  function attemptSave(launch: boolean) {
+    setSubmitAttempted(true);
+    const errors = newCampaignFieldErrors(validationDraft, {
+      touched,
+      submitAttempted: true,
+    });
+    if (Object.keys(errors).length > 0) return;
+    if (launch) {
+      if (draft.launchMode === "INSTANT" && !canLaunchNow) return;
+      if (draft.launchMode === "SCHEDULED" && !canSchedule) return;
+    } else if (!canSaveDraft) {
+      return;
+    }
+    onSave(launch);
+  }
+
+  const bulkMode: BulkCampaignRecipientMode | null =
+    draft.recipientMode === "CSV" ? null : draft.recipientMode;
+  const [recipientPreviewCount, setRecipientPreviewCount] = useState<number | null>(
+    null
+  );
+  const [recipientPreviewLoading, setRecipientPreviewLoading] = useState(false);
+
+  useEffect(() => {
+    if (!bulkMode) {
+      setRecipientPreviewCount(null);
+      setRecipientPreviewLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setRecipientPreviewLoading(true);
+    setRecipientPreviewCount(null);
+    void (async () => {
+      try {
+        const res = await fetch(
+          `/api/campaigns/recipient-preview-count?mode=${encodeURIComponent(bulkMode)}`
+        );
+        const data = (await res.json()) as { count?: number };
+        if (cancelled) return;
+        if (res.ok && typeof data.count === "number") {
+          setRecipientPreviewCount(data.count);
+        }
+      } finally {
+        if (!cancelled) setRecipientPreviewLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [bulkMode]);
+
+  const recipientPreviewText =
+    bulkMode != null
+      ? bulkRecipientPreviewLabel(
+          bulkMode,
+          recipientPreviewCount,
+          recipientPreviewLoading
+        )
+      : null;
+
+  const dismiss = saving ? () => {} : onClose;
+  useDismissOnEscape(!saving, onClose);
+
   return (
-    <div className="fixed inset-0 z-50 flex justify-end">
-      <button type="button" className="absolute inset-0 bg-dark-primary/35" onClick={onClose} />
-      <aside className="relative flex h-full w-full max-w-lg flex-col bg-background shadow-[-12px_0_40px_rgba(11,43,38,0.18)]">
+    <div className="fixed inset-0 z-[80] flex justify-end">
+      <button
+        type="button"
+        className="absolute inset-0 bg-dark-primary/35"
+        aria-label="Close new campaign panel"
+        disabled={saving}
+        {...dialogBackdropDismissProps(dismiss)}
+      />
+      <aside
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="new-campaign-title"
+        className="relative flex h-full w-full max-w-lg flex-col bg-background shadow-[-12px_0_40px_rgba(11,43,38,0.18)]"
+      >
         <div className="flex items-center justify-between border-b border-dark-primary/8 px-5 py-4">
-          <h2 className="text-lg font-semibold text-dark-primary">New campaign</h2>
-          <button type="button" onClick={onClose}>
+          <h2 id="new-campaign-title" className="text-lg font-semibold text-dark-primary">
+            New campaign
+          </h2>
+          <button
+            type="button"
+            aria-label="Close"
+            disabled={saving}
+            onClick={dismiss}
+          >
             <X className="h-5 w-5" />
           </button>
         </div>
@@ -465,20 +929,40 @@ function CreateCampaignDrawer({
           <label className="block text-xs text-mid-green">
             Campaign name
             <input
-              className={`${fieldClass} mt-1 w-full`}
+              className={`${fieldClass} mt-1 w-full${
+                fieldErrors.name ? " ring-1 ring-red-500/50" : ""
+              }`}
               value={draft.name}
               onChange={(e) => setDraft((d) => ({ ...d, name: e.target.value }))}
+              onBlur={() => setTouched((t) => ({ ...t, name: true }))}
+              aria-invalid={Boolean(fieldErrors.name)}
             />
+            {fieldErrors.name ? (
+              <span className="mt-1 block text-[11px] text-red-600">
+                {fieldErrors.name}
+              </span>
+            ) : null}
           </label>
           {draft.launchMode === "SCHEDULED" ? (
             <label className="block text-xs text-mid-green">
               Scheduled time
               <input
                 type="datetime-local"
-                className={`${fieldClass} mt-1 w-full`}
+                className={`${fieldClass} mt-1 w-full${
+                  fieldErrors.scheduledAt ? " ring-1 ring-red-500/50" : ""
+                }`}
                 value={draft.scheduledAt}
-                onChange={(e) => setDraft((d) => ({ ...d, scheduledAt: e.target.value }))}
+                onChange={(e) =>
+                  setDraft((d) => ({ ...d, scheduledAt: e.target.value }))
+                }
+                onBlur={() => setTouched((t) => ({ ...t, scheduledAt: true }))}
+                aria-invalid={Boolean(fieldErrors.scheduledAt)}
               />
+              {fieldErrors.scheduledAt ? (
+                <span className="mt-1 block text-[11px] text-red-600">
+                  {fieldErrors.scheduledAt}
+                </span>
+              ) : null}
             </label>
           ) : null}
           <label className="block text-xs text-mid-green">
@@ -496,12 +980,16 @@ function CreateCampaignDrawer({
             <select
               className={`${fieldClass} mt-1 w-full`}
               value={draft.recipientMode}
-              onChange={(e) =>
+              onChange={(e) => {
+                const mode = e.target.value as typeof draft.recipientMode;
                 setDraft((d) => ({
                   ...d,
-                  recipientMode: e.target.value as typeof draft.recipientMode,
-                }))
-              }
+                  recipientMode: mode,
+                }));
+                if (mode === "CSV") {
+                  setTouched((t) => ({ ...t, csvRecipients: true }));
+                }
+              }}
             >
               <option value="TELEMARKETING">Telemarketing contacts</option>
               <option value="LEADS">Leads</option>
@@ -509,40 +997,56 @@ function CreateCampaignDrawer({
             </select>
           </label>
           {draft.recipientMode === "CSV" ? (
-            <label className="flex cursor-pointer flex-col rounded-xl border border-dashed border-dark-primary/20 px-4 py-6 text-center text-xs text-mid-green">
-              Upload CSV (phone column required)
-              <input
-                type="file"
-                accept=".csv"
-                className="hidden"
-                onChange={(e) => {
-                  const f = e.target.files?.[0];
-                  if (f) onCsvFile(f);
-                }}
-              />
-              {draft.csvRows.length > 0 ? (
-                <span className="mt-2 text-dark-primary">{draft.csvRows.length} rows loaded</span>
+            <div>
+              <label className="flex cursor-pointer flex-col rounded-xl border border-dashed border-dark-primary/20 px-4 py-6 text-center text-xs text-mid-green">
+                Upload CSV (phone column required)
+                <input
+                  type="file"
+                  accept=".csv"
+                  className="hidden"
+                  onClick={() =>
+                    setTouched((t) => ({ ...t, csvRecipients: true }))
+                  }
+                  onChange={(e) => {
+                    setTouched((t) => ({ ...t, csvRecipients: true }));
+                    const f = e.target.files?.[0];
+                    if (f) onCsvFile(f);
+                  }}
+                />
+                {draft.csvRows.length > 0 ? (
+                  <span className="mt-2 text-dark-primary">
+                    {draft.csvRows.length} rows loaded
+                  </span>
+                ) : null}
+              </label>
+              {fieldErrors.csvRecipients ? (
+                <p className="mt-1 text-[11px] text-red-600">
+                  {fieldErrors.csvRecipients}
+                </p>
               ) : null}
-            </label>
-          ) : (
-            <p className="text-xs text-mid-green">
-              All active {draft.recipientMode === "LEADS" ? "leads" : "telemarketing contacts"} with
-              phone numbers will be included.
+            </div>
+          ) : recipientPreviewText ? (
+            <p className="text-xs text-mid-green" aria-live="polite">
+              {recipientPreviewText}
             </p>
-          )}
+          ) : null}
         </div>
         <div className="flex gap-2 border-t border-dark-primary/8 px-5 py-4">
           <button
             type="button"
-            onClick={() => onSave(false)}
-            className="flex-1 rounded-full border border-dark-primary/10 py-2 text-sm"
+            disabled={saving || !canSaveDraft}
+            onClick={() => attemptSave(false)}
+            className="flex-1 rounded-full border border-dark-primary/10 py-2 text-sm disabled:opacity-50"
           >
-            Save draft
+            {saving ? "Saving…" : "Save draft"}
           </button>
           <button
             type="button"
-            disabled={!draft.name.trim() || !draft.messageBody.trim()}
-            onClick={() => onSave(draft.launchMode === "INSTANT")}
+            disabled={
+              saving ||
+              (draft.launchMode === "INSTANT" ? !canLaunchNow : !canSchedule)
+            }
+            onClick={() => attemptSave(draft.launchMode === "INSTANT")}
             className="flex-1 rounded-full bg-mid-green py-2 text-sm font-medium text-white disabled:opacity-50"
           >
             {draft.launchMode === "INSTANT" ? "Launch" : "Schedule"}

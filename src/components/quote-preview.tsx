@@ -1,6 +1,10 @@
 "use client";
 
 import type { ReactNode } from "react";
+import {
+  dialogBackdropDismissProps,
+  useDismissOnEscape,
+} from "@/lib/dialog-dismiss";
 import type { QuoteCalcResult } from "@/lib/tax";
 import { amountInWords } from "@/lib/accounting/money";
 import {
@@ -31,13 +35,16 @@ import { effectiveUnitPrice } from "@/lib/quote-discount";
 import { formatQuoteTaxAnalysis } from "@/lib/quote-tax-analysis";
 import {
   buildQuotePreviewTableLines,
-  formatQuotePreviewTotalQty,
+  formatTotalsQuantity,
   quoteLineTaxAmount,
-  quotePreviewQtyByUnit,
-  quotePreviewQtyTotal,
   quotePreviewTableTotalTax,
 } from "@/lib/quote-preview-display";
 import { formatWarrantyLabel } from "@/lib/quote-warranty";
+import {
+  BUYER_GSTIN_MATCHES_SELLER_MESSAGE,
+  isBuyerGstinSameAsSeller,
+} from "@/lib/quote-buyer-gstin";
+import { zeroPricedQuotePreviewWarningMessage } from "@/lib/quote-zero-price";
 import { Minus, X } from "lucide-react";
 
 export type QuotePreviewCompany = {
@@ -107,6 +114,8 @@ type Props = {
   discountPercent?: number;
   open: boolean;
   onClose: () => void;
+  /** When true, Escape and backdrop dismiss are disabled (e.g. while saving). */
+  dismissDisabled?: boolean;
   sidebar?: ReactNode;
   activeSection?: PreviewSection | null;
   onSelectSection?: (section: PreviewSection) => void;
@@ -175,10 +184,14 @@ export function QuotePreviewModal({
   discountPercent,
   open,
   onClose,
+  dismissDisabled = false,
   sidebar,
   activeSection,
   onSelectSection,
 }: Props) {
+  const dismiss = dismissDisabled ? () => {} : onClose;
+  useDismissOnEscape(open && !dismissDisabled, onClose);
+
   if (!open) return null;
 
   const buyerTitle = buyer.company || buyer.name || "Buyer name";
@@ -187,10 +200,10 @@ export function QuotePreviewModal({
   const displayTerms = termsText?.trim() || defaultQuoteTerms(company.paymentTerms);
   const displayClosing = closingText?.trim() || QUOTE_CLOSING;
   const displayLines = buildQuotePreviewTableLines(lineItems, calc, withGst);
-  const totalQty = quotePreviewQtyTotal(displayLines);
-  const qtyByUnit = quotePreviewQtyByUnit(displayLines);
-  const mixedUnits = qtyByUnit.size > 1;
-  const totalQtyLabel = formatQuotePreviewTotalQty(totalQty);
+  const zeroPricePreviewWarning =
+    zeroPricedQuotePreviewWarningMessage(displayLines);
+  const includeUnit = quoteShowUnit(showUnit);
+  const totalQtyLabel = formatTotalsQuantity(displayLines, includeUnit);
   const totalTax = quotePreviewTableTotalTax(calc, withGst);
   const signatory = quoteSignatoryName(company.signatory);
   const signPhone = (company.mobile || company.phone || "").replace(/^\+91\s*/, "").trim();
@@ -218,14 +231,13 @@ export function QuotePreviewModal({
   });
   const seller = quoteSellerHeader(company);
   const includeHsn = quoteShowHsn(showHsn);
-  const includeUnit = quoteShowUnit(showUnit);
   const tableCols = quoteTableColCount(withGst, includeHsn);
   const wordsCols = quoteWordsColSpan(withGst, includeHsn);
 
   return (
     <div
       className="fixed inset-x-0 bottom-0 top-0 z-[80] flex items-center justify-center bg-dark-primary/45 px-3 py-4 sm:px-6"
-      onClick={onClose}
+      {...dialogBackdropDismissProps(dismiss)}
     >
       <div
         className="flex max-h-[92vh] w-full max-w-[90rem] flex-col items-stretch gap-3 lg:flex-row"
@@ -318,9 +330,16 @@ export function QuotePreviewModal({
                 <p className="text-[#0000FF]">{buyerContact.lead}</p>
               ) : null}
               {buyerContact.gstin ? (
-                <p className="font-bold text-[#0000FF]">
-                  Buyer GSTIN: {buyerContact.gstin}
-                </p>
+                <div>
+                  <p className="font-bold text-[#0000FF]">
+                    Buyer GSTIN: {buyerContact.gstin}
+                  </p>
+                  {isBuyerGstinSameAsSeller(buyer.gstin, company.gstin) ? (
+                    <p className="mt-1 text-xs font-medium text-amber-700 print:hidden">
+                      {BUYER_GSTIN_MATCHES_SELLER_MESSAGE}
+                    </p>
+                  ) : null}
+                </div>
               ) : null}
               {buyer.email ? <p className="text-[#0000FF]">Email: {buyer.email}</p> : null}
             </EditableBlock>
@@ -352,6 +371,12 @@ export function QuotePreviewModal({
           >
             <p className="whitespace-pre-line">{displayIntro}</p>
           </EditableBlock>
+
+          {zeroPricePreviewWarning ? (
+            <p className="mt-3 text-xs font-medium text-amber-700 print:hidden">
+              {zeroPricePreviewWarning}
+            </p>
+          ) : null}
 
           <div className="mt-4 overflow-x-auto">
             <table className="w-full table-fixed border-collapse border border-black text-left">
@@ -501,17 +526,7 @@ export function QuotePreviewModal({
                     <td className="border border-black px-1.5 py-1.5" />
                   ) : null}
                   <td className="border border-black px-1.5 py-1.5 text-center text-[10px] tabular-nums leading-tight">
-                    {mixedUnits ? (
-                      <span className="block space-y-0.5">
-                        {[...qtyByUnit.entries()].map(([unit, qty]) => (
-                          <span key={unit} className="block">
-                            {qty} {unit.toUpperCase()}
-                          </span>
-                        ))}
-                      </span>
-                    ) : (
-                      totalQtyLabel
-                    )}
+                    {totalQtyLabel}
                   </td>
                   {withGst ? (
                     <>

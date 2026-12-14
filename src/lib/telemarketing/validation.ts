@@ -1,4 +1,4 @@
-import { normalizePhone } from "@/lib/telemarketing/import";
+import { phoneFieldError } from "@/lib/lead-phone";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/i;
 
@@ -7,11 +7,11 @@ export function validatePhoneInput(raw: string): { ok: true; value: string } | {
   if (!trimmed) {
     return { ok: true, value: "" };
   }
-  const digits = normalizePhone(trimmed);
-  if (!digits) {
-    return { ok: false, error: "Phone must be 10–13 digits (numbers only)" };
+  const err = phoneFieldError(trimmed);
+  if (err) {
+    return { ok: false, error: err };
   }
-  return { ok: true, value: digits };
+  return { ok: true, value: trimmed };
 }
 
 export function validateEmailInput(raw: string): { ok: true; value: string } | { ok: false; error: string } {

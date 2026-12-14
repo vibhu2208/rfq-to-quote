@@ -59,7 +59,7 @@ function normalizeItem(raw: unknown, lineNumber: number): RfqRequirementItem | n
   const finalDescription = named || model || brand || code || "";
   if (!finalDescription) return null;
 
-  return {
+  return rejectQuantityLabelOnly({
     lineNumber,
     description: finalDescription,
     quantity,
@@ -71,7 +71,21 @@ function normalizeItem(raw: unknown, lineNumber: number): RfqRequirementItem | n
     extraNotes: extraNotes || null,
     unitPrice: unitPrice && unitPrice > 0 ? unitPrice : null,
     taxRate,
-  };
+  });
+}
+
+/** Drop trailing standalone `Qty: N` lines when the text already has multiple product lines. */
+export function stripRedundantStandaloneQtyLinesFromText(rawText: string): string {
+  const trimmed = rawText.trimEnd();
+  if (!trimmed) return rawText;
+  if (extractRequirementsFromText(trimmed).length < 2) return rawText;
+  const lines = rawText.split(/\r?\n/);
+  const kept = lines.filter((line) => {
+    const t = line.trim();
+    return !t || !STANDALONE_QTY_ONLY_LINE.test(t);
+  });
+  if (kept.length === lines.length) return rawText;
+  return kept.join("\n").replace(/\n{3,}/g, "\n\n");
 }
 
 /**
@@ -171,6 +185,25 @@ const TRAILING_COUNT_UNIT =
 /** "qty: 5 patch panels" */
 const QTY_LABEL_LINE =
   /^\s*(?:[•●◦▪▫\-*]|\d+[.)])?\s*qty\s*:\s*(\d+(?:[.,]\d+)?)\s+(.+?)\s*$/i;
+
+/** Whole line is only a qty label with no product (e.g. "Qty: 2", "Quantity = 5"). */
+const STANDALONE_QTY_ONLY_LINE =
+  /^\s*(?:qty|quantity)\s*[:=\-]?\s*\d+(?:[.,]\d+)?\s*(?:nos|pcs|pieces?|units?)?\.?\s*$/i;
+
+const QUANTITY_LABEL_ONLY_NAME =
+  /^(?:qty|quantity|nos|pcs|units?)$/i;
+
+function isStandaloneQuantityLabelDescription(description: string): boolean {
+  return QUANTITY_LABEL_ONLY_NAME.test(description.trim());
+}
+
+function rejectQuantityLabelOnly<
+  T extends Omit<RfqRequirementItem, "lineNumber">,
+>(parsed: T | null): T | null {
+  if (!parsed) return null;
+  if (isStandaloneQuantityLabelDescription(parsed.description)) return null;
+  return parsed;
+}
 
 function normalizeUnit(raw: string | undefined): string {
   if (!raw) return "pcs";
@@ -287,85 +320,86 @@ export function parseQuantityFromDescription(text: string): {
 function parseLine(line: string): Omit<RfqRequirementItem, "lineNumber"> | null {
   const trimmed = line.trim().replace(/\.+$/g, "");
   if (!trimmed || trimmed.length < 4) return null;
+  if (STANDALONE_QTY_ONLY_LINE.test(trimmed)) return null;
 
-  let   match = trimmed.match(TRAILING_TIMES_QTY);
+  let match = trimmed.match(TRAILING_TIMES_QTY);
   if (match) {
-    return {
+    return rejectQuantityLabelOnly({
       description: match[1].trim(),
       quantity: parseQty(match[2]),
       unit: normalizeUnit(match[3]),
       brand: null,
       category: null,
-    };
+    });
   }
 
   match = trimmed.match(TRAILING_COMMA_QTY);
   if (match) {
-    return {
+    return rejectQuantityLabelOnly({
       description: match[1].trim(),
       quantity: parseQty(match[2]),
       unit: "pcs",
       brand: null,
       category: null,
-    };
+    });
   }
 
   match = trimmed.match(QTY_LABEL_LINE);
   if (match) {
-    return {
+    return rejectQuantityLabelOnly({
       description: match[2].trim(),
       quantity: parseQty(match[1]),
       unit: "pcs",
       brand: null,
       category: null,
-    };
+    });
   }
 
   match = trimmed.match(BULLET_QTY_LINE);
   if (match) {
-    return {
+    return rejectQuantityLabelOnly({
       description: match[1].trim(),
       quantity: parseQty(match[2]),
       unit: normalizeUnit(match[3]),
       brand: null,
       category: null,
-    };
+    });
   }
 
   match = trimmed.match(INLINE_QTY_LINE);
   if (match && !/quotation|requirement|following|products?/i.test(match[1])) {
-    return {
+    return rejectQuantityLabelOnly({
       description: match[1].trim(),
       quantity: parseQty(match[2]),
       unit: normalizeUnit(match[3]),
       brand: null,
       category: null,
-    };
+    });
   }
 
   match = trimmed.match(PLAIN_QTY_LINE);
   if (match && !/quotation|requirement|following|products?|greetings|regards/i.test(match[1])) {
     const desc = match[1].trim();
     if (desc.length >= 3 && desc.length <= 120) {
-      return {
+      return rejectQuantityLabelOnly({
         description: desc,
         quantity: parseQty(match[2]),
         unit: normalizeUnit(match[3]),
         brand: null,
         category: null,
-      };
+      });
     }
   }
 
   match = trimmed.match(TRAILING_COUNT_UNIT);
   if (match) {
-    return {
+    return rejectQuantityLabelOnly({
       description: match[1].trim(),
       quantity: parseQty(match[2]),
       unit: normalizeUnit(match[3]),
       brand: null,
       category: null,
-    };
+    });
   }
 
   return null;
@@ -406,19 +440,80 @@ function prepareRequirementSegment(segment: string): string {
   return stripQuoteIntroFromDescription(peeled);
 }
 
-function expandCompositeRequirementLines(lines: string[]): string[] {
-  const expanded: string[] = [];
+function segmentEndsWithQty(segment: string): boolean {
+  const trimmed = segment.trim();
+  return (
+    /\b[×x]\s*\d+(?:[.,]\d+)?\s*$/i.test(trimmed) ||
+    /,\s*qty\s*:?\s*\d+(?:[.,]\d+)?\s*$/i.test(trimmed) ||
+    /\bqty\s+\d+(?:[.,]\d+)?\s*$/i.test(trimmed) ||
+    /\d+\s*(?:nos|pcs|pieces?|units?|sets?|boxes?)\s*$/i.test(trimmed)
+  );
+}
+
+/** Split `;`-separated RFQ items when earlier segments carry explicit qty and later ones are distinct products. */
+function tryExpandSemicolonSeparatedLine(trimmed: string): string[] | null {
+  if (!trimmed.includes(";")) return null;
+  const parts = trimmed
+    .split(";")
+    .map((part) => prepareRequirementSegment(part))
+    .filter((part) => part.length >= 4);
+  if (parts.length < 2) return null;
+
+  const qtyTerminated = parts.filter((part) => segmentEndsWithQty(part)).length;
+  if (qtyTerminated === 0) return null;
+
+  const tail = parts[parts.length - 1];
+  if (!segmentEndsWithQty(tail) && COMMERCIAL_TERMS_HINT.test(tail)) return null;
+
+  const ok = parts.every((part, index) => {
+    if (parseLine(part)) return true;
+    if (segmentEndsWithQty(part)) return true;
+    if (index > 0 && !COMMERCIAL_TERMS_HINT.test(part)) return true;
+    return false;
+  });
+  if (!ok) return null;
+  return parts;
+}
+
+function parseDescriptionOnlySegment(line: string): Omit<RfqRequirementItem, "lineNumber"> | null {
+  const trimmed = stripQuoteIntroFromDescription(line.trim());
+  if (trimmed.length < 6 || COMMERCIAL_TERMS_HINT.test(trimmed)) return null;
+  if (/^(?:please|kindly|thanks|regards|dear)\b/i.test(trimmed)) return null;
+  if (segmentEndsWithQty(trimmed)) return null;
+  return {
+    description: trimmed,
+    quantity: 1,
+    unit: "pcs",
+    brand: null,
+    category: null,
+  };
+}
+
+type ExpandedRequirementLine = { text: string; allowDescriptionOnly?: boolean };
+
+function expandCompositeRequirementLines(lines: string[]): ExpandedRequirementLine[] {
+  const expanded: ExpandedRequirementLine[] = [];
   for (const line of lines) {
     const trimmed = line.trim();
     if (!trimmed) continue;
-    if (COMPOSITE_SPLIT.test(trimmed)) {
-      for (const part of trimmed.split(COMPOSITE_SPLIT)) {
-        const piece = prepareRequirementSegment(part);
-        if (piece.length >= 4) expanded.push(piece);
+    const semicolonParts = tryExpandSemicolonSeparatedLine(trimmed);
+    if (semicolonParts) {
+      for (const part of semicolonParts) {
+        expanded.push({
+          text: part,
+          allowDescriptionOnly: !parseLine(part) && !segmentEndsWithQty(part),
+        });
       }
       continue;
     }
-    expanded.push(prepareRequirementSegment(trimmed));
+    if (COMPOSITE_SPLIT.test(trimmed)) {
+      for (const part of trimmed.split(COMPOSITE_SPLIT)) {
+        const piece = prepareRequirementSegment(part);
+        if (piece.length >= 4) expanded.push({ text: piece });
+      }
+      continue;
+    }
+    expanded.push({ text: prepareRequirementSegment(trimmed) });
   }
   return expanded;
 }
@@ -434,7 +529,9 @@ export function extractRequirementsFromText(rawText: string): RfqRequirementItem
   const items: RfqRequirementItem[] = [];
 
   for (const line of lines) {
-    const parsed = parseLine(line);
+    const parsed =
+      parseLine(line.text) ??
+      (line.allowDescriptionOnly ? parseDescriptionOnlySegment(line.text) : null);
     if (parsed) {
       items.push({
         ...parsed,

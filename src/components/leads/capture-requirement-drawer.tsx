@@ -19,6 +19,7 @@ import type { LeadRow } from "@/components/leads/types";
 import { apiFetch, parseApiJson, userFacingFetchError } from "@/lib/fetch-error";
 import { stabilizeIntakeFile } from "@/lib/intake-file";
 import { leadPhoneFieldError } from "@/lib/lead-phone";
+import { extractRequirementsFromText } from "@/lib/rfq-items";
 
 type IntakeMode = "text" | "document";
 
@@ -337,9 +338,11 @@ export function CaptureRequirementDrawer({ open, onClose, onCreated }: Props) {
       const trimmedQty = quantity.trim();
       const trimmedNotes = lineNotes.trim();
       const trimmedSubject = subject.trim();
+      const multiItemProduct =
+        extractRequirementsFromText(trimmedProduct).length >= 2;
       const requirement = [
         trimmedProduct,
-        trimmedQty ? `Qty: ${trimmedQty}` : "",
+        trimmedQty && !multiItemProduct ? `Qty: ${trimmedQty}` : "",
         trimmedNotes,
       ]
         .filter(Boolean)

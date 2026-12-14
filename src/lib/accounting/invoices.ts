@@ -12,6 +12,20 @@ import { recordStockMovement } from "@/lib/accounting/inventory";
 import { getAccountBySystemKey, postBalancedJournal } from "@/lib/accounting/journals";
 import { AccountingError } from "@/lib/accounting/errors";
 import { invalidateQuoteListCaches } from "@/lib/quotes-list-stats-cache";
+import {
+  allocateProformaAdvancesToInvoice,
+  invoiceBalanceAfterProformaCredit,
+} from "@/lib/accounting/proforma-invoice-credit";
+import {
+  enrichAccountingLinesWithProductHsn,
+  resolveInvoiceLineHsn,
+} from "@/lib/invoice-display";
+import {
+  findIssuedSiblingInvoice,
+  isProformaFullyPaid,
+  pickPrimaryLinkedInvoice,
+} from "@/lib/accounting/proforma-detail";
+import { resolveInvoiceLedgerDisplay } from "@/lib/accounting/invoice-ledger-balance";
 
 function mapUnitToUqc(unit: string): UqcCode {
   const u = unit.trim().toUpperCase();
@@ -54,14 +68,23 @@ async function findActiveTaxInvoiceForProforma(
   client: Prisma.TransactionClient | typeof prisma,
   proformaId: string
 ) {
-  return client.invoice.findFirst({
+  const invoices = await client.invoice.findMany({
     where: {
       proformaInvoiceId: proformaId,
       status: { notIn: [...TERMINAL_DOC_STATUSES] },
     },
-    orderBy: { createdAt: "asc" },
     include: CONVERTED_INVOICE_INCLUDE,
   });
+  return pickPrimaryLinkedInvoice(invoices) ?? null;
+}
+
+function proformaAlreadyConvertedError(invoice: { id: string; number: string }) {
+  return new AccountingError(
+    `Tax invoice ${invoice.number} already exists for this proforma.`,
+    "PROFORMA_ALREADY_CONVERTED",
+    409,
+    { invoiceId: invoice.id, invoiceNumber: invoice.number }
+  );
 }
 
 async function findActiveTaxInvoiceForQuote(quoteId: string, exceptProformaId?: string) {
@@ -80,9 +103,12 @@ async function findActiveTaxInvoiceForQuote(quoteId: string, exceptProformaId?: 
 
 export async function createProformaFromQuote(quoteId: string, userId?: string) {
   const ctx = await getDefaultOrgContext();
-  const quote = await loadQuote(quoteId);
+  const [quote, existingProforma, existingTaxInvoice] = await Promise.all([
+    loadQuote(quoteId),
+    findActiveProformaForQuote(quoteId),
+    findActiveTaxInvoiceForQuote(quoteId),
+  ]);
 
-  const existingProforma = await findActiveProformaForQuote(quoteId);
   if (existingProforma) {
     throw new AccountingError(
       `This quote already has proforma ${existingProforma.number}. Cancel it before creating another.`,
@@ -91,7 +117,6 @@ export async function createProformaFromQuote(quoteId: string, userId?: string) 
     );
   }
 
-  const existingTaxInvoice = await findActiveTaxInvoiceForQuote(quoteId);
   if (existingTaxInvoice) {
     throw new AccountingError(
       `This quote already has tax invoice ${existingTaxInvoice.number}. Cancel it before creating another document.`,
@@ -102,21 +127,22 @@ export async function createProformaFromQuote(quoteId: string, userId?: string) 
 
   // Resolve fiscal period + party outside the write transaction so pooler
   // latency does not blow the default 5s interactive transaction timeout.
-  const period = await ensureOpenPeriod(prisma, {
-    organisationId: ctx.organisationId,
-    legalEntityId: ctx.legalEntityId,
-    date: new Date(),
-  });
-
-  const party = await findOrCreateCustomerFromBuyer(prisma, ctx.organisationId, {
-    buyerName: quote.buyerName,
-    buyerCompany: quote.buyerCompany,
-    buyerEmail: quote.buyerEmail,
-    buyerPhone: quote.buyerPhone,
-    buyerState: quote.buyerState,
-    buyerAddress: quote.buyerAddress,
-    buyerGstin: quote.buyerGstin || undefined,
-  });
+  const [period, party] = await Promise.all([
+    ensureOpenPeriod(prisma, {
+      organisationId: ctx.organisationId,
+      legalEntityId: ctx.legalEntityId,
+      date: new Date(),
+    }),
+    findOrCreateCustomerFromBuyer(prisma, ctx.organisationId, {
+      buyerName: quote.buyerName,
+      buyerCompany: quote.buyerCompany,
+      buyerEmail: quote.buyerEmail,
+      buyerPhone: quote.buyerPhone,
+      buyerState: quote.buyerState,
+      buyerAddress: quote.buyerAddress,
+      buyerGstin: quote.buyerGstin || undefined,
+    }),
+  ]);
 
   return prisma.$transaction(
     async (tx) => {
@@ -213,7 +239,10 @@ export async function createProformaFromQuote(quoteId: string, userId?: string) 
                   l.description ||
                   l.product?.name ||
                   "Item",
-                hsnCode: l.hsnCode?.trim() || l.product?.hsnCode || null,
+                hsnCode: resolveInvoiceLineHsn({
+                  hsnCode: l.hsnCode,
+                  product: l.product,
+                }),
                 uqc: mapUnitToUqc(l.unit || l.product?.unit || "pcs"),
                 quantity: toNumber(l.qty),
                 unitPrice: toNumber(l.unitPrice),
@@ -292,6 +321,7 @@ async function buildInvoiceFromLines(
     quoteId?: string | null;
     notes?: string;
     userId?: string;
+    proformaAmountPaid?: number;
     /** Prefetch outside the write transaction to avoid pooler latency timeouts. */
     period?: Awaited<ReturnType<typeof ensureOpenPeriod>>;
   }
@@ -345,6 +375,13 @@ async function buildInvoiceFromLines(
     calc,
   };
 
+  const total = round2(calc.grandTotal);
+  const draftBalance = invoiceBalanceAfterProformaCredit(
+    total,
+    opts.proformaAmountPaid ?? 0,
+    "DRAFT"
+  );
+
   const invoice = await tx.invoice.create({
     data: {
       organisationId: opts.ctx.organisationId,
@@ -358,7 +395,7 @@ async function buildInvoiceFromLines(
       subtotal: calc.subtotal,
       taxAmount: calc.gstAmount,
       total: calc.grandTotal,
-      balanceDue: calc.grandTotal,
+      balanceDue: draftBalance.balanceDue,
       billingSnapshot: partyBillingSnapshot(partyFull),
       immutableSnapshot: snapshot,
       lines: {
@@ -431,7 +468,13 @@ export async function recordProformaPayment(
 
   const proforma = await prisma.proformaInvoice.findUniqueOrThrow({
     where: { id: proformaId },
-    include: { party: true },
+    include: {
+      party: true,
+      invoices: {
+        where: { status: { notIn: [...TERMINAL_DOC_STATUSES] } },
+        select: { id: true, number: true, status: true, createdAt: true },
+      },
+    },
   });
   if (proforma.status === "CANCELLED" || proforma.status === "VOID") {
     throw new AccountingError("Cannot record payment on a cancelled proforma", "PROFORMA_CANCELLED", 400);
@@ -440,14 +483,32 @@ export async function recordProformaPayment(
     throw new AccountingError("Issue the proforma before recording payment", "PROFORMA_NOT_ISSUED", 400);
   }
 
+  const linkedTaxInvoice = pickPrimaryLinkedInvoice(proforma.invoices);
+  if (linkedTaxInvoice) {
+    throw new AccountingError(
+      `Tax invoice ${linkedTaxInvoice.number} is linked to this proforma. Record payments on the tax invoice instead.`,
+      "PROFORMA_ALREADY_CONVERTED",
+      409,
+      { invoiceId: linkedTaxInvoice.id, invoiceNumber: linkedTaxInvoice.number }
+    );
+  }
+
   const alreadyPaid = toNumber(proforma.amountPaid);
   const total = toNumber(proforma.total);
+  if (isProformaFullyPaid(total, alreadyPaid)) {
+    throw new AccountingError(
+      `Proforma is already paid in full (₹${alreadyPaid.toFixed(2)} of ₹${total.toFixed(2)})`,
+      "PROFORMA_PAID_IN_FULL",
+      409
+    );
+  }
+
   const nextPaid = round2(alreadyPaid + amount);
   if (nextPaid - total > 0.01) {
     throw new AccountingError(
       `Payment would exceed proforma total (paid ${alreadyPaid}, total ${total})`,
       "PAYMENT_EXCEEDS_TOTAL",
-      400
+      409
     );
   }
 
@@ -562,27 +623,28 @@ export async function convertProformaToTaxInvoice(
     },
   });
 
-  const priorInvoice = await findActiveTaxInvoiceForProforma(prisma, proformaId);
+  const [priorInvoice, otherInvoice, period] = await Promise.all([
+    findActiveTaxInvoiceForProforma(prisma, proformaId),
+    proforma.quoteId
+      ? findActiveTaxInvoiceForQuote(proforma.quoteId, proforma.id)
+      : Promise.resolve(null),
+    ensureOpenPeriod(prisma, {
+      organisationId: ctx.organisationId,
+      legalEntityId: ctx.legalEntityId,
+      date: new Date(),
+    }),
+  ]);
+
   if (priorInvoice) {
-    const invoice =
-      opts?.issue !== false && priorInvoice.status === "DRAFT"
-        ? await issueTaxInvoice(priorInvoice.id, userId, { warehouseId: opts?.warehouseId })
-        : priorInvoice;
-    return { invoice, created: false };
+    throw proformaAlreadyConvertedError(priorInvoice);
   }
 
-  if (proforma.quoteId) {
-    const otherInvoice = await findActiveTaxInvoiceForQuote(
-      proforma.quoteId,
-      proforma.id
+  if (otherInvoice) {
+    throw new AccountingError(
+      `Quote already has active tax invoice ${otherInvoice.number} from another proforma. Cancel that invoice before converting.`,
+      "QUOTE_ALREADY_HAS_INVOICE",
+      409
     );
-    if (otherInvoice) {
-      throw new AccountingError(
-        `Quote already has active tax invoice ${otherInvoice.number} from another proforma. Cancel that invoice before converting.`,
-        "QUOTE_ALREADY_HAS_INVOICE",
-        409
-      );
-    }
   }
 
   if (proforma.status === "CANCELLED" || proforma.status === "VOID") {
@@ -605,11 +667,14 @@ export async function convertProformaToTaxInvoice(
     );
   }
 
-  const period = await ensureOpenPeriod(prisma, {
-    organisationId: ctx.organisationId,
-    legalEntityId: ctx.legalEntityId,
-    date: new Date(),
-  });
+  const proformaLines = await enrichAccountingLinesWithProductHsn(
+    proforma.lines,
+    (ids) =>
+      prisma.product.findMany({
+        where: { id: { in: ids } },
+        select: { id: true, hsnCode: true },
+      })
+  );
 
   const { invoice: draftOrExisting, created } = await prisma.$transaction(
     async (tx) => {
@@ -617,7 +682,7 @@ export async function convertProformaToTaxInvoice(
 
     const convertedAlready = await findActiveTaxInvoiceForProforma(tx, proforma.id);
     if (convertedAlready) {
-      return { invoice: convertedAlready, created: false };
+      throw proformaAlreadyConvertedError(convertedAlready);
     }
 
     if (proforma.quoteId) {
@@ -652,7 +717,8 @@ export async function convertProformaToTaxInvoice(
       quoteId: proforma.quoteId,
       userId,
       period,
-      lines: proforma.lines.map((l) => ({
+      proformaAmountPaid: toNumber(proforma.amountPaid),
+      lines: proformaLines.map((l) => ({
         productId: l.productId,
         description: l.description,
         hsnCode: l.hsnCode,
@@ -710,6 +776,22 @@ export async function issueTaxInvoice(
       include: { lines: { include: { product: true } }, party: true },
     });
     if (invoice.status !== "DRAFT") throw new Error("Only draft invoices can be issued");
+
+    if (invoice.proformaInvoiceId) {
+      const siblings = await tx.invoice.findMany({
+        where: { proformaInvoiceId: invoice.proformaInvoiceId },
+        select: { id: true, number: true, status: true, createdAt: true },
+      });
+      const issuedSibling = findIssuedSiblingInvoice(siblings, invoice.id);
+      if (issuedSibling) {
+        throw new AccountingError(
+          `Proforma already has an issued tax invoice (${issuedSibling.number}). Cancel this duplicate draft instead of issuing it.`,
+          "PROFORMA_ALREADY_INVOICED",
+          409,
+          { invoiceId: issuedSibling.id, invoiceNumber: issuedSibling.number }
+        );
+      }
+    }
 
     const warehouseId = opts?.warehouseId ?? ctx.warehouseId;
     let cogsTotal = 0;
@@ -783,27 +865,42 @@ export async function issueTaxInvoice(
       lines: journalLines,
     });
 
-    const updated = await tx.invoice.update({
-      where: { id: invoice.id },
-      data: {
-        status: "ISSUED",
-        issuedAt: new Date(),
-        balanceDue: invoice.total,
-      },
-      include: { lines: true, party: true },
-    });
-
+    let proformaAmountPaid = 0;
     if (invoice.proformaInvoiceId) {
       const pf = await tx.proformaInvoice.findUnique({
         where: { id: invoice.proformaInvoiceId },
       });
-      if (pf?.quoteId) {
-        await tx.quote.update({
-          where: { id: pf.quoteId },
-          data: { status: "INVOICE_GENERATED" },
+      if (pf) {
+        proformaAmountPaid = toNumber(pf.amountPaid);
+        await allocateProformaAdvancesToInvoice(tx, {
+          invoiceId: invoice.id,
+          proformaInvoiceId: pf.id,
+          partyId: invoice.partyId,
         });
+        if (pf.quoteId) {
+          await tx.quote.update({
+            where: { id: pf.quoteId },
+            data: { status: "INVOICE_GENERATED" },
+          });
+        }
       }
     }
+
+    const paymentState = invoiceBalanceAfterProformaCredit(
+      toNumber(invoice.total),
+      proformaAmountPaid,
+      "ISSUED"
+    );
+
+    const updated = await tx.invoice.update({
+      where: { id: invoice.id },
+      data: {
+        status: paymentState.status,
+        issuedAt: new Date(),
+        balanceDue: paymentState.balanceDue,
+      },
+      include: { lines: true, party: true },
+    });
 
     await writeAuditEvent({
       organisationId: ctx.organisationId,
@@ -882,17 +979,19 @@ export function serializeInvoice(invoice: {
   createdAt?: Date;
   updatedAt?: Date;
   party?: unknown;
-  proformaInvoice?: unknown;
+  proformaInvoice?: { amountPaid?: unknown } | null;
   paymentAllocations?: unknown;
   lines?: Array<Record<string, unknown>>;
 }) {
+  const ledger = resolveInvoiceLedgerDisplay(invoice, invoice.proformaInvoice);
   return {
     ...invoice,
+    status: ledger.status,
     subtotal: toNumber(invoice.subtotal),
     taxAmount: toNumber(invoice.taxAmount),
     roundOff: toNumber(invoice.roundOff),
     total: toNumber(invoice.total),
-    balanceDue: toNumber(invoice.balanceDue),
+    balanceDue: ledger.balanceDue,
     lines: (invoice.lines || []).map((l) =>
       decimalFields(l, [
         "quantity",

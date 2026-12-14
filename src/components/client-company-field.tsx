@@ -2,6 +2,7 @@
 
 import { KeyboardEvent, useEffect, useId, useRef, useState } from "react";
 import { Plus } from "lucide-react";
+import { formatPartyCityState } from "@/lib/party-city-state";
 
 export type ClientContactHit = {
   id: string;
@@ -242,9 +243,11 @@ export function ClientCompanyField({
             <p className="px-3 py-2 text-sm text-mid-green">Searching clients…</p>
           ) : null}
           {hits.map((c, i) => {
-            const city = [c.billingAddress?.city, c.billingAddress?.state]
-              .filter(Boolean)
-              .join(", ");
+            const city = formatPartyCityState(
+              c.billingAddress?.city,
+              c.billingAddress?.state
+            );
+            const cityLabel = city === "—" ? "" : city;
             return (
               <button
                 key={c.id}
@@ -262,7 +265,7 @@ export function ClientCompanyField({
                   <span className="ml-1.5 text-xs text-mid-green">{c.tradeName}</span>
                 ) : null}
                 <span className="mt-0.5 block text-xs text-mid-green">
-                  {[c.sourceClientId || c.code, c.clientTypeName, city, c.gstin]
+                  {[c.sourceClientId || c.code, c.clientTypeName, cityLabel, c.gstin]
                     .filter(Boolean)
                     .join(" · ")}
                 </span>

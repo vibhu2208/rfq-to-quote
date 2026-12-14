@@ -37,9 +37,21 @@ import {
   nextOpenFollowUpDueAt,
   openFollowUps,
 } from "@/lib/leads/follow-up-optimistic";
+import { isFollowUpOverdue } from "@/lib/leads/primary-open-follow-up";
 import { useToast } from "@/components/app-toast";
+import {
+  isSeededNextFollowUpOverdue,
+  type LeadDrawerDetailPlaceholder,
+} from "@/lib/leads/drawer-seed";
+import { leadDetailFetchErrorStatus } from "@/lib/leads/lead-detail-query";
 import { leadsKeys } from "@/lib/leads/query";
-import { extractRfqItems } from "@/lib/rfq-items";
+import {
+  formatLeadExtractedRfqLineCount,
+  leadExtractedRfqItems,
+  leadExtractedRfqLineCountForDisplay,
+  leadRequirementQtyPillLabel,
+  leadRequirementRawTextForDisplay,
+} from "@/lib/leads/extracted-rfq-display";
 import { leadEmailFieldError } from "@/lib/lead-email";
 import { leadPhoneFieldError } from "@/lib/lead-phone";
 
@@ -185,6 +197,7 @@ type LeadDetail = {
   parsedCategory: string | null;
   parsedSpecs: unknown;
   productSelections?: unknown;
+  extractedRfqLineCount?: number | null;
   parseConfidence: number | null;
   parseError: string | null;
   leadStage: string;
@@ -260,6 +273,8 @@ type Props = {
   onClose: () => void;
   /** Optional users from parent — avoids refetching /api/leads/users on every open. */
   users?: User[];
+  /** List-row snapshot for instant drawer chrome; full detail still fetched via placeholderData. */
+  drawerPlaceholder?: LeadDrawerDetailPlaceholder;
   onChanged?: (patch?: LeadDrawerRowPatch) => void;
 };
 
@@ -279,6 +294,7 @@ export function LeadDetailDrawer({
   open,
   onClose,
   users: usersProp = [],
+  drawerPlaceholder,
   onChanged,
 }: Props) {
   const router = useRouter();
@@ -318,15 +334,30 @@ export function LeadDetailDrawer({
     isFetching,
     isFetched,
     isError,
+    error: fetchError,
+    isPlaceholderData,
     refetch,
   } = useLeadDetail(leadId, {
     view: "drawer",
     enabled: open && Boolean(leadId),
+    drawerPlaceholder:
+      drawerPlaceholder?.id === leadId ? drawerPlaceholder : undefined,
   });
   const rawLead = (leadData as LeadDetail | null | undefined) ?? null;
+  const seededLead =
+    drawerPlaceholder?.id === leadId
+      ? (drawerPlaceholder as LeadDetail)
+      : null;
+  const fetchErrorStatus = leadDetailFetchErrorStatus(fetchError);
+  const fetchFailedNon404 = Boolean(isError && fetchErrorStatus !== 404);
   // Only treat data as ready when it matches the open lead (avoids stale flash).
-  const lead =
+  let lead =
     rawLead && leadId && rawLead.id === leadId ? rawLead : null;
+  if (!lead && fetchFailedNon404 && seededLead) {
+    lead = seededLead;
+  }
+  const showLeadNotFound =
+    Boolean(leadId) && isFetched && !isError && !lead;
   const loading =
     Boolean(leadId) &&
     !lead &&
@@ -902,9 +933,15 @@ export function LeadDetailDrawer({
   const latestQuote = lead?.quotes[0] || null;
   const resumeQuote = lead ? continueQuoteTarget(lead.quotes) : null;
   const nextFollowUp = lead ? openFollowUps(lead.followUps)[0] ?? null : null;
-  const rfqItems = lead
-    ? extractRfqItems(lead.parsedSpecs, lead.rawText)
-    : [];
+  const followUpOverduePill = nextFollowUp
+    ? isFollowUpOverdue(nextFollowUp)
+    : isPlaceholderData && lead?.nextFollowUpAt
+      ? isSeededNextFollowUpOverdue(lead.nextFollowUpAt)
+      : false;
+  const rfqItems = lead ? leadExtractedRfqItems(lead) : [];
+  const rfqLineCount = lead ? leadExtractedRfqLineCountForDisplay(lead) : 0;
+  const requirementQtyPill = lead ? leadRequirementQtyPillLabel(lead) : null;
+  const requirementDisplayRawText = lead ? leadRequirementRawTextForDisplay(lead) : "";
   const categoryLabel = lead
     ? lead.category || lead.parsedCategory || ""
     : "";
@@ -955,7 +992,7 @@ export function LeadDetailDrawer({
       >
         {loading ? (
           <LeadDrawerSkeleton onClose={onClose} />
-        ) : !lead ? (
+        ) : showLeadNotFound ? (
           <>
             <div className="flex items-start justify-between gap-3 border-b border-dark-primary/8 px-5 pt-4 pb-3">
               <h2
@@ -977,7 +1014,41 @@ export function LeadDetailDrawer({
               <p className="text-sm text-mid-green">Lead not found.</p>
             </div>
           </>
-        ) : (
+        ) : fetchFailedNon404 && !lead ? (
+          <>
+            <div className="flex items-start justify-between gap-3 border-b border-dark-primary/8 px-5 pt-4 pb-3">
+              <h2
+                id="lead-drawer-title"
+                className="text-xl font-semibold text-dark-primary"
+              >
+                Lead
+              </h2>
+              <button
+                type="button"
+                onClick={onClose}
+                className="rounded-md p-1 text-mid-green/70 hover:bg-dark-secondary/8 hover:text-dark-primary"
+                aria-label="Close"
+              >
+                <X className="h-5 w-5" strokeWidth={1.5} />
+              </button>
+            </div>
+            <div className="px-5 py-4">
+              <div
+                className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-900"
+                role="alert"
+              >
+                <p className="min-w-0">Could not load this lead. Try again.</p>
+                <button
+                  type="button"
+                  onClick={() => void refetch()}
+                  className="shrink-0 rounded-md bg-red-900/10 px-2.5 py-1 text-xs font-semibold text-red-950 hover:bg-red-900/15"
+                >
+                  Retry
+                </button>
+              </div>
+            </div>
+          </>
+        ) : lead ? (
           <>
         {/* Header blends with drawer background */}
         <div className="shrink-0 border-b border-dark-primary/8 px-5 pt-4 pb-3">
@@ -1106,12 +1177,19 @@ export function LeadDetailDrawer({
                   followOpen ? "text-mid-green" : "text-dark-primary"
                 }`}
               >
-                <span className="min-w-0 truncate">
-                  {nextFollowUp
-                    ? format(new Date(nextFollowUp.dueAt), "dd MMM · HH:mm")
-                    : lead.nextFollowUpAt
-                      ? format(new Date(lead.nextFollowUpAt), "dd MMM · HH:mm")
-                      : "Not scheduled"}
+                <span className="flex min-w-0 items-center gap-1.5 truncate">
+                  <span className="min-w-0 truncate">
+                    {nextFollowUp
+                      ? format(new Date(nextFollowUp.dueAt), "dd MMM · HH:mm")
+                      : lead.nextFollowUpAt
+                        ? format(new Date(lead.nextFollowUpAt), "dd MMM · HH:mm")
+                        : "Not scheduled"}
+                  </span>
+                  {followUpOverduePill ? (
+                    <span className="shrink-0 rounded-full bg-rose-600 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-white">
+                      Overdue
+                    </span>
+                  ) : null}
                 </span>
                 <ChevronDown
                   className={`h-4 w-4 shrink-0 transition-transform ${
@@ -1236,6 +1314,23 @@ export function LeadDetailDrawer({
 
         <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
             <div className="space-y-5">
+              {fetchFailedNon404 ? (
+                <div
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-900"
+                  role="alert"
+                >
+                  <p className="min-w-0">
+                    Full lead details could not be loaded. Showing list snapshot.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => void refetch()}
+                    className="shrink-0 rounded-md bg-red-900/10 px-2.5 py-1 text-xs font-semibold text-red-950 hover:bg-red-900/15"
+                  >
+                    Retry
+                  </button>
+                </div>
+              ) : null}
               {lead.intakeKind === "JUNK" || lead.intakeKind === "SKIPPED" ? (
                 <div className="border-l-2 border-amber-500 pl-3 text-sm text-amber-900">
                   <p className="font-medium">
@@ -1269,12 +1364,21 @@ export function LeadDetailDrawer({
                     {lead.subject}
                   </p>
                 ) : null}
+                {requirementQtyPill ? (
+                  <span className="mt-2 inline-flex rounded-full bg-dark-secondary/[0.08] px-2.5 py-0.5 text-[11px] font-medium tabular-nums text-dark-primary">
+                    {requirementQtyPill}
+                  </span>
+                ) : null}
                 <textarea
-                  defaultValue={lead.rawText}
-                  key={`rq-${lead.id}-${lead.rawText.slice(0, 24)}`}
+                  defaultValue={requirementDisplayRawText}
+                  key={`rq-${lead.id}-${requirementDisplayRawText.slice(0, 24)}`}
                   rows={8}
                   onBlur={(e) => {
-                    blurFieldSave("rawText", e.target.value, lead.rawText);
+                    blurFieldSave(
+                      "rawText",
+                      e.target.value,
+                      requirementDisplayRawText
+                    );
                   }}
                   className="mt-3 w-full resize-y rounded-none border-0 border-b border-dark-primary/15 bg-transparent px-0 py-2 text-[15px] leading-relaxed text-dark-primary outline-none focus:border-mid-green"
                   placeholder="Customer requirement…"
@@ -1451,7 +1555,7 @@ export function LeadDetailDrawer({
                   meta={
                     [
                       confidence != null ? `${confidence}%` : null,
-                      rfqItems.length ? `${rfqItems.length} lines` : null,
+                      formatLeadExtractedRfqLineCount(rfqLineCount),
                       categoryLabel || null,
                     ]
                       .filter(Boolean)
@@ -1531,9 +1635,11 @@ export function LeadDetailDrawer({
               <DrawerCollapse
                 title="Activity"
                 meta={
-                  lead.activities.length
-                    ? `${lead.activities.length} recent`
-                    : "None yet"
+                  isPlaceholderData
+                    ? "Loading…"
+                    : lead.activities.length
+                      ? `${lead.activities.length} recent`
+                      : "None yet"
                 }
                 open={activityOpen}
                 onToggle={() => setActivityOpen((v) => !v)}
@@ -1582,7 +1688,7 @@ export function LeadDetailDrawer({
             </div>
         </div>
           </>
-        )}
+        ) : null}
       </aside>
     </div>
   );

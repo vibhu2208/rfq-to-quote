@@ -2,15 +2,18 @@ import { describe, expect, it } from "vitest";
 import {
   LEADS_PAGE_SIZE,
   clampLeadsPageIndex,
+  leadsListPageUrlNeedsNormalize,
+  leadsWorkbenchUrlPageClamp,
   parseLeadsPageParam,
 } from "@/lib/leads/query";
 
 describe("parseLeadsPageParam", () => {
-  it("treats page as 0-based", () => {
+  it("reads 1-based ?page= into a 0-based index", () => {
     expect(parseLeadsPageParam(null)).toBe(0);
     expect(parseLeadsPageParam("0")).toBe(0);
-    expect(parseLeadsPageParam("1")).toBe(1);
-    expect(parseLeadsPageParam("2.7")).toBe(2);
+    expect(parseLeadsPageParam("1")).toBe(0);
+    expect(parseLeadsPageParam("2")).toBe(1);
+    expect(parseLeadsPageParam("2.7")).toBe(1);
     expect(parseLeadsPageParam("x")).toBe(0);
   });
 });
@@ -26,5 +29,22 @@ describe("clampLeadsPageIndex", () => {
   it("keeps a valid later page when total spans multiple pages", () => {
     const total = 120;
     expect(clampLeadsPageIndex(1, total, LEADS_PAGE_SIZE)).toBe(1);
+  });
+});
+
+describe("leadsListPageUrlNeedsNormalize", () => {
+  it("rewrites invalid, page=1, and out-of-range ?page= values", () => {
+    expect(leadsListPageUrlNeedsNormalize("abc", 138, LEADS_PAGE_SIZE)).toBe(true);
+    expect(leadsListPageUrlNeedsNormalize("1", 138, LEADS_PAGE_SIZE)).toBe(true);
+    expect(leadsListPageUrlNeedsNormalize("999", 138, LEADS_PAGE_SIZE)).toBe(true);
+    expect(leadsListPageUrlNeedsNormalize("3", 138, LEADS_PAGE_SIZE)).toBe(false);
+    expect(leadsListPageUrlNeedsNormalize(null, 138, LEADS_PAGE_SIZE)).toBe(false);
+  });
+});
+
+describe("leadsWorkbenchUrlPageClamp", () => {
+  it("returns clamped index for stale high ?page= values (138 rows → page 3)", () => {
+    expect(leadsWorkbenchUrlPageClamp("999", 138, LEADS_PAGE_SIZE)).toBe(2);
+    expect(leadsWorkbenchUrlPageClamp("3", 138, LEADS_PAGE_SIZE)).toBeNull();
   });
 });

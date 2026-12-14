@@ -8,9 +8,11 @@ import {
   completeFollowUp,
   createFollowUpRecord,
   deliverFollowUpNotifications,
+  findOpenFollowUpDuplicate,
   logFollowUpScheduled,
   rescheduleFollowUp,
 } from "@/lib/leads/follow-ups";
+import type { FollowUpType } from "@prisma/client";
 import { validateFutureDateTime } from "@/lib/datetime/future-datetime";
 
 type Params = { params: Promise<{ id: string }> };
@@ -65,9 +67,11 @@ export async function POST(req: NextRequest, { params }: Params) {
     return NextResponse.json({ error: futureErr }, { status: 400 });
   }
 
+  const followUpType = (parsed.data.type || "CALL") as FollowUpType;
+
   const followUpInput = {
     rfqId: id,
-    type: parsed.data.type,
+    type: followUpType,
     dueAt,
     title: parsed.data.title,
     notes: parsed.data.notes,
@@ -79,6 +83,19 @@ export async function POST(req: NextRequest, { params }: Params) {
     emailBody: parsed.data.emailBody,
     whatsappBody: parsed.data.whatsappBody,
   };
+
+  const duplicate = await findOpenFollowUpDuplicate({
+    rfqId: id,
+    type: followUpType,
+    dueAt,
+    title: parsed.data.title,
+  });
+  if (duplicate) {
+    return NextResponse.json(
+      { ...duplicate, followUp: duplicate, notifications: {}, duplicate: true },
+      { status: 200 }
+    );
+  }
 
   const followUp = await createFollowUpRecord(followUpInput);
 

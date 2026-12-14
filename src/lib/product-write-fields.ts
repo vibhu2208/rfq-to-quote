@@ -1,5 +1,26 @@
 import { z } from "zod";
 
+const GST_RATE_BOUNDS_MESSAGE =
+  "GST rate must be a number between 0 and 100 inclusive";
+
+/** Validates catalog GST rate % for POST/PATCH bodies (`taxRate` field). */
+export function productTaxRateBoundsError(value: unknown): string | null {
+  if (value === undefined || value === null) return null;
+  const n = typeof value === "number" ? value : Number(value);
+  if (!Number.isFinite(n)) return GST_RATE_BOUNDS_MESSAGE;
+  if (n < 0 || n > 100) return GST_RATE_BOUNDS_MESSAGE;
+  return null;
+}
+
+const productTaxRateSchema = z.coerce
+  .number()
+  .superRefine((val, ctx) => {
+    const err = productTaxRateBoundsError(val);
+    if (err) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message: err });
+    }
+  });
+
 /** Shared create fields for POST /api/products (kept in lib for tests). */
 export const productCreateBodySchema = z.object({
   code: z.string().min(1),
@@ -9,7 +30,7 @@ export const productCreateBodySchema = z.object({
   basePrice: z.coerce.number().nonnegative(),
   offerPrice: z.coerce.number().nonnegative(),
   mrp: z.coerce.number().nonnegative().optional(),
-  taxRate: z.coerce.number().nonnegative().optional().default(18),
+  taxRate: productTaxRateSchema.optional().default(18),
   taxCategory: z.string().optional().default("GST18"),
   productType: z.enum(["GOODS", "SERVICE"]).optional().default("GOODS"),
   active: z.boolean().optional().default(true),
@@ -36,7 +57,7 @@ export const productPatchBodySchema = z.object({
   basePrice: z.coerce.number().nonnegative().optional(),
   offerPrice: z.coerce.number().nonnegative().optional(),
   lastPrice: z.coerce.number().nonnegative().optional(),
-  taxRate: z.coerce.number().nonnegative().optional(),
+  taxRate: productTaxRateSchema.optional(),
   taxCategory: z.string().optional(),
   productType: z.enum(["GOODS", "SERVICE"]).optional(),
   active: z.boolean().optional(),
@@ -54,5 +75,20 @@ export function productWriteMrpAndOffer(parsed: {
   return {
     mrp: productMrpForStorage(parsed.mrp),
     offerPrice: parsed.offerPrice ?? 0,
+  };
+}
+
+/** Prisma `data` for PATCH /api/products/[id] (kept in lib for tests). */
+export function productPatchPrismaData(
+  parsed: z.infer<typeof productPatchBodySchema>,
+  now: Date = new Date()
+): Record<string, unknown> {
+  const { lastPrice, mrp, ...rest } = parsed;
+  return {
+    ...rest,
+    ...(mrp !== undefined ? { mrp: productMrpForStorage(mrp) } : {}),
+    ...(lastPrice != null && lastPrice > 0
+      ? { lastPrice, lastPricedAt: now, offerPrice: lastPrice }
+      : {}),
   };
 }

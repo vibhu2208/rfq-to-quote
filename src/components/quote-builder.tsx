@@ -111,6 +111,7 @@ import {
   sanitizeQuoteLineDiscountDraft,
   sanitizeQuoteLineQtyDraft,
 } from "@/lib/quote-line-field-validation";
+import { hasFractionalDiscreteQuantity } from "@/lib/quote-discrete-units";
 import { useToast } from "@/components/app-toast";
 import { QuoteDiscountDialog } from "@/components/quote-discount-dialog";
 import { QuoteMarkupDialog } from "@/components/quote-markup-dialog";
@@ -128,6 +129,10 @@ import {
   type CatalogPriceStackValue,
 } from "@/components/catalog-price-stack";
 import { ProductDetailDialog } from "@/components/product-detail-dialog";
+import {
+  dialogBackdropDismissProps,
+  useDismissOnEscape,
+} from "@/lib/dialog-dismiss";
 import { catalogProductRefLabel } from "@/lib/master-data";
 import { marketplaceQueryFromText } from "@/lib/marketplace/summary";
 import {
@@ -159,7 +164,12 @@ import {
   type BuyerFieldErrors,
 } from "@/lib/quote-buyer-fields";
 import { hsnFieldError, sanitizeHsnInput } from "@/lib/hsn";
-import { collectReadinessGaps, type ReadinessGap } from "@/lib/quote-readiness";
+import { collectReadinessGaps, waiveableReadinessGaps, type ReadinessGap } from "@/lib/quote-readiness";
+import { QuoteReadinessModal } from "@/components/quote-readiness-modal";
+import {
+  BUYER_GSTIN_MATCHES_SELLER_MESSAGE,
+  isBuyerGstinSameAsSeller,
+} from "@/lib/quote-buyer-gstin";
 import {
   composeCommercialTerms,
   extractIndianState,
@@ -193,6 +203,23 @@ import {
   quoteLineTableBlocksAutosave,
   lineItemsHsnForAutosave,
 } from "@/lib/quote-autosave-payload";
+import {
+  parseProductNonNegativeNumber,
+} from "@/lib/products/product-form-validation";
+import {
+  quoteFooterDraftsFromCharges,
+  quoteFooterNumericBlocksAutosave,
+  quoteFooterNumericDraftFromNumber,
+  quoteFooterNumericFieldError,
+  quoteFooterNumericParsedValue,
+  type QuoteFooterNumericDrafts,
+} from "@/lib/quote-footer-numeric";
+import {
+  deriveQuoteSaveStatus,
+  quoteSaveStatusLabel,
+  quoteSaveStatusShowsRetry,
+  quoteSaveStatusToneClass,
+} from "@/lib/quote-save-status";
 import { gstModeMismatchWarning } from "@/lib/quote-gst-guard";
 import {
   grossLineSubtotal,
@@ -216,6 +243,7 @@ import {
   type QuoteVendorQuote,
 } from "@/lib/quote-line-vendor-cost";
 import type { VendorPriceMatch } from "@/lib/vendor-line-price";
+import { productCatalogMrpValue } from "@/lib/product-list-display";
 import { buildCatalogPickLinePatch, type CatalogPickProduct } from "@/lib/quote-catalog-pick";
 
 type ProductHit = CatalogPickProduct & {
@@ -256,7 +284,10 @@ function catalogPricesFromLine(line: LineItem): CatalogPriceStackValue | null {
   const prices = catalogPricesFromProduct({
     lastPrice: line.catalogLastPrice,
     offerPrice: line.catalogOfferPrice,
-    mrp: line.catalogMrp,
+    mrp: productCatalogMrpValue(line.catalogMrp, {
+      rejectIfEqualsCost: line.costPrice ?? null,
+    }),
+    basePrice: line.costPrice ?? undefined,
   });
   if (!prices.lastPrice && !prices.offerPrice && !prices.mrp) return null;
   return prices;
@@ -520,6 +551,17 @@ function quoteLineTableHasInvalidInputs(
   showHsn: boolean
 ): boolean {
   return quoteLineTableBlocksAutosave(lineItems, { showHsn });
+}
+
+function quoteAutosaveBlockedByInvalidInputs(
+  lineItems: QuoteFormState["lineItems"],
+  showHsn: boolean,
+  footerDrafts: QuoteFooterNumericDrafts
+): boolean {
+  return (
+    quoteLineTableHasInvalidInputs(lineItems, showHsn) ||
+    quoteFooterNumericBlocksAutosave(footerDrafts)
+  );
 }
 
 function savePayloadFromState(
@@ -799,6 +841,18 @@ export function QuoteBuilder({
   const [form, setForm] = useState<QuoteFormState>(() =>
     withDocumentDefaults(initial || emptyQuote(), company)
   );
+  const initialQuote = initial || emptyQuote();
+  const [footerNumericDrafts, setFooterNumericDrafts] =
+    useState<QuoteFooterNumericDrafts>(() =>
+      quoteFooterDraftsFromCharges(
+        initialQuote.deliveryCharge,
+        initialQuote.otherTaxAmount
+      )
+    );
+  const footerNumericDraftsRef = useRef(footerNumericDrafts);
+  footerNumericDraftsRef.current = footerNumericDrafts;
+  const deliveryChargeCommittedRef = useRef(form.deliveryCharge);
+  const otherTaxCommittedRef = useRef(form.otherTaxAmount);
   const [commercialOverride, setCommercialOverride] =
     useState<CommercialTerms | null>(null);
   const [deferredRequirementRawText, setDeferredRequirementRawText] = useState("");
@@ -817,6 +871,10 @@ export function QuoteBuilder({
   );
   const [saving, setSaving] = useState(false);
   const [patchInFlight, setPatchInFlight] = useState(false);
+  const [lineDraftTick, setLineDraftTick] = useState(0);
+  const bumpLineDraft = useCallback(() => {
+    setLineDraftTick((n) => n + 1);
+  }, []);
   const [sending, setSending] = useState(false);
   const [searchIdx, setSearchIdx] = useState<number | null>(null);
   const [searchQ, setSearchQ] = useState("");
@@ -909,16 +967,7 @@ export function QuoteBuilder({
     }
     return seed;
   });
-  const catalogFetchedRef = useRef<Set<string>>(
-    new Set(
-      Object.keys(
-        (initial || emptyQuote()).lineItems.reduce<Record<string, true>>((acc, line) => {
-          if (line.productId && catalogPricesFromLine(line)) acc[line.productId] = true;
-          return acc;
-        }, {})
-      )
-    )
-  );
+  const catalogFetchedRef = useRef<Set<string>>(new Set());
 
   const sendDefaults = useMemo(
     () =>
@@ -1299,7 +1348,12 @@ export function QuoteBuilder({
                 catalogName: line.catalogName || data.name || "",
                 catalogLastPrice: data.lastPrice ?? line.catalogLastPrice ?? null,
                 catalogOfferPrice: data.offerPrice ?? line.catalogOfferPrice ?? null,
-                catalogMrp: data.mrp ?? line.catalogMrp ?? null,
+                catalogMrp: productCatalogMrpValue(data.mrp, {
+                  rejectIfEqualsCost:
+                    data.basePrice != null && data.basePrice > 0
+                      ? data.basePrice
+                      : line.costPrice ?? null,
+                }),
               };
               if (
                 next.catalogCode !== line.catalogCode ||
@@ -1456,10 +1510,45 @@ export function QuoteBuilder({
     }
   }
 
+  const formForTotals = useMemo(() => {
+    const deliveryCharge = quoteFooterNumericParsedValue(
+      footerNumericDrafts.deliveryCharge,
+      form.deliveryCharge
+    );
+    const otherTaxAmount = quoteFooterNumericParsedValue(
+      footerNumericDrafts.otherTaxAmount,
+      form.otherTaxAmount
+    );
+    if (
+      deliveryCharge === form.deliveryCharge &&
+      otherTaxAmount === form.otherTaxAmount
+    ) {
+      return form;
+    }
+    return { ...form, deliveryCharge, otherTaxAmount };
+  }, [form, footerNumericDrafts]);
+
   const calc = useMemo(
-    () => liveQuoteTotalsFromLines(form, sellerState),
-    [form, sellerState]
+    () => liveQuoteTotalsFromLines(formForTotals, sellerState),
+    [formForTotals, sellerState]
   );
+
+  useEffect(() => {
+    if (deliveryChargeCommittedRef.current !== form.deliveryCharge) {
+      deliveryChargeCommittedRef.current = form.deliveryCharge;
+      setFooterNumericDrafts((d) => ({
+        ...d,
+        deliveryCharge: quoteFooterNumericDraftFromNumber(form.deliveryCharge),
+      }));
+    }
+    if (otherTaxCommittedRef.current !== form.otherTaxAmount) {
+      otherTaxCommittedRef.current = form.otherTaxAmount;
+      setFooterNumericDrafts((d) => ({
+        ...d,
+        otherTaxAmount: quoteFooterNumericDraftFromNumber(form.otherTaxAmount),
+      }));
+    }
+  }, [form.deliveryCharge, form.otherTaxAmount]);
 
   const commercial = useMemo(
     () =>
@@ -1692,7 +1781,7 @@ export function QuoteBuilder({
     for (let i = 0; i < 40; i += 1) {
       const commercialForPayload =
         reconciledCommercialRef.current ?? commercialRef.current;
-      const current = savePayloadFromState(
+      const current = dirtySavePayload(
         formRef.current,
         commercialForPayload,
         sellerStateRef.current,
@@ -1961,9 +2050,10 @@ export function QuoteBuilder({
     const currentJson = JSON.stringify(current);
     if (currentJson === lastSavedJsonRef.current) return;
     if (
-      quoteLineTableHasInvalidInputs(
+      quoteAutosaveBlockedByInvalidInputs(
         formRef.current.lineItems,
-        formRef.current.showHsn
+        formRef.current.showHsn,
+        footerNumericDraftsRef.current
       )
     ) {
       return;
@@ -1990,13 +2080,40 @@ export function QuoteBuilder({
     [currentPayload]
   );
 
+  const dirtyPayloadJson = useMemo(() => {
+    void lineDraftTick;
+    const payload = dirtySavePayload(
+      form,
+      commercial,
+      sellerState,
+      lastAcknowledgedPayloadRef.current
+    );
+    return JSON.stringify(payload);
+  }, [form, commercial, sellerState, lastSavedJson, lineDraftTick]);
+
   latestPayloadRef.current = currentPayload;
   lastSavedJsonRef.current = lastSavedJson;
 
   const hasPendingSave =
     hydratedSaveRef.current &&
     lastSavedJson != null &&
-    currentPayloadJson !== lastSavedJson;
+    dirtyPayloadJson !== lastSavedJson;
+
+  const saveInFlight = saving || patchInFlight || patchInFlightRef.current;
+  useDismissOnEscape(buyerOpen && !saveInFlight, closeBuyerPanel);
+  const quoteSaveStatus = deriveQuoteSaveStatus({
+    hydrated: hydratedSaveRef.current,
+    hasBaseline: lastSavedJson != null,
+    isDirty: hasPendingSave,
+    isSaving: saveInFlight,
+    hasSaveError: Boolean(saveError) && !conflict,
+    hasConflict: conflict,
+    isNewQuote: !form.id,
+  });
+  const saveLabel = quoteSaveStatusLabel(quoteSaveStatus);
+  const saveTone = quoteSaveStatusToneClass(quoteSaveStatus);
+  const showRetrySave =
+    quoteSaveStatusShowsRetry(quoteSaveStatus) && Boolean(form.id) && !saveInFlight;
 
   useEffect(() => {
     if (reconciledCommercialRef.current) {
@@ -2028,7 +2145,13 @@ export function QuoteBuilder({
       return;
     }
     saveGenerationRef.current += 1;
-    if (quoteLineTableHasInvalidInputs(form.lineItems, form.showHsn)) {
+    if (
+      quoteAutosaveBlockedByInvalidInputs(
+        form.lineItems,
+        form.showHsn,
+        footerNumericDrafts
+      )
+    ) {
       return;
     }
     if (lastSavedJson == null || currentPayloadJson === lastSavedJson) {
@@ -2056,7 +2179,18 @@ export function QuoteBuilder({
         autosaveDebounceRef.current = null;
       }
     };
-  }, [currentPayloadJson, lastSavedJson, form.lineItems, form.showHsn, patchAutosave, saveQuote, commercial, form, sellerState]);
+  }, [
+    currentPayloadJson,
+    lastSavedJson,
+    form.lineItems,
+    form.showHsn,
+    footerNumericDrafts,
+    patchAutosave,
+    saveQuote,
+    commercial,
+    form,
+    sellerState,
+  ]);
 
   const UNLOAD_SYNC_POLL_MS = [500, 1200, 2500] as const;
 
@@ -2201,7 +2335,7 @@ export function QuoteBuilder({
       if (!ack) return null;
       const commercialForPayload =
         reconciledCommercialRef.current ?? commercialRef.current;
-      return savePayloadFromState(
+      return dirtySavePayload(
         formRef.current,
         commercialForPayload,
         sellerStateRef.current,
@@ -2874,6 +3008,8 @@ export function QuoteBuilder({
         buyerCompany: form.buyerCompany,
         buyerAddress: form.buyerAddress,
         buyerState: form.buyerState,
+        buyerGstin: form.buyerGstin,
+        sellerGstin: company.gstin,
         warrantyAsked: rfqMentionsWarranty(requirementText),
         stockByProductId,
         termsMissing:
@@ -2895,6 +3031,8 @@ export function QuoteBuilder({
       form.buyerCompany,
       form.buyerAddress,
       form.buyerState,
+      form.buyerGstin,
+      company.gstin,
       form.lineItems,
       requirementText,
       stockByProductId,
@@ -2903,12 +3041,14 @@ export function QuoteBuilder({
       requirementContext?.items,
     ]
   );
-  const waiveableGaps = readinessGaps.filter((gap) => gap.id !== "validity");
+  const waiveableGaps = waiveableReadinessGaps(readinessGaps);
   const readinessKey = waiveableGaps.map((gap) => gap.id).join("|");
   const readinessWaived = waivedForKey === readinessKey && readinessKey.length > 0;
 
   function exportBlockedByReadiness() {
-    const blocking = readinessGaps.filter((gap) => gap.fix !== "buyer");
+    const blocking = readinessGaps.filter(
+      (gap) => gap.fix !== "buyer" || gap.id === "buyer-gstin-matches-seller"
+    );
     if (blocking.length === 0) return false;
     if (blocking.some((gap) => gap.id === "validity")) {
       setReadinessPopupOpen(true);
@@ -2943,6 +3083,8 @@ export function QuoteBuilder({
     else if (gap.fix === "hsn" && gap.lineIndex != null)
       focusLineField(gap.lineIndex, "hsn");
     else if (gap.fix === "stock" && gap.lineIndex != null)
+      focusLineField(gap.lineIndex, "qty");
+    else if (gap.fix === "qty" && gap.lineIndex != null)
       focusLineField(gap.lineIndex, "qty");
     else if (gap.fix === "rfq") {
       document.getElementById("quote-line-table")?.scrollIntoView({ block: "center" });
@@ -3005,6 +3147,11 @@ export function QuoteBuilder({
               {gstinFetching ? "Fetching…" : "Fetch"}
             </button>
           </div>
+          {isBuyerGstinSameAsSeller(form.buyerGstin, company.gstin) ? (
+            <p className="mt-1 text-xs font-medium text-amber-700" role="status">
+              {BUYER_GSTIN_MATCHES_SELLER_MESSAGE}
+            </p>
+          ) : null}
           {gstinMsg ? (
             <p
               className={`mt-1 text-xs ${
@@ -3372,6 +3519,7 @@ export function QuoteBuilder({
       <QuotePreviewModal
         open={previewOpen}
         onClose={() => setPreviewOpen(false)}
+        dismissDisabled={saveInFlight}
         quoteNumber={form.quoteNumber}
         quoteDate={form.quoteDate}
         introText={form.introText}
@@ -3410,29 +3558,6 @@ export function QuoteBuilder({
   const productDetailLine =
     productDetailIdx >= 0 ? form.lineItems[productDetailIdx] : null;
 
-  const saveInFlight = saving || patchInFlight || patchInFlightRef.current;
-  const saveLabel = conflict
-    ? "Conflict"
-    : saveInFlight
-      ? "Saving…"
-      : saveError
-        ? "Save failed"
-        : hasPendingSave
-          ? notice
-            ? "Not saved"
-            : "Unsaved changes"
-          : form.id
-            ? "Saved"
-            : "Unsaved";
-  const saveTone =
-    saveLabel === "Save failed" ||
-    saveLabel === "Conflict" ||
-    saveLabel === "Not saved" ||
-    saveLabel === "Unsaved changes"
-      ? "bg-red-50 text-red-800"
-      : saveLabel === "Saving…"
-        ? "bg-light-green/30 text-dark-secondary"
-        : "bg-light-green/25 text-dark-secondary";
   const readyToSend = readinessGaps.length === 0;
   const iconBtn =
     "inline-flex h-8 w-8 items-center justify-center rounded-md border border-light-green/35 bg-white text-mid-green hover:bg-light-green/15 disabled:opacity-60";
@@ -3479,7 +3604,7 @@ export function QuoteBuilder({
         >
           {unloadSyncing ? "Syncing latest…" : saveLabel}
         </span>
-        {hasPendingSave && !saveInFlight && form.id ? (
+        {showRetrySave ? (
           <button
             type="button"
             className="rounded-full border border-red-200 bg-white px-2 py-0.5 text-[11px] font-medium text-red-800 hover:bg-red-50"
@@ -3644,116 +3769,17 @@ export function QuoteBuilder({
         Ready to send checklist anchor
       </section>
 
-      {readinessPopupOpen ? (
-        <div
-          className="fixed inset-0 z-[60] flex items-center justify-center bg-dark-primary/40 px-4"
-          onClick={() => setReadinessPopupOpen(false)}
-        >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="quote-readiness-title"
-            className="w-full max-w-md rounded-xl bg-background p-5 shadow-xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-start justify-between gap-3">
-              <div className="flex items-start gap-2.5">
-                <div
-                  className={`mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${
-                    readyToSend
-                      ? "bg-emerald-100 text-emerald-800"
-                      : "bg-rose-100 text-rose-800"
-                  }`}
-                >
-                  {readyToSend ? (
-                    <CheckCircle2 className="h-5 w-5" strokeWidth={2} />
-                  ) : (
-                    <CircleAlert className="h-5 w-5" strokeWidth={2} />
-                  )}
-                </div>
-                <div>
-                  <h2
-                    id="quote-readiness-title"
-                    className="text-lg font-semibold text-dark-primary"
-                  >
-                    {readyToSend ? "Ready to send" : "Not ready to send"}
-                  </h2>
-                  <p className="mt-0.5 text-sm text-mid-green">
-                    {readyToSend
-                      ? "Buyer details, prices, and HSN look complete."
-                      : "Fix these gaps before PDF or email, or acknowledge them below."}
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setReadinessPopupOpen(false)}
-                className="rounded-md p-1 text-mid-green hover:bg-dark-secondary/8 hover:text-dark-primary"
-                aria-label="Close"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-
-            {readinessGaps.length > 0 ? (
-              <>
-                <ul className="mt-4 max-h-[50vh] space-y-2 overflow-y-auto">
-                  {readinessGaps.map((gap) => (
-                    <li
-                      key={gap.id}
-                      className="flex items-center justify-between gap-3 rounded-lg border border-dark-primary/8 bg-white px-3 py-2.5 text-sm"
-                    >
-                      <span className="min-w-0 text-dark-primary">{gap.message}</span>
-                      <button
-                        type="button"
-                        className="shrink-0 rounded-md bg-dark-secondary px-2.5 py-1 text-xs font-medium text-background hover:bg-dark-primary"
-                        onClick={() => fixReadinessGap(gap)}
-                      >
-                        Fix
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-                {waiveableGaps.length > 0 ? (
-                  <label className="mt-4 flex items-start gap-2 text-xs text-dark-primary">
-                    <input
-                      type="checkbox"
-                      className="mt-0.5"
-                      checked={readinessWaived}
-                      onChange={(e) =>
-                        setWaivedForKey(e.target.checked ? readinessKey : null)
-                      }
-                    />
-                    <span>
-                      I have reviewed these gaps and want to continue anyway. Empty
-                      validity and buyer details cannot be waived. Buyer company, address,
-                      and state are still required to generate the PDF.
-                    </span>
-                  </label>
-                ) : null}
-              </>
-            ) : (
-              <p className="mt-4 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-3 text-sm text-emerald-900">
-                All readiness checks passed. You can preview, download PDF, or send.
-              </p>
-            )}
-
-            <div className="mt-5 flex justify-end">
-              <button
-                type="button"
-                onClick={() => setReadinessPopupOpen(false)}
-                className={`rounded-lg px-4 py-2 text-sm font-medium text-background ${
-                  readyToSend
-                    ? "bg-emerald-700 hover:bg-emerald-800"
-                    : "bg-dark-secondary hover:bg-dark-primary"
-                }`}
-              >
-                {readyToSend ? "Done" : "Close"}
-              </button>
-            </div>
-          </div>
-        </div>
-      ) : null}
+      <QuoteReadinessModal
+        open={readinessPopupOpen}
+        onClose={() => setReadinessPopupOpen(false)}
+        readyToSend={readyToSend}
+        readinessGaps={readinessGaps}
+        readinessWaived={readinessWaived}
+        onWaivedChange={(waived) =>
+          setWaivedForKey(waived ? readinessKey : null)
+        }
+        onFixGap={fixReadinessGap}
+      />
 
       {renderCatalogSearchPortal()}
       {renderPreviewModal()}
@@ -3934,7 +3960,12 @@ export function QuoteBuilder({
       ) : null}
 
       {buyerOpen ? (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-dark-primary/40 px-4">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-dark-primary/40 px-4"
+          {...dialogBackdropDismissProps(
+            saveInFlight ? () => {} : closeBuyerPanel
+          )}
+        >
           <div
             ref={buyerDialogRef}
             role="dialog"
@@ -4238,6 +4269,7 @@ export function QuoteBuilder({
                         const warn = gstModeMismatchWarning({
                           withGst: form.withGst,
                           buyerState: form.buyerState,
+                          buyerGstin: form.buyerGstin,
                           sellerState,
                           gstMode: next,
                         });
@@ -4251,7 +4283,13 @@ export function QuoteBuilder({
                       <option value="IGST">IGST</option>
                     </select>
                     {form.gstMode === "AUTO" ? (
-                      <span>{describeGstAuto(form.buyerState, sellerState)}</span>
+                      <span>
+                        {describeGstAuto(
+                          form.buyerState,
+                          sellerState,
+                          form.buyerGstin
+                        )}
+                      </span>
                     ) : null}
                   </label>
                   {showVendorCost ? null : (
@@ -4574,9 +4612,11 @@ export function QuoteBuilder({
                         <td className="px-1.5 py-1.5 align-top">
                           <LineQtyInput
                             value={line.qty}
+                            unit={line.unit}
                             className={numInput}
                             ariaLabel={`Quantity, line ${idx + 1}`}
                             fieldId={`qty-${idx}`}
+                            onDraftChange={bumpLineDraft}
                             onCommit={(qty) => updateLine(idx, { qty })}
                           />
                         </td>
@@ -4662,10 +4702,12 @@ export function QuoteBuilder({
                         </td>
                         ) : null}
                         <td className="px-1.5 py-1.5 align-top">
-                          <div data-line-field={`price-${idx}`}>
+                          <div>
                           <CalcMoneyInput
                             value={line.unitPrice}
                             max={MAX_QUOTE_SELL_PRICE}
+                            dataLineField={`price-${idx}`}
+                            onDraftChange={bumpLineDraft}
                             onCommit={(unitPrice) => {
                               setNotice("");
                               updateLine(idx, { unitPrice });
@@ -4732,6 +4774,7 @@ export function QuoteBuilder({
                         <td className="px-1.5 py-1.5 align-top">
                           <LineDiscountInput
                             value={line.discountPercent ?? 0}
+                            onDraftChange={bumpLineDraft}
                             onCommit={(discountPercent) => {
                               updateLine(idx, { discountPercent });
                             }}
@@ -4811,6 +4854,7 @@ export function QuoteBuilder({
                             type="number"
                             min={0}
                             step="0.01"
+                            data-line-field={`tax-${idx}`}
                             value={line.taxRate}
                             aria-label={`Tax rate, line ${idx + 1}`}
                             onChange={(e) => {
@@ -5069,22 +5113,43 @@ export function QuoteBuilder({
                       Freight
                     </span>
                     <input
-                      type="number"
-                      min={0}
-                      step="0.01"
-                      value={form.deliveryCharge}
-                      onChange={(e) =>
+                      inputMode="decimal"
+                      autoComplete="off"
+                      value={footerNumericDrafts.deliveryCharge}
+                      onChange={(e) => {
+                        const draft = e.target.value;
+                        setFooterNumericDrafts((d) => ({
+                          ...d,
+                          deliveryCharge: draft,
+                        }));
+                        if (quoteFooterNumericFieldError(draft)) return;
+                        const next = parseProductNonNegativeNumber(draft);
+                        deliveryChargeCommittedRef.current = next;
                         setForm((f) => ({
                           ...f,
-                          deliveryCharge: Number(e.target.value) || 0,
+                          deliveryCharge: next,
                           manualOverrides: {
                             ...f.manualOverrides,
                             deliveryCharge: false,
                           },
-                        }))
-                      }
+                        }));
+                      }}
                       className={`${chargeInput} w-[6.5rem]`}
+                      aria-invalid={
+                        quoteFooterNumericFieldError(
+                          footerNumericDrafts.deliveryCharge
+                        ) != null
+                      }
                     />
+                    {quoteFooterNumericFieldError(
+                      footerNumericDrafts.deliveryCharge
+                    ) ? (
+                      <span className="mt-0.5 block text-[10px] text-red-600">
+                        {quoteFooterNumericFieldError(
+                          footerNumericDrafts.deliveryCharge
+                        )}
+                      </span>
+                    ) : null}
                   </label>
                   <div className="block">
                     <span className="mb-0.5 block text-[10px] uppercase tracking-wide text-mid-green">
@@ -5094,7 +5159,7 @@ export function QuoteBuilder({
                       className={`${chargeInput} flex h-8 w-[6.5rem] items-center justify-end bg-light-green/10 px-2.5 text-sm tabular-nums text-dark-primary`}
                       aria-readonly="true"
                     >
-                      {form.deliveryCharge > 0
+                      {calc.deliveryCharge > 0
                         ? formatMoney(calc.deliveryCharge)
                         : "—"}
                     </div>
@@ -5115,23 +5180,44 @@ export function QuoteBuilder({
                       Value
                     </span>
                     <input
-                      type="number"
-                      min={0}
-                      step="0.01"
-                      value={form.otherTaxAmount}
-                      onChange={(e) =>
+                      inputMode="decimal"
+                      autoComplete="off"
+                      value={footerNumericDrafts.otherTaxAmount}
+                      onChange={(e) => {
+                        const draft = e.target.value;
+                        setFooterNumericDrafts((d) => ({
+                          ...d,
+                          otherTaxAmount: draft,
+                        }));
+                        if (quoteFooterNumericFieldError(draft)) return;
+                        const next = parseProductNonNegativeNumber(draft);
+                        otherTaxCommittedRef.current = next;
                         setForm((f) => ({
                           ...f,
-                          otherTaxAmount: Number(e.target.value) || 0,
+                          otherTaxAmount: next,
                           manualOverrides: {
                             ...f.manualOverrides,
                             otherTaxAmount: false,
                           },
-                        }))
-                      }
+                        }));
+                      }}
                       className={`${chargeInput} w-[6.5rem]`}
                       title="Other tax value applied to the quote"
+                      aria-invalid={
+                        quoteFooterNumericFieldError(
+                          footerNumericDrafts.otherTaxAmount
+                        ) != null
+                      }
                     />
+                    {quoteFooterNumericFieldError(
+                      footerNumericDrafts.otherTaxAmount
+                    ) ? (
+                      <span className="mt-0.5 block text-[10px] text-red-600">
+                        {quoteFooterNumericFieldError(
+                          footerNumericDrafts.otherTaxAmount
+                        )}
+                      </span>
+                    ) : null}
                   </label>
                   <div className="block">
                     <span className="mb-0.5 block text-[10px] uppercase tracking-wide text-mid-green">
@@ -5257,7 +5343,7 @@ export function QuoteBuilder({
             className={`rounded-full border border-light-green/25 bg-white/95 px-3 py-1.5 text-[11px] font-medium shadow-[0_4px_16px_rgba(11,43,38,0.12)] backdrop-blur ${saveTone}`}
           >
             <span>{unloadSyncing ? "Syncing latest…" : saveLabel}</span>
-            {hasPendingSave && !saveInFlight && !unloadSyncing && form.id ? (
+            {showRetrySave && !unloadSyncing ? (
               <button
                 type="button"
                 className="pointer-events-auto ml-2 rounded-full border border-red-200 bg-white px-2 py-0.5 text-[11px] font-medium text-red-800 hover:bg-red-50"
@@ -5292,6 +5378,7 @@ export function QuoteBuilder({
 function LineDiscountInput({
   value,
   onCommit,
+  onDraftChange,
   onFlushAutosave,
   className,
   ariaLabel,
@@ -5299,6 +5386,7 @@ function LineDiscountInput({
 }: {
   value: number;
   onCommit: (discountPercent: number) => void;
+  onDraftChange?: () => void;
   onFlushAutosave?: () => void;
   className?: string;
   ariaLabel: string;
@@ -5346,6 +5434,7 @@ function LineDiscountInput({
           const draftError = quoteLineDiscountDraftError(nextDraft);
           setInlineError(draftError ?? "");
           setText(nextDraft);
+          onDraftChange?.();
         }}
         onBlur={() => {
           setFocused(false);
@@ -5371,13 +5460,17 @@ function LineDiscountInput({
 
 function LineQtyInput({
   value,
+  unit,
   onCommit,
+  onDraftChange,
   className,
   ariaLabel,
   fieldId,
 }: {
   value: number;
+  unit?: string;
   onCommit: (qty: number) => void;
+  onDraftChange?: () => void;
   className?: string;
   ariaLabel: string;
   fieldId: string;
@@ -5391,6 +5484,9 @@ function LineQtyInput({
     setText(Number.isFinite(value) ? String(value) : "");
   }
 
+  const fractionalDiscreteWarning =
+    !inlineError && hasFractionalDiscreteQuantity(value, unit);
+
   return (
     <div className="min-w-0">
       <input
@@ -5399,7 +5495,11 @@ function LineQtyInput({
         inputMode="decimal"
         aria-label={ariaLabel}
         aria-invalid={inlineError ? true : undefined}
-        className={className}
+        className={
+          fractionalDiscreteWarning
+            ? `${className ?? ""} border-amber-400/80 ring-1 ring-amber-300/60`.trim()
+            : className
+        }
         value={focused ? text : String(value)}
         onFocus={() => {
           setFocused(true);
@@ -5416,6 +5516,7 @@ function LineQtyInput({
           if (nextDraft === null) return;
           setInlineError("");
           setText(nextDraft);
+          onDraftChange?.();
         }}
         onBlur={() => {
           setFocused(false);
@@ -5431,6 +5532,10 @@ function LineQtyInput({
       />
       {inlineError ? (
         <p className="mt-0.5 text-[10px] leading-snug text-red-700">{inlineError}</p>
+      ) : fractionalDiscreteWarning ? (
+        <p className="mt-0.5 text-[10px] leading-snug text-amber-800">
+          Count units are usually whole numbers
+        </p>
       ) : null}
     </div>
   );

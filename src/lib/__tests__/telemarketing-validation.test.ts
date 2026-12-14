@@ -17,21 +17,29 @@ describe("telemarketing validation", () => {
   });
 
   it("rejects invalid phone digits", () => {
+    expect(validatePhoneInput("abc").ok).toBe(false);
     expect(validatePhoneInput("12ab").ok).toBe(false);
     expect(validatePhoneInput("123").ok).toBe(false);
     expect(validatePhoneInput("12345678901234567").ok).toBe(false);
   });
 
-  it("normalizes valid phone", () => {
+  it("accepts valid phone via lead phone rules", () => {
     expect(validatePhoneInput("+91 98765 43210")).toEqual({
+      ok: true,
+      value: "+91 98765 43210",
+    });
+    expect(validatePhoneInput("9876543210")).toEqual({
       ok: true,
       value: "9876543210",
     });
   });
 
   it("validates email format", () => {
+    expect(validateEmailInput("notanemail").ok).toBe(false);
+    expect(validateEmailInput("not-an-email").ok).toBe(false);
     expect(validateEmailInput("bad").ok).toBe(false);
     expect(validateEmailInput("a@b.co")).toEqual({ ok: true, value: "a@b.co" });
+    expect(validateEmailInput("")).toEqual({ ok: true, value: "" });
   });
 
   it("creation requires phone or email", () => {

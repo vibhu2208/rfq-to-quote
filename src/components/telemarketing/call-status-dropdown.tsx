@@ -16,6 +16,7 @@ export function CallStatusDropdown({
   onMoveToLead,
   onBeforeChange,
   fullLabel = false,
+  contactLabel,
 }: {
   status: TelemarketingCallStatus;
   disabled?: boolean;
@@ -26,6 +27,8 @@ export function CallStatusDropdown({
   ) => boolean | void | Promise<boolean | void>;
   /** Avoid truncating long status labels (e.g. drawer meta strip). */
   fullLabel?: boolean;
+  /** Contact name for row-specific accessibility labels (table rows). */
+  contactLabel?: string;
 }) {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -74,7 +77,11 @@ export function CallStatusDropdown({
         } ${STATUS_CLASS[status]}`}
         aria-haspopup="listbox"
         aria-expanded={open}
-        aria-label={`Call status: ${TELEMARKETING_CALL_STATUS_LABELS[status]}. Change status`}
+        aria-label={
+          contactLabel
+            ? `Call status for ${contactLabel}: ${TELEMARKETING_CALL_STATUS_LABELS[status]}. Change status`
+            : `Call status: ${TELEMARKETING_CALL_STATUS_LABELS[status]}. Change status`
+        }
       >
         <span
           className={`min-w-0 ${fullLabel ? "whitespace-normal text-center" : "truncate"}`}

@@ -3,6 +3,8 @@ import {
   confirmZeroPricedExport,
   zeroPricedExportMessage,
   zeroPricedQuoteLines,
+  zeroPricedQuotePreviewLineNumbers,
+  zeroPricedQuotePreviewWarningMessage,
 } from "@/lib/quote-zero-price";
 
 describe("zeroPricedQuoteLines", () => {
@@ -38,5 +40,48 @@ describe("zeroPricedQuoteLines", () => {
     );
     expect(confirmZeroPricedExport(lines, () => true)).toBe(true);
     expect(confirmZeroPricedExport(lines, () => false)).toBe(false);
+  });
+});
+
+describe("zeroPricedQuotePreviewWarningMessage", () => {
+  it("returns line numbers excluding freight and blank rows", () => {
+    const lines = [
+      { key: "1", aliasName: "Switch", description: "", qty: 1, unitPrice: 100 },
+      { key: "2", aliasName: "AP", description: "", qty: 1, unitPrice: 0 },
+      { key: "__freight__", description: "Freight / forwarding charges", unit: "lot", qty: 1, unitPrice: 500 },
+    ];
+    expect(zeroPricedQuotePreviewLineNumbers(lines)).toEqual([2]);
+  });
+
+  it("formats single and multiple line warnings", () => {
+    expect(
+      zeroPricedQuotePreviewWarningMessage([
+        { aliasName: "One", qty: 1, unitPrice: 0 },
+      ])
+    ).toBe("Line 1 has ₹0 unit price — verify pricing before sending");
+
+    expect(
+      zeroPricedQuotePreviewWarningMessage([
+        { aliasName: "One", qty: 1, unitPrice: 10 },
+        { aliasName: "Two", qty: 1, unitPrice: 0 },
+        { aliasName: "Three", qty: 1, unitPrice: 0 },
+      ])
+    ).toBe("Lines 2, 3 have ₹0 unit price — verify pricing before sending");
+
+    expect(
+      zeroPricedQuotePreviewWarningMessage([
+        { aliasName: "One", qty: 1, unitPrice: 0 },
+        { aliasName: "Two", qty: 1, unitPrice: 0 },
+        { aliasName: "Three", qty: 1, unitPrice: 0 },
+      ])
+    ).toBe("Lines 1, 2, and 3 have ₹0 unit price — verify pricing before sending");
+  });
+
+  it("returns null when every priced line has a rate", () => {
+    expect(
+      zeroPricedQuotePreviewWarningMessage([
+        { aliasName: "Switch", qty: 1, unitPrice: 4500 },
+      ])
+    ).toBeNull();
   });
 });

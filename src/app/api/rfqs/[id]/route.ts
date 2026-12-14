@@ -100,6 +100,8 @@ export async function GET(_req: NextRequest, { params }: Params) {
           quoteNumber: true,
           status: true,
           grandTotal: true,
+          createdAt: true,
+          updatedAt: true,
         },
       },
     },

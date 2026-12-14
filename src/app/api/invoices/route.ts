@@ -28,7 +28,7 @@ export async function GET(req: NextRequest) {
     include: {
       lines: { include: { product: { select: { id: true, code: true, name: true } } } },
       party: true,
-      proformaInvoice: { select: { id: true, number: true } },
+      proformaInvoice: { select: { id: true, number: true, amountPaid: true } },
     },
     orderBy: { createdAt: "desc" },
   });
@@ -67,7 +67,10 @@ export async function POST(req: NextRequest) {
     return NextResponse.json(serializeInvoice(invoice), { status: created ? 201 : 200 });
   } catch (err) {
     if (isAccountingError(err)) {
-      return NextResponse.json({ error: err.message, code: err.code }, { status: err.status });
+      return NextResponse.json(
+        { error: err.message, code: err.code, ...err.details },
+        { status: err.status }
+      );
     }
     const message = err instanceof Error ? err.message : "Failed";
     return NextResponse.json({ error: message }, { status: 400 });

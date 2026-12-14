@@ -10,8 +10,13 @@ export async function GET() {
 
   const items = await prisma.leadAssignmentRule.findMany({
     orderBy: [{ priority: "asc" }, { createdAt: "asc" }],
-    include: {
-      createdBy: { select: { id: true, name: true, email: true } },
+    select: {
+      id: true,
+      name: true,
+      type: true,
+      active: true,
+      priority: true,
+      config: true,
     },
   });
 

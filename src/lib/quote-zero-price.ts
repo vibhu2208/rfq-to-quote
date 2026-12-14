@@ -1,8 +1,11 @@
 import { effectiveUnitPrice } from "@/lib/quote-discount";
+import { isQuoteFreightDisplayLine } from "@/lib/quote-preview-display";
 
 export type ZeroPricedLineInput = {
+  key?: string;
   aliasName?: string | null;
   description?: string | null;
+  unit?: string | null;
   qty?: number | null;
   unitPrice?: number | null;
   discountPercent?: number | null;
@@ -54,4 +57,49 @@ export function confirmZeroPricedExport(
   const flagged = zeroPricedQuoteLines(lines);
   if (flagged.length === 0) return true;
   return confirmFn(zeroPricedExportMessage(flagged));
+}
+
+function previewLineHasContent(line: ZeroPricedLineInput): boolean {
+  return Boolean(lineName(line));
+}
+
+/** 1-based line numbers in the quote preview table with ₹0 net unit price (excludes freight). */
+export function zeroPricedQuotePreviewLineNumbers(
+  lines: ZeroPricedLineInput[]
+): number[] {
+  const flagged: number[] = [];
+  lines.forEach((line, index) => {
+    if (
+      isQuoteFreightDisplayLine({
+        key: line.key,
+        description: line.description ?? undefined,
+        unit: line.unit,
+      })
+    ) {
+      return;
+    }
+    if (!previewLineHasContent(line)) return;
+    const net = effectiveUnitPrice(Number(line.unitPrice) || 0, line.discountPercent);
+    if (net > 0) return;
+    flagged.push(index + 1);
+  });
+  return flagged;
+}
+
+function formatPreviewLineList(nums: number[]): string {
+  if (nums.length <= 2) return nums.join(", ");
+  return `${nums.slice(0, -1).join(", ")}, and ${nums[nums.length - 1]}`;
+}
+
+/** Amber banner copy for quote preview — null when nothing to warn. */
+export function zeroPricedQuotePreviewWarningMessage(
+  lines: ZeroPricedLineInput[]
+): string | null {
+  const nums = zeroPricedQuotePreviewLineNumbers(lines);
+  if (nums.length === 0) return null;
+  const list = formatPreviewLineList(nums);
+  if (nums.length === 1) {
+    return `Line ${list} has ₹0 unit price — verify pricing before sending`;
+  }
+  return `Lines ${list} have ₹0 unit price — verify pricing before sending`;
 }

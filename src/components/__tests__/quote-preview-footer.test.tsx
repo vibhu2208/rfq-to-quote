@@ -2,7 +2,7 @@
  * @vitest-environment happy-dom
  */
 import { describe, expect, it } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { QuotePreviewModal } from "@/components/quote-preview";
 import { calculateQuoteTotals } from "@/lib/tax";
 
@@ -155,5 +155,78 @@ describe("QuotePreviewModal footer", () => {
     expect(screen.getByTestId("quote-preview-contact-line1").textContent).toBe(
       expectedPhones
     );
+  });
+});
+
+describe("QuotePreviewModal dismiss and a11y", () => {
+  const minimalCompany = {
+    name: "T",
+    address: "",
+    gstin: "",
+    email: "",
+    phone: "",
+  };
+
+  it("exposes dialog semantics and closes on Escape", () => {
+    cleanup();
+    let closed = false;
+    render(
+      <QuotePreviewModal
+        open
+        onClose={() => {
+          closed = true;
+        }}
+        quoteNumber="Q-2026-0228"
+        company={minimalCompany}
+        buyer={{
+          name: "",
+          company: "Co",
+          email: "",
+          phone: "",
+          state: "",
+          address: "",
+          gstin: "",
+        }}
+        withGst={false}
+        otherTaxLabel=""
+        lineItems={[]}
+        calc={calc}
+      />
+    );
+    const dialog = screen.getByRole("dialog", { name: /quote preview/i });
+    expect(dialog.getAttribute("aria-modal")).toBe("true");
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(closed).toBe(true);
+  });
+
+  it("does not close on Escape when dismiss is disabled", () => {
+    cleanup();
+    let closed = false;
+    render(
+      <QuotePreviewModal
+        open
+        dismissDisabled
+        onClose={() => {
+          closed = true;
+        }}
+        quoteNumber="Q-TEST"
+        company={minimalCompany}
+        buyer={{
+          name: "",
+          company: "",
+          email: "",
+          phone: "",
+          state: "",
+          address: "",
+          gstin: "",
+        }}
+        withGst={false}
+        otherTaxLabel=""
+        lineItems={[]}
+        calc={calc}
+      />
+    );
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(closed).toBe(false);
   });
 });

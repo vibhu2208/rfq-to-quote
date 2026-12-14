@@ -4,13 +4,15 @@ import {
   canonicalSearch,
   decideLeadsUrlSync,
   defaultWorkbenchIntakeKind,
+  normalizeLeadsWorkbenchPriorityParam,
+  normalizeLeadsWorkbenchStageParam,
   parseLeadsWorkbenchSearchParams,
   pushLeadsWorkbenchHistory,
 } from "@/lib/leads/query";
 
 describe("leads workbench URL state", () => {
-  it("defaults intake to all, or REQUIREMENT on pipeline presets", () => {
-    expect(defaultWorkbenchIntakeKind()).toBe("all");
+  it("defaults intake to REQUIREMENT (matches dashboard KPI scope)", () => {
+    expect(defaultWorkbenchIntakeKind()).toBe("REQUIREMENT");
     expect(defaultWorkbenchIntakeKind({ mine: "1" })).toBe("REQUIREMENT");
     expect(defaultWorkbenchIntakeKind({ hotOnly: "1" })).toBe("REQUIREMENT");
   });
@@ -35,7 +37,7 @@ describe("leads workbench URL state", () => {
     expect(params.get("intakeKind")).toBe("review");
     expect(params.get("q")).toBe("cameras");
     expect(params.get("priority")).toBe("HOT");
-    expect(params.get("page")).toBe("2");
+    expect(params.get("page")).toBe("3");
     expect(params.get("leadId")).toBe("lead_123");
 
     const parsed = parseLeadsWorkbenchSearchParams(params);
@@ -50,7 +52,7 @@ describe("leads workbench URL state", () => {
 
   it("omits default intakeKind from the URL", () => {
     const params = buildLeadsWorkbenchSearchParams({
-      intakeKind: "all",
+      intakeKind: "REQUIREMENT",
       q: "",
       stage: "",
       priority: "",
@@ -67,9 +69,19 @@ describe("leads workbench URL state", () => {
     expect(params.toString()).toBe("");
   });
 
+  it("drops unknown stage and priority params from workbench state", () => {
+    expect(normalizeLeadsWorkbenchStageParam("INVALID")).toBe("");
+    expect(normalizeLeadsWorkbenchPriorityParam("INVALID")).toBe("");
+    const parsed = parseLeadsWorkbenchSearchParams(
+      new URLSearchParams("stage=INVALID&priority=INVALID")
+    );
+    expect(parsed.stage).toBe("");
+    expect(parsed.priority).toBe("");
+  });
+
   it("keeps the open-RFQ drill-down in the URL", () => {
     const params = buildLeadsWorkbenchSearchParams({
-      intakeKind: "all",
+      intakeKind: "REQUIREMENT",
       q: "",
       stage: "",
       priority: "",

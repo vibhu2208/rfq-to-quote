@@ -12,14 +12,24 @@ import {
 import { ClientGstLookupDialog } from "@/components/client-gst-lookup-dialog";
 import { ClientRelatedWork } from "@/components/client-related-work";
 import {
+  buildClientsListCommittedSearch,
   clientsListUrlPath,
+  parseClientsListUrlState,
   parseClientsPageParam,
   shouldResetClientsPageOnSearch,
 } from "@/lib/clients-list-url";
+import { useListSearchParamsSync } from "@/lib/use-list-search-params-sync";
+import { oneBasedListPageSlice } from "@/lib/products-list-url";
+import { useSyncOneBasedListPageUrl } from "@/lib/use-sync-list-page-url";
+import { prepareClientMasterDetailView } from "@/lib/client-master-display";
+import { partyClientDisplay } from "@/lib/party-display-name";
+import { formatPartyCityState } from "@/lib/party-city-state";
+import { formatPartyTypeLabel } from "@/lib/party-type-label";
+import { clientsListLoadSettles } from "@/lib/clients-list-fetch";
 import {
-  normalizeClientMasterForDisplay,
-  partyClientDisplay,
-} from "@/lib/party-display-name";
+  clientListTypeFilterIsActive,
+  normalizeClientListTypeFilter,
+} from "@/lib/clients-list-filters";
 
 type BillingAddress = {
   id?: string;
@@ -106,6 +116,10 @@ export default function ClientsPage() {
   const [gst, setGst] = useState(() => searchParams.get("gst") || "");
   const [vendor, setVendor] = useState(() => searchParams.get("vendor") || "");
   const [types, setTypes] = useState<string[]>([]);
+  const effectiveType = useMemo(
+    () => normalizeClientListTypeFilter(type, types),
+    [type, types]
+  );
   const pageFromUrl = useMemo(
     () => parseClientsPageParam(searchParams.get("page")),
     [searchParams]
@@ -123,26 +137,79 @@ export default function ClientsPage() {
   const [gstLookup, setGstLookup] = useState<Client | null>(null);
 
   const debouncedQRef = useRef(debouncedQ);
+  const searchParamsForQRef = useRef(searchParams);
+  searchParamsForQRef.current = searchParams;
+  const requestIdRef = useRef(0);
+  const abortRef = useRef<AbortController | null>(null);
+  const qRef = useRef(q);
+  const debouncedQForSyncRef = useRef(debouncedQ);
+  const typeRef = useRef(type);
+  const gstRef = useRef(gst);
+  const vendorRef = useRef(vendor);
+  const pageFromUrlRef = useRef(pageFromUrl);
+
+  qRef.current = q;
+  debouncedQForSyncRef.current = debouncedQ;
+  typeRef.current = type;
+  gstRef.current = gst;
+  vendorRef.current = vendor;
+  pageFromUrlRef.current = pageFromUrl;
+
+  const noteListUrlWrite = useListSearchParamsSync<
+    ReturnType<typeof parseClientsListUrlState>
+  >({
+    searchParams,
+    parseFromUrl: parseClientsListUrlState,
+    applyFromUrl: useCallback((parsed: ReturnType<typeof parseClientsListUrlState>) => {
+      setQ(parsed.q);
+      const trimmed = parsed.q.trim();
+      setDebouncedQ(trimmed);
+      debouncedQRef.current = trimmed;
+      setType(parsed.type);
+      setGst(parsed.gst);
+      setVendor(parsed.vendor);
+    }, []),
+    buildCommittedSearch: useCallback(
+      () =>
+        buildClientsListCommittedSearch({
+          q: debouncedQForSyncRef.current,
+          type: typeRef.current,
+          gst: gstRef.current,
+          vendor: vendorRef.current,
+          page: pageFromUrlRef.current,
+        }),
+      []
+    ),
+    isQueryDebounceActive: useCallback(
+      () => qRef.current.trim() !== debouncedQForSyncRef.current,
+      []
+    ),
+  });
+
   useEffect(() => {
     debouncedQRef.current = debouncedQ;
   }, [debouncedQ]);
 
   useEffect(() => {
+    // Only the search box should schedule debounced `q`. Do not tie this effect to
+    // `searchParams` (type/gst/vendor/pager): that aborted in-flight loads without
+    // starting a replacement when filters changed while search was idle.
     const timeout = setTimeout(() => {
       const next = q.trim();
       const previous = debouncedQRef.current;
       setDebouncedQ(next);
       debouncedQRef.current = next;
       if (shouldResetClientsPageOnSearch(previous, next)) {
-        const params = new URLSearchParams(searchParams.toString());
+        const params = new URLSearchParams(searchParamsForQRef.current.toString());
         if (next) params.set("q", next);
         else params.delete("q");
         params.delete("page");
+        noteListUrlWrite(params);
         router.replace(clientsListUrlPath(params));
       }
     }, 250);
     return () => clearTimeout(timeout);
-  }, [q, router, searchParams]);
+  }, [q, router, noteListUrlWrite]);
 
   const replaceListUrl = useCallback(
     (patch: Record<string, string | null | undefined>) => {
@@ -151,12 +218,26 @@ export default function ClientsPage() {
         if (value == null || value === "") params.delete(key);
         else params.set(key, value);
       }
+      noteListUrlWrite(params);
       router.replace(clientsListUrlPath(params));
     },
-    [router, searchParams]
+    [router, searchParams, noteListUrlWrite]
   );
 
+  useEffect(() => {
+    const normalized = normalizeClientListTypeFilter(type, types);
+    if (normalized === type) return;
+    setType(normalized);
+    if (type.trim()) {
+      replaceListUrl({ type: normalized || null });
+    }
+  }, [type, types, replaceListUrl]);
+
   const load = useCallback(async () => {
+    const requestId = ++requestIdRef.current;
+    abortRef.current?.abort();
+    const ac = new AbortController();
+    abortRef.current = ac;
     setLoading(true);
     const params = new URLSearchParams({
       active: "true",
@@ -164,25 +245,39 @@ export default function ClientsPage() {
       pageSize: String(PAGE_SIZE),
     });
     if (debouncedQ) params.set("q", debouncedQ);
-    if (type) params.set("type", type);
+    if (effectiveType) params.set("type", effectiveType);
     if (gst) params.set("gst", gst);
     if (vendor) params.set("vendor", vendor);
-    const res = await fetch(`/api/parties?${params}`);
-    const data = await res.json();
-    if (Array.isArray(data)) {
-      setClients(data);
-      setTotal(data.length);
-    } else {
-      setClients(Array.isArray(data.items) ? data.items : []);
-      setTotal(typeof data.total === "number" ? data.total : 0);
-      if (Array.isArray(data.types)) setTypes(data.types);
+    try {
+      const res = await fetch(`/api/parties?${params}`, { signal: ac.signal });
+      const data = await res.json();
+      if (!clientsListLoadSettles(requestId, requestIdRef.current)) return;
+      if (Array.isArray(data)) {
+        setClients(data);
+        setTotal(data.length);
+      } else {
+        setClients(Array.isArray(data.items) ? data.items : []);
+        setTotal(typeof data.total === "number" ? data.total : 0);
+        if (Array.isArray(data.types)) setTypes(data.types);
+      }
+      const loadedTotal =
+        typeof data.total === "number" ? data.total : Array.isArray(data) ? data.length : 0;
+      const slice = oneBasedListPageSlice({
+        page:
+          typeof data.page === "number" ? data.page : pageFromUrl,
+        total: loadedTotal,
+        pageSize: PAGE_SIZE,
+      });
+      setRangeLabel({ from: slice.from, to: slice.to, total: loadedTotal });
+    } catch (err) {
+      if (ac.signal.aborted) return;
+      if (err instanceof DOMException && err.name === "AbortError") return;
+    } finally {
+      if (clientsListLoadSettles(requestId, requestIdRef.current)) {
+        setLoading(false);
+      }
     }
-    const loadedTotal = typeof data.total === "number" ? data.total : Array.isArray(data) ? data.length : 0;
-    const loadedFrom = loadedTotal === 0 ? 0 : (pageFromUrl - 1) * PAGE_SIZE + 1;
-    const loadedTo = Math.min(pageFromUrl * PAGE_SIZE, loadedTotal);
-    setRangeLabel({ from: loadedFrom, to: loadedTo, total: loadedTotal });
-    setLoading(false);
-  }, [debouncedQ, pageFromUrl, type, gst, vendor]);
+  }, [debouncedQ, pageFromUrl, effectiveType, gst, vendor]);
 
   useEffect(() => {
     void load();
@@ -215,15 +310,35 @@ export default function ClientsPage() {
     setMessage("");
   }
 
-  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
-  const from = total === 0 ? 0 : (pageFromUrl - 1) * PAGE_SIZE + 1;
-  const to = Math.min(pageFromUrl * PAGE_SIZE, total);
-  const filtered = Boolean(debouncedQ || type || gst || vendor);
+  const { page: listPage, totalPages, from, to } = useMemo(
+    () =>
+      oneBasedListPageSlice({
+        page: pageFromUrl,
+        total,
+        pageSize: PAGE_SIZE,
+      }),
+    [pageFromUrl, total]
+  );
+  const filtered = Boolean(
+    debouncedQ || clientListTypeFilterIsActive(type, types) || gst || vendor
+  );
 
-  function goPage(next: number) {
-    const clamped = Math.max(1, Math.min(next, totalPages));
-    replaceListUrl({ page: clamped <= 1 ? null : String(clamped) });
-  }
+  const goPage = useCallback(
+    (next: number) => {
+      const clamped = Math.max(1, Math.min(next, totalPages));
+      replaceListUrl({ page: clamped <= 1 ? null : String(clamped) });
+    },
+    [replaceListUrl, totalPages]
+  );
+
+  useSyncOneBasedListPageUrl({
+    pageParamRaw: searchParams.get("page"),
+    pageFromUrl,
+    total,
+    pageSize: PAGE_SIZE,
+    pending: loading,
+    replacePage: goPage,
+  });
 
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden rounded-xl bg-white/80 shadow-[0_4px_16px_rgba(11,43,38,0.06)]">
@@ -257,7 +372,7 @@ export default function ClientsPage() {
           </div>
 
           <select
-            value={type}
+            value={effectiveType}
             onChange={(e) => {
               setType(e.target.value);
               replaceListUrl({ type: e.target.value || null, page: null });
@@ -268,7 +383,7 @@ export default function ClientsPage() {
             <option value="">Type</option>
             {types.map((name) => (
               <option key={name} value={name}>
-                {name}
+                {formatPartyTypeLabel(name) || name}
               </option>
             ))}
           </select>
@@ -406,15 +521,24 @@ export default function ClientsPage() {
                     </td>
                     <td className="px-3 py-2 align-middle">
                       <span className="rounded px-2 py-0.5 text-xs bg-mid-green/20 text-mid-green">
-                        {c.clientTypeName || "—"}
+                        {formatPartyTypeLabel(c.clientTypeName) || "—"}
                       </span>
                     </td>
                     <td className="px-3 py-2 align-middle font-mono text-xs">{c.gstin || "—"}</td>
                     <td className="truncate px-3 py-2 align-middle text-xs text-mid-green">
-                      {[c.billingAddress?.city, c.billingAddress?.state].filter(Boolean).join(", ") ||
-                        "—"}
+                      {formatPartyCityState(
+                        c.billingAddress?.city,
+                        c.billingAddress?.state
+                      )}
                     </td>
-                    <td className="px-3 py-2 align-middle text-xs">{c.phone || "—"}</td>
+                    <td className="max-w-[9.5rem] px-3 py-2 align-middle text-xs">
+                      <span
+                        className="block truncate"
+                        title={c.phone?.trim() ? c.phone : undefined}
+                      >
+                        {c.phone || "—"}
+                      </span>
+                    </td>
                     <td className="truncate px-3 py-2 align-middle text-xs">
                       {contactName ? `${contactName}${extra}` : "—"}
                     </td>
@@ -459,20 +583,20 @@ export default function ClientsPage() {
           </p>
           {totalPages > 1 ? (
             <div className="flex gap-1.5">
-              {pageFromUrl > 1 ? (
+              {listPage > 1 ? (
                 <button
                   type="button"
-                  onClick={() => goPage(pageFromUrl - 1)}
+                  onClick={() => goPage(listPage - 1)}
                   disabled={loading}
                   className="rounded-md border border-light-green/40 px-2.5 py-1 hover:bg-white/70 disabled:opacity-40"
                 >
                   Previous
                 </button>
               ) : null}
-              {pageFromUrl < totalPages ? (
+              {listPage < totalPages ? (
                 <button
                   type="button"
-                  onClick={() => goPage(pageFromUrl + 1)}
+                  onClick={() => goPage(listPage + 1)}
                   disabled={loading}
                   className="rounded-md border border-light-green/40 px-2.5 py-1 hover:bg-white/70 disabled:opacity-40"
                 >
@@ -508,11 +632,11 @@ export default function ClientsPage() {
             const gstLine = detail.gstin || display.secondary;
             return [detail.sourceClientId || detail.code, gstLine].filter(Boolean).join(" · ");
           })()}
-          badge={detail.clientTypeName}
+          badge={formatPartyTypeLabel(detail.clientTypeName) || undefined}
           loading={detailLoading}
           data={
             hasMasterFields(detail.masterData)
-              ? normalizeClientMasterForDisplay(detail.masterData, detail)
+              ? prepareClientMasterDetailView(detail.masterData, detail)
               : clientMasterFallback(detail)
           }
           onClose={closeDetail}

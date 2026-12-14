@@ -1,0 +1,2 @@
+CREATE INDEX IF NOT EXISTS "Quote_rfqId_status_createdAt_idx" ON "Quote"("rfqId", "status", "createdAt" DESC);
+CREATE INDEX IF NOT EXISTS "QuoteMessage_quoteId_direction_createdAt_idx" ON "QuoteMessage"("quoteId", "direction", "createdAt" DESC);

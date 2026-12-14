@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse, after } from "next/server";
+import { withServerTiming } from "@/lib/server-timing";
+import { fetchDrawerLeadDetail } from "@/lib/leads/drawer-detail";
 import { z } from "zod";
 import { requireSession } from "@/lib/api";
 import { prisma } from "@/lib/prisma";
@@ -12,6 +14,7 @@ import { leadContactNormPatch } from "@/lib/leads/contact-norm";
 import { leadEmailFieldError } from "@/lib/lead-email";
 import { leadPhoneFieldError } from "@/lib/lead-phone";
 import { leadPatchActivityTitles } from "@/lib/leads/patch-field-activity";
+import { leadExpectedValuePatchZod } from "@/lib/leads/expected-value";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -25,7 +28,7 @@ const patchSchema = z.object({
   category: z.string().optional(),
   priority: z.enum(["HOT", "HIGH", "MEDIUM", "LOW"]).optional(),
   stageDetail: z.string().optional(),
-  expectedValue: z.number().nullable().optional(),
+  expectedValue: leadExpectedValuePatchZod,
   expectedClosureAt: z.string().nullable().optional(),
   referralSource: z.string().optional(),
   assignedToUserId: z.string().nullable().optional(),
@@ -55,109 +58,6 @@ const patchSchema = z.object({
     }
   }
 });
-
-/** Drawer-only payload: skips party nests, ownership, invoices, unbounded messages. */
-async function getDrawerLead(id: string) {
-  const lead = await prisma.rfq.findUnique({
-    where: { id },
-    select: {
-      id: true,
-      leadNumber: true,
-      channel: true,
-      subject: true,
-      rawText: true,
-      customerName: true,
-      customerCompany: true,
-      customerEmail: true,
-      customerPhone: true,
-      category: true,
-      parsedCategory: true,
-      parsedSpecs: true,
-      productSelections: true,
-      parseConfidence: true,
-      parseError: true,
-      leadStage: true,
-      priority: true,
-      intakeKind: true,
-      junkReason: true,
-      expectedValue: true,
-      expectedClosureAt: true,
-      nextFollowUpAt: true,
-      disqualifyReason: true,
-      createdAt: true,
-      updatedAt: true,
-      assignedTo: { select: { id: true, name: true, email: true } },
-      quotes: {
-        orderBy: { createdAt: "desc" },
-        take: 20,
-        select: {
-          id: true,
-          quoteNumber: true,
-          status: true,
-          grandTotal: true,
-          version: true,
-          needsAssistance: true,
-          assistanceReason: true,
-          lastBuyerReplyAt: true,
-          lastReplyIntent: true,
-          lastAnalysisSummary: true,
-          messages: {
-            where: { direction: "IN" },
-            orderBy: { createdAt: "desc" },
-            take: 2,
-            select: {
-              id: true,
-              subject: true,
-              body: true,
-              intent: true,
-              analysis: true,
-              createdAt: true,
-              fromEmail: true,
-            },
-          },
-        },
-      },
-      followUps: {
-        where: { status: { in: ["PENDING", "OVERDUE"] } },
-        orderBy: { dueAt: "asc" },
-        take: 8,
-        select: {
-          id: true,
-          type: true,
-          status: true,
-          dueAt: true,
-          title: true,
-          notes: true,
-        },
-      },
-    },
-  });
-  if (!lead) return null;
-  const [activities, draft] = await Promise.all([
-    listLeadActivities(id, 40),
-    prisma.quote.findFirst({
-      where: { rfqId: id, status: "DRAFT" },
-      orderBy: { createdAt: "desc" },
-      select: {
-        id: true,
-        quoteNumber: true,
-        status: true,
-        grandTotal: true,
-        version: true,
-        needsAssistance: true,
-        assistanceReason: true,
-        lastBuyerReplyAt: true,
-        lastReplyIntent: true,
-        lastAnalysisSummary: true,
-      },
-    }),
-  ]);
-  const quotes =
-    draft && !lead.quotes.some((quote) => quote.id === draft.id)
-      ? [...lead.quotes, { ...draft, messages: [] }]
-      : lead.quotes;
-  return { ...lead, quotes, activities, invoices: [] as unknown[] };
-}
 
 async function getFullLead(id: string) {
   const [lead, activities] = await Promise.all([
@@ -239,7 +139,7 @@ async function getFullLead(id: string) {
   return { ...lead, activities, invoices };
 }
 
-async function repairCustomerIdentityFromBody<
+function applyIdentityHeuristicInMemory<
   T extends {
     id: string;
     rawText?: string | null;
@@ -248,7 +148,7 @@ async function repairCustomerIdentityFromBody<
     customerPhone?: string | null;
     customerEmail?: string | null;
   },
->(lead: T): Promise<T> {
+>(lead: T): T {
   const heuristic = normalizeStoredCustomerIdentity({
     rawText: lead.rawText,
     customerName: lead.customerName,
@@ -264,7 +164,6 @@ async function repairCustomerIdentityFromBody<
     customerEmail: heuristic.customerEmail,
   };
 
-  // Gemini is scheduled after the response. Awaiting it made lead detail wait several seconds.
   const needsRemote = !next.customerCompany.trim() || !next.customerPhone.trim();
   if (needsRemote) scheduleIdentityRepair({ ...lead, ...next });
 
@@ -275,13 +174,39 @@ async function repairCustomerIdentityFromBody<
     next.customerEmail !== String(lead.customerEmail || "").trim();
 
   if (!changed) return lead;
+  return { ...lead, ...next };
+}
+
+async function repairCustomerIdentityFromBody<
+  T extends {
+    id: string;
+    rawText?: string | null;
+    customerName?: string | null;
+    customerCompany?: string | null;
+    customerPhone?: string | null;
+    customerEmail?: string | null;
+  },
+>(lead: T): Promise<T> {
+  const withHeuristic = applyIdentityHeuristicInMemory(lead);
+  const changed =
+    withHeuristic.customerName !== String(lead.customerName || "").trim() ||
+    withHeuristic.customerCompany !== String(lead.customerCompany || "").trim() ||
+    withHeuristic.customerPhone !== String(lead.customerPhone || "").trim() ||
+    withHeuristic.customerEmail !== String(lead.customerEmail || "").trim();
+
+  if (!changed) return lead;
 
   await prisma.rfq.update({
     where: { id: lead.id },
-    data: next,
+    data: {
+      customerName: String(withHeuristic.customerName ?? "").trim(),
+      customerCompany: String(withHeuristic.customerCompany ?? "").trim(),
+      customerPhone: String(withHeuristic.customerPhone ?? "").trim(),
+      customerEmail: String(withHeuristic.customerEmail ?? "").trim(),
+    },
   });
 
-  return { ...lead, ...next };
+  return withHeuristic;
 }
 
 const IDENTITY_FIELDS = [
@@ -355,16 +280,34 @@ async function backfillIdentityWithGemini(lead: {
 }
 
 export async function GET(req: NextRequest, { params }: Params) {
+  const started = performance.now();
+  const authStarted = performance.now();
   const { error } = await requireSession();
+  const authMs = performance.now() - authStarted;
   if (error) return error;
   const { id } = await params;
   const view = req.nextUrl.searchParams.get("view");
 
-  const payload =
-    view === "drawer" ? await getDrawerLead(id) : await getFullLead(id);
+  let dbMs = 0;
 
+  if (view === "drawer") {
+    const drawer = await fetchDrawerLeadDetail(id);
+    dbMs = drawer.dbMs;
+    if (!drawer.lead) {
+      return NextResponse.json({ error: "Not found" }, { status: 404 });
+    }
+    const json = applyIdentityHeuristicInMemory(drawer.lead);
+    const totalMs = performance.now() - started;
+    return withServerTiming(json, { auth: authMs, db: dbMs, total: totalMs });
+  }
+
+  const dbStarted = performance.now();
+  const payload = await getFullLead(id);
+  dbMs = performance.now() - dbStarted;
   if (!payload) return NextResponse.json({ error: "Not found" }, { status: 404 });
-  return NextResponse.json(await repairCustomerIdentityFromBody(payload));
+  const json = await repairCustomerIdentityFromBody(payload);
+  const totalMs = performance.now() - started;
+  return withServerTiming(json, { auth: authMs, db: dbMs, total: totalMs });
 }
 
 export async function PATCH(req: NextRequest, { params }: Params) {
@@ -378,10 +321,11 @@ export async function PATCH(req: NextRequest, { params }: Params) {
     const flat = parsed.error.flatten();
     const phoneMsg = flat.fieldErrors.customerPhone?.[0];
     const emailMsg = flat.fieldErrors.customerEmail?.[0];
-    if (phoneMsg || emailMsg) {
+    const expectedValueMsg = flat.fieldErrors.expectedValue?.[0];
+    if (phoneMsg || emailMsg || expectedValueMsg) {
       return NextResponse.json(
         {
-          error: phoneMsg ?? emailMsg,
+          error: phoneMsg ?? emailMsg ?? expectedValueMsg,
           fieldErrors: flat.fieldErrors,
         },
         { status: 400 }

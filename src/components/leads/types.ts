@@ -12,6 +12,9 @@ export type LeadRow = {
   customerPhone: string;
   category: string;
   parsedCategory: string | null;
+  /** Canonical extracted RFQ line count (computed server-side from full parse + raw text). */
+  extractedRfqLineCount?: number;
+  parseConfidence?: number | null;
   leadStage: string;
   priority: string;
   intakeKind: "REQUIREMENT" | "JUNK" | "SKIPPED";

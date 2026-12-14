@@ -88,7 +88,10 @@ export async function POST(req: NextRequest, { params }: Params) {
     return NextResponse.json(serializeInvoice(invoice), { status: created ? 201 : 200 });
   } catch (err) {
     if (isAccountingError(err)) {
-      return NextResponse.json({ error: err.message, code: err.code }, { status: err.status });
+      return NextResponse.json(
+        { error: err.message, code: err.code, ...err.details },
+        { status: err.status }
+      );
     }
     const message = err instanceof Error ? err.message : "Failed";
     return NextResponse.json({ error: message }, { status: 400 });

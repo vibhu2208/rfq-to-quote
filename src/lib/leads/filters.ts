@@ -14,7 +14,27 @@ import {
   subMonths,
 } from "date-fns";
 import type { DatePreset } from "@/lib/leads/constants";
-import { LEAD_STAGES } from "@/lib/leads/constants";
+import { LEAD_PRIORITIES, LEAD_STAGES } from "@/lib/leads/constants";
+
+/** Map legacy / human query strings to `LeadPriority` (case-insensitive). */
+export function normalizeLeadPriorityQuery(raw: string): LeadPriority | null {
+  const upper = raw.trim().toUpperCase();
+  const mapped = upper === "URGENT" ? "HOT" : upper;
+  return LEAD_PRIORITIES.includes(mapped as LeadPriority)
+    ? (mapped as LeadPriority)
+    : null;
+}
+
+export function parseLeadPrioritySearchParams(
+  values: string[] | undefined
+): LeadPriority[] | undefined {
+  if (!values?.length) return undefined;
+  const parsed = values
+    .map(normalizeLeadPriorityQuery)
+    .filter((p): p is LeadPriority => p !== null);
+  if (!parsed.length) return undefined;
+  return parsed.length === 1 ? [parsed[0]!] : parsed;
+}
 
 export type LeadIntakeFilter = LeadIntakeKind | "all" | "review";
 
@@ -132,7 +152,9 @@ export function buildLeadWhere(filters: LeadFilters): Prisma.RfqWhereInput {
   );
   if (stages?.length) and.push({ leadStage: { in: stages } });
 
-  const priorities = asArray(filters.priority);
+  const priorities = asArray(filters.priority)?.filter((p): p is LeadPriority =>
+    LEAD_PRIORITIES.includes(p as LeadPriority)
+  );
   if (priorities?.length) and.push({ priority: { in: priorities } });
 
   if (filters.hotOnly) {
@@ -286,12 +308,16 @@ export function parseLeadFiltersFromSearchParams(
     LEAD_STAGES.includes(value as LeadStage)
   );
 
+  const priorityList = parseLeadPrioritySearchParams(multi("priority"));
+  const priority: LeadFilters["priority"] =
+    priorityList?.length === 1 ? priorityList[0] : priorityList;
+
   return {
     q: params.get("q") || undefined,
     leadNumber: params.get("leadNumber") || undefined,
     channel: multi("channel") as LeadFilters["channel"],
     stage: stage?.length ? stage : undefined,
-    priority: multi("priority") as LeadFilters["priority"],
+    priority,
     intakeKind,
     assignedToUserId: params.get("assignedToUserId") || undefined,
     category: params.get("category") || undefined,

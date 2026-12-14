@@ -1,4 +1,5 @@
 import type { Prisma, QuoteStatus } from "@prisma/client";
+import { clampOneBasedListPage } from "@/lib/products-list-url";
 
 /** Small enough that a few dozen quotes paginate instead of rendering the full set. */
 export const QUOTE_LIST_PAGE_SIZE = 25;
@@ -66,6 +67,45 @@ function one(v: string | string[] | undefined): string {
   return (v || "").trim();
 }
 
+/** Parse `min` / `max` list params as finite amounts ≥ 0; invalid tokens become "". */
+export function parseQuoteListMoneyParam(raw: string | null | undefined): string {
+  const trimmed = (raw ?? "").trim();
+  if (!trimmed) return "";
+  const n = Number(trimmed);
+  if (!Number.isFinite(n) || n < 0) return "";
+  return trimmed;
+}
+
+/** True when the URL still carries an invalid or non-canonical money query value. */
+export function quoteListMoneyParamNeedsNormalize(
+  raw: string | null | undefined,
+  parsed: string
+): boolean {
+  const trimmed = (raw ?? "").trim();
+  if (!trimmed) return false;
+  return parsed !== trimmed;
+}
+
+/** Drop unknown status tokens from comma-separated list filters. */
+export function normalizeQuoteListStatusParam(raw: string): string {
+  const parts = raw
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const valid = parts.filter((s): s is QuoteStatus =>
+    (QUOTE_LIST_STATUSES as readonly string[]).includes(s)
+  );
+  return valid.join(",");
+}
+
+export function clampQuoteListPage(
+  page: number,
+  total: number,
+  pageSize: number = QUOTE_LIST_PAGE_SIZE
+): number {
+  return clampOneBasedListPage(page, total, pageSize);
+}
+
 export function parseQuoteListFilters(
   sp: Record<string, string | string[] | undefined>
 ): QuoteListFilters {
@@ -78,11 +118,11 @@ export function parseQuoteListFilters(
     product: one(sp.product),
     from: one(sp.from),
     to: one(sp.to),
-    status: one(sp.status),
+    status: normalizeQuoteListStatusParam(one(sp.status)),
     gst: one(sp.gst),
     assist: one(sp.assist),
-    min: one(sp.min),
-    max: one(sp.max),
+    min: parseQuoteListMoneyParam(one(sp.min)),
+    max: parseQuoteListMoneyParam(one(sp.max)),
     sort,
     dir: one(sp.dir) === "asc" ? "asc" : "desc",
     updatedFrom: one(sp.updatedFrom),

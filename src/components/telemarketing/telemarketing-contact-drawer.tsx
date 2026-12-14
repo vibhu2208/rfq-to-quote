@@ -42,6 +42,10 @@ import {
   validateEmailInput,
   validatePhoneInput,
 } from "@/lib/telemarketing/validation";
+import {
+  dialogBackdropDismissProps,
+  useDismissOnEscape,
+} from "@/lib/dialog-dismiss";
 
 type UserRef = { id: string; name: string; email: string };
 
@@ -483,15 +487,25 @@ export function TelemarketingContactDrawer({
   const title =
     contact?.name?.trim() || contact?.company?.trim() || (loading ? "Loading…" : "Contact");
 
+  const dismissBlocked = saving || noteSaving || leadConfirmBusy || linkSaving;
+  const dismiss = dismissBlocked ? () => {} : onClose;
+  useDismissOnEscape(!dismissBlocked, onClose);
+
   return (
     <div className="fixed inset-0 z-50 flex justify-end">
       <button
         type="button"
         className="absolute inset-0 bg-dark-primary/40"
         aria-label="Close drawer"
-        onClick={onClose}
+        disabled={dismissBlocked}
+        {...dialogBackdropDismissProps(dismiss)}
       />
-      <aside className="relative flex h-dvh min-h-0 w-full max-w-[40rem] flex-col border-l border-dark-primary/10 bg-white shadow-[-16px_0_48px_rgba(11,43,38,0.2)] sm:max-w-[44rem]">
+      <aside
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="telemarketing-contact-title"
+        className="relative flex h-dvh min-h-0 w-full max-w-[40rem] flex-col border-l border-dark-primary/10 bg-white shadow-[-16px_0_48px_rgba(11,43,38,0.2)] sm:max-w-[44rem]"
+      >
         {/* Header */}
         <div className="shrink-0 px-4 pt-3 pb-2 sm:px-5">
           <div className="flex items-start gap-2.5">
@@ -502,7 +516,10 @@ export function TelemarketingContactDrawer({
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
-                    <h2 className="text-[17px] font-semibold tracking-tight text-dark-primary">
+                    <h2
+                      id="telemarketing-contact-title"
+                      className="text-[17px] font-semibold tracking-tight text-dark-primary"
+                    >
                       {title}
                     </h2>
                     {refreshing ? (
@@ -521,7 +538,8 @@ export function TelemarketingContactDrawer({
                 </div>
                 <button
                   type="button"
-                  onClick={onClose}
+                  onClick={dismiss}
+                  disabled={dismissBlocked}
                   className="rounded-lg p-1.5 text-mid-green hover:bg-dark-secondary/8 hover:text-dark-primary"
                   aria-label="Close"
                 >

@@ -95,6 +95,7 @@ export function LeadStageProcess({
             value={reasonDraft}
             onChange={(e) => onReasonChange(e.target.value)}
             placeholder="Why is this lead ending?"
+            aria-label="Why is this lead ending?"
             className="mt-2 h-9 w-full rounded-lg bg-white px-3 text-sm outline-none ring-1 ring-dark-primary/10 focus:ring-mid-green/40"
           />
           <div className="mt-2 flex flex-wrap gap-2">

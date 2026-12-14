@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useEffect, useState } from "react";
+import { FormEvent, useMemo, useState } from "react";
 import { Building2, Plus, Star, Trash2, X } from "lucide-react";
 import { CLIENT_GROUPS } from "@/lib/master-data";
 import {
@@ -15,9 +15,20 @@ import {
   type OnboardValues,
 } from "@/lib/client-onboard";
 import { ClientGstLookupDialog } from "@/components/client-gst-lookup-dialog";
+import {
+  clientGstinFieldError,
+  clientOnboardFieldErrors,
+  clientOnboardFieldsValid,
+} from "@/lib/client-form-validation";
+import {
+  dialogBackdropDismissProps,
+  useDismissOnEscape,
+} from "@/lib/dialog-dismiss";
 
 const inputClass =
   "w-full rounded-lg border border-light-green/40 bg-white/60 px-3 py-2 text-sm outline-none focus:border-mid-green";
+const inputErrorClass =
+  "w-full rounded-lg border border-red-400 bg-white/60 px-3 py-2 text-sm outline-none focus:border-red-500";
 
 export function ClientOnboardDialog({
   onClose,
@@ -32,13 +43,16 @@ export function ClientOnboardDialog({
   const [message, setMessage] = useState("");
   const [gstLookupOpen, setGstLookupOpen] = useState(false);
 
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  const fieldErrors = useMemo(
+    () => clientOnboardFieldErrors(values.fields, values.contacts),
+    [values.fields, values.contacts]
+  );
+  const onboardFieldsValid = clientOnboardFieldsValid(
+    values.fields,
+    values.contacts
+  );
+
+  useDismissOnEscape(!saving, onClose);
 
   function setField(key: string, value: string) {
     setValues((prev) => ({ ...prev, fields: { ...prev.fields, [key]: value } }));
@@ -76,8 +90,9 @@ export function ClientOnboardDialog({
 
   async function fetchFromPortal() {
     const gstin = (values.fields.GSTIN || "").trim().toUpperCase();
-    if (gstin.length !== 15) {
-      setMessage("Enter a valid 15-character GSTIN");
+    const gstinError = clientGstinFieldError(gstin);
+    if (gstinError) {
+      setMessage(gstinError);
       return;
     }
     setFetching(true);
@@ -155,16 +170,32 @@ export function ClientOnboardDialog({
 
   const used = new Set<string>();
 
+  const dismiss = saving ? () => {} : onClose;
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-dark-primary/40 px-4 py-6">
+    <div className="fixed inset-0 z-50 flex items-center justify-center px-4 py-6">
+      <button
+        type="button"
+        className="absolute inset-0 bg-dark-primary/40"
+        aria-label="Close"
+        disabled={saving}
+        {...dialogBackdropDismissProps(dismiss)}
+      />
       <form
         onSubmit={saveClient}
         autoComplete="off"
-        className="flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-xl bg-background shadow-xl"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="onboard-client-title"
+        onClick={(e) => e.stopPropagation()}
+        className="relative flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-xl bg-background shadow-xl"
       >
         <div className="flex shrink-0 items-start justify-between gap-3 border-b border-light-green/20 px-6 py-4">
           <div>
-            <h2 className="inline-flex items-center gap-2 text-lg font-semibold">
+            <h2
+              id="onboard-client-title"
+              className="inline-flex items-center gap-2 text-lg font-semibold"
+            >
               <Building2 className="h-5 w-5 text-mid-green" strokeWidth={1.5} />
               Onboard client
             </h2>
@@ -172,7 +203,13 @@ export function ClientOnboardDialog({
               Same sections as client information. Fetch GSTIN to prefill tax and address, then complete the rest.
             </p>
           </div>
-          <button type="button" onClick={onClose} className="p-1 text-mid-green" aria-label="Close">
+          <button
+            type="button"
+            onClick={dismiss}
+            disabled={saving}
+            className="p-1 text-mid-green disabled:opacity-60"
+            aria-label="Close"
+          >
             <X className="h-4 w-4" />
           </button>
         </div>
@@ -198,6 +235,7 @@ export function ClientOnboardDialog({
                 {group.title === "Contact" ? (
                   <OnboardContactsFields
                     contacts={values.contacts}
+                    fieldErrors={fieldErrors}
                     onChange={setContact}
                     onPrimary={setPrimaryContact}
                     onAdd={addContact}
@@ -239,6 +277,7 @@ export function ClientOnboardDialog({
                       );
                     }
                     if (kind === "gstin") {
+                      const gstinError = fieldErrors.GSTIN;
                       return (
                         <div key={key} className="sm:col-span-2">
                           <label className="block text-sm">
@@ -251,12 +290,17 @@ export function ClientOnboardDialog({
                                 onChange={(e) => setField(key, e.target.value.toUpperCase())}
                                 maxLength={15}
                                 placeholder="15-character GSTIN"
-                                className={`${inputClass} min-w-[12rem] flex-1 font-mono`}
+                                aria-invalid={gstinError ? true : undefined}
+                                className={`${gstinError ? inputErrorClass : inputClass} min-w-[12rem] flex-1 font-mono`}
                               />
                               <button
                                 type="button"
                                 onClick={() => void fetchFromPortal()}
-                                disabled={fetching || (values.fields[key] || "").trim().length !== 15}
+                                disabled={
+                                  fetching ||
+                                  !(values.fields[key] || "").trim() ||
+                                  Boolean(gstinError)
+                                }
                                 className="shrink-0 rounded-lg border border-mid-green/40 px-3 py-2 text-sm hover:bg-mid-green/10 disabled:opacity-50"
                               >
                                 {fetching ? "Fetching…" : "Fetch"}
@@ -269,6 +313,9 @@ export function ClientOnboardDialog({
                                 Find / enrich
                               </button>
                             </div>
+                            {gstinError ? (
+                              <p className="mt-1 text-xs text-red-600">{gstinError}</p>
+                            ) : null}
                           </label>
                         </div>
                       );
@@ -292,6 +339,7 @@ export function ClientOnboardDialog({
                         </label>
                       );
                     }
+                    const inlineError = fieldErrors[key];
                     return (
                       <label key={key} className="block text-sm">
                         <span className="mb-1 block text-[11px] uppercase tracking-wide text-mid-green">
@@ -300,10 +348,29 @@ export function ClientOnboardDialog({
                         </span>
                         <input
                           value={values.fields[key] || ""}
-                          onChange={(e) => setField(key, e.target.value)}
-                          className={inputClass}
+                          onChange={(e) =>
+                            setField(
+                              key,
+                              key === "ClientPAN"
+                                ? e.target.value.toUpperCase()
+                                : e.target.value
+                            )
+                          }
+                          maxLength={
+                            key === "ClientPAN"
+                              ? 10
+                              : key === "ClientPinCode"
+                                ? 6
+                                : undefined
+                          }
+                          inputMode={key === "ClientPinCode" ? "numeric" : undefined}
+                          aria-invalid={inlineError ? true : undefined}
+                          className={inlineError ? inputErrorClass : inputClass}
                           required={key === "ClientName"}
                         />
+                        {inlineError ? (
+                          <p className="mt-1 text-xs text-red-600">{inlineError}</p>
+                        ) : null}
                       </label>
                     );
                   })}
@@ -327,7 +394,7 @@ export function ClientOnboardDialog({
           </button>
           <button
             type="submit"
-            disabled={saving}
+            disabled={saving || !onboardFieldsValid}
             className="rounded-lg bg-mid-green px-4 py-2 text-sm font-medium text-background hover:bg-dark-secondary disabled:opacity-60"
           >
             {saving ? "Saving…" : "Save client"}
@@ -377,12 +444,14 @@ export function ClientOnboardDialog({
 
 function OnboardContactsFields({
   contacts,
+  fieldErrors,
   onChange,
   onPrimary,
   onAdd,
   onRemove,
 }: {
   contacts: OnboardContact[];
+  fieldErrors: Record<string, string>;
   onChange: (index: number, patch: Partial<OnboardContact>) => void;
   onPrimary: (index: number) => void;
   onAdd: () => void;
@@ -463,8 +532,16 @@ function OnboardContactsFields({
                 type="email"
                 value={contact.email}
                 onChange={(e) => onChange(index, { email: e.target.value })}
-                className={inputClass}
+                aria-invalid={fieldErrors[`contact.${index}.email`] ? true : undefined}
+                className={
+                  fieldErrors[`contact.${index}.email`] ? inputErrorClass : inputClass
+                }
               />
+              {fieldErrors[`contact.${index}.email`] ? (
+                <p className="mt-1 text-xs text-red-600">
+                  {fieldErrors[`contact.${index}.email`]}
+                </p>
+              ) : null}
             </label>
             <label className="block text-sm">
               <span className="mb-1 block text-[11px] uppercase tracking-wide text-mid-green">
@@ -473,8 +550,16 @@ function OnboardContactsFields({
               <input
                 value={contact.phone}
                 onChange={(e) => onChange(index, { phone: e.target.value })}
-                className={inputClass}
+                aria-invalid={fieldErrors[`contact.${index}.phone`] ? true : undefined}
+                className={
+                  fieldErrors[`contact.${index}.phone`] ? inputErrorClass : inputClass
+                }
               />
+              {fieldErrors[`contact.${index}.phone`] ? (
+                <p className="mt-1 text-xs text-red-600">
+                  {fieldErrors[`contact.${index}.phone`]}
+                </p>
+              ) : null}
             </label>
           </div>
         </div>

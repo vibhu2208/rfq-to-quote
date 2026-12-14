@@ -1,16 +1,21 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
 import { QuotesFilters } from "@/components/quotes-filters";
 import { QuotesListTable, type QuotesListRow } from "@/components/quotes-list-table";
 import { decimalToNumber } from "@/lib/quotes";
 import {
+  clampQuoteListPage,
   parseQuoteListFilters,
   quoteListFilterStatsKey,
   quoteListHasFilters,
+  quoteListMoneyParamNeedsNormalize,
   quoteListOrderBy,
+  quoteListQuery,
   quoteListWhere,
   QUOTE_LIST_PAGE_SIZE,
 } from "@/lib/quote-list";
+import { oneBasedListPageParamNeedsNormalize } from "@/lib/products-list-url";
 import {
   getQuoteListFilteredStats,
   getQuotesNeedsHelpCount,
@@ -22,54 +27,79 @@ type Props = {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 };
 
+function oneQueryValue(
+  v: string | string[] | undefined
+): string {
+  return Array.isArray(v) ? (v[0] || "").trim() : (v || "").trim();
+}
+
 export default async function QuotesPage({ searchParams }: Props) {
-  const filters = parseQuoteListFilters(await searchParams);
-  const where = quoteListWhere(filters);
-  const skip = (filters.page - 1) * QUOTE_LIST_PAGE_SIZE;
+  const sp = await searchParams;
+  const rawFilters = parseQuoteListFilters(sp);
+  const where = quoteListWhere(rawFilters);
+  const statsKey = quoteListFilterStatsKey(rawFilters);
 
-  const statsKey = quoteListFilterStatsKey(filters);
-
-  const [quotes, { total, filteredTotal: filteredTotalFromStats }, needsHelpCount] =
+  const [{ total, filteredTotal: filteredTotalFromStats }, needsHelpCount] =
     await Promise.all([
-      prisma.quote.findMany({
-        where,
-        orderBy: quoteListOrderBy(filters),
-        skip,
-        take: QUOTE_LIST_PAGE_SIZE,
-        select: {
-          id: true,
-          quoteNumber: true,
-          quoteName: true,
-          status: true,
-          buyerCompany: true,
-          buyerName: true,
-          buyerEmail: true,
-          buyerPhone: true,
-          buyerAddress: true,
-          buyerState: true,
-          needsAssistance: true,
-          lastReplyIntent: true,
-          sentAt: true,
-          issuedAt: true,
-          createdAt: true,
-          updatedAt: true,
-          grandTotal: true,
-          _count: { select: { attachments: true } },
-          lineItems: {
-            orderBy: { sortOrder: "asc" },
-            select: {
-              aliasName: true,
-              description: true,
-              qty: true,
-              unitPrice: true,
-              discountPercent: true,
-            },
-          },
-        },
-      }),
       getQuoteListFilteredStats(where, statsKey),
       getQuotesNeedsHelpCount(),
     ]);
+
+  const page = clampQuoteListPage(
+    rawFilters.page,
+    total,
+    QUOTE_LIST_PAGE_SIZE
+  );
+  const rawPage = oneQueryValue(sp.page);
+  const rawMin = oneQueryValue(sp.min);
+  const rawMax = oneQueryValue(sp.max);
+  if (
+    oneBasedListPageParamNeedsNormalize(rawPage || null, page) ||
+    page !== rawFilters.page ||
+    quoteListMoneyParamNeedsNormalize(rawMin || null, rawFilters.min) ||
+    quoteListMoneyParamNeedsNormalize(rawMax || null, rawFilters.max)
+  ) {
+    redirect(quoteListQuery({ ...rawFilters, page }, page));
+  }
+  const filters = rawFilters;
+  const skip = (page - 1) * QUOTE_LIST_PAGE_SIZE;
+
+  const quotes = await prisma.quote.findMany({
+    where,
+    orderBy: quoteListOrderBy(filters),
+    skip,
+    take: QUOTE_LIST_PAGE_SIZE,
+    select: {
+      id: true,
+      quoteNumber: true,
+      quoteName: true,
+      status: true,
+      buyerCompany: true,
+      buyerName: true,
+      buyerEmail: true,
+      buyerPhone: true,
+      buyerAddress: true,
+      buyerState: true,
+      needsAssistance: true,
+      lastReplyIntent: true,
+      sentAt: true,
+      issuedAt: true,
+      createdAt: true,
+      updatedAt: true,
+      grandTotal: true,
+      _count: { select: { attachments: true } },
+      lineItems: {
+        orderBy: { sortOrder: "asc" },
+        select: {
+          aliasName: true,
+          description: true,
+          qty: true,
+          unitPrice: true,
+          discountPercent: true,
+        },
+      },
+    },
+  });
 
   const pageCount = Math.max(1, Math.ceil(total / QUOTE_LIST_PAGE_SIZE));
   const filtered = quoteListHasFilters(filters);
@@ -133,7 +163,7 @@ function QuotesEmptyState({ filtered }: { filtered: boolean }) {
         <>
           No quotes match these filters.{" "}
           <Link href="/quotes" className="underline">
-            Clear search
+            Clear filters
           </Link>
         </>
       ) : (

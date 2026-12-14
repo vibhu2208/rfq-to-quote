@@ -53,12 +53,14 @@ import {
   quotePopoverTitle,
   fixedPopoverCoords,
   isDatePresetFilterActive,
+  leadsListFiltersActive,
   money,
   recentActivityItems,
   relativeTime,
   savedViewFiltersMatch,
   visibleLeadColumns,
 } from "@/components/leads/leads-workbench-helpers";
+import { formatLeadQuotePillSubtitle } from "@/lib/leads/quote-pill-label";
 import type { LeadRow } from "@/components/leads/types";
 import { AppPageSkeleton } from "@/components/page-skeleton";
 import {
@@ -97,6 +99,8 @@ import type { LeadIntakeFilter } from "@/lib/leads/filters";
 import {
   LEADS_PAGE_SIZE,
   clampLeadsPageIndex,
+  leadsListPageUrlNeedsNormalize,
+  leadsWorkbenchUrlPageClamp,
   buildLeadsWorkbenchSearchParams,
   kickLeadsWorkbenchListFetches,
   leadsAddressBarSearch,
@@ -108,17 +112,20 @@ import {
   fetchLeadSavedViews,
   fetchLeadUsers,
   leadsKeys,
+  parseLeadsPageParam,
   parseLeadsWorkbenchSearchParams,
   type LeadsListFilters,
   type LeadsListResponse,
   type LeadsWorkbenchUrlState,
 } from "@/lib/leads/query";
+import { leadListRowToDrawerDetail } from "@/lib/leads/drawer-seed";
 import { leadListSortNext, type LeadListSort } from "@/lib/leads/sort";
 import {
   persistLeadsWorkbenchFilterState,
   resolveLeadsWorkbenchMountState,
   recordLeadsListBootstrap,
 } from "@/lib/leads/workbench-session";
+import { useListSearchParamsSync } from "@/lib/use-list-search-params-sync";
 
 const SORTABLE_COLUMNS: Partial<Record<LeadColumnId, LeadListSort>> = {
   createdAt: "created",
@@ -205,6 +212,7 @@ const LEAD_DOC_ACCEPT =
 
 type Props = {
   title: string;
+  subtitle?: string;
   presetQuery?: Record<string, string>;
 };
 
@@ -216,7 +224,7 @@ export function LeadsWorkbench(props: Props) {
   );
 }
 
-function LeadsWorkbenchInner({ title, presetQuery }: Props) {
+function LeadsWorkbenchInner({ title, subtitle, presetQuery }: Props) {
   const pathname = usePathname();
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -380,9 +388,12 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
   const [showColumns, setShowColumns] = useState(false);
   const [bulkBusy, setBulkBusy] = useState(false);
   const [saveViewName, setSaveViewName] = useState("");
+  const [saveViewError, setSaveViewError] = useState("");
   const [polling, setPolling] = useState(false);
   const [pendingDateScope, setPendingDateScope] = useState<string | null>(null);
   const searchDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const debouncedQForUrlSyncRef = useRef(debouncedQ);
+  debouncedQForUrlSyncRef.current = debouncedQ;
 
   useEffect(() => {
     if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
@@ -474,12 +485,46 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
     };
   }
 
+  const noteListUrlWrite = useListSearchParamsSync<LeadsWorkbenchUrlState>({
+    searchParams,
+    parseFromUrl: useCallback(
+      (params) => parseLeadsWorkbenchSearchParams(params, presetQuery),
+      [presetQuery]
+    ),
+    applyFromUrl: applyUrlState,
+    buildCommittedSearch: useCallback(
+      () =>
+        buildLeadsWorkbenchSearchParams(
+          { ...workbenchUrlSnapshot(), q: debouncedQForUrlSyncRef.current },
+          presetQuery
+        ).toString(),
+      [presetQuery]
+    ),
+    isQueryDebounceActive: useCallback(
+      () => searchDebounceRef.current != null,
+      []
+    ),
+  });
+
+  const syncWorkbenchHistory = useCallback(
+    (desired: string) => {
+      noteListUrlWrite(desired);
+      replaceLeadsWorkbenchHistory(pathname, desired);
+    },
+    [pathname, noteListUrlWrite]
+  );
+
+  const pushWorkbenchUserUrl = useCallback(
+    (state: LeadsWorkbenchUrlState & { debouncedQ?: string }) => {
+      const desired = writeLeadsWorkbenchUserUrl(pathname, state, presetQuery);
+      noteListUrlWrite(desired);
+      return desired;
+    },
+    [pathname, presetQuery, noteListUrlWrite]
+  );
+
   function openLeadDrawer(leadId: string) {
-    writeLeadsWorkbenchUserUrl(
-      pathname,
-      workbenchUrlSnapshot({ leadId, page: 0 }),
-      presetQuery
-    );
+    pushWorkbenchUserUrl(workbenchUrlSnapshot({ leadId, page: 0 }));
     drawerOpenedViaHistoryPushRef.current = true;
     prevDrawerLeadIdRef.current = leadId;
     setDrawerLeadId(leadId);
@@ -495,7 +540,7 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
       { ...workbenchUrlSnapshot({ leadId: null }), q: debouncedQ },
       presetQuery
     ).toString();
-    replaceLeadsWorkbenchHistory(pathname, desired);
+    syncWorkbenchHistory(desired);
     prevDrawerLeadIdRef.current = null;
     setDrawerLeadId(null);
   }
@@ -609,8 +654,22 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
     data: listData,
     isLoading,
     isFetching,
+    isError: listIsError,
+    error: listError,
     refetch,
   } = useLeadsList(listFilters, true, () => activeListFilterKeyRef.current);
+
+  const listFetchFailed = Boolean(
+    listIsError &&
+      listError &&
+      !(
+        listError instanceof DOMException && listError.name === "AbortError"
+      )
+  );
+  const listFetchErrorMessage =
+    listFetchFailed && listError instanceof Error
+      ? listError.message
+      : "Could not load leads";
 
   const countsFilterKey = useMemo(
     () => ({
@@ -660,10 +719,15 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
     refetchOnMount: (query) => query.state.data === undefined,
   });
 
-  const rows = listData?.items ?? [];
-  const total = listData?.total ?? 0;
+  const rows = listFetchFailed ? [] : (listData?.items ?? []);
+  const drawerPlaceholder = useMemo(() => {
+    if (!drawerLeadId) return undefined;
+    const row = rows.find((r) => r.id === drawerLeadId);
+    return row ? leadListRowToDrawerDetail(row) : undefined;
+  }, [drawerLeadId, rows]);
+  const total = listFetchFailed ? 0 : (listData?.total ?? 0);
   const stageCounts = countsData?.stageCounts ?? {};
-  const loading = isLoading && rows.length === 0;
+  const loading = isLoading && rows.length === 0 && !listFetchFailed;
   const listPending = isFetching || (isLoading && rows.length > 0);
   const countsPending = countsFetching || (isLoading && !countsData);
   const scopeDataPending = listPending || countsPending;
@@ -710,6 +774,48 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
     const clamped = clampLeadsPageIndex(page, total, LEADS_PAGE_SIZE);
     if (clamped !== page) setPage(clamped);
   }, [page, total, countsPending, loading]);
+
+  useEffect(() => {
+    if (countsPending || loading) return;
+    const urlPageRaw = searchParams.get("page");
+    if (!leadsListPageUrlNeedsNormalize(urlPageRaw, total, LEADS_PAGE_SIZE)) return;
+    const urlPageClamp =
+      leadsWorkbenchUrlPageClamp(urlPageRaw, total, LEADS_PAGE_SIZE) ??
+      clampLeadsPageIndex(parseLeadsPageParam(urlPageRaw), total, LEADS_PAGE_SIZE);
+    const desired = buildLeadsWorkbenchSearchParams(
+      {
+        ...workbenchUrlSnapshot(),
+        q: debouncedQ,
+        page: urlPageClamp,
+      },
+      presetQuery
+    ).toString();
+    syncWorkbenchHistory(desired);
+  }, [
+    countsPending,
+    loading,
+    total,
+    searchParams,
+    pathname,
+    presetQuery,
+    debouncedQ,
+    page,
+    intakeKind,
+    stage,
+    priority,
+    channel,
+    assignee,
+    category,
+    datePreset,
+    dateFrom,
+    dateTo,
+    slaStatus,
+    drawerLeadId,
+    openRfq,
+    sortCol,
+    sortDir,
+    syncWorkbenchHistory,
+  ]);
 
   const { data: users = [] } = useQuery({
     queryKey: leadsKeys.users(),
@@ -1120,7 +1226,7 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
   }
 
   async function submitLogCall() {
-    if (!callLogForm) return;
+    if (!callLogForm || callLogForm.saving) return;
     if (!callLogForm.outcome.trim()) {
       window.alert("Select a call outcome");
       return;
@@ -1231,7 +1337,7 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
   }
 
   async function submitRemind() {
-    if (!remindForm) return;
+    if (!remindForm || remindForm.saving) return;
     const due =
       parseLocalDateTimeValue(remindForm.due) ?? new Date(remindForm.due);
     if (Number.isNaN(due.getTime())) {
@@ -1638,12 +1744,14 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
   }, [quotesPopover, headerFilter, showImportExport, showCustomRange]);
 
   async function saveCurrentView() {
-    if (!saveViewName.trim()) return;
-    await fetch("/api/leads/saved-views", {
+    const name = saveViewName.trim();
+    if (!name) return;
+    setSaveViewError("");
+    const res = await fetch("/api/leads/saved-views", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        name: saveViewName.trim(),
+        name,
         filters: {
           q,
           stage,
@@ -1659,8 +1767,44 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
         columns,
       }),
     });
+    if (!res.ok) {
+      const data = (await res.json().catch(() => ({}))) as { error?: unknown };
+      const msg =
+        typeof data.error === "string"
+          ? data.error
+          : "Could not save view. Try again.";
+      setSaveViewError(msg);
+      return;
+    }
+    const item = (await res.json()) as {
+      id: string;
+      name: string;
+      filters: Record<string, unknown>;
+      columns?: unknown;
+    };
     setSaveViewName("");
-    await refetchSavedViews();
+    queryClient.setQueryData(
+      leadsKeys.savedViews(),
+      (
+        prev:
+          | {
+              id: string;
+              name: string;
+              filters: Record<string, unknown>;
+              columns?: unknown;
+            }[]
+          | undefined
+      ) => {
+        const list = prev ?? [];
+        const idx = list.findIndex((v) => v.id === item.id);
+        if (idx >= 0) {
+          const next = [...list];
+          next[idx] = item;
+          return next;
+        }
+        return [...list, item];
+      }
+    );
   }
 
   function applySavedView(view: {
@@ -1803,8 +1947,7 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
       searchDebounceRef.current = null;
     }
     const nextScope = leadsDateScopeKey("all", "", "");
-    writeLeadsWorkbenchUserUrl(
-      pathname,
+    pushWorkbenchUserUrl(
       workbenchUrlSnapshot({
         datePreset: "all",
         dateFrom: "",
@@ -1819,8 +1962,7 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
         openRfq: false,
         q: "",
         debouncedQ: "",
-      }),
-      presetQuery
+      })
     );
     setPendingDateScope(nextScope);
     kickLeadsWorkbenchListFetches(
@@ -1860,15 +2002,13 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
     setDateRangeError("");
     if (from || to) {
       const nextScope = leadsDateScopeKey("custom", from, to);
-      writeLeadsWorkbenchUserUrl(
-        pathname,
+      pushWorkbenchUserUrl(
         workbenchUrlSnapshot({
           datePreset: "custom",
           dateFrom: from,
           dateTo: to,
           page: 0,
-        }),
-        presetQuery
+        })
       );
       setPendingDateScope(nextScope);
       kickLeadsWorkbenchListFetches(
@@ -1886,15 +2026,13 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
       setDatePreset("custom");
     } else {
       const nextScope = leadsDateScopeKey("all", "", "");
-      writeLeadsWorkbenchUserUrl(
-        pathname,
+      pushWorkbenchUserUrl(
         workbenchUrlSnapshot({
           datePreset: "all",
           dateFrom: "",
           dateTo: "",
           page: 0,
-        }),
-        presetQuery
+        })
       );
       setPendingDateScope(nextScope);
       kickLeadsWorkbenchListFetches(
@@ -1931,15 +2069,13 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
       return;
     }
     const nextScope = leadsDateScopeKey(preset, "", "");
-    writeLeadsWorkbenchUserUrl(
-      pathname,
+    pushWorkbenchUserUrl(
       workbenchUrlSnapshot({
         datePreset: preset,
         dateFrom: "",
         dateTo: "",
         page: 0,
-      }),
-      presetQuery
+      })
     );
     persistLeadsWorkbenchFilterState(
       pathname,
@@ -1993,12 +2129,19 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
     <div className="flex min-h-0 flex-1 flex-col gap-3">
       <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
       <div className="flex flex-wrap items-center gap-2">
-        <div className="mr-1 flex min-w-0 items-baseline gap-2.5">
-          <h1 className="truncate text-2xl font-semibold tracking-tight text-dark-primary sm:text-[1.75rem]">
-            {title}
-          </h1>
-          <span className="hidden shrink-0 text-sm tabular-nums text-mid-green sm:inline">
-            {loading || dateFilterPending
+        <div className="mr-1 flex min-w-0 flex-col gap-0.5 sm:flex-row sm:items-baseline sm:gap-2.5">
+          <div className="min-w-0">
+            <h1 className="truncate text-2xl font-semibold tracking-tight text-dark-primary sm:text-[1.75rem]">
+              {title}
+            </h1>
+            {subtitle ? (
+              <p className="mt-0.5 max-w-2xl text-sm text-mid-green">{subtitle}</p>
+            ) : null}
+          </div>
+          <span className="hidden shrink-0 text-sm tabular-nums text-mid-green sm:inline sm:self-center">
+            {listFetchFailed
+              ? "—"
+              : loading || dateFilterPending
               ? "…"
               : `${total} ${
                   intakeKind === "JUNK" || intakeKind === "SKIPPED"
@@ -2007,6 +2150,24 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
                 }${total === 1 ? "" : "s"}`}
           </span>
         </div>
+
+        {listFetchFailed ? (
+          <div
+            className="flex w-full flex-wrap items-center justify-between gap-2 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-900 sm:w-auto"
+            role="alert"
+          >
+            <p className="min-w-0">
+              {listFetchErrorMessage}. Try again.
+            </p>
+            <button
+              type="button"
+              onClick={() => void refetch()}
+              className="shrink-0 rounded-md bg-red-900/10 px-2.5 py-1 text-xs font-semibold text-red-950 hover:bg-red-900/15"
+            >
+              Retry
+            </button>
+          </div>
+        ) : null}
 
         <div
           className="inline-flex items-center rounded-xl border border-dark-primary/10 bg-white p-0.5"
@@ -2267,6 +2428,7 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
           <>
             <select
               className="h-8 rounded-full bg-dark-secondary/[0.05] px-3 text-xs"
+              aria-label="Saved views"
               value={selectedViewId}
               onChange={(e) => {
                 const view = savedViews.find((v) => v.id === e.target.value);
@@ -2313,6 +2475,7 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
           value={saveViewName}
           onChange={(e) => setSaveViewName(e.target.value)}
           placeholder="Save view as…"
+          aria-label="Save view name"
           className="h-8 min-w-[8rem] rounded-full bg-dark-secondary/[0.05] px-3 text-xs sm:max-w-[11rem]"
         />
         <button
@@ -2322,6 +2485,11 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
         >
           Save view
         </button>
+        {saveViewError ? (
+          <p className="w-full text-xs text-red-700" role="alert">
+            {saveViewError}
+          </p>
+        ) : null}
       </div>
 
       {showColumns ? (
@@ -2559,13 +2727,34 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
                   ))}
                 </tr>
               ))
-            ) : rows.length === 0 && !loading && !isFetching ? (
+            ) : rows.length === 0 && !loading && !isFetching && !listFetchFailed ? (
               <tr>
                 <td
                   colSpan={visibleColumns.length + 1}
                   className="px-3 py-8 text-center text-mid-green"
                 >
-                  No leads match these filters.
+                  <p>No leads match these filters.</p>
+                  {leadsListFiltersActive({
+                    q: debouncedQ,
+                    stage,
+                    priority,
+                    channel,
+                    assignee,
+                    category,
+                    datePreset,
+                    dateFrom,
+                    dateTo,
+                    slaStatus,
+                    openRfq,
+                  }) ? (
+                    <button
+                      type="button"
+                      className="mt-2 text-sm font-medium text-mid-green hover:underline"
+                      onClick={clearAllColumnFilters}
+                    >
+                      Clear filters
+                    </button>
+                  ) : null}
                 </td>
               </tr>
             ) : (
@@ -2704,6 +2893,7 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
         open={Boolean(drawerLeadId)}
         onClose={closeLeadDrawer}
         users={users}
+        drawerPlaceholder={drawerPlaceholder}
         onChanged={applyDrawerPatch}
       />
 
@@ -3653,11 +3843,7 @@ function LeadsWorkbenchInner({ title, presetQuery }: Props) {
                       </span>
                     </span>
                     <span className="block truncate text-[10px] text-mid-green">
-                      {q.status.replaceAll("_", " ")}
-                      {q.sentAt || q.status !== "DRAFT"
-                        ? ` · ${money(q.grandTotal)}`
-                        : " · draft"}
-                      {q.version > 1 ? ` · v${q.version}` : ""}
+                      {formatLeadQuotePillSubtitle(q, money)}
                     </span>
                   </Link>
                 ))}

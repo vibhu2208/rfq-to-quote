@@ -1,4 +1,6 @@
 import type { FollowUpStatus, FollowUpType } from "@prisma/client";
+import { Prisma } from "@prisma/client";
+import { istDayBounds } from "@/lib/datetime/ist-day-bounds";
 import { getCompanyConfig } from "@/lib/company";
 import { sendGmailEmail } from "@/lib/gmail-smtp";
 import { logLeadActivity } from "@/lib/leads/activity";
@@ -7,6 +9,8 @@ import { prisma } from "@/lib/prisma";
 import { sendWhatsAppText } from "@/lib/whatsapp";
 import { validateFutureDateTime } from "@/lib/datetime/future-datetime";
 import { formatTelemarketingInstant } from "@/lib/telemarketing/datetime";
+
+const OPEN_FOLLOW_UP = ["PENDING", "OVERDUE"] as const;
 
 function followUpDueLabel(dueAt: Date) {
   return formatTelemarketingInstant(dueAt, { withTime: true });
@@ -51,6 +55,115 @@ export type CreateFollowUpInput = {
   whatsappBody?: string;
 };
 
+export function normalizeFollowUpTitle(title?: string | null): string {
+  return (title ?? "").trim().replace(/\s+/g, " ");
+}
+
+export type FollowUpScopeCountRow = {
+  pending: number;
+  today: number;
+  overdue: number;
+  all: number;
+};
+
+/** Maps a single aggregated COUNT(*) FILTER row to pill counts. */
+export function followUpScopeCountsFromRow(row: {
+  pending: bigint | number;
+  today: bigint | number;
+  overdue: bigint | number;
+  all: bigint | number;
+}): FollowUpScopeCountRow {
+  return {
+    pending: Number(row.pending),
+    today: Number(row.today),
+    overdue: Number(row.overdue),
+    all: Number(row.all),
+  };
+}
+
+/**
+ * Dashboard lead KPIs — pending/overdue match /leads/follow-ups `scope=pending|overdue`.
+ * `pending` is all open follow-ups (PENDING ∪ OVERDUE), so overdue is always a subset.
+ */
+export function dashboardFollowUpKpisFromStatusCounts(
+  countsByStatus: Partial<Record<"PENDING" | "OVERDUE", number>>
+): Pick<FollowUpScopeCountRow, "pending" | "overdue"> {
+  const overdue = countsByStatus.OVERDUE ?? 0;
+  const pendingOnly = countsByStatus.PENDING ?? 0;
+  return {
+    pending: pendingOnly + overdue,
+    overdue,
+  };
+}
+
+/** Counts for /leads/follow-ups filter pills (open statuses refreshed by caller). */
+export async function followUpScopeCounts(input?: {
+  assignedToId?: string;
+}): Promise<FollowUpScopeCountRow> {
+  const now = new Date();
+  const { startOfDayUtc, endOfDayUtc } = istDayBounds(now);
+  const assigneeFilter = input?.assignedToId
+    ? Prisma.sql`AND "assignedToId" = ${input.assignedToId}`
+    : Prisma.empty;
+
+  const rows = await prisma.$queryRaw<
+    Array<{
+      pending: bigint;
+      today: bigint;
+      overdue: bigint;
+      all: bigint;
+    }>
+  >`
+    SELECT
+      COUNT(*) FILTER (
+        WHERE status IN ('PENDING'::"FollowUpStatus", 'OVERDUE'::"FollowUpStatus")
+      ) AS pending,
+      COUNT(*) FILTER (
+        WHERE status IN ('PENDING'::"FollowUpStatus", 'OVERDUE'::"FollowUpStatus")
+          AND "dueAt" >= ${startOfDayUtc}
+          AND "dueAt" <= ${endOfDayUtc}
+      ) AS today,
+      COUNT(*) FILTER (WHERE status = 'OVERDUE'::"FollowUpStatus") AS overdue,
+      COUNT(*) AS all
+    FROM "LeadFollowUp"
+    WHERE 1 = 1
+    ${assigneeFilter}
+  `;
+
+  return followUpScopeCountsFromRow(
+    rows[0] ?? {
+      pending: BigInt(0),
+      today: BigInt(0),
+      overdue: BigInt(0),
+      all: BigInt(0),
+    }
+  );
+}
+
+export async function findOpenFollowUpDuplicate(input: {
+  rfqId: string;
+  type: FollowUpType;
+  dueAt: Date;
+  title?: string | null;
+}) {
+  const normalizedTitle = normalizeFollowUpTitle(input.title);
+  const candidates = await prisma.leadFollowUp.findMany({
+    where: {
+      rfqId: input.rfqId,
+      type: input.type,
+      dueAt: input.dueAt,
+      status: { in: [...OPEN_FOLLOW_UP] },
+    },
+    orderBy: { createdAt: "asc" },
+    take: 20,
+  });
+  return (
+    candidates.find(
+      (row) => normalizeFollowUpTitle(row.title) === normalizedTitle
+    ) ?? null
+  );
+}
+
 /** Persist follow-up row and CRM pointer — safe to await on the POST hot path. */
 export async function createFollowUpRecord(input: CreateFollowUpInput) {
   const futureErr = validateFutureDateTime(input.dueAt);
@@ -58,8 +171,8 @@ export async function createFollowUpRecord(input: CreateFollowUpInput) {
     throw new Error(futureErr);
   }
 
-  return prisma.$transaction(async (tx) => {
-    const followUp = await tx.leadFollowUp.create({
+  const followUp = await prisma.$transaction(async (tx) => {
+    return tx.leadFollowUp.create({
       data: {
         rfqId: input.rfqId,
         type: input.type || "CALL",
@@ -71,14 +184,9 @@ export async function createFollowUpRecord(input: CreateFollowUpInput) {
         status: "PENDING",
       },
     });
-
-    await tx.rfq.update({
-      where: { id: input.rfqId },
-      data: { nextFollowUpAt: input.dueAt },
-    });
-
-    return followUp;
   });
+  await syncNextFollowUp(input.rfqId);
+  return followUp;
 }
 
 export async function deliverFollowUpNotifications(
@@ -298,8 +406,6 @@ export async function completeFollowUp(input: {
   return followUp;
 }
 
-const OPEN_FOLLOW_UP = ["PENDING", "OVERDUE"] as const;
-
 export function canRescheduleFollowUp(status: string) {
   return status === "PENDING" || status === "OVERDUE";
 }
@@ -424,7 +530,13 @@ export async function listFollowUps(input: {
     },
     orderBy: { dueAt: "asc" },
     take: input.take ?? 100,
-    include: {
+    select: {
+      id: true,
+      type: true,
+      status: true,
+      dueAt: true,
+      title: true,
+      notes: true,
       rfq: {
         select: {
           id: true,

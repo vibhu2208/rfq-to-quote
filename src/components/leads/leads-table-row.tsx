@@ -21,6 +21,9 @@ import {
   relativeTime,
   slaLabel,
 } from "@/components/leads/leads-workbench-helpers";
+import { formatLeadExtractedRfqLineCount } from "@/lib/leads/extracted-rfq-display";
+import { formatLeadQuotePillSubtitle } from "@/lib/leads/quote-pill-label";
+import { formatLeadPhoneDisplay } from "@/lib/lead-phone";
 import {
   LEAD_CHANNEL_LABELS,
   LEAD_INTAKE_LABELS,
@@ -155,6 +158,7 @@ export const LeadsTableRow = memo(function LeadsTableRow({
                 row.customerCompany && row.customerName
                   ? row.customerName
                   : "";
+              const phoneDisplay = formatLeadPhoneDisplay(row.customerPhone);
               return (
                 <div
                   role="button"
@@ -199,7 +203,7 @@ export const LeadsTableRow = memo(function LeadsTableRow({
                       {contactLine}
                     </p>
                   ) : null}
-                  {row.customerPhone ? (
+                  {phoneDisplay ? (
                     <p
                       className={`mt-0.5 flex items-center gap-1 text-xs text-mid-green ${
                         contactExpanded ? "" : "min-w-0"
@@ -213,7 +217,7 @@ export const LeadsTableRow = memo(function LeadsTableRow({
                             : "truncate"
                         }
                       >
-                        {row.customerPhone}
+                        {phoneDisplay}
                       </span>
                     </p>
                   ) : null}
@@ -237,9 +241,9 @@ export const LeadsTableRow = memo(function LeadsTableRow({
                   ) : null}
                   {contactExpanded ? (
                     <div className="mt-1 flex flex-wrap gap-2">
-                      {row.customerPhone ? (
+                      {phoneDisplay ? (
                         <a
-                          href={`tel:${row.customerPhone}`}
+                          href={`tel:${phoneDisplay}`}
                           onClick={(e) => e.stopPropagation()}
                           className="text-[10px] font-medium text-mid-green hover:underline"
                         >
@@ -291,6 +295,16 @@ export const LeadsTableRow = memo(function LeadsTableRow({
                 {row.junkReason ? `${row.junkReason} · ` : ""}
                 {row.subject || row.rawText.slice(0, 60) || "—"}
               </p>
+              {(() => {
+                const rfqLinesLabel = formatLeadExtractedRfqLineCount(
+                  row.extractedRfqLineCount ?? 0
+                );
+                return rfqLinesLabel ? (
+                  <p className="text-[10px] font-medium tabular-nums text-mid-green">
+                    {rfqLinesLabel}
+                  </p>
+                ) : null;
+              })()}
             </div>
           ) : null}
           {col === "stage" ? (
@@ -322,7 +336,7 @@ export const LeadsTableRow = memo(function LeadsTableRow({
               aria-label={`Priority for ${row.leadNumber}`}
               onClick={(e) => e.stopPropagation()}
               onChange={(e) => onPriorityChange(e.target.value)}
-              className={`box-border w-full min-w-0 max-w-full rounded-lg border-0 px-1.5 py-1 text-[10px] font-medium outline-none focus:ring-1 focus:ring-mid-green/40 ${
+              className={`box-border w-full min-w-[4.75rem] max-w-full rounded-lg border-0 px-1.5 py-1 text-[10px] font-medium outline-none focus:ring-1 focus:ring-mid-green/40 ${
                 row.priority === "HOT"
                   ? "bg-red-100 text-red-700"
                   : row.priority === "HIGH"
@@ -377,13 +391,7 @@ export const LeadsTableRow = memo(function LeadsTableRow({
                         ) : null}
                       </span>
                       <span className="mt-0.5 block truncate text-[10px] text-mid-green">
-                        {latest.status.replaceAll("_", " ")}
-                        {latest.sentAt || latest.status !== "DRAFT"
-                          ? ` · ${money(latest.grandTotal)}`
-                          : " · draft"}
-                        {latest.version > 1
-                          ? ` · v${latest.version}`
-                          : ""}
+                        {formatLeadQuotePillSubtitle(latest, money)}
                         {quoteTotal > 1
                           ? open
                             ? " · hide"

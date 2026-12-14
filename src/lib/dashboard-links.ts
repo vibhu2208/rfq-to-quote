@@ -22,5 +22,7 @@ export function dashboardDrilldowns(now = new Date()) {
     wonLeads: "/leads/won",
     lostLeads: "/leads/lost",
     followUps: "/leads/follow-ups",
+    followUpsPending: "/leads/follow-ups?scope=pending",
+    followUpsOverdue: "/leads/follow-ups?scope=overdue",
   };
 }

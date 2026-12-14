@@ -1,4 +1,5 @@
 import { catalogBaseCost, catalogSellPrice } from "@/lib/product-price";
+import { productCatalogMrpValue } from "@/lib/product-list-display";
 import { normalizeQuoteUnit } from "@/lib/quote-format";
 
 export type CatalogPickProduct = {
@@ -60,7 +61,9 @@ export function buildCatalogPickLinePatch(
     hsnCode: product.hsnCode || "",
     catalogLastPrice: product.lastPrice ?? null,
     catalogOfferPrice: product.offerPrice ?? null,
-    catalogMrp: product.mrp ?? null,
+    catalogMrp: productCatalogMrpValue(product.mrp, {
+      rejectIfEqualsCost: costPrice,
+    }),
     costPrice,
     costVendorName: product.costVendorName?.trim() || "",
   };

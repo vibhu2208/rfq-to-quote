@@ -1,10 +1,20 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { createPortal } from "react-dom";
 import { format } from "date-fns";
 import { History, X } from "lucide-react";
 import { Money } from "@/components/ui";
+import {
+  dialogBackdropDismissProps,
+  useDismissOnEscape,
+} from "@/lib/dialog-dismiss";
+import {
+  PRODUCT_LAST_PRICE_NON_NEGATIVE_MESSAGE,
+  productLastPriceBlocksSave,
+  productLastPriceFieldError,
+  productLastPriceParsedForSave,
+} from "@/lib/product-last-price-input";
 
 type PriceHistoryItem = {
   quoteId: string;
@@ -42,6 +52,7 @@ export function ProductLastPriceInput({
   const [historyError, setHistoryError] = useState("");
   const [history, setHistory] = useState<PriceHistoryResponse | null>(null);
   const [mounted, setMounted] = useState(false);
+  const fieldErrorId = useId();
 
   useEffect(() => {
     setMounted(true);
@@ -85,8 +96,7 @@ export function ProductLastPriceInput({
 
   async function savePrice(next: number) {
     if (!Number.isFinite(next) || next < 0) {
-      setError("Invalid");
-      setDraft(value > 0 ? String(value) : "");
+      setError(PRODUCT_LAST_PRICE_NON_NEGATIVE_MESSAGE);
       return false;
     }
     if (Math.round(next * 100) / 100 === Math.round((value || 0) * 100) / 100) {
@@ -115,7 +125,12 @@ export function ProductLastPriceInput({
   }
 
   async function commit() {
-    const next = Number(draft);
+    const fieldError = productLastPriceFieldError(draft);
+    if (fieldError) {
+      setError(fieldError);
+      return;
+    }
+    const next = productLastPriceParsedForSave(draft);
     await savePrice(next);
   }
 
@@ -125,23 +140,34 @@ export function ProductLastPriceInput({
   }
 
   const latestClient = history?.history[0] || null;
+  const fieldError = productLastPriceFieldError(draft);
+  const displayError = error || fieldError;
+
+  useDismissOnEscape(open, () => setOpen(false));
 
   return (
     <span className="inline-flex flex-col items-end" onClick={(e) => e.stopPropagation()}>
       <span className="inline-flex items-center gap-0.5">
         <span className="text-xs text-mid-green">₹</span>
         <input
-          type="number"
-          min={0}
-          step="0.01"
+          inputMode="decimal"
+          autoComplete="off"
           value={draft}
           disabled={saving}
           aria-label="Last price"
+          aria-invalid={displayError != null}
+          aria-describedby={displayError ? fieldErrorId : undefined}
           onChange={(e) => {
             setDraft(e.target.value);
             setError("");
           }}
-          onBlur={() => void commit()}
+          onBlur={() => {
+            if (productLastPriceBlocksSave(draft)) {
+              setError(productLastPriceFieldError(draft) || "");
+              return;
+            }
+            void commit();
+          }}
           onKeyDown={(e) => {
             if (e.key === "Enter") {
               e.preventDefault();
@@ -153,8 +179,10 @@ export function ProductLastPriceInput({
       </span>
       {saving ? (
         <span className="text-[10px] font-normal text-mid-green">Saving…</span>
-      ) : error ? (
-        <span className="text-[10px] font-normal text-dark-primary">{error}</span>
+      ) : displayError ? (
+        <span id={fieldErrorId} className="text-[10px] font-normal text-red-600">
+          {displayError}
+        </span>
       ) : (
         <button
           type="button"
@@ -177,7 +205,7 @@ export function ProductLastPriceInput({
               role="dialog"
               aria-modal="true"
               aria-labelledby={`price-history-${productId}`}
-              onClick={() => setOpen(false)}
+              {...dialogBackdropDismissProps(() => setOpen(false))}
             >
               <div
                 className="flex max-h-[85vh] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-light-green/30 bg-white shadow-[0_24px_80px_rgba(11,43,38,0.22)]"

@@ -16,13 +16,40 @@ import { MasterDetailDialog } from "@/components/master-detail-dialog";
 import { AppPageSkeleton } from "@/components/page-skeleton";
 import { hasMasterFields, productMasterFallback } from "@/lib/master-data";
 import {
+  buildProductsListCommittedSearch,
+  oneBasedListPageSlice,
+  parseProductsListUrlState,
   parseProductsPageParam,
   shouldResetProductsPageOnSearch,
 } from "@/lib/products-list-url";
+import { useListSearchParamsSync } from "@/lib/use-list-search-params-sync";
+import { useSyncOneBasedListPageUrl } from "@/lib/use-sync-list-page-url";
+import { formatCategoryDisplayLabel } from "@/lib/categories";
 import {
+  formatProductGstDisplay,
   productListMrpValue,
   productListOfferValue,
 } from "@/lib/product-list-display";
+import { prepareProductMasterDetailView } from "@/lib/product-master-display";
+import {
+  productsListEmptyStateMessage,
+  productsListFiltersActive,
+  productsListRangeSummary,
+} from "@/lib/products-list-empty";
+import {
+  productDisplayId,
+  productHumanDisplayId,
+} from "@/lib/products/product-display-id";
+import {
+  parseProductNonNegativeNumber,
+  productFormFieldErrors,
+  productFormIsValid,
+  type ProductFormFieldErrors,
+} from "@/lib/products/product-form-validation";
+import {
+  dialogBackdropDismissProps,
+  useDismissOnEscape,
+} from "@/lib/dialog-dismiss";
 
 type Product = {
   id: string;
@@ -69,16 +96,32 @@ const emptyForm = {
   category: "",
   brand: "",
   hsnCode: "",
-  mrp: 0,
-  basePrice: 0,
-  offerPrice: 0,
-  lastPrice: 0,
+  mrp: "",
+  basePrice: "",
+  offerPrice: "",
+  lastPrice: "",
   taxRate: 18,
   taxCategory: "GST18",
   active: true,
-  openingQty: 0,
-  openingUnitCost: 0,
+  openingQty: "",
+  openingUnitCost: "",
 };
+
+const NON_NEGATIVE_NUMERIC_KEYS = new Set([
+  "mrp",
+  "basePrice",
+  "offerPrice",
+  "lastPrice",
+  "openingQty",
+  "openingUnitCost",
+]);
+
+const GST_RATE_PERCENT_KEY = "taxRate";
+
+function productNumberFieldValue(value: number | null | undefined): string {
+  if (value == null) return "";
+  return String(value);
+}
 
 export default function ProductsPage() {
   const router = useRouter();
@@ -96,6 +139,7 @@ export default function ProductsPage() {
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [filtering, setFiltering] = useState(false);
+  const [listReady, setListReady] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<Product | null>(null);
   const [form, setForm] = useState(emptyForm);
@@ -108,9 +152,60 @@ export default function ProductsPage() {
   const abortRef = useRef<AbortController | null>(null);
   const hasRowsRef = useRef(false);
 
+  const productModalValidatesOpening = !editing && form.productType === "GOODS";
+  const productFieldErrors = useMemo(
+    () =>
+      productFormFieldErrors(form, {
+        includeOpening: productModalValidatesOpening,
+      }),
+    [form, productModalValidatesOpening]
+  );
+  const productFormValid = productFormIsValid(form, {
+    includeOpening: productModalValidatesOpening,
+  });
+
+  const closeProductModal = useCallback(() => {
+    if (saving) return;
+    setModalOpen(false);
+  }, [saving]);
+
+  useDismissOnEscape(modalOpen && !saving, closeProductModal);
+
   const searchParamsForQRef = useRef(searchParams);
   searchParamsForQRef.current = searchParams;
   const debouncedQRef = useRef(debouncedQ);
+  const qRef = useRef(q);
+  const debouncedQForSyncRef = useRef(debouncedQ);
+  const pageFromUrlRef = useRef(pageFromUrl);
+
+  qRef.current = q;
+  debouncedQForSyncRef.current = debouncedQ;
+  pageFromUrlRef.current = pageFromUrl;
+
+  const noteListUrlWrite = useListSearchParamsSync<
+    ReturnType<typeof parseProductsListUrlState>
+  >({
+    searchParams,
+    parseFromUrl: parseProductsListUrlState,
+    applyFromUrl: useCallback((parsed) => {
+      setQ(parsed.q);
+      const trimmed = parsed.q.trim();
+      debouncedQRef.current = trimmed;
+      setDebouncedQ(trimmed);
+    }, []),
+    buildCommittedSearch: useCallback(
+      () =>
+        buildProductsListCommittedSearch({
+          q: debouncedQForSyncRef.current,
+          page: pageFromUrlRef.current,
+        }),
+      []
+    ),
+    isQueryDebounceActive: useCallback(
+      () => qRef.current.trim() !== debouncedQForSyncRef.current,
+      []
+    ),
+  });
 
   useEffect(() => {
     // Invalidate as soon as the box changes — don't wait for debounce, or a
@@ -129,11 +224,12 @@ export default function ProductsPage() {
         else params.delete("q");
         params.delete("page");
         const qs = params.toString();
+        noteListUrlWrite(params);
         router.replace(qs ? `/products?${qs}` : "/products");
       }
     }, 250);
     return () => clearTimeout(timeout);
-  }, [q, router]);
+  }, [q, router, noteListUrlWrite]);
 
   const load = useCallback(async () => {
     const requestId = ++requestIdRef.current;
@@ -142,6 +238,7 @@ export default function ProductsPage() {
     abortRef.current = ac;
     if (!hasRowsRef.current) setLoading(true);
     setFiltering(true);
+    setListReady(false);
     const params = new URLSearchParams({
       page: String(pageFromUrl),
       pageSize: String(PAGE_SIZE),
@@ -160,6 +257,7 @@ export default function ProductsPage() {
           hasRowsRef.current = rows.length > 0;
           setProducts(rows);
           setTotal(rows.length);
+          setListReady(true);
         });
       } else {
         const items = Array.isArray(data.items) ? data.items : [];
@@ -169,6 +267,7 @@ export default function ProductsPage() {
           hasRowsRef.current = items.length > 0;
           setProducts(items);
           setTotal(totalCount);
+          setListReady(true);
         });
       }
     } catch (err) {
@@ -215,15 +314,15 @@ export default function ProductsPage() {
       category: p.category || "",
       brand: p.brand || "",
       hsnCode: p.hsnCode || "",
-      mrp: p.mrp ?? 0,
-      basePrice: p.basePrice,
-      offerPrice: p.offerPrice,
-      lastPrice: p.lastPrice ?? 0,
+      mrp: productNumberFieldValue(p.mrp),
+      basePrice: productNumberFieldValue(p.basePrice),
+      offerPrice: productNumberFieldValue(p.offerPrice),
+      lastPrice: productNumberFieldValue(p.lastPrice),
       taxRate: p.taxRate,
       taxCategory: p.taxCategory,
       active: p.active,
-      openingQty: 0,
-      openingUnitCost: p.basePrice,
+      openingQty: "",
+      openingUnitCost: productNumberFieldValue(p.basePrice),
     });
     setModalOpen(true);
   }
@@ -233,24 +332,33 @@ export default function ProductsPage() {
     setSaving(true);
     const url = editing ? `/api/products/${editing.id}` : "/api/products";
     const method = editing ? "PATCH" : "POST";
+    const numericForm = {
+      ...form,
+      mrp: parseProductNonNegativeNumber(form.mrp),
+      basePrice: parseProductNonNegativeNumber(form.basePrice),
+      offerPrice: parseProductNonNegativeNumber(form.offerPrice),
+      lastPrice: parseProductNonNegativeNumber(form.lastPrice),
+      openingQty: parseProductNonNegativeNumber(form.openingQty),
+      openingUnitCost: parseProductNonNegativeNumber(form.openingUnitCost),
+    };
     const payload = editing
       ? {
-          name: form.name,
-          description: form.description,
-          unit: form.unit,
-          productType: form.productType,
-          category: form.category,
-          brand: form.brand,
-          hsnCode: form.hsnCode,
-          mrp: form.mrp,
-          basePrice: form.basePrice,
-          offerPrice: form.offerPrice,
-          lastPrice: form.lastPrice,
-          taxRate: form.taxRate,
-          taxCategory: form.taxCategory,
-          active: form.active,
+          name: numericForm.name,
+          description: numericForm.description,
+          unit: numericForm.unit,
+          productType: numericForm.productType,
+          category: numericForm.category,
+          brand: numericForm.brand,
+          hsnCode: numericForm.hsnCode,
+          mrp: numericForm.mrp,
+          basePrice: numericForm.basePrice,
+          offerPrice: numericForm.offerPrice,
+          lastPrice: numericForm.lastPrice,
+          taxRate: numericForm.taxRate,
+          taxCategory: numericForm.taxCategory,
+          active: numericForm.active,
         }
-      : form;
+      : numericForm;
     const res = await fetch(url, {
       method,
       headers: { "Content-Type": "application/json" },
@@ -286,18 +394,49 @@ export default function ProductsPage() {
     await load();
   }
 
-  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
-  const from = total === 0 ? 0 : (pageFromUrl - 1) * PAGE_SIZE + 1;
-  const to = Math.min(pageFromUrl * PAGE_SIZE, total);
   const pending = loading || filtering;
+  const { page: listPage, totalPages, from, to } = useMemo(
+    () =>
+      oneBasedListPageSlice({
+        page: pageFromUrl,
+        total,
+        pageSize: PAGE_SIZE,
+      }),
+    [pageFromUrl, total]
+  );
+  const filtersActive = productsListFiltersActive(debouncedQ, activeFilter);
 
-  function goPage(next: number) {
-    const clamped = Math.max(1, Math.min(next, totalPages));
+  const goPage = useCallback(
+    (next: number) => {
+      const clamped = Math.max(1, Math.min(next, totalPages));
+      const params = new URLSearchParams(searchParams.toString());
+      if (clamped <= 1) params.delete("page");
+      else params.set("page", String(clamped));
+      const qs = params.toString();
+      noteListUrlWrite(params);
+      router.replace(qs ? `/products?${qs}` : "/products");
+    },
+    [router, searchParams, totalPages, noteListUrlWrite]
+  );
+
+  useSyncOneBasedListPageUrl({
+    pageParamRaw: searchParams.get("page"),
+    pageFromUrl,
+    total,
+    pageSize: PAGE_SIZE,
+    pending,
+    listReady,
+    replacePage: goPage,
+  });
+
+  function clearListFilters() {
+    setQ("");
+    setActiveFilter("all");
     const params = new URLSearchParams(searchParams.toString());
-    if (clamped <= 1) params.delete("page");
-    else params.set("page", String(clamped));
-    const qs = params.toString();
-    router.replace(qs ? `/products?${qs}` : "/products");
+    params.delete("q");
+    params.delete("page");
+    noteListUrlWrite(params);
+    router.replace("/products");
   }
 
   // Initial client fetch: keep a route-level skeleton so soft-nav never lands on
@@ -353,17 +492,20 @@ export default function ProductsPage() {
             value={q}
             onChange={(e) => setQ(e.target.value)}
             placeholder="Search ID, name, category, brand, HSN…"
+            aria-label="Search products"
             aria-busy={pending}
             className="w-full rounded-lg border border-light-green/40 bg-white/50 py-2 pl-9 pr-3 text-sm outline-none focus:border-mid-green"
           />
         </div>
         <select
           value={activeFilter}
+          aria-label="Product status"
           onChange={(e) => {
             setActiveFilter(e.target.value as typeof activeFilter);
             const params = new URLSearchParams(searchParams.toString());
             params.delete("page");
             const qs = params.toString();
+            noteListUrlWrite(params);
             router.replace(qs ? `/products?${qs}` : "/products");
           }}
           className="rounded-lg border border-light-green/40 bg-white/50 px-3 py-2 text-sm outline-none"
@@ -373,12 +515,37 @@ export default function ProductsPage() {
           <option value="false">Inactive</option>
         </select>
         <span className="text-sm text-mid-green tabular-nums">
-          {total === 0
-            ? "No products"
-            : pending && products.length > 0
-              ? `${from}–${to} of …`
-              : `${from}–${to} of ${total}`}
+          {productsListRangeSummary({
+            total,
+            from,
+            to,
+            pending,
+            hasRowSlice: products.length > 0,
+          })}
         </span>
+        {total > 0 ? (
+          <div className="flex items-center gap-2 text-sm">
+            <button
+              type="button"
+              disabled={listPage <= 1 || pending}
+              onClick={() => goPage(listPage - 1)}
+              className="rounded-lg border border-light-green/50 bg-white/50 px-3 py-1.5 disabled:opacity-50"
+            >
+              Previous
+            </button>
+            <span className="tabular-nums text-mid-green">
+              Page {listPage} of {totalPages}
+            </span>
+            <button
+              type="button"
+              disabled={listPage >= totalPages || pending}
+              onClick={() => goPage(listPage + 1)}
+              className="rounded-lg border border-light-green/50 bg-white/50 px-3 py-1.5 disabled:opacity-50"
+            >
+              Next
+            </button>
+          </div>
+        ) : null}
       </div>
 
       <div className="overflow-x-auto rounded-xl bg-white/40 shadow-[0_4px_20px_rgba(11,43,38,0.06)]">
@@ -408,7 +575,16 @@ export default function ProductsPage() {
               {products.length === 0 ? (
                 <tr>
                   <td colSpan={11} className="px-4 py-10 text-center text-mid-green">
-                    No products found
+                    <p>{productsListEmptyStateMessage(filtersActive)}</p>
+                    {filtersActive ? (
+                      <button
+                        type="button"
+                        className="mt-2 text-sm font-medium text-mid-green hover:underline"
+                        onClick={clearListFilters}
+                      >
+                        Clear filters
+                      </button>
+                    ) : null}
                   </td>
                 </tr>
               ) : (
@@ -421,7 +597,7 @@ export default function ProductsPage() {
                     className={`cursor-pointer hover:bg-light-green/15 ${i % 2 === 1 ? "bg-light-green/10" : ""}`}
                     onClick={() => void openDetail(p)}
                   >
-                    <td className="px-4 py-3 font-medium">{p.sourceProductId || p.code}</td>
+                    <td className="px-4 py-3 font-medium">{productDisplayId(p)}</td>
                     <td className="px-4 py-3">
                       <div>{p.name}</div>
                       {p.modelNo ? (
@@ -431,14 +607,24 @@ export default function ProductsPage() {
                       ) : null}
                     </td>
                     <td className="px-4 py-3 text-xs text-mid-green">
-                      <div>{p.category || "—"}</div>
+                      <div>
+                        {p.category ? formatCategoryDisplayLabel(p.category) : "—"}
+                      </div>
                       {p.subCategory ? (
-                        <div className="text-[11px] opacity-80">{p.subCategory}</div>
+                        <div className="text-[11px] opacity-80">
+                          {formatCategoryDisplayLabel(p.subCategory)}
+                        </div>
                       ) : null}
                     </td>
                     <td className="px-4 py-3 text-xs">{p.brand || "—"}</td>
                     <td className="px-4 py-3 font-mono text-xs">{p.hsnCode || "—"}</td>
-                    <td className="px-4 py-3 text-xs">{p.gstTaxName || `${p.taxRate}%`}</td>
+                    <td className="px-4 py-3 text-xs">
+                      {formatProductGstDisplay({
+                        gstTaxName: p.gstTaxName,
+                        taxCategory: p.taxCategory,
+                        taxRate: p.taxRate,
+                      })}
+                    </td>
                     <td className="px-4 py-3">{p.unit}</td>
                     <td className="px-4 py-3 text-right">
                       {mrpDisplay != null ? (
@@ -501,21 +687,21 @@ export default function ProductsPage() {
       {total > 0 ? (
         <div className="flex flex-wrap items-center justify-between gap-3 pb-24 text-sm">
           <p className="text-mid-green tabular-nums">
-            {from}–{to} of {pending ? "…" : total} · Page {pageFromUrl} of {totalPages}
+            {from}–{to} of {pending ? "…" : total} · Page {listPage} of {totalPages}
           </p>
           <div className="flex gap-2">
             <button
               type="button"
-              disabled={pageFromUrl <= 1 || pending}
-              onClick={() => goPage(pageFromUrl - 1)}
+              disabled={listPage <= 1 || pending}
+              onClick={() => goPage(listPage - 1)}
               className="rounded-lg border border-light-green/50 bg-white/50 px-3 py-1.5 disabled:opacity-50"
             >
               Previous
             </button>
             <button
               type="button"
-              disabled={pageFromUrl >= totalPages || pending}
-              onClick={() => goPage(pageFromUrl + 1)}
+              disabled={listPage >= totalPages || pending}
+              onClick={() => goPage(listPage + 1)}
               className="rounded-lg border border-light-green/50 bg-white/50 px-3 py-1.5 disabled:opacity-50"
             >
               Next
@@ -528,17 +714,27 @@ export default function ProductsPage() {
         <MasterDetailDialog
           kind="product"
           title={detail.name}
-          subtitle={[detail.sourceProductId || detail.code, detail.category]
+          subtitle={[
+            productHumanDisplayId(detail),
+            detail.category ? formatCategoryDisplayLabel(detail.category) : null,
+          ]
             .filter(Boolean)
             .join(" · ")}
-          badge={detail.gstTaxName || (detail.taxRate != null ? `GST ${detail.taxRate}%` : null)}
+          badge={(() => {
+            const gst = formatProductGstDisplay({
+              gstTaxName: detail.gstTaxName,
+              taxCategory: detail.taxCategory,
+              taxRate: detail.taxRate,
+            });
+            return gst === "—" ? null : gst;
+          })()}
           loading={detailLoading}
-          data={{
-            ...(hasMasterFields(detail.masterData)
-              ? detail.masterData
-              : productMasterFallback(detail)),
-            LastPrice: detail.lastPrice != null ? detail.lastPrice : "",
-          }}
+          data={prepareProductMasterDetailView(
+            hasMasterFields(detail.masterData)
+              ? (detail.masterData as Record<string, unknown>)
+              : productMasterFallback(detail),
+            detail
+          )}
           onClose={() => setDetail(null)}
           actions={
             <button
@@ -557,19 +753,28 @@ export default function ProductsPage() {
       ) : null}
 
       {modalOpen ? (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-dark-primary/40 px-4">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-dark-primary/40 px-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="product-modal-title"
+          {...dialogBackdropDismissProps(closeProductModal)}
+        >
           <form
             onSubmit={onSave}
+            onClick={(e) => e.stopPropagation()}
             className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-xl bg-background p-6 shadow-xl"
           >
-            <h2 className="text-lg font-semibold">{editing ? "Edit product" : "Add product"}</h2>
+            <h2 id="product-modal-title" className="text-lg font-semibold">
+              {editing ? "Edit product" : "Add product"}
+            </h2>
             <div className="mt-4 grid gap-3 sm:grid-cols-2">
               {editing ? (
                 <label className="block text-sm sm:col-span-2">
                   <span className="mb-1 block text-mid-green">Product ID</span>
                   <input
                     readOnly
-                    value={editing.sourceProductId || editing.id}
+                    value={productDisplayId(editing)}
                     className="w-full rounded-lg border border-light-green/30 bg-dark-secondary/5 px-3 py-2 text-mid-green"
                   />
                 </label>
@@ -607,24 +812,42 @@ export default function ProductsPage() {
                   ["offerPrice", "Offer price", "number"],
                   ["lastPrice", "Last price", "number"],
                 ] as const
-              ).map(([key, label, type]) => (
+              ).map(([key, label, type]) => {
+                const fieldKey = key as keyof ProductFormFieldErrors;
+                const fieldError = productFieldErrors[fieldKey];
+                const isNonNegativeNumeric = NON_NEGATIVE_NUMERIC_KEYS.has(key);
+                const isGstRatePercent = key === GST_RATE_PERCENT_KEY;
+                return (
                 <label key={key} className="block text-sm sm:col-span-1">
                   <span className="mb-1 block text-mid-green">{label}</span>
                   <input
                     type={type}
+                    min={isNonNegativeNumeric || isGstRatePercent ? 0 : undefined}
+                    max={isGstRatePercent ? 100 : undefined}
                     step={type === "number" ? "0.01" : undefined}
+                    placeholder={isNonNegativeNumeric ? "0" : undefined}
                     value={form[key] as string | number}
                     onChange={(e) =>
                       setForm((f) => ({
                         ...f,
-                        [key]: type === "number" ? Number(e.target.value) : e.target.value,
+                        [key]:
+                          type === "number" && !isNonNegativeNumeric
+                            ? Number(e.target.value)
+                            : e.target.value,
                       }))
                     }
-                    className="w-full rounded-lg border border-light-green/40 bg-white/60 px-3 py-2 outline-none focus:border-mid-green"
+                    aria-invalid={fieldError ? true : undefined}
+                    className={`w-full rounded-lg border bg-white/60 px-3 py-2 outline-none focus:border-mid-green ${
+                      fieldError ? "border-red-400" : "border-light-green/40"
+                    }`}
                     required={key === "code" || key === "name"}
                   />
+                  {fieldError ? (
+                    <p className="mt-1 text-xs text-red-600">{fieldError}</p>
+                  ) : null}
                 </label>
-              ))}
+              );
+              })}
               {!editing && form.productType === "GOODS" ? (
                 <>
                   <label className="block text-sm sm:col-span-1">
@@ -633,12 +856,23 @@ export default function ProductsPage() {
                       type="number"
                       min={0}
                       step="any"
+                      placeholder="0"
                       value={form.openingQty}
                       onChange={(e) =>
-                        setForm((f) => ({ ...f, openingQty: Number(e.target.value) }))
+                        setForm((f) => ({ ...f, openingQty: e.target.value }))
                       }
-                      className="w-full rounded-lg border border-light-green/40 bg-white/60 px-3 py-2 outline-none focus:border-mid-green"
+                      aria-invalid={productFieldErrors.openingQty ? true : undefined}
+                      className={`w-full rounded-lg border bg-white/60 px-3 py-2 outline-none focus:border-mid-green ${
+                        productFieldErrors.openingQty
+                          ? "border-red-400"
+                          : "border-light-green/40"
+                      }`}
                     />
+                    {productFieldErrors.openingQty ? (
+                      <p className="mt-1 text-xs text-red-600">
+                        {productFieldErrors.openingQty}
+                      </p>
+                    ) : null}
                   </label>
                   <label className="block text-sm sm:col-span-1">
                     <span className="mb-1 block text-mid-green">Opening unit cost</span>
@@ -646,12 +880,23 @@ export default function ProductsPage() {
                       type="number"
                       min={0}
                       step="any"
+                      placeholder="0"
                       value={form.openingUnitCost}
                       onChange={(e) =>
-                        setForm((f) => ({ ...f, openingUnitCost: Number(e.target.value) }))
+                        setForm((f) => ({ ...f, openingUnitCost: e.target.value }))
                       }
-                      className="w-full rounded-lg border border-light-green/40 bg-white/60 px-3 py-2 outline-none focus:border-mid-green"
+                      aria-invalid={productFieldErrors.openingUnitCost ? true : undefined}
+                      className={`w-full rounded-lg border bg-white/60 px-3 py-2 outline-none focus:border-mid-green ${
+                        productFieldErrors.openingUnitCost
+                          ? "border-red-400"
+                          : "border-light-green/40"
+                      }`}
                     />
+                    {productFieldErrors.openingUnitCost ? (
+                      <p className="mt-1 text-xs text-red-600">
+                        {productFieldErrors.openingUnitCost}
+                      </p>
+                    ) : null}
                   </label>
                 </>
               ) : null}
@@ -676,14 +921,14 @@ export default function ProductsPage() {
             <div className="mt-6 flex justify-end gap-2">
               <button
                 type="button"
-                onClick={() => setModalOpen(false)}
+                onClick={closeProductModal}
                 className="rounded-lg px-4 py-2 text-sm text-mid-green hover:bg-light-green/20"
               >
                 Cancel
               </button>
               <button
                 type="submit"
-                disabled={saving}
+                disabled={saving || !productFormValid}
                 className="rounded-lg bg-mid-green px-4 py-2 text-sm font-medium text-background hover:bg-dark-secondary disabled:opacity-60"
               >
                 {saving ? "Saving…" : "Save"}

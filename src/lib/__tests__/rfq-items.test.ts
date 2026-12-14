@@ -120,6 +120,22 @@ describe("extractRequirementsFromText", () => {
     });
   });
 
+  it("splits semicolon items when the trailing segment has no explicit qty", () => {
+    const text =
+      "1000 VA / 1 kVA UPS x 5; 24-inch FHD IPS monitor with HDMI and DisplayPort";
+    const items = extractRequirementsFromText(text);
+    expect(items).toHaveLength(2);
+    expect(items[0]).toMatchObject({
+      description: "1000 VA / 1 kVA UPS",
+      quantity: 5,
+    });
+    expect(items[1]).toMatchObject({
+      description: "24-inch FHD IPS monitor with HDMI and DisplayPort",
+      quantity: 1,
+      unit: "pcs",
+    });
+  });
+
   it("handles hyphen bullets and numbered lists", () => {
     const text = `- Cat6 Cable – 50 pcs
 2. Dell Laptop – 3 units`;
@@ -128,6 +144,21 @@ describe("extractRequirementsFromText", () => {
     expect(items).toHaveLength(2);
     expect(items[0].description).toBe("Cat6 Cable");
     expect(items[1].description).toBe("Dell Laptop");
+  });
+
+  it("Round 149: ignores standalone Qty / Quantity lines without a product", () => {
+    const text = "2MP Dome Camera x 2\n8CH HD DVR x 1\nQty: 2";
+    const items = extractRequirementsFromText(text);
+    expect(items).toHaveLength(2);
+    expect(items[0]).toMatchObject({
+      description: "2MP Dome Camera",
+      quantity: 2,
+    });
+    expect(items[1]).toMatchObject({
+      description: "8CH HD DVR",
+      quantity: 1,
+    });
+    expect(items.some((row) => /^qty$/i.test(row.description))).toBe(false);
   });
 });
 
@@ -306,6 +337,23 @@ describe("extractRfqItems", () => {
     expect(items).toHaveLength(6);
     expect(items[5].description).toBe("27-inch QHD monitor");
     expect(items[5].quantity).toBe(4);
+  });
+
+  it("drops stale Qty-only rows from stored parsedSpecs items", () => {
+    const items = extractRfqItems(
+      {
+        quantity: 2,
+        items: [
+          { description: "2MP Dome Camera", quantity: 2, unit: "pcs" },
+          { description: "8CH HD DVR", quantity: 1, unit: "pcs" },
+          { description: "CAT6 cable 305m box", quantity: 1, unit: "box" },
+          { description: "Qty", quantity: 2, unit: "pcs" },
+        ],
+      },
+      "2MP Dome Camera x 2\n8CH HD DVR x 1\nCAT6 cable 305m box x 1\nQty: 2"
+    );
+    expect(items).toHaveLength(3);
+    expect(items.some((row) => /^qty$/i.test(row.description))).toBe(false);
   });
 
   it("keeps spreadsheet unit prices on structured items", () => {

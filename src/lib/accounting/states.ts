@@ -56,6 +56,23 @@ export function getStateName(code: string): string | null {
   return GST_STATE_CODES[code.trim()] ?? null;
 }
 
+/** GSTIN first two digits when they map to a known state / UT. */
+export function getStateNameFromGstin(gstin: string | null | undefined): string | null {
+  const raw = (gstin ?? "").trim().toUpperCase();
+  if (raw.length < 2) return null;
+  return getStateName(raw.slice(0, 2));
+}
+
+/** Buyer state for GST auto-detection when explicit state is blank. */
+export function resolveBuyerStateForGst(
+  buyerState: string,
+  buyerGstin?: string | null
+): string {
+  const explicit = buyerState.trim();
+  if (explicit) return explicit;
+  return getStateNameFromGstin(buyerGstin) ?? "";
+}
+
 export function requireStateCode(stateOrCode: string, label = "state"): string {
   const code = getStateCode(stateOrCode);
   if (!code) throw new Error(`Invalid or unsupported ${label}: ${stateOrCode}`);

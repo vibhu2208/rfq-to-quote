@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
+  normalizeQuoteListStatusParam,
+  clampQuoteListPage,
   parseQuoteListFilters,
+  parseQuoteListMoneyParam,
+  quoteListMoneyParamNeedsNormalize,
   QUOTE_LIST_PAGE_SIZE,
   quoteListCsv,
   quoteListExportHref,
@@ -102,6 +106,46 @@ describe("quoteListWhere", () => {
     expect(quoteListExportHref(filters)).toBe(
       "/api/quotes/export?q=panel&sort=buyer&dir=asc"
     );
+  });
+
+  it("clamps out-of-range list pages against total", () => {
+    expect(clampQuoteListPage(99, 100, 25)).toBe(4);
+    expect(clampQuoteListPage(2, 100, 25)).toBe(2);
+    expect(clampQuoteListPage(99, 0, 25)).toBe(1);
+  });
+
+  it("drops invalid min and max query params", () => {
+    expect(parseQuoteListMoneyParam("1000")).toBe("1000");
+    expect(parseQuoteListMoneyParam("0")).toBe("0");
+    expect(parseQuoteListMoneyParam("abc")).toBe("");
+    expect(parseQuoteListMoneyParam("-1")).toBe("");
+    expect(parseQuoteListFilters({ min: "abc", max: "NaN" })).toMatchObject({
+      min: "",
+      max: "",
+    });
+    expect(quoteListHasFilters(parseQuoteListFilters({ status: "SENT", min: "abc" }))).toBe(
+      true
+    );
+    expect(
+      quoteListMoneyParamNeedsNormalize("abc", parseQuoteListMoneyParam("abc"))
+    ).toBe(true);
+    expect(quoteListMoneyParamNeedsNormalize("1000", "1000")).toBe(false);
+    expect(
+      quoteListQuery(parseQuoteListFilters({ status: "SENT", min: "abc" }))
+    ).toBe("/quotes?status=SENT");
+  });
+
+  it("drops unknown status params from filters and export query", () => {
+    expect(normalizeQuoteListStatusParam("INVALID")).toBe("");
+    expect(parseQuoteListFilters({ status: "INVALID" }).status).toBe("");
+    expect(quoteListHasFilters(parseQuoteListFilters({ status: "INVALID" }))).toBe(
+      false
+    );
+    expect(
+      quoteListExportHref(parseQuoteListFilters({ status: "INVALID", q: "x" }))
+    ).toBe("/api/quotes/export?q=x");
+    const mixed = parseQuoteListFilters({ status: "SENT,INVALID,VIEWED" });
+    expect(mixed.status).toBe("SENT,VIEWED");
   });
 
   it("filters a comma-separated status list and an updated-from bound", () => {

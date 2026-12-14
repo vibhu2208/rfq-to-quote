@@ -19,6 +19,10 @@ import {
   verifyAndStorePartyGstin,
 } from "@/lib/accounting/gstin";
 import { getStateCode } from "@/lib/accounting/states";
+import {
+  GST_RETURN_PERIOD_ERROR_MESSAGE,
+  GST_RETURN_PERIOD_PATTERN,
+} from "@/lib/accounting/gst-return-period";
 
 export async function GET(req: NextRequest) {
   const { error } = await requireSession();
@@ -48,9 +52,13 @@ export async function GET(req: NextRequest) {
   return NextResponse.json({ returns, reconciliations, config: getGstConfigurationSummary() });
 }
 
+const gstReturnPeriodField = z
+  .string()
+  .regex(GST_RETURN_PERIOD_PATTERN, GST_RETURN_PERIOD_ERROR_MESSAGE);
+
 const postSchema = z.discriminatedUnion("action", [
-  z.object({ action: z.literal("prepare_gstr1"), period: z.string().regex(/^\d{4}-\d{2}$/) }),
-  z.object({ action: z.literal("prepare_gstr3b"), period: z.string().regex(/^\d{4}-\d{2}$/) }),
+  z.object({ action: z.literal("prepare_gstr1"), period: gstReturnPeriodField }),
+  z.object({ action: z.literal("prepare_gstr3b"), period: gstReturnPeriodField }),
   z.object({
     action: z.literal("import_gstr2b"),
     rows: z.array(

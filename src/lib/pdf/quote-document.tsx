@@ -7,9 +7,7 @@ import { getCompanyConfig } from "@/lib/company";
 import { formatQuoteTaxAnalysis } from "@/lib/quote-tax-analysis";
 import { calculateQuoteTotals } from "@/lib/tax";
 import {
-  formatQuotePreviewTotalQty,
-  quotePreviewQtyByUnit,
-  quotePreviewQtyTotal,
+  formatTotalsQuantity,
   quoteProductLinesForTotals,
 } from "@/lib/quote-preview-display";
 import {
@@ -425,10 +423,7 @@ function QuoteDocument({ data }: { data: QuotePdfData }) {
   const closing = data.closingText?.trim() || QUOTE_CLOSING;
   const withGst = data.withGst;
   const totalTax = withGst ? data.gstAmount : 0;
-  const totalQty = quotePreviewQtyTotal(data.lineItems);
-  const qtyByUnit = quotePreviewQtyByUnit(data.lineItems);
-  const mixedUnits = qtyByUnit.size > 1;
-  const totalQtyLabel = formatQuotePreviewTotalQty(totalQty);
+  const totalQtyLabel = formatTotalsQuantity(data.lineItems, data.showUnit);
   const taxableAmount = Math.max(
     0,
     round2(
@@ -456,6 +451,7 @@ function QuoteDocument({ data }: { data: QuotePdfData }) {
     })),
     withGst: data.withGst,
     buyerState: data.buyerState,
+    buyerGstin: data.buyerGstin,
     sellerState: companyConfig.sellerState,
     deliveryCharge: data.deliveryCharge,
     discountAmount: data.discountAmount,
@@ -632,11 +628,7 @@ function QuoteDocument({ data }: { data: QuotePdfData }) {
             <Text style={[styles.td, descCol]} />
             {showHsn ? <Text style={[styles.td, styles.colHsn]} /> : null}
             <Text style={[styles.tdBold, styles.colQty, styles.center]}>
-              {mixedUnits
-                ? [...qtyByUnit.entries()]
-                    .map(([unit, qty]) => `${qty} ${unit.toUpperCase()}`)
-                    .join("\n")
-                : totalQtyLabel}
+              {totalQtyLabel}
             </Text>
             {withGst ? (
               <>

@@ -16,6 +16,10 @@ import { sanitizeMoneyDraft } from "@/lib/percent-input";
 type Props = {
   value: number;
   onCommit: (value: number) => void;
+  /** Marks the parent editor dirty while the field is being edited. */
+  onDraftChange?: () => void;
+  /** `data-line-field` id for autosave/dirty detection in the quote line table. */
+  dataLineField?: string;
   /** Called when the typed value is below `min` or exceeds `max`. */
   onRangeError?: (message: string) => void;
   className?: string;
@@ -45,6 +49,8 @@ function sanitizeSignedMoneyDraft(raw: string): string {
 export function CalcMoneyInput({
   value,
   onCommit,
+  onDraftChange,
+  dataLineField,
   onRangeError,
   className,
   title,
@@ -118,6 +124,7 @@ export function CalcMoneyInput({
         inputMode="decimal"
         autoComplete="off"
         spellCheck={false}
+        data-line-field={dataLineField}
         value={focused ? text : displayValue(value)}
         aria-invalid={inlineError ? true : undefined}
         onFocus={(e) => {
@@ -140,10 +147,12 @@ export function CalcMoneyInput({
           }
           if (/[+\-*/%=()]/.test(raw)) {
             setText(raw.replace(/[^0-9.,+\-*/%()\s=]/g, ""));
+            onDraftChange?.();
             return;
           }
           setInlineError("");
           setText(sanitizeSignedMoneyDraft(raw));
+          onDraftChange?.();
         }}
         onKeyDown={onKeyDown}
         className={className}

@@ -535,6 +535,7 @@ model Quote {
   @@index([status])
   @@index([createdAt])
   @@index([rfqId])
+  @@index([rfqId, status, createdAt(sort: Desc)])
   @@index([outboundMsgId])
   @@index([threadRef])
   @@index([needsAssistance])
@@ -579,6 +580,7 @@ model QuoteMessage {
   quote Quote @relation(fields: [quoteId], references: [id], onDelete: Cascade)
 
   @@index([quoteId])
+  @@index([quoteId, direction, createdAt(sort: Desc)])
   @@index([messageId])
   @@index([createdAt])
   @@index([direction])

@@ -203,6 +203,7 @@ export async function POST(req: NextRequest) {
     })),
     withGst: data.withGst,
     buyerState: data.buyerState,
+    buyerGstin: data.buyerGstin,
     sellerState: company.sellerState,
     gstMode: data.gstMode,
     deliveryCharge: data.deliveryCharge,

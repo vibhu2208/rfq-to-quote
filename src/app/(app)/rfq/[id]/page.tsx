@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { SectionNotFound } from "@/components/section-not-found";
 import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -9,6 +10,7 @@ import {
   fetchRfqMatches,
   rfqKeys,
   stableSortedProductIdsKey,
+  type RfqMatchesPayload,
 } from "@/lib/rfq/query";
 import { createPortal } from "react-dom";
 import { format } from "date-fns";
@@ -39,7 +41,12 @@ import { collectRfqWorkspaceProductIds } from "@/lib/rfq-inventory-ids";
 import { buildRfqProductSelectionsPayload } from "@/lib/rfq-product-selections-payload";
 import { clearRfqConvertQuoteBusy } from "@/lib/rfq-convert-quote-busy";
 import { rfqConvertQuoteClickable } from "@/lib/rfq-convert-gate";
-import { productKeyForLine } from "@/lib/vendor-match";
+import {
+  productKeyForLine,
+  resolveLineCategory,
+} from "@/lib/vendor-match";
+import { leadRequirementRawTextForDisplay } from "@/lib/leads/extracted-rfq-display";
+import { formatProductKeyDisplayLabel } from "@/lib/product-key-display";
 import { LEAD_STAGE_LABELS } from "@/lib/leads/constants";
 import { formatLeadCompactTimestamp } from "@/components/leads/leads-workbench-helpers";
 import { catalogBindingLooksMismatched } from "@/lib/product-match";
@@ -101,6 +108,14 @@ import {
   saveRecoreDraft,
   type RecoreChannel,
 } from "@/lib/recore-draft";
+import {
+  dialogBackdropDismissProps,
+  useDismissOnEscape,
+} from "@/lib/dialog-dismiss";
+import {
+  rfqLinkedQuoteDisplayDate,
+  rfqLinkedQuoteGrandTotalNumber,
+} from "@/lib/rfq-linked-quote-row";
 
 function EmailBodyText({
   body,
@@ -177,6 +192,8 @@ type RfqDetail = {
     quoteNumber: string;
     status: string;
     grandTotal: unknown;
+    createdAt: string;
+    updatedAt: string;
   }>;
 };
 
@@ -702,6 +719,8 @@ function VendorPriceDetailModal({
   const pricedCount = lines.filter((line) => line.unitPrice != null).length;
   const [mounted, setMounted] = useState(false);
 
+  useDismissOnEscape(true, onClose);
+
   useEffect(() => {
     setMounted(true);
   }, []);
@@ -729,7 +748,7 @@ function VendorPriceDetailModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="vendor-price-title"
-      onClick={onClose}
+      {...dialogBackdropDismissProps(onClose)}
       onWheel={(event) => event.stopPropagation()}
       onTouchMove={(event) => event.stopPropagation()}
     >
@@ -967,6 +986,8 @@ function VendorNegotiateModal({
   const [localError, setLocalError] = useState("");
   const [mounted, setMounted] = useState(false);
 
+  useDismissOnEscape(true, onClose);
+
   useEffect(() => {
     setMounted(true);
   }, []);
@@ -1025,7 +1046,7 @@ function VendorNegotiateModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="negotiate-title"
-      onClick={onClose}
+      {...dialogBackdropDismissProps(onClose)}
     >
       <div
         className="flex max-h-[min(92vh,860px)] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-light-green/30 bg-white shadow-[0_24px_80px_rgba(11,43,38,0.22)]"
@@ -1723,6 +1744,8 @@ function VendorRecoreLinePickerModal({
   const allLinesSelected = items.length > 0 && checked.size === items.length;
   const [mounted, setMounted] = useState(false);
 
+  useDismissOnEscape(true, handleClose);
+
   useEffect(() => {
     setMounted(true);
   }, []);
@@ -1757,7 +1780,7 @@ function VendorRecoreLinePickerModal({
       role="dialog"
       aria-modal="true"
       aria-labelledby="recore-lines-title"
-      onClick={handleClose}
+      {...dialogBackdropDismissProps(handleClose)}
       onWheel={(event) => event.stopPropagation()}
       onTouchMove={(event) => event.stopPropagation()}
     >
@@ -2244,13 +2267,15 @@ function VendorThreadModal({
   loading: boolean;
   onClose: () => void;
 }) {
+  useDismissOnEscape(true, onClose);
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-dark-primary/40 p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="vendor-thread-title"
-      onClick={onClose}
+      {...dialogBackdropDismissProps(onClose)}
     >
       <div
         className="flex max-h-[85vh] w-full max-w-2xl flex-col overflow-hidden rounded-xl bg-white shadow-xl"
@@ -2617,6 +2642,26 @@ export default function RfqDetailPage() {
     existingLabel: string;
   } | null>(null);
   const [missingItemText, setMissingItemText] = useState("");
+
+  const rfqSimpleOverlayOpen =
+    customerDetailsOpen ||
+    aiParseDetailsOpen ||
+    threadOpen ||
+    linkedQuotesOpen ||
+    rawMessageOpen ||
+    requestedProductsOpen;
+
+  const dismissRfqSimpleOverlays = useCallback(() => {
+    setCustomerDetailsOpen(false);
+    setAiParseDetailsOpen(false);
+    setThreadOpen(false);
+    setLinkedQuotesOpen(false);
+    setRawMessageOpen(false);
+    setRequestedProductsOpen(false);
+  }, []);
+
+  useDismissOnEscape(rfqSimpleOverlayOpen, dismissRfqSimpleOverlays);
+
   const selectionsHydrated = useRef(false);
   const skipNextSave = useRef(true);
   const selectionDirtyRef = useRef(false);
@@ -3457,10 +3502,23 @@ export default function RfqDetailPage() {
     setAcceptNotice("");
 
     const rfqPromise = fetch(`/api/rfqs/${id}`, { signal: controller.signal });
-    const matchesFastPromise = queryClient.fetchQuery({
-      queryKey: rfqKeys.matches(id, true),
-      queryFn: ({ signal }) => fetchRfqMatches(id, { skipAi: true, signal }),
-      staleTime: 60_000,
+    let matchesFastPromise:
+      | Promise<RfqMatchesPayload & { ok: boolean }>
+      | undefined;
+
+    rfqPromise.then((rfqRes) => {
+      if (
+        cancelled ||
+        bootSeq !== loadSeqRef.current ||
+        !rfqRes.ok
+      ) {
+        return;
+      }
+      matchesFastPromise = queryClient.fetchQuery({
+        queryKey: rfqKeys.matches(id, true),
+        queryFn: ({ signal }) => fetchRfqMatches(id, { skipAi: true, signal }),
+        staleTime: 60_000,
+      });
     });
 
     function applyMatchPayload(
@@ -3590,7 +3648,12 @@ export default function RfqDetailPage() {
     async function bootMatches(rfqData: RfqDetail) {
       const selections = rfqData.productSelections;
       try {
-        const fastData = await matchesFastPromise;
+        const fastData = await (matchesFastPromise ??
+          queryClient.fetchQuery({
+            queryKey: rfqKeys.matches(id, true),
+            queryFn: ({ signal }) => fetchRfqMatches(id, { skipAi: true, signal }),
+            staleTime: 60_000,
+          }));
         if (cancelled || bootSeq !== loadSeqRef.current) return;
         if (fastData.ok) {
           const list = (fastData.matches || []) as ProductMatch[];
@@ -4661,6 +4724,17 @@ export default function RfqDetailPage() {
     return vendorProductKey;
   }, [activeVendorLine, rfq, vendorProductKey]);
 
+  const displayVendorProductKeyLabel = useMemo(() => {
+    if (!displayVendorProductKey) return null;
+    const preferred =
+      activeVendorLine && rfq
+        ? resolveLineCategory(activeVendorLine, rfq.parsedCategory)
+        : null;
+    return formatProductKeyDisplayLabel(displayVendorProductKey, {
+      preferredCategory: preferred,
+    });
+  }, [activeVendorLine, displayVendorProductKey, rfq]);
+
   if (loading) {
     return (
       <div className="w-full space-y-5 animate-pulse">
@@ -4690,17 +4764,11 @@ export default function RfqDetailPage() {
   }
   if (!rfq) {
     return (
-      <div className="rounded-2xl border border-light-green/25 bg-white/55 px-6 py-12 text-center shadow-[0_8px_30px_rgba(11,43,38,0.05)]">
-        <p className="text-sm font-medium text-dark-primary">
-          {error || "RFQ not found"}
-        </p>
-        <Link
-          href="/leads"
-          className="mt-4 inline-flex h-9 items-center rounded-full bg-mid-green px-3.5 text-sm font-medium text-background hover:bg-dark-secondary"
-        >
-          Back to leads
-        </Link>
-      </div>
+      <SectionNotFound
+        title={error || "RFQ not found"}
+        backHref="/leads"
+        backLabel="Back to leads"
+      />
     );
   }
 
@@ -4756,6 +4824,10 @@ export default function RfqDetailPage() {
     return !chosen || !(chosen.offerPrice > 0);
   }).length;
   const commercialAsks = extractCommercialAsks(rfq.rawText || "");
+  const originalRfqDisplayText = leadRequirementRawTextForDisplay({
+    parsedSpecs: rfq.parsedSpecs,
+    rawText: rfq.rawText,
+  });
   const draftQuote =
     (rfq.quotes ?? []).find((quote) => quote.status === "DRAFT") ?? null;
   const leadStage = rfq.leadStage || "NEW_LEAD";
@@ -5159,8 +5231,8 @@ export default function RfqDetailPage() {
       </div>
       ) : null}
 
-      <div className="grid w-full items-start gap-4 xl:grid-cols-[minmax(16rem,22rem)_minmax(0,1fr)]">
-        <aside className="max-h-[40rem] overflow-y-auto rounded-2xl border border-light-green/25 bg-white/70 p-4 shadow-[0_8px_24px_rgba(11,43,38,0.04)]">
+      <div className="grid w-full items-start gap-4 lg:grid-cols-2 xl:grid-cols-[minmax(13rem,17rem)_minmax(0,1.3fr)_minmax(0,1fr)]">
+        <aside className="max-h-[40rem] overflow-y-auto rounded-2xl border border-light-green/25 bg-white/70 p-4 shadow-[0_8px_24px_rgba(11,43,38,0.04)] lg:col-span-2 xl:col-span-1">
           <h2 className="text-sm font-semibold tracking-tight text-dark-primary">
             Original RFQ
           </h2>
@@ -5183,10 +5255,9 @@ export default function RfqDetailPage() {
             </ul>
           ) : null}
           <pre className="mt-3 whitespace-pre-wrap font-sans text-xs leading-relaxed text-dark-primary">
-            {rfq.rawText?.trim() || "No message content."}
+            {originalRfqDisplayText.trim() || "No message content."}
           </pre>
         </aside>
-        <div className="grid min-w-0 gap-4 lg:grid-cols-2">
         <section className="min-w-0 overflow-hidden rounded-2xl border border-light-green/25 bg-white/60 shadow-[0_8px_24px_rgba(11,43,38,0.04)]">
           <div className="flex items-center gap-2 border-b border-light-green/20 px-3 py-2.5">
             <h2 className="text-sm font-semibold tracking-tight text-dark-primary">
@@ -5320,7 +5391,7 @@ export default function RfqDetailPage() {
                 value={missingItemText}
                 onChange={(event) => setMissingItemText(event.target.value)}
                 placeholder="Add a line the parser missed"
-                aria-label="Missing item description"
+                aria-label="Add a missing RFQ line"
                 maxLength={300}
                 className="h-8 min-w-0 flex-1 rounded-full border border-light-green/40 bg-white px-3 text-xs text-dark-primary outline-none focus:border-mid-green"
               />
@@ -5373,13 +5444,13 @@ export default function RfqDetailPage() {
                   const requirementText = requirementMatchText(item.requirement);
                   return (
                     <li key={item.lineNumber} className="px-3 py-3">
-                      <div className="mb-2 flex items-start justify-between gap-2">
+                      <div className="mb-2 space-y-2">
                         <div className="min-w-0">
                           <p className="text-[11px] font-medium uppercase tracking-wide text-mid-green">
                             Line {item.lineNumber} · {item.requirement.quantity}{" "}
                             {item.requirement.unit}
                           </p>
-                          <p className="mt-0.5 truncate text-sm font-medium text-dark-primary">
+                          <p className="mt-0.5 text-sm font-medium leading-snug text-dark-primary">
                             {item.requirement.description}
                           </p>
                           {(() => {
@@ -5405,7 +5476,7 @@ export default function RfqDetailPage() {
                             ) : null;
                           })()}
                         </div>
-                        <div className="flex shrink-0 items-center gap-1">
+                        <div className="flex min-w-0 flex-wrap items-center gap-1">
                           {(() => {
                             const kind = workspaceLineSelectionKind({
                               lineNumber: item.lineNumber,
@@ -5701,9 +5772,9 @@ export default function RfqDetailPage() {
             <span className="rounded-full bg-dark-secondary/8 px-2 py-0.5 text-[11px] font-medium tabular-nums text-mid-green">
               {vendorMatches.length}
             </span>
-            {displayVendorProductKey ? (
+            {displayVendorProductKeyLabel ? (
               <span className="truncate text-[11px] text-mid-green">
-                {displayVendorProductKey}
+                {displayVendorProductKeyLabel}
               </span>
             ) : null}
             <div className="ml-auto flex items-center gap-1">
@@ -6092,7 +6163,6 @@ export default function RfqDetailPage() {
             </div>
           ) : null}
         </section>
-        </div>
       </div>
 
       {priceDetailVendor ? (
@@ -6269,7 +6339,7 @@ export default function RfqDetailPage() {
           role="dialog"
           aria-modal="true"
           aria-labelledby="customer-details-title"
-          onClick={() => setCustomerDetailsOpen(false)}
+          {...dialogBackdropDismissProps(() => setCustomerDetailsOpen(false))}
         >
           <div
             className="w-full max-w-md rounded-xl bg-background p-6 shadow-xl"
@@ -6328,7 +6398,7 @@ export default function RfqDetailPage() {
           role="dialog"
           aria-modal="true"
           aria-labelledby="requested-products-title"
-          onClick={() => setRequestedProductsOpen(false)}
+          {...dialogBackdropDismissProps(() => setRequestedProductsOpen(false))}
         >
           <div
             className="flex max-h-[85vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-light-green/25 bg-background shadow-xl"
@@ -6442,7 +6512,7 @@ export default function RfqDetailPage() {
           role="dialog"
           aria-modal="true"
           aria-labelledby="ai-parse-details-title"
-          onClick={() => setAiParseDetailsOpen(false)}
+          {...dialogBackdropDismissProps(() => setAiParseDetailsOpen(false))}
         >
           <div
             className="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-xl bg-background p-6 shadow-xl"
@@ -6527,7 +6597,7 @@ export default function RfqDetailPage() {
           role="dialog"
           aria-modal="true"
           aria-labelledby="thread-title"
-          onClick={() => setThreadOpen(false)}
+          {...dialogBackdropDismissProps(() => setThreadOpen(false))}
         >
           <div
             className="max-h-[85vh] w-full max-w-2xl overflow-y-auto rounded-xl bg-background p-6 shadow-xl"
@@ -6582,7 +6652,7 @@ export default function RfqDetailPage() {
           role="dialog"
           aria-modal="true"
           aria-labelledby="linked-quotes-title"
-          onClick={() => setLinkedQuotesOpen(false)}
+          {...dialogBackdropDismissProps(() => setLinkedQuotesOpen(false))}
         >
           <div
             className="w-full max-w-md rounded-xl bg-background p-6 shadow-xl"
@@ -6600,21 +6670,34 @@ export default function RfqDetailPage() {
               <p className="mt-4 text-sm text-mid-green">No linked quotes yet.</p>
             ) : (
               <ul className="mt-4 space-y-2 text-sm">
-                {(rfq.quotes ?? []).map((q) => (
-                  <li
-                    key={q.id}
-                    className="flex items-center justify-between rounded-lg bg-light-green/10 px-3 py-2"
-                  >
-                    <Link
-                      href={`/quotes/${q.id}`}
-                      className="font-medium text-mid-green hover:underline"
-                      onClick={() => setLinkedQuotesOpen(false)}
+                {(rfq.quotes ?? []).map((q) => {
+                  const total = rfqLinkedQuoteGrandTotalNumber(q.grandTotal);
+                  const dateIso = rfqLinkedQuoteDisplayDate(q);
+                  return (
+                    <li
+                      key={q.id}
+                      className="flex items-start justify-between gap-3 rounded-lg bg-light-green/10 px-3 py-2"
                     >
-                      {q.quoteNumber}
-                    </Link>
-                    <StatusBadge status={q.status} />
-                  </li>
-                ))}
+                      <Link
+                        href={`/quotes/${q.id}`}
+                        className="min-w-0 font-medium text-mid-green hover:underline"
+                        onClick={() => setLinkedQuotesOpen(false)}
+                      >
+                        <span className="block">{q.quoteNumber}</span>
+                        <span className="mt-0.5 block text-xs font-normal tabular-nums text-mid-green">
+                          {total != null ? <Money value={total} /> : "—"}
+                          {dateIso ? (
+                            <>
+                              {" · "}
+                              {format(new Date(dateIso), "dd MMM yyyy")}
+                            </>
+                          ) : null}
+                        </span>
+                      </Link>
+                      <StatusBadge status={q.status} />
+                    </li>
+                  );
+                })}
               </ul>
             )}
           </div>
@@ -6627,7 +6710,7 @@ export default function RfqDetailPage() {
           role="dialog"
           aria-modal="true"
           aria-labelledby="raw-message-title"
-          onClick={() => setRawMessageOpen(false)}
+          {...dialogBackdropDismissProps(() => setRawMessageOpen(false))}
         >
           <div
             className="max-h-[85vh] w-full max-w-2xl overflow-y-auto rounded-xl bg-background p-6 shadow-xl"

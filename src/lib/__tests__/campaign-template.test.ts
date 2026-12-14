@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { renderCampaignMessage } from "@/lib/campaigns/template";
+import {
+  renderCampaignMessage,
+  renderCampaignPreview,
+  pickCampaignPreviewVars,
+} from "@/lib/campaigns/template";
 
 describe("renderCampaignMessage", () => {
   it("interpolates known variables", () => {
@@ -13,5 +17,30 @@ describe("renderCampaignMessage", () => {
 
   it("leaves missing vars empty", () => {
     expect(renderCampaignMessage("Hello {{name}}", {})).toBe("Hello ");
+  });
+});
+
+describe("renderCampaignPreview", () => {
+  const template = "Hi {{name}}, thanks for connecting with {{company}}.";
+
+  it("substitutes the first recipient when present", () => {
+    const out = renderCampaignPreview(template, {
+      name: "Kim",
+      company: "Initech",
+    });
+    expect(out.text).toBe("Hi Kim, thanks for connecting with Initech.");
+    expect(out.isSample).toBe(false);
+  });
+
+  it("uses sample values when no recipient fields are set", () => {
+    const out = renderCampaignPreview(template, { name: "", company: "" });
+    expect(out.text).toContain("Rahul Sharma");
+    expect(out.text).toContain("Acme Corp");
+    expect(out.isSample).toBe(true);
+  });
+
+  it("falls back to samples when recipient is omitted", () => {
+    expect(pickCampaignPreviewVars(null).isSample).toBe(true);
+    expect(renderCampaignPreview(template).isSample).toBe(true);
   });
 });

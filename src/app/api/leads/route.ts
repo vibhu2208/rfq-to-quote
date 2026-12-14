@@ -25,6 +25,9 @@ import {
   parseLeadListSort,
   parseLeadListSortDir,
 } from "@/lib/leads/sort";
+import { resolveLeadNextFollowUpAt } from "@/lib/leads/primary-open-follow-up";
+import { leadExtractedRfqLineCount } from "@/lib/leads/extracted-rfq-display";
+import { leadExpectedValueCreateZod } from "@/lib/leads/expected-value";
 
 function truncate(text: string, max: number) {
   if (!text || text.length <= max) return text || "";
@@ -124,8 +127,18 @@ export async function GET(req: NextRequest) {
   }
 
   const leadIds = items.map((row) => row.id);
-  const drafts = leadIds.length
-    ? await prisma.quote.findMany({
+  const [openFollowUpRows, drafts] = await Promise.all([
+    leadIds.length
+      ? prisma.leadFollowUp.findMany({
+          where: {
+            rfqId: { in: leadIds },
+            status: { in: ["PENDING", "OVERDUE"] },
+          },
+          select: { rfqId: true, status: true, dueAt: true },
+        })
+      : Promise.resolve([]),
+    leadIds.length
+      ? prisma.quote.findMany({
         where: { rfqId: { in: leadIds }, status: "DRAFT" },
         orderBy: { createdAt: "desc" },
         select: {
@@ -139,7 +152,20 @@ export async function GET(req: NextRequest) {
           sentAt: true,
         },
       })
-    : [];
+      : Promise.resolve([]),
+  ]);
+  const openFollowUpsByLead = new Map<
+    string,
+    Array<{ status: string; dueAt: string }>
+  >();
+  for (const row of openFollowUpRows) {
+    const list = openFollowUpsByLead.get(row.rfqId) ?? [];
+    list.push({
+      status: row.status,
+      dueAt: row.dueAt.toISOString(),
+    });
+    openFollowUpsByLead.set(row.rfqId, list);
+  }
   const newestDraft = new Map<string, (typeof drafts)[number]>();
   for (const draft of drafts) {
     const rfqId = draft.rfqId;
@@ -150,14 +176,36 @@ export async function GET(req: NextRequest) {
 
   return NextResponse.json({
     items: items.map((row) => {
-      const slim = slimListItem(row);
+      const extractedRfqLineCount = leadExtractedRfqLineCount({
+        parsedSpecs: row.parsedSpecs,
+        rawText: row.rawText,
+      });
+      const {
+        parsedSpecs: _parsedSpecs,
+        parseConfidence,
+        ...listRow
+      } = row;
+      const slim = slimListItem(listRow);
+      const followUps = openFollowUpsByLead.get(row.id);
+      const nextFollowUpAt = resolveLeadNextFollowUpAt({
+        nextFollowUpAt: row.nextFollowUpAt,
+        followUps,
+      });
+      const withFollowUp = {
+        ...slim,
+        nextFollowUpAt,
+        extractedRfqLineCount,
+        parseConfidence,
+      };
       const draft = newestDraft.get(row.id);
-      if (!draft || slim.quotes.some((quote) => quote.id === draft.id)) return slim;
+      if (!draft || withFollowUp.quotes.some((quote) => quote.id === draft.id)) {
+        return withFollowUp;
+      }
       // The five newest quotes can hide an older draft. Keep that draft so Continue quote opens it.
       return {
-        ...slim,
+        ...withFollowUp,
         quotes: [
-          ...slim.quotes,
+          ...withFollowUp.quotes,
           {
             id: draft.id,
             quoteNumber: draft.quoteNumber,
@@ -200,7 +248,7 @@ const createSchema = z.object({
   requirement: z.string().min(1),
   category: z.string().optional().default(""),
   priority: z.enum(["HOT", "HIGH", "MEDIUM", "LOW"]).optional().default("MEDIUM"),
-  expectedValue: z.number().optional(),
+  expectedValue: leadExpectedValueCreateZod,
   expectedClosureAt: z.string().optional(),
   referralSource: z.string().optional().default(""),
   assignedToUserId: z.string().optional().nullable(),
