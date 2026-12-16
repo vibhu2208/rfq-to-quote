@@ -1,6 +1,7 @@
 import { catalogBindingLooksMismatched } from "@/lib/product-match";
 import { parseStoredProductSelections } from "@/lib/convert-quote-auto-bind";
 import { isManualLineSelection } from "@/lib/stored-catalog-bind";
+import { quoteLineDetails } from "@/lib/quote-format";
 
 export type QuoteLineCatalogProduct = {
   name: string;
@@ -68,6 +69,68 @@ export function hydrateQuoteEditorCatalogBinding(
 ): string | null {
   if (shouldDetachMismatchedQuoteCatalogBinding(input)) return null;
   return input.productId;
+}
+
+function normalizeComparableLineText(text: string | null | undefined): string {
+  return (text ?? "").trim().replace(/\s+/g, " ");
+}
+
+/** True when a stored line description is the catalog product text (ignoring trivial whitespace). */
+export function quoteLineDescriptionMatchesCatalogProduct(
+  lineDescription: string | null | undefined,
+  catalogProductDescription: string | null | undefined
+): boolean {
+  const line = normalizeComparableLineText(lineDescription);
+  const catalog = normalizeComparableLineText(catalogProductDescription);
+  return line.length > 0 && line === catalog;
+}
+
+/**
+ * Display-only: hide catalog product description copied onto a line whose auto binding
+ * is detached. User-written descriptions that differ from the catalog text are kept.
+ */
+export function displayStoredQuoteLineDescription(input: {
+  aliasName: string;
+  lineDescription: string;
+  hydrate: QuoteEditorCatalogHydrateInput;
+}): string {
+  const catalogDesc = input.hydrate.product?.description ?? "";
+  if (
+    shouldDetachMismatchedQuoteCatalogBinding(input.hydrate) &&
+    quoteLineDescriptionMatchesCatalogProduct(input.lineDescription, catalogDesc)
+  ) {
+    return "";
+  }
+
+  const fromLine = quoteLineDetails(input.aliasName, input.lineDescription);
+  if (fromLine.trim()) return fromLine;
+
+  if (
+    !shouldDetachMismatchedQuoteCatalogBinding(input.hydrate) &&
+    catalogDesc.trim()
+  ) {
+    return catalogDesc.trim();
+  }
+
+  return "";
+}
+
+/**
+ * PDF/display buffer only: pass stored `li.description` through unchanged unless a
+ * detached auto binding copied the catalog product description onto the line.
+ */
+export function pdfStoredQuoteLineDescription(input: {
+  lineDescription: string;
+  hydrate: QuoteEditorCatalogHydrateInput;
+}): string {
+  const catalogDesc = input.hydrate.product?.description ?? "";
+  if (
+    shouldDetachMismatchedQuoteCatalogBinding(input.hydrate) &&
+    quoteLineDescriptionMatchesCatalogProduct(input.lineDescription, catalogDesc)
+  ) {
+    return "";
+  }
+  return input.lineDescription;
 }
 
 /** @deprecated Use {@link hydrateQuoteEditorCatalogBinding} — kept for simple call sites. */

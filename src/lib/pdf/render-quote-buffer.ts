@@ -18,11 +18,13 @@ import {
   freightTaxRateFromLines,
 } from "@/lib/quote-preview-display";
 import { filterPlaceholderQuoteLines } from "@/lib/quote-line-content";
+import { pdfStoredQuoteLineDescription } from "@/lib/quote-line-catalog-bind";
 
 type QuoteForPdf = Quote & {
+  rfq?: { productSelections: unknown } | null;
   lineItems: Array<
     QuoteLineItem & {
-      product?: Pick<Product, "code" | "hsnCode"> | null;
+      product?: Pick<Product, "code" | "hsnCode" | "name" | "description"> | null;
     }
   >;
 };
@@ -101,9 +103,23 @@ export async function buildQuotePdfBuffer(
       const taxRate = decimalToNumber(li.taxRate);
       const taxable = round2(qty * unitPrice);
       const taxAmount = withGst ? round2((taxable * taxRate) / 100) : 0;
+      const aliasName = li.aliasName || "";
+      const description = pdfStoredQuoteLineDescription({
+        lineDescription: li.description,
+        hydrate: {
+          aliasName,
+          productId: li.productId,
+          customItem: li.customItem,
+          rfqLineId: li.rfqLineId,
+          rfqProductSelections: quote.rfq?.productSelections ?? null,
+          product: li.product
+            ? { name: li.product.name, description: li.product.description }
+            : null,
+        },
+      });
       return {
-        description: li.description,
-        aliasName: li.aliasName || "",
+        description,
+        aliasName,
         qty,
         unit: li.unit,
         unitPrice: listPrice,

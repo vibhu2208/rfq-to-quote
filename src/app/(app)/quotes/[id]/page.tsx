@@ -7,11 +7,13 @@ import { getCompanyConfig } from "@/lib/company";
 import { prisma } from "@/lib/prisma";
 import { productCatalogMrpValue } from "@/lib/product-list-display";
 import { decimalToNumber } from "@/lib/quotes";
-import { quoteLineDetails } from "@/lib/quote-format";
 import { extractRfqItems } from "@/lib/rfq-items";
 import type { ManualOverrides } from "@/lib/tax";
 import { formatQuoteInstant } from "@/lib/quote-format";
-import { hydrateQuoteEditorLineCatalogFromStored } from "@/lib/quote-editor-initial-hydration";
+import {
+  hydrateQuoteEditorLineCatalogFromStored,
+  hydrateQuoteEditorLineDescriptionFromStored,
+} from "@/lib/quote-editor-initial-hydration";
 
 type Props = { params: Promise<{ id: string }> };
 
@@ -149,10 +151,20 @@ export default async function EditQuotePage({ params }: Props) {
       return {
       key: li.id,
       productId: catalogHydrated.productId,
-      description:
-        quoteLineDetails(aliasName, li.description) ||
-        li.product?.description ||
-        "",
+      description: hydrateQuoteEditorLineDescriptionFromStored({
+        aliasName,
+        lineDescription: li.description,
+        productId: li.productId,
+        customItem: li.customItem,
+        rfqLineId: li.rfqLineId,
+        rfqProductSelections: quote.rfq?.productSelections ?? null,
+        product: li.product
+          ? {
+              name: li.product.name,
+              description: li.product.description,
+            }
+          : null,
+      }),
       aliasName,
       catalogName: catalogHydrated.catalogName,
       catalogCode: catalogHydrated.catalogCode,
