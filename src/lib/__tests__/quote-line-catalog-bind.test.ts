@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { detachMismatchedQuoteCatalogBinding } from "@/lib/quote-line-catalog-bind";
+import {
+  detachMismatchedQuoteCatalogBinding,
+  hydrateQuoteEditorCatalogBinding,
+} from "@/lib/quote-line-catalog-bind";
 
 describe("detachMismatchedQuoteCatalogBinding", () => {
   it("clears MON-24-FHD when the quote line requires DisplayPort", () => {
@@ -24,5 +27,29 @@ describe("detachMismatchedQuoteCatalogBinding", () => {
       },
     });
     expect(productId).toBe("mon-dp");
+  });
+});
+
+describe("hydrateQuoteEditorCatalogBinding with RFQ selectionSource", () => {
+  it("detaches only RFQ auto stale binds", () => {
+    expect(
+      hydrateQuoteEditorCatalogBinding({
+        aliasName: '24-inch Full HD IPS monitor (HDMI + DisplayPort)',
+        productId: "mon-fhd",
+        rfqLineId: 3,
+        rfqProductSelections: {
+          lineSelection: { "3": "mon-fhd" },
+          selectionSource: { "3": "auto" },
+          lineVendorSelection: {},
+          selectedIds: [],
+          extras: [],
+          addedLines: [],
+        },
+        product: {
+          name: "24 inch Full HD Monitor",
+          description: "24 inch IPS FHD monitor, HDMI + VGA, 75Hz",
+        },
+      })
+    ).toBeNull();
   });
 });

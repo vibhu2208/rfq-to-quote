@@ -11,6 +11,7 @@ import { quoteLineDetails } from "@/lib/quote-format";
 import { extractRfqItems } from "@/lib/rfq-items";
 import type { ManualOverrides } from "@/lib/tax";
 import { formatQuoteInstant } from "@/lib/quote-format";
+import { hydrateQuoteEditorLineCatalogFromStored } from "@/lib/quote-editor-initial-hydration";
 
 type Props = { params: Promise<{ id: string }> };
 
@@ -59,6 +60,7 @@ export default async function EditQuotePage({ params }: Props) {
           rawText: true,
           parsedCategory: true,
           parsedSpecs: true,
+          productSelections: true,
           customerName: true,
           customerCompany: true,
           customerEmail: true,
@@ -126,17 +128,35 @@ export default async function EditQuotePage({ params }: Props) {
     subtotal: decimalToNumber(quote.subtotal),
     gstAmount: decimalToNumber(quote.gstAmount),
     grandTotal: decimalToNumber(quote.grandTotal),
-    lineItems: quote.lineItems.map((li) => ({
+    lineItems: quote.lineItems.map((li) => {
+      const aliasName = li.aliasName || li.product?.name || "";
+      const catalogHydrated = hydrateQuoteEditorLineCatalogFromStored({
+        aliasName,
+        productId: li.productId,
+        customItem: li.customItem,
+        rfqLineId: li.rfqLineId,
+        rfqProductSelections: quote.rfq?.productSelections ?? null,
+        product: li.product
+          ? {
+              name: li.product.name,
+              description: li.product.description,
+            }
+          : null,
+        catalogName: li.product?.name || "",
+        catalogCode: li.product?.code || "",
+        catalogSourceId: li.product?.sourceProductId || null,
+      });
+      return {
       key: li.id,
-      productId: li.productId,
+      productId: catalogHydrated.productId,
       description:
-        quoteLineDetails(li.aliasName || li.product?.name || "", li.description) ||
+        quoteLineDetails(aliasName, li.description) ||
         li.product?.description ||
         "",
-      aliasName: li.aliasName || li.product?.name || "",
-      catalogName: li.product?.name || "",
-      catalogCode: li.product?.code || "",
-      catalogSourceId: li.product?.sourceProductId || null,
+      aliasName,
+      catalogName: catalogHydrated.catalogName,
+      catalogCode: catalogHydrated.catalogCode,
+      catalogSourceId: catalogHydrated.catalogSourceId,
       qty: decimalToNumber(li.qty),
       unit: li.unit,
       unitPrice: decimalToNumber(li.unitPrice),
@@ -168,7 +188,8 @@ export default async function EditQuotePage({ params }: Props) {
       taxRate: decimalToNumber(li.taxRate),
       hsnCode: li.hsnCode || li.product?.hsnCode || "",
       customItem: li.customItem,
-    })),
+    };
+    }),
   };
 
   const showLifecycle = quote.status !== "DRAFT" || Boolean(quote.sentAt);

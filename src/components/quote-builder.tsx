@@ -59,7 +59,7 @@ import {
   MAX_QUOTE_UNIT_PRICE,
 } from "@/lib/accounting/money";
 import { catalogBindingLooksMismatched } from "@/lib/product-match";
-import { detachMismatchedQuoteCatalogBinding } from "@/lib/quote-line-catalog-bind";
+import { hydrateQuoteEditorCatalogBinding } from "@/lib/quote-line-catalog-bind";
 import { INDIAN_STATES } from "@/lib/states";
 import {
   resolveQuoteSendDefaults,
@@ -714,7 +714,7 @@ function quoteFormStateFromApiQuote(
         : base.productId;
     const aliasForBind =
       typeof li.aliasName === "string" ? li.aliasName : base.aliasName;
-    const productId = detachMismatchedQuoteCatalogBinding({
+    const productId = hydrateQuoteEditorCatalogBinding({
       aliasName: aliasForBind,
       productId: rawProductId,
       product: catalogProduct,
