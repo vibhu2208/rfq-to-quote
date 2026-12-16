@@ -8,6 +8,8 @@ import { QuoteRowActions } from "@/components/quote-row-actions";
 import { formatQuoteListUpdated } from "@/lib/quote-format";
 import {
   quoteListExportHref,
+  quoteListFooterAggregateLabel,
+  quoteListHasFilters,
   quoteListNextSort,
   quoteListQuery,
   quoteListShouldClientSort,
@@ -114,6 +116,7 @@ export function QuotesListTable({
   toRow: number;
   pageCount: number;
 }) {
+  const listValueLabel = quoteListFooterAggregateLabel(quoteListHasFilters(filters));
   const router = useRouter();
   const [isSortNavPending, startRouterTransition] = useTransition();
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -264,7 +267,7 @@ export function QuotesListTable({
           <p>
             {fromRow}–{toRow} of {total}
             <span className="mx-2 text-light-green">·</span>
-            Filtered value <Money value={filteredTotal} />
+            {listValueLabel} <Money value={filteredTotal} />
           </p>
           {pageCount > 1 ? (
             <div className="flex gap-1.5">

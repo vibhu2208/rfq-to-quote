@@ -7,6 +7,26 @@ export const MAX_QUOTE_LINE_QTY = 1_000_000;
 /** Max sell/unit price per line in the quote editor (INR). */
 export const MAX_QUOTE_SELL_PRICE = 10_000_000;
 
+/**
+ * Display-only ceiling for one quote’s contribution to the /quotes list footer sum.
+ * Stored totals above this still show on the row; they are omitted from the aggregate only.
+ * (SAVE limits use {@link MAX_QUOTE_MONEY}, which is far higher.)
+ */
+export const MAX_QUOTE_LIST_FOOTER_GRAND_TOTAL = 10_000_000_000;
+
+/** INR included in the list footer sum; implausible stored totals contribute 0. */
+export function quoteGrandTotalForListFooterSum(grandTotal: number): number {
+  if (!Number.isFinite(grandTotal) || grandTotal < 0) return 0;
+  if (grandTotal > MAX_QUOTE_LIST_FOOTER_GRAND_TOTAL) return 0;
+  return round2(grandTotal);
+}
+
+export function sumQuoteGrandTotalsForListFooter(totals: readonly number[]): number {
+  return round2(
+    totals.reduce((acc, total) => acc + quoteGrandTotalForListFooterSum(total), 0)
+  );
+}
+
 export type AmountLine = {
   name?: string;
   qty: number;
