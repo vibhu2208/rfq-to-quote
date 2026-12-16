@@ -115,6 +115,24 @@ export function displayStoredQuoteLineDescription(input: {
   return "";
 }
 
+/**
+ * PDF/display buffer only: pass stored `li.description` through unchanged unless a
+ * detached auto binding copied the catalog product description onto the line.
+ */
+export function pdfStoredQuoteLineDescription(input: {
+  lineDescription: string;
+  hydrate: QuoteEditorCatalogHydrateInput;
+}): string {
+  const catalogDesc = input.hydrate.product?.description ?? "";
+  if (
+    shouldDetachMismatchedQuoteCatalogBinding(input.hydrate) &&
+    quoteLineDescriptionMatchesCatalogProduct(input.lineDescription, catalogDesc)
+  ) {
+    return "";
+  }
+  return input.lineDescription;
+}
+
 /** @deprecated Use {@link hydrateQuoteEditorCatalogBinding} — kept for simple call sites. */
 export function detachMismatchedQuoteCatalogBinding(input: {
   aliasName: string;

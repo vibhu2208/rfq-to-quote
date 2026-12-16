@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   detachMismatchedQuoteCatalogBinding,
   hydrateQuoteEditorCatalogBinding,
+  pdfStoredQuoteLineDescription,
 } from "@/lib/quote-line-catalog-bind";
 
 describe("detachMismatchedQuoteCatalogBinding", () => {
@@ -51,5 +52,69 @@ describe("hydrateQuoteEditorCatalogBinding with RFQ selectionSource", () => {
         },
       })
     ).toBeNull();
+  });
+});
+
+describe("pdfStoredQuoteLineDescription", () => {
+  const ALIAS = "24-inch Full HD IPS monitor (HDMI + DisplayPort)";
+  const VGA_CATALOG_DESC = "24 inch IPS FHD monitor, HDMI + VGA, 75Hz";
+  const monFhdProduct = {
+    name: "24 inch Full HD Monitor",
+    description: VGA_CATALOG_DESC,
+  };
+
+  it("does not fill an empty stored description from the catalog product on a bound line", () => {
+    const dpProduct = {
+      name: "24 inch FHD IPS Monitor HDMI DisplayPort",
+      description: "24 inch IPS FHD monitor, HDMI + DisplayPort, 75Hz",
+    };
+    expect(
+      pdfStoredQuoteLineDescription({
+        lineDescription: "",
+        hydrate: {
+          aliasName: ALIAS,
+          productId: "mon-dp",
+          customItem: false,
+          rfqLineId: null,
+          rfqProductSelections: null,
+          product: dpProduct,
+        },
+      })
+    ).toBe("");
+  });
+
+  it("passes through a stored description that equals the alias unchanged", () => {
+    expect(
+      pdfStoredQuoteLineDescription({
+        lineDescription: ALIAS,
+        hydrate: {
+          aliasName: ALIAS,
+          productId: "mon-dp",
+          customItem: false,
+          rfqLineId: null,
+          rfqProductSelections: null,
+          product: {
+            name: "24 inch FHD IPS Monitor HDMI DisplayPort",
+            description: "24 inch IPS FHD monitor, HDMI + DisplayPort, 75Hz",
+          },
+        },
+      })
+    ).toBe(ALIAS);
+  });
+
+  it("KAN-10 / Q-2026-0100: omits VGA catalog copy when rfq context is absent on the row", () => {
+    expect(
+      pdfStoredQuoteLineDescription({
+        lineDescription: VGA_CATALOG_DESC,
+        hydrate: {
+          aliasName: ALIAS,
+          productId: "mon-fhd",
+          customItem: false,
+          rfqLineId: null,
+          rfqProductSelections: null,
+          product: monFhdProduct,
+        },
+      })
+    ).toBe("");
   });
 });
