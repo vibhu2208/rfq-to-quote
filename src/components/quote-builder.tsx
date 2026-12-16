@@ -4897,9 +4897,11 @@ export function QuoteBuilder({
                           <LineTaxInput
                             value={line.taxRate}
                             fieldId={`tax-${idx}`}
+                            onDraftChange={bumpLineDraft}
                             onCommit={(taxRate) => {
                               updateLine(idx, { taxRate });
                             }}
+                            onFlushAutosave={flushPendingAutosave}
                             className={numInput}
                             ariaLabel={`Tax rate, line ${idx + 1}`}
                           />

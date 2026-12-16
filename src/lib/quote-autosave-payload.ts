@@ -11,6 +11,7 @@ import { hsnFieldError, sanitizeHsnInput } from "@/lib/hsn";
 import {
   quoteLineDiscountDraftError,
   resolveQuoteLineDiscountInput,
+  resolveQuoteLineTaxInput,
   resolveQuoteLineQtyInput,
 } from "@/lib/quote-line-field-validation";
 import {
@@ -113,13 +114,8 @@ export function lineItemsWithFocusedInput<T extends QuoteAutosaveLine>(
         }
       }
     } else if (field === "tax") {
-      const trimmed = active.value.trim();
-      if (trimmed) {
-        const plain = Number(trimmed);
-        if (Number.isFinite(plain) && plain >= 0) {
-          next.taxRate = plain;
-        }
-      }
+      const result = resolveQuoteLineTaxInput(active.value, line.taxRate);
+      if (result.ok) next.taxRate = result.value;
     }
     return next;
   });
