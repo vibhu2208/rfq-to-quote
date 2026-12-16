@@ -27,6 +27,15 @@ import {
 } from "@/lib/accounting/proforma-detail";
 import { resolveInvoiceLedgerDisplay } from "@/lib/accounting/invoice-ledger-balance";
 
+function isProformaGstNumberUniqueViolation(err: unknown): boolean {
+  if (!(err instanceof Prisma.PrismaClientKnownRequestError) || err.code !== "P2002") {
+    return false;
+  }
+  const target = err.meta?.target;
+  if (!Array.isArray(target)) return false;
+  return target.includes("number") && target.includes("gstRegistrationId");
+}
+
 function mapUnitToUqc(unit: string): UqcCode {
   const u = unit.trim().toUpperCase();
   const allowed = new Set([
@@ -195,7 +204,6 @@ export async function createProformaFromQuote(quoteId: string, userId?: string) 
         fiscalYearId: period.fiscalYearId,
         fiscalYearLabel: period.fiscalYearLabel,
         prefix: "PI",
-        idempotencyKey: `proforma-quote-${quote.id}`,
         sourceType: "Quote",
         sourceId: quote.id,
       });
@@ -263,7 +271,7 @@ export async function createProformaFromQuote(quoteId: string, userId?: string) 
           include: { lines: true, party: true },
         });
       } catch (err) {
-        if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
+        if (isProformaGstNumberUniqueViolation(err)) {
           throw new AccountingError(
             "Could not create proforma because that document number is already in use. Please try again.",
             "PROFORMA_NUMBER_COLLISION",

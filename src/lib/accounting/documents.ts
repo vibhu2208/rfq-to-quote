@@ -3,8 +3,6 @@ import { AccountingError } from "@/lib/accounting/errors";
 
 type Tx = Prisma.TransactionClient;
 
-const ALLOCATION_MAX_ATTEMPTS = 5;
-
 function formatDocumentNumber(prefix: string, suffix: string, number: bigint, padding: number): string {
   return `${prefix}${number.toString().padStart(padding, "0")}${suffix}`;
 }
@@ -22,10 +20,6 @@ export function parseDocumentSequence(
   }
   if (!/^\d+$/.test(rest)) return null;
   return BigInt(parseInt(rest, 10));
-}
-
-function isPrismaUniqueViolation(err: unknown): boolean {
-  return err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002";
 }
 
 async function maxIssuedSequenceForGst(
@@ -170,59 +164,38 @@ export async function allocateDocumentNumber(
     prefix: params.prefix,
   });
 
-  for (let attempt = 0; attempt < ALLOCATION_MAX_ATTEMPTS; attempt++) {
-    const fresh = await tx.documentSeries.findUniqueOrThrow({ where: { id: series.id } });
-    const aligned = await ensureSeriesNextNumberAhead(tx, fresh, {
-      documentType: params.documentType,
-      gstRegistrationId: params.gstRegistrationId,
-    });
+  const fresh = await tx.documentSeries.findUniqueOrThrow({ where: { id: series.id } });
+  const aligned = await ensureSeriesNextNumberAhead(tx, fresh, {
+    documentType: params.documentType,
+    gstRegistrationId: params.gstRegistrationId,
+  });
 
-    const updated = await tx.documentSeries.update({
-      where: { id: series.id },
-      data: { nextNumber: { increment: BigInt(1) } },
-    });
+  const updated = await tx.documentSeries.update({
+    where: { id: series.id },
+    data: { nextNumber: { increment: BigInt(1) } },
+  });
 
-    const allocatedNumber = updated.nextNumber - BigInt(1);
-    const formattedNumber = formatDocumentNumber(
-      aligned.prefix,
-      aligned.suffix,
-      allocatedNumber,
-      updated.padding
-    );
-
-    try {
-      await tx.documentNumberAllocation.create({
-        data: {
-          seriesId: series.id,
-          number: allocatedNumber,
-          formattedNumber,
-          idempotencyKey: params.idempotencyKey,
-          sourceType: params.sourceType,
-          sourceId: params.sourceId,
-          committedAt: new Date(),
-        },
-      });
-      return formattedNumber;
-    } catch (err) {
-      if (isPrismaUniqueViolation(err) && attempt < ALLOCATION_MAX_ATTEMPTS - 1) {
-        continue;
-      }
-      if (isPrismaUniqueViolation(err)) {
-        throw new AccountingError(
-          "Could not allocate a unique document number. Please try again.",
-          "DOCUMENT_NUMBER_COLLISION",
-          409
-        );
-      }
-      throw err;
-    }
-  }
-
-  throw new AccountingError(
-    "Could not allocate a unique document number. Please try again.",
-    "DOCUMENT_NUMBER_COLLISION",
-    409
+  const allocatedNumber = updated.nextNumber - BigInt(1);
+  const formattedNumber = formatDocumentNumber(
+    aligned.prefix,
+    aligned.suffix,
+    allocatedNumber,
+    updated.padding
   );
+
+  await tx.documentNumberAllocation.create({
+    data: {
+      seriesId: series.id,
+      number: allocatedNumber,
+      formattedNumber,
+      idempotencyKey: params.idempotencyKey,
+      sourceType: params.sourceType,
+      sourceId: params.sourceId,
+      committedAt: new Date(),
+    },
+  });
+
+  return formattedNumber;
 }
 
 export async function allocatePaymentNumber(
