@@ -163,6 +163,7 @@ export async function POST(req: NextRequest) {
             unit: l.unit,
             unitPrice: l.unitPrice,
             taxRate: l.taxRate,
+            hsnCode: l.hsnCode,
             lineTotal: calc.lineTotals[i] ?? l.qty * l.unitPrice,
             sortOrder: i,
           })),
