@@ -1,6 +1,7 @@
 import type { Prisma } from "@prisma/client";
 import { unstable_cache } from "next/cache";
 import { prisma } from "@/lib/prisma";
+import { sumQuoteGrandTotalsForListFooter } from "@/lib/quote-amount-limits";
 import { decimalToNumber } from "@/lib/quotes";
 import {
   QUOTE_ASSIST_KPI_TAG,
@@ -23,13 +24,15 @@ export async function getQuoteListFilteredStats(
 ): Promise<{ total: number; filteredTotal: number }> {
   return unstable_cache(
     async () => {
-      const [total, totalValue] = await Promise.all([
+      const [total, grandTotals] = await Promise.all([
         prisma.quote.count({ where }),
-        prisma.quote.aggregate({ where, _sum: { grandTotal: true } }),
+        prisma.quote.findMany({ where, select: { grandTotal: true } }),
       ]);
       return {
         total,
-        filteredTotal: decimalToNumber(totalValue._sum.grandTotal),
+        filteredTotal: sumQuoteGrandTotalsForListFooter(
+          grandTotals.map((row) => decimalToNumber(row.grandTotal))
+        ),
       };
     },
     ["quote-list-filtered-stats", cacheKey],

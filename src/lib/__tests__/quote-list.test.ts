@@ -11,6 +11,7 @@ import {
   QUOTE_LIST_PAGE_SIZE,
   quoteListCsv,
   quoteListExportHref,
+  quoteListFooterAggregateLabel,
   quoteListHasFilters,
   quoteListOrderBy,
   quoteListQuery,
@@ -46,7 +47,28 @@ describe("quoteListWhere", () => {
     expect(quoteListHasFilters(filters)).toBe(false);
     expect(quoteListWhere(filters)).toEqual({});
   });
+});
 
+describe("quoteListFooterAggregateLabel", () => {
+  it('uses "Total value" when no list filters are active', () => {
+    expect(quoteListFooterAggregateLabel(false)).toBe("Total value");
+    expect(
+      quoteListFooterAggregateLabel(
+        quoteListHasFilters(parseQuoteListFilters({ sort: "total", dir: "desc", page: "2" }))
+      )
+    ).toBe("Total value");
+  });
+
+  it('uses "Filtered value" when any list filter is active', () => {
+    expect(
+      quoteListFooterAggregateLabel(
+        quoteListHasFilters(parseQuoteListFilters({ status: "DRAFT" }))
+      )
+    ).toBe("Filtered value");
+  });
+});
+
+describe("quoteListWhere continued", () => {
   it("filters by client and grand total range", () => {
     const filters = parseQuoteListFilters({
       client: "Acme",

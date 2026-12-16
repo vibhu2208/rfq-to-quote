@@ -181,6 +181,11 @@ export function quoteListHasFilters(f: QuoteListFilters): boolean {
   );
 }
 
+/** Footer label for the list value aggregate (sort/page are not filters). */
+export function quoteListFooterAggregateLabel(hasFilters: boolean): string {
+  return hasFilters ? "Filtered value" : "Total value";
+}
+
 export function quoteListQuery(f: Partial<QuoteListFilters>, page?: number): string {
   const params = new URLSearchParams();
   const set = (k: string, v?: string | number) => {
