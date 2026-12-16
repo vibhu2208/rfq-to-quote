@@ -5,13 +5,16 @@ import { QuotesFilters } from "@/components/quotes-filters";
 import { QuotesListTable, type QuotesListRow } from "@/components/quotes-list-table";
 import { decimalToNumber } from "@/lib/quotes";
 import {
+  calendarDateQueryParamNeedsNormalize,
   clampQuoteListPage,
   parseQuoteListFilters,
   quoteListFilterStatsKey,
   quoteListHasFilters,
+  quoteListInvertedFilterMessage,
   quoteListMoneyParamNeedsNormalize,
   quoteListOrderBy,
   quoteListQuery,
+  quoteListStatusParamNeedsNormalize,
   quoteListWhere,
   QUOTE_LIST_PAGE_SIZE,
 } from "@/lib/quote-list";
@@ -53,11 +56,17 @@ export default async function QuotesPage({ searchParams }: Props) {
   const rawPage = oneQueryValue(sp.page);
   const rawMin = oneQueryValue(sp.min);
   const rawMax = oneQueryValue(sp.max);
+  const rawFrom = oneQueryValue(sp.from);
+  const rawTo = oneQueryValue(sp.to);
+  const rawStatus = oneQueryValue(sp.status);
   if (
     oneBasedListPageParamNeedsNormalize(rawPage || null, page) ||
     page !== rawFilters.page ||
     quoteListMoneyParamNeedsNormalize(rawMin || null, rawFilters.min) ||
-    quoteListMoneyParamNeedsNormalize(rawMax || null, rawFilters.max)
+    quoteListMoneyParamNeedsNormalize(rawMax || null, rawFilters.max) ||
+    calendarDateQueryParamNeedsNormalize(rawFrom || null, rawFilters.from) ||
+    calendarDateQueryParamNeedsNormalize(rawTo || null, rawFilters.to) ||
+    quoteListStatusParamNeedsNormalize(rawStatus || null)
   ) {
     redirect(quoteListQuery({ ...rawFilters, page }, page));
   }
@@ -140,7 +149,10 @@ export default async function QuotesPage({ searchParams }: Props) {
       <QuotesFilters filters={filters} total={total} needsHelpCount={needsHelpCount} />
 
       {quotes.length === 0 ? (
-        <QuotesEmptyState filtered={filtered} />
+        <QuotesEmptyState
+          filtered={filtered}
+          filterWarning={quoteListInvertedFilterMessage(filters)}
+        />
       ) : (
         <QuotesListTable
           quotes={rows}
@@ -156,11 +168,20 @@ export default async function QuotesPage({ searchParams }: Props) {
   );
 }
 
-function QuotesEmptyState({ filtered }: { filtered: boolean }) {
+function QuotesEmptyState({
+  filtered,
+  filterWarning,
+}: {
+  filtered: boolean;
+  filterWarning: string | null;
+}) {
   return (
     <div className="px-3 py-12 text-center text-sm text-mid-green">
       {filtered ? (
         <>
+          {filterWarning ? (
+            <span className="mb-2 block text-amber-900">{filterWarning}</span>
+          ) : null}
           No quotes match these filters.{" "}
           <Link href="/quotes" className="underline">
             Clear filters

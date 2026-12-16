@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireSession } from "@/lib/api";
 import {
+  followUpItemsForScope,
   followUpListQueryForScope,
   parseFollowUpScope,
 } from "@/lib/leads/follow-up-scope-cache";
@@ -31,7 +32,7 @@ export async function GET(req: NextRequest) {
 
   await refreshOverdueFollowUps();
 
-  const [items, counts] = await Promise.all([
+  const [rawItems, counts] = await Promise.all([
     listFollowUps({
       assignedToId,
       status,
@@ -41,6 +42,7 @@ export async function GET(req: NextRequest) {
     }),
     includeCounts ? followUpScopeCounts(countOpts) : Promise.resolve(null),
   ]);
+  const items = followUpItemsForScope(rawItems, scope, now);
 
   return NextResponse.json({
     items,

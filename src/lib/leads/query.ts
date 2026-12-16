@@ -1,4 +1,8 @@
 import type { LeadRow, LeadUser } from "@/components/leads/types";
+import {
+  calendarDateQueryParamNeedsNormalize,
+  parseCalendarDateQueryParam,
+} from "@/lib/calendar-date-param";
 import type { LeadIntakeFilter } from "@/lib/leads/filters";
 import { normalizeLeadPriorityQuery } from "@/lib/leads/filters";
 import { leadsWorkbenchDefaultIntakeKind } from "@/lib/dashboard/lead-kpi-scope";
@@ -118,6 +122,40 @@ export function normalizeLeadsWorkbenchStageParam(raw: string): string {
   return LEAD_STAGES.includes(t as LeadStage) ? t : "";
 }
 
+export function leadsWorkbenchStageParamNeedsNormalize(
+  raw: string | null | undefined
+): boolean {
+  const trimmed = (raw ?? "").trim();
+  if (!trimmed) return false;
+  return normalizeLeadsWorkbenchStageParam(trimmed) !== trimmed;
+}
+
+/** Rewrite URL when invalid calendar dates, stage, or stray `from`/`to` params are present. */
+export function leadsWorkbenchSearchParamsNeedNormalize(
+  params: URLSearchParams
+): boolean {
+  if (leadsWorkbenchStageParamNeedsNormalize(params.get("stage"))) return true;
+  if (
+    calendarDateQueryParamNeedsNormalize(
+      params.get("dateFrom"),
+      parseCalendarDateQueryParam(params.get("dateFrom"))
+    )
+  ) {
+    return true;
+  }
+  if (
+    calendarDateQueryParamNeedsNormalize(
+      params.get("dateTo"),
+      parseCalendarDateQueryParam(params.get("dateTo"))
+    )
+  ) {
+    return true;
+  }
+  if ((params.get("from") ?? "").trim()) return true;
+  if ((params.get("to") ?? "").trim()) return true;
+  return false;
+}
+
 export function normalizeLeadsWorkbenchPriorityParam(raw: string): string {
   const t = raw.trim();
   if (!t) return "";
@@ -146,8 +184,8 @@ export function parseLeadsWorkbenchSearchParams(
     assignee: params.get("assignedToUserId") || "",
     category: params.get("category") || "",
     datePreset: params.get("datePreset") || "all",
-    dateFrom: params.get("dateFrom") || "",
-    dateTo: params.get("dateTo") || "",
+    dateFrom: parseCalendarDateQueryParam(params.get("dateFrom") || ""),
+    dateTo: parseCalendarDateQueryParam(params.get("dateTo") || ""),
     slaStatus: params.get("slaStatus") || "",
     page,
     leadId,

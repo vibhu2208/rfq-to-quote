@@ -100,6 +100,7 @@ import {
   clampLeadsPageIndex,
   leadsListPageUrlNeedsNormalize,
   leadsWorkbenchUrlPageClamp,
+  leadsWorkbenchSearchParamsNeedNormalize,
   buildLeadsWorkbenchSearchParams,
   kickLeadsWorkbenchListFetches,
   leadsAddressBarSearch,
@@ -815,6 +816,34 @@ function LeadsWorkbenchInner({ title, subtitle, presetQuery }: Props) {
     sortDir,
     syncWorkbenchHistory,
   ]);
+
+  useEffect(() => {
+    const params = new URLSearchParams(searchParams.toString());
+    if (!leadsWorkbenchSearchParamsNeedNormalize(params)) return;
+    const parsed = parseLeadsWorkbenchSearchParams(params, presetQuery);
+    const desired = buildLeadsWorkbenchSearchParams(
+      {
+        intakeKind: parsed.intakeKind,
+        q: debouncedQ,
+        stage: parsed.stage,
+        priority: parsed.priority,
+        channel: parsed.channel,
+        assignee: parsed.assignee,
+        category: parsed.category,
+        datePreset: parsed.datePreset,
+        dateFrom: parsed.dateFrom,
+        dateTo: parsed.dateTo,
+        slaStatus: parsed.slaStatus,
+        page: parsed.page,
+        leadId: parsed.leadId,
+        openRfq: parsed.openRfq,
+        sort: parsed.sort,
+        dir: parsed.dir,
+      },
+      presetQuery
+    ).toString();
+    syncWorkbenchHistory(desired);
+  }, [searchParams, presetQuery, debouncedQ, syncWorkbenchHistory]);
 
   const { data: users = [] } = useQuery({
     queryKey: leadsKeys.users(),

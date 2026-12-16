@@ -2,9 +2,12 @@ import { describe, expect, it } from "vitest";
 import {
   normalizeQuoteListStatusParam,
   clampQuoteListPage,
+  calendarDateQueryParamNeedsNormalize,
   parseQuoteListFilters,
   parseQuoteListMoneyParam,
+  quoteListInvertedFilterMessage,
   quoteListMoneyParamNeedsNormalize,
+  quoteListStatusParamNeedsNormalize,
   QUOTE_LIST_PAGE_SIZE,
   quoteListCsv,
   quoteListExportHref,
@@ -135,7 +138,47 @@ describe("quoteListWhere", () => {
     ).toBe("/quotes?status=SENT");
   });
 
+  it("drops invalid from and to query params", () => {
+    expect(parseQuoteListFilters({ from: "not-a-date", to: "2026-02-30" })).toMatchObject({
+      from: "",
+      to: "",
+    });
+    expect(
+      calendarDateQueryParamNeedsNormalize(
+        "not-a-date",
+        parseQuoteListFilters({ from: "not-a-date" }).from
+      )
+    ).toBe(true);
+    expect(
+      quoteListQuery(parseQuoteListFilters({ from: "bad", to: "2026-11-01", q: "x" }))
+    ).toBe("/quotes?q=x&to=2026-11-01");
+  });
+
+  it("detects inverted money and date ranges for empty-state copy", () => {
+    expect(
+      quoteListInvertedFilterMessage({ min: "5000", max: "1000", from: "", to: "" })
+    ).toMatch(/Min ₹ is greater than Max ₹/);
+    expect(
+      quoteListInvertedFilterMessage({
+        min: "",
+        max: "",
+        from: "2026-12-01",
+        to: "2026-11-01",
+      })
+    ).toMatch(/Start date is after end date/);
+    expect(
+      quoteListInvertedFilterMessage({
+        min: "100",
+        max: "500",
+        from: "2026-11-01",
+        to: "2026-12-01",
+      })
+    ).toBeNull();
+  });
+
   it("drops unknown status params from filters and export query", () => {
+    expect(quoteListStatusParamNeedsNormalize("INVALID")).toBe(true);
+    expect(quoteListStatusParamNeedsNormalize("SENT,VIEWED")).toBe(false);
     expect(normalizeQuoteListStatusParam("INVALID")).toBe("");
     expect(parseQuoteListFilters({ status: "INVALID" }).status).toBe("");
     expect(quoteListHasFilters(parseQuoteListFilters({ status: "INVALID" }))).toBe(

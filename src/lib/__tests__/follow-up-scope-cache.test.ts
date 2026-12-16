@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { istDayBounds } from "@/lib/datetime/ist-day-bounds";
 import {
   filterFollowUpsByScope,
+  followUpItemsForScope,
   followUpListQueryForScope,
   followUpScopeUrlNeedsNormalize,
   parseFollowUpScope,
@@ -61,6 +62,24 @@ describe("filterFollowUpsByScope", () => {
       "4",
     ]);
     expect(filterFollowUpsByScope(rows, "overdue", now).map((r) => r.id)).toEqual(["3"]);
+  });
+
+  it("never lets future PENDING rows through overdue scope", () => {
+    const pendingScopeRows = filterFollowUpsByScope(rows, "pending", now);
+    expect(pendingScopeRows).toHaveLength(3);
+    const overdue = followUpItemsForScope(pendingScopeRows, "overdue", now);
+    expect(overdue.map((r) => r.id)).toEqual(["3"]);
+    expect(overdue.every((r) => r.status === "OVERDUE")).toBe(true);
+  });
+
+  it("followUpListQueryForScope overdue matches overdue-only status filter", () => {
+    expect(followUpListQueryForScope("overdue", now)).toEqual({
+      status: ["OVERDUE"],
+    });
+    expect(followUpListQueryForScope("pending", now)).toEqual({
+      status: ["PENDING", "OVERDUE"],
+    });
+    expect(followUpListQueryForScope("all", now)).toEqual({});
   });
 
   it("filters today to open items due on the given day", () => {
