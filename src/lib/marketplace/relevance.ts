@@ -47,6 +47,19 @@ function titleIsUnrelatedAccessory(title: string): boolean {
   return /\b(?:mount|bracket|arm|energy\s*monitor|speaker|tv\s*wall)\b/i.test(title);
 }
 
+function tokenAppearsInTitle(token: string, titleTokens: Set<string>, title: string): boolean {
+  if (titleTokens.has(token)) return true;
+  const escaped = token.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(`\\b${escaped}`, "i").test(title);
+}
+
+/** Non-networking ceiling products that share words like "ceiling" / "mount" with AP queries. */
+function titleIsUnrelatedToAccessPointQuery(title: string): boolean {
+  if (/\baccess\s*points?\b/i.test(title)) return false;
+  if (titleIsUnrelatedAccessory(title)) return true;
+  return /\b(?:ceiling\s*)?fans?\b/i.test(title);
+}
+
 /** True when a marketplace title is the same kind of product as the query. */
 export function listingRelevantToQuery(title: string, query: string): boolean {
   const q = query.trim();
@@ -56,15 +69,12 @@ export function listingRelevantToQuery(title: string, query: string): boolean {
   const req = extractMatchConstraints(q);
   const product = extractMatchConstraints(name);
   if (constraintsConflict(req, product)) return false;
-  if (queryIsAccessPoint(q) && titleIsUnrelatedAccessory(name)) return false;
+  if (queryIsAccessPoint(q) && titleIsUnrelatedToAccessPointQuery(name)) return false;
 
   const qTokens = meaningfulTokens(q);
   if (qTokens.length === 0) return req.typeFamily != null && req.typeFamily === product.typeFamily;
   const titleTokens = new Set(meaningfulTokens(name));
-  const titleLower = name.toLowerCase();
-  const overlap = qTokens.filter(
-    (token) => titleTokens.has(token) || titleLower.includes(token)
-  );
+  const overlap = qTokens.filter((token) => tokenAppearsInTitle(token, titleTokens, name));
   if (req.typeFamily && req.typeFamily === product.typeFamily && overlap.length >= 1) return true;
   const needed = qTokens.length === 1 ? 1 : 2;
   return overlap.length >= Math.min(needed, qTokens.length);
