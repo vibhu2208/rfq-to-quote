@@ -25,6 +25,7 @@ import { validateFutureDateTime } from "@/lib/datetime/future-datetime";
 import {
   CONVERT_QUOTE_FAILED_MESSAGE,
   userFacingConvertQuoteError,
+  userFacingParseError,
 } from "@/lib/fetch-error";
 import { useFutureDateTimeField } from "@/lib/datetime/use-future-datetime-field";
 import { parseLocalDateTimeValue } from "@/components/ui/date-time-picker";
@@ -1587,7 +1588,7 @@ export function LeadDetailDrawer({
                   ) : null}
                   {lead.parseError ? (
                     <p className="mt-2 rounded-lg bg-amber-50 px-2.5 py-1.5 text-xs text-amber-900">
-                      Parse note: {lead.parseError}
+                      Parse note: {userFacingParseError(lead.parseError)}
                     </p>
                   ) : null}
                   {rfqItems.length ? (
