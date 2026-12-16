@@ -23,9 +23,11 @@ import {
 } from "@/lib/convert-quote-match-lines";
 import {
   buildSnapshotLinesFromHybridResult,
+  collectStoredConvertCatalogProductIds,
   persistRfqConvertSuggestionSnapshotIfNeeded,
   tryConvertLinesFromSuggestionSnapshot,
 } from "@/lib/convert-quote-suggestion-snapshot";
+import type { StoredCatalogProduct } from "@/lib/stored-catalog-bind";
 import { ensureActiveCatalogWarm } from "@/lib/active-catalog";
 import {
   partialConvertLinesFromStoredSelections,
@@ -447,19 +449,38 @@ export async function createQuoteFromRfq(
       "rawText" in rfq && typeof rfq.rawText === "string" ? rfq.rawText : "",
     productSelections: selectionsSource,
   };
+  let storedConvertProductsById: Map<string, StoredCatalogProduct> | undefined;
+  if (explicitLines.length === 0 && productIds.length === 0) {
+    const storedProductIds = collectStoredConvertCatalogProductIds({
+      productSelections: selectionsSource,
+      convertSuggestionSnapshot:
+        "convertSuggestionSnapshot" in rfq
+          ? rfq.convertSuggestionSnapshot
+          : null,
+    });
+    if (storedProductIds.length > 0) {
+      const rows = await resolveCatalogProductsForQuote(storedProductIds);
+      storedConvertProductsById = new Map(
+        rows.map((p) => [p.id, { name: p.name, description: p.description }])
+      );
+    }
+  }
+  const storedConvertOpts = storedConvertProductsById
+    ? { productsById: storedConvertProductsById }
+    : undefined;
   const storedAutoLines =
     explicitLines.length === 0 && productIds.length === 0
-      ? tryConvertLinesFromStoredSelections(rfqForStoredLines)
+      ? tryConvertLinesFromStoredSelections(rfqForStoredLines, storedConvertOpts)
       : null;
   const partialStored =
     storedAutoLines == null && explicitLines.length === 0 && productIds.length === 0
-      ? partialConvertLinesFromStoredSelections(rfqForStoredLines)
+      ? partialConvertLinesFromStoredSelections(rfqForStoredLines, storedConvertOpts)
       : null;
   const snapshotLines =
     storedAutoLines == null &&
     explicitLines.length === 0 &&
     productIds.length === 0
-      ? tryConvertLinesFromSuggestionSnapshot(rfq)
+      ? tryConvertLinesFromSuggestionSnapshot(rfq, storedConvertOpts)
       : null;
 
   const matchT0 = performance.now();
@@ -1255,7 +1276,22 @@ export async function autoMatchQuoteLines(
       return cachedLines;
     }
 
-    const fromDb = tryConvertLinesFromSuggestionSnapshot(rfq);
+    const snapshotProductIds = collectStoredConvertCatalogProductIds({
+      productSelections: null,
+      convertSuggestionSnapshot:
+        "convertSuggestionSnapshot" in rfq ? rfq.convertSuggestionSnapshot : null,
+    });
+    const snapshotProductsById =
+      snapshotProductIds.length > 0
+        ? new Map(
+            (
+              await resolveCatalogProductsForQuote(snapshotProductIds)
+            ).map((p) => [p.id, { name: p.name, description: p.description }])
+          )
+        : undefined;
+    const fromDb = tryConvertLinesFromSuggestionSnapshot(rfq, snapshotProductsById
+      ? { productsById: snapshotProductsById }
+      : undefined);
     if (fromDb) {
       if (opts?.timings) {
         opts.timings.catalogLoadMs = 0;

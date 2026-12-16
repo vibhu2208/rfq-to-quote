@@ -1,10 +1,15 @@
 import { activeCatalogFingerprint } from "@/lib/active-catalog";
+import { parseStoredProductSelections } from "@/lib/convert-quote-auto-bind";
 import { prisma } from "@/lib/prisma";
 import type { HybridCatalogMatchResult } from "@/lib/hybrid-catalog-match";
 import type { QuoteFromRfqLine } from "@/lib/quote-from-rfq";
 import { CATALOG_MATCH_LOGIC_VERSION } from "@/lib/rfq-workspace-match-cache";
 import { buildAutoMatchQuoteLinesFromHybrid } from "@/lib/convert-quote-match-lines";
 import { extractRfqItems, rfqRequirementsFingerprint } from "@/lib/rfq-items";
+import {
+  storedCatalogBindingAllowed,
+  type StoredCatalogProduct,
+} from "@/lib/stored-catalog-bind";
 
 export const CONVERT_SUGGESTION_SNAPSHOT_VERSION = 1;
 
@@ -223,6 +228,24 @@ function parseSnapshot(raw: unknown): ConvertSuggestionSnapshot | null {
 }
 
 /** Product ids needed to rebuild /matches from a stored snapshot (lines + alternatives). */
+/** Product ids referenced by stored RFQ picks and convert snapshots (for spec re-validation). */
+export function collectStoredConvertCatalogProductIds(input: {
+  productSelections?: unknown;
+  convertSuggestionSnapshot?: unknown;
+}): string[] {
+  const ids = new Set<string>();
+  const stored = parseStoredProductSelections(input.productSelections);
+  if (stored) {
+    for (const id of Object.values(stored.lineSelection ?? {})) {
+      if (typeof id === "string" && id.trim()) ids.add(id.trim());
+    }
+  }
+  for (const id of collectSnapshotCatalogProductIds(input.convertSuggestionSnapshot)) {
+    ids.add(id);
+  }
+  return [...ids];
+}
+
 export function collectSnapshotCatalogProductIds(raw: unknown): string[] {
   const parsed = parseSnapshot(raw);
   if (!parsed) return [];
@@ -238,8 +261,38 @@ export function collectSnapshotCatalogProductIds(raw: unknown): string[] {
   return [...ids];
 }
 
+export function filterIncompatibleSnapshotConvertLines(
+  lines: ConvertSuggestionSnapshotLine[],
+  rfq: Pick<RfqSnapshotCarrier, "parsedSpecs" | "rawText">,
+  productsById?: Map<string, StoredCatalogProduct>
+): QuoteFromRfqLine[] {
+  if (!productsById?.size) {
+    return lines.map((line) => ({ ...line }));
+  }
+  const requirements = extractRfqItems(rfq.parsedSpecs, rfq.rawText ?? "");
+  const reqByLine = new Map(requirements.map((row) => [row.lineNumber, row]));
+  return lines.map((line) => {
+    if (!line.productId) return { ...line };
+    const product = productsById.get(line.productId);
+    if (!product) return { ...line };
+    const req =
+      line.rfqLineId != null ? reqByLine.get(line.rfqLineId) : undefined;
+    const requirementText = (line.aliasName || req?.description || "").trim();
+    if (!requirementText) return { ...line };
+    if (storedCatalogBindingAllowed(requirementText, product)) {
+      return { ...line };
+    }
+    return {
+      ...line,
+      productId: null,
+      matchWeak: true,
+    };
+  });
+}
+
 export function tryConvertLinesFromSuggestionSnapshot(
-  rfq: RfqSnapshotCarrier
+  rfq: RfqSnapshotCarrier,
+  opts?: { productsById?: Map<string, StoredCatalogProduct> }
 ): QuoteFromRfqLine[] | null {
   const parsed = parseSnapshot(rfq.convertSuggestionSnapshot);
   if (!parsed) return null;
@@ -251,7 +304,7 @@ export function tryConvertLinesFromSuggestionSnapshot(
     return null;
   }
   if (parsed.lines.length === 0) return null;
-  return parsed.lines.map((line) => ({ ...line }));
+  return filterIncompatibleSnapshotConvertLines(parsed.lines, rfq, opts?.productsById);
 }
 
 export function convertSuggestionSnapshotIsCurrent(

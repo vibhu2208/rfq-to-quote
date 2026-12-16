@@ -71,6 +71,80 @@ describe("convert lines from stored productSelections", () => {
     expect(lines).toBeNull();
   });
 
+  it("drops incompatible auto picks (MON-24-FHD vs HDMI+DisplayPort) and forces rematch", () => {
+    const monitorSpecs = {
+      items: [
+        {
+          description: '24-inch Full HD IPS monitor (HDMI + DisplayPort)',
+          quantity: 15,
+          unit: "pcs",
+        },
+      ],
+    };
+    const productsById = new Map([
+      [
+        "mon-fhd",
+        {
+          name: "24 inch Full HD Monitor",
+          description: "24 inch IPS FHD monitor, HDMI + VGA, 75Hz",
+        },
+      ],
+    ]);
+    const lines = tryConvertLinesFromStoredSelections(
+      {
+        parsedSpecs: monitorSpecs,
+        rawText: "",
+        productSelections: {
+          lineSelection: { "1": "mon-fhd" },
+          selectionSource: { "1": "auto" },
+          lineVendorSelection: {},
+          selectedIds: ["mon-fhd"],
+          extras: [],
+          addedLines: [],
+        },
+      },
+      { productsById }
+    );
+    expect(lines).toBeNull();
+  });
+
+  it("keeps compatible auto monitor pick when specs align", () => {
+    const monitorSpecs = {
+      items: [
+        {
+          description: '24-inch Full HD IPS monitor (HDMI + DisplayPort)',
+          quantity: 15,
+          unit: "pcs",
+        },
+      ],
+    };
+    const productsById = new Map([
+      [
+        "mon-dp",
+        {
+          name: "24 inch FHD IPS Monitor HDMI DisplayPort",
+          description: "24 inch IPS FHD monitor, HDMI + DisplayPort, 75Hz",
+        },
+      ],
+    ]);
+    const lines = tryConvertLinesFromStoredSelections(
+      {
+        parsedSpecs: monitorSpecs,
+        rawText: "",
+        productSelections: {
+          lineSelection: { "1": "mon-dp" },
+          selectionSource: { "1": "auto" },
+          lineVendorSelection: {},
+          selectedIds: ["mon-dp"],
+          extras: [],
+          addedLines: [],
+        },
+      },
+      { productsById }
+    );
+    expect(lines?.[0]?.productId).toBe("mon-dp");
+  });
+
   it("partial reuse lists only missing line ids", () => {
     const partial = partialConvertLinesFromStoredSelections({
       parsedSpecs: specs,

@@ -455,6 +455,47 @@ describe("catalog auto-match constraints", () => {
     ).toBe(true);
   });
 
+  it("KAN-10: rejects seed MON-24-FHD for a 24-inch HDMI+DisplayPort monitor (Q-2026-0100)", () => {
+    const withSeedFhd = [
+      ...catalog,
+      fakeProduct({
+        id: "mon24fhd",
+        code: "MON-24-FHD",
+        name: "24 inch Full HD Monitor",
+        category: "TFT",
+        description: "24 inch IPS FHD monitor, HDMI + VGA, 75Hz",
+      }),
+    ];
+    const requirement =
+      '24-inch Full HD IPS monitor (HDMI + DisplayPort)';
+    const matches = matchProductsToRfqItems(withSeedFhd, {
+      parsedSpecs: {
+        items: [
+          {
+            description: requirement,
+            quantity: 15,
+            unit: "pcs",
+            lineNumber: 3,
+          },
+        ],
+      },
+    });
+    expect(matches[0]?.matches[0]?.product.code).toBe("MON-24-DP");
+    expect(
+      matches[0]?.matches.every((m) => m.product.code !== "MON-24-FHD")
+    ).toBe(true);
+    expect(shouldAutoBindCatalogMatch(matches[0]?.matches[0], requirement)).toBe(
+      true
+    );
+    const fhdOnly = withSeedFhd.filter((p) => p.code === "MON-24-FHD");
+    const fhdMatch = matchProductsToRfqItems(fhdOnly, {
+      parsedSpecs: {
+        items: [{ description: requirement, quantity: 15, unit: "pcs" }],
+      },
+    });
+    expect(fhdMatch[0]?.matches).toHaveLength(0);
+  });
+
   it("prefers HDMI cable 3 m over HDMI CABLE 1 when RFQ asks for 3m", () => {
     const hdmiCatalog = [
       fakeProduct({

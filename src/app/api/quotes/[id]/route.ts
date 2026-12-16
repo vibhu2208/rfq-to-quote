@@ -115,7 +115,11 @@ export async function GET(req: NextRequest, { params }: Params) {
       lineItems: slim
         ? { orderBy: [{ sortOrder: "asc" }, { id: "asc" }] }
         : {
-            include: { product: { select: { id: true, code: true, name: true } } },
+            include: {
+              product: {
+                select: { id: true, code: true, name: true, description: true },
+              },
+            },
             orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
           },
     },
