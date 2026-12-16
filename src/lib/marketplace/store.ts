@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { sanitizeMarketplaceErrors } from "@/lib/marketplace/errors";
 import type {
   MarketplaceComparison,
   MarketplaceLineComparison,
@@ -54,7 +55,9 @@ export function normalizeMarketplaceComparison(
     fetchedAt,
     cached: true,
     needsFetch: false,
-    errors: Array.isArray(data.errors) ? (data.errors as string[]) : undefined,
+    errors: sanitizeMarketplaceErrors(
+      Array.isArray(data.errors) ? (data.errors as string[]) : undefined
+    ),
   };
 }
 
