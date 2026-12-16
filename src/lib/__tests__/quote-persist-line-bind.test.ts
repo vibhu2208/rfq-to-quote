@@ -52,6 +52,24 @@ describe("bindQuoteLineIdsFromExisting", () => {
     expect(bound.map((l) => l.sortOrder)).toEqual([0, 1, 2]);
   });
 
+  it("keeps explicit cuid ids and sequential sortOrder for reorder payloads", () => {
+    const ids = [
+      "cmwmsw3sw0006lineaaaaaaaaaa",
+      "cmwmsw3sw0006linebbbbbbbbbb",
+      "cmwmsw3sw0006linecccccccccc",
+    ];
+    const bound = bindQuoteLineIdsFromExisting(
+      [
+        { id: ids[2], description: "third", unitPrice: 3, qty: 1, sortOrder: 0 },
+        { id: ids[0], description: "first", unitPrice: 1, qty: 1, sortOrder: 1 },
+        { id: ids[1], description: "second", unitPrice: 2, qty: 1, sortOrder: 2 },
+      ],
+      ids.map((id, sortOrder) => ({ id, sortOrder }))
+    );
+    expect(bound.map((l) => l.id)).toEqual([ids[2], ids[0], ids[1]]);
+    expect(bound.map((l) => l.sortOrder)).toEqual([0, 1, 2]);
+  });
+
   it("keeps explicit ids and sequential sortOrder for reorder payloads", () => {
     const ids = [randomUUID(), randomUUID(), randomUUID()];
     const bound = bindQuoteLineIdsFromExisting(

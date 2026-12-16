@@ -97,6 +97,7 @@ import {
 } from "@/components/client-company-field";
 import { buyerRequiredGaps } from "@/lib/quote-buyer-required";
 import { filterPlaceholderQuoteLines } from "@/lib/quote-line-content";
+import { persistedQuoteLineIdFromKey } from "@/lib/quote-line-id";
 import {
   downloadQuotePdf,
   openPrintWindow,
@@ -433,13 +434,6 @@ function newKey() {
   return Math.random().toString(36).slice(2);
 }
 
-const PERSISTED_LINE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-function persistedQuoteLineId(key: string): string | undefined {
-  const trimmed = key.trim();
-  return PERSISTED_LINE_ID.test(trimmed) ? trimmed : undefined;
-}
-
 function matchIndianState(raw?: string | null): string {
   if (!raw?.trim()) return "";
   const n = raw.trim().toLowerCase();
@@ -650,7 +644,7 @@ function quoteSavePayload(
     gstAmount: calc.gstAmount,
     grandTotal: calc.grandTotal,
     lineItems: filterPlaceholderQuoteLines(form.lineItems).map((l, i) => {
-      const lineId = persistedQuoteLineId(l.key);
+      const lineId = persistedQuoteLineIdFromKey(l.key);
       return {
       ...(lineId ? { id: lineId } : {}),
       productId: l.productId,
