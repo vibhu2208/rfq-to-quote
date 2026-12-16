@@ -24,6 +24,7 @@ import {
 } from "@/lib/client-onboard-save";
 import { withServerTiming } from "@/lib/server-timing";
 import { clampOneBasedListPage } from "@/lib/products-list-url";
+import { prismaIlikeContains, prismaIlikeStartsWith } from "@/lib/prisma-like";
 
 function serializePartyListItem(
   party: {
@@ -218,21 +219,21 @@ export async function GET(req: NextRequest) {
         ...(q
           ? {
               OR: [
-                { legalName: { startsWith: q, mode: "insensitive" } },
-                { tradeName: { startsWith: q, mode: "insensitive" } },
-                { code: { startsWith: q, mode: "insensitive" } },
-                { gstin: { startsWith: q, mode: "insensitive" } },
-                { sourceClientId: { startsWith: q, mode: "insensitive" } },
-                { managedByName: { contains: q, mode: "insensitive" } },
-                { email: { contains: q, mode: "insensitive" } },
-                { phone: { contains: q, mode: "insensitive" } },
+                { legalName: prismaIlikeStartsWith(q) },
+                { tradeName: prismaIlikeStartsWith(q) },
+                { code: prismaIlikeStartsWith(q) },
+                { gstin: prismaIlikeStartsWith(q) },
+                { sourceClientId: prismaIlikeStartsWith(q) },
+                { managedByName: prismaIlikeContains(q) },
+                { email: prismaIlikeContains(q) },
+                { phone: prismaIlikeContains(q) },
                 {
                   contacts: {
                     some: {
                       OR: [
-                        { name: { contains: q, mode: "insensitive" } },
-                        { email: { contains: q, mode: "insensitive" } },
-                        { phone: { contains: q, mode: "insensitive" } },
+                        { name: prismaIlikeContains(q) },
+                        { email: prismaIlikeContains(q) },
+                        { phone: prismaIlikeContains(q) },
                       ],
                     },
                   },
@@ -295,15 +296,15 @@ export async function GET(req: NextRequest) {
   const nameFilter = q
     ? {
         OR: [
-          { legalName: { startsWith: q, mode: "insensitive" as const } },
-          { tradeName: { startsWith: q, mode: "insensitive" as const } },
-          { code: { startsWith: q, mode: "insensitive" as const } },
-          { gstin: { startsWith: q, mode: "insensitive" as const } },
-          { sourceClientId: { startsWith: q, mode: "insensitive" as const } },
+          { legalName: prismaIlikeStartsWith(q) },
+          { tradeName: prismaIlikeStartsWith(q) },
+          { code: prismaIlikeStartsWith(q) },
+          { gstin: prismaIlikeStartsWith(q) },
+          { sourceClientId: prismaIlikeStartsWith(q) },
           ...(q.length >= 3
             ? [
-                { legalName: { contains: q, mode: "insensitive" as const } },
-                { tradeName: { contains: q, mode: "insensitive" as const } },
+                { legalName: prismaIlikeContains(q) },
+                { tradeName: prismaIlikeContains(q) },
               ]
             : []),
         ],
@@ -314,16 +315,16 @@ export async function GET(req: NextRequest) {
     ? {
         OR: [
           ...(nameFilter.OR || []),
-          { email: { contains: q, mode: "insensitive" as const } },
-          { phone: { contains: q, mode: "insensitive" as const } },
-          { clientTypeName: { contains: q, mode: "insensitive" as const } },
+          { email: prismaIlikeContains(q) },
+          { phone: prismaIlikeContains(q) },
+          { clientTypeName: prismaIlikeContains(q) },
           {
             contacts: {
               some: {
                 OR: [
-                  { name: { contains: q, mode: "insensitive" as const } },
-                  { email: { contains: q, mode: "insensitive" as const } },
-                  { phone: { contains: q, mode: "insensitive" as const } },
+                  { name: prismaIlikeContains(q) },
+                  { email: prismaIlikeContains(q) },
+                  { phone: prismaIlikeContains(q) },
                 ],
               },
             },
