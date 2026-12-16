@@ -80,6 +80,52 @@ export function quoteLineDiscountDraftError(raw: string): string | null {
 
 /** Draft while typing — optional leading minus, digits, and at most one decimal point. */
 export function sanitizeQuoteLineDiscountDraft(raw: string): string | null {
+  return sanitizeQuoteLinePercentDraft(raw);
+}
+
+/** Resolve per-line tax % on blur — invalid values are not committed. */
+export function resolveQuoteLineTaxInput(
+  raw: string,
+  prior: number
+): FieldCommitResult {
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return { ok: true, value: 0 };
+  }
+  if (/[a-z]/i.test(trimmed)) {
+    return { ok: false, message: "Tax must be a number" };
+  }
+  const next = Number(trimmed);
+  if (!Number.isFinite(next)) {
+    return { ok: false, message: "Tax must be a number" };
+  }
+  if (next < 0) {
+    return { ok: false, message: "Tax cannot be negative" };
+  }
+  if (next > 100) {
+    return { ok: false, message: "Tax cannot exceed 100%" };
+  }
+  if (next === prior) return { ok: true, value: prior };
+  return { ok: true, value: next };
+}
+
+/** Inline validation while typing (does not require blur). */
+export function quoteLineTaxDraftError(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (/[a-z]/i.test(trimmed)) return "Tax must be a number";
+  const next = Number(trimmed);
+  if (!Number.isFinite(next)) return "Tax must be a number";
+  if (next < 0) return "Tax cannot be negative";
+  if (next > 100) return "Tax cannot exceed 100%";
+  return null;
+}
+
+export function sanitizeQuoteLineTaxDraft(raw: string): string | null {
+  return sanitizeQuoteLinePercentDraft(raw);
+}
+
+export function sanitizeQuoteLinePercentDraft(raw: string): string | null {
   if (/[^\d.\-]/.test(raw)) return null;
   const cleaned = raw;
   const minusCount = (cleaned.match(/-/g) || []).length;

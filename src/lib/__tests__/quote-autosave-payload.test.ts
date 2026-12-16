@@ -1,6 +1,10 @@
-import { describe, expect, it } from "vitest";
+/**
+ * @vitest-environment happy-dom
+ */
+import { afterEach, describe, expect, it } from "vitest";
 import {
   buildKeepalivePatchBody,
+  lineItemsWithFocusedInput,
   liveQuoteTotalsFromLines,
 } from "@/lib/quote-autosave-payload";
 import { buildQuoteHydrationBaseline } from "@/lib/quote-save-patch";
@@ -20,6 +24,33 @@ const baseForm = {
   subtotal: 0,
   gstAmount: 0,
 };
+
+describe("lineItemsWithFocusedInput", () => {
+  afterEach(() => {
+    document.body.innerHTML = "";
+  });
+
+  it("does not copy an invalid focused tax draft into autosave lines", () => {
+    document.body.innerHTML = `
+      <table id="quote-line-table">
+        <tbody>
+          <tr>
+            <td>
+              <input data-line-field="tax-0" value="250" />
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    `;
+    const input = document.querySelector("input") as HTMLInputElement;
+    input.focus();
+    const lines = [
+      { qty: 1, unitPrice: 100, taxRate: 18, discountPercent: 0 },
+    ];
+    const merged = lineItemsWithFocusedInput(lines);
+    expect(merged[0].taxRate).toBe(18);
+  });
+});
 
 describe("liveQuoteTotalsFromLines", () => {
   it("recomputes totals immediately from line discount, not stale manual subtotal", () => {
