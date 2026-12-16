@@ -27,6 +27,12 @@ import {
   type CampaignDetailRecord,
 } from "@/lib/campaigns/campaign-detail";
 import {
+  canDeleteCampaign,
+  canEditCampaignRecipients,
+  campaignRecipientsUpdateBodyValid,
+} from "@/lib/campaigns/campaign-mutations";
+import { ConfirmModal } from "@/components/telemarketing/confirm-modal";
+import {
   isCampaignRowActivationKey,
   shouldIgnoreCampaignRowActivation,
 } from "@/lib/campaigns/campaign-row";
@@ -262,6 +268,55 @@ export function CampaignsWorkbench() {
     [detail?.id]
   );
 
+  const deleteCampaign = useCallback(async () => {
+    if (!detail?.id || !canDeleteCampaign(detail.status)) return false;
+    const res = await fetch(`/api/campaigns/${detail.id}`, { method: "DELETE" });
+    const data = (await res.json()) as { error?: string };
+    if (!res.ok) {
+      setDetailError(
+        typeof data.error === "string" ? data.error : "Could not delete campaign"
+      );
+      return false;
+    }
+    closeCampaignDrawer();
+    void refresh();
+    return true;
+  }, [closeCampaignDrawer, detail?.id, detail?.status, refresh]);
+
+  const updateCampaignRecipients = useCallback(
+    async (body: Record<string, unknown>) => {
+      if (!detail?.id || !canEditCampaignRecipients(detail.status)) return null;
+      const res = await fetch(`/api/campaigns/${detail.id}/recipients`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      const data = (await res.json()) as { error?: string };
+      if (!res.ok) {
+        setDetailError(
+          typeof data.error === "string" ? data.error : "Could not update recipients"
+        );
+        return null;
+      }
+      const detailRes = await fetch(`/api/campaigns/${detail.id}`);
+      const detailData = (await detailRes.json()) as {
+        campaign?: Record<string, unknown>;
+        error?: string;
+      };
+      if (!detailRes.ok || !detailData.campaign) {
+        setDetailError("Recipients updated but campaign could not be reloaded");
+        void refresh();
+        return null;
+      }
+      const normalized = normalizeCampaignDetailFromApi(detailData.campaign);
+      setDetail(normalized);
+      setDetailError(null);
+      void refresh();
+      return normalized;
+    },
+  [detail?.id, detail?.status, refresh]
+  );
+
   async function saveCampaign(andLaunch: boolean) {
     setCreateSaving(true);
     try {
@@ -491,6 +546,8 @@ export function CampaignsWorkbench() {
             if (detail?.id === drawerId) setLaunchConfirm(detail.id);
           }}
           onSave={saveCampaignEdits}
+          onDelete={deleteCampaign}
+          onUpdateRecipients={updateCampaignRecipients}
         />
       ) : null}
 
@@ -558,6 +615,98 @@ const RECIPIENT_MODE_LABELS: Record<string, string> = {
   CSV: "CSV upload",
 };
 
+type CampaignRecipientMode = "TELEMARKETING" | "LEADS" | "CSV";
+
+function CampaignRecipientEditor({
+  recipientMode,
+  setRecipientMode,
+  csvRows,
+  recipientTouched,
+  setRecipientTouched,
+  onCsvFile,
+  recipientPreviewText,
+  recipientsBusy,
+  recipientsValid,
+  onUpdate,
+}: {
+  recipientMode: CampaignRecipientMode;
+  setRecipientMode: (mode: CampaignRecipientMode) => void;
+  csvRows: Record<string, string>[];
+  recipientTouched: boolean;
+  setRecipientTouched: (touched: boolean) => void;
+  onCsvFile: (file: File) => void;
+  recipientPreviewText: string | null;
+  recipientsBusy: boolean;
+  recipientsValid: boolean;
+  onUpdate: () => void;
+}) {
+  const csvError =
+    recipientTouched && recipientMode === "CSV" && csvRows.length === 0
+      ? "Upload a CSV with recipient phone numbers"
+      : null;
+
+  return (
+    <div className="mb-4 rounded-xl border border-dark-primary/10 bg-dark-secondary/[0.03] p-3 text-sm">
+      <p className="text-xs font-medium uppercase text-mid-green">Update recipients</p>
+      <p className="mt-1 text-xs text-mid-green">
+        Replaces the current recipient list. Messages are not sent until you launch.
+      </p>
+      <label className="mt-3 block text-xs text-mid-green">
+        Recipients from
+        <select
+          className={`${fieldClass} mt-1 w-full`}
+          value={recipientMode}
+          onChange={(e) => {
+            const mode = e.target.value as CampaignRecipientMode;
+            setRecipientMode(mode);
+            if (mode === "CSV") setRecipientTouched(true);
+          }}
+        >
+          <option value="TELEMARKETING">Telemarketing contacts</option>
+          <option value="LEADS">Leads</option>
+          <option value="CSV">CSV upload</option>
+        </select>
+      </label>
+      {recipientMode === "CSV" ? (
+        <div className="mt-2">
+          <label className="flex cursor-pointer flex-col rounded-xl border border-dashed border-dark-primary/20 px-4 py-4 text-center text-xs text-mid-green">
+            Upload CSV (phone column required)
+            <input
+              type="file"
+              accept=".csv"
+              className="hidden"
+              onClick={() => setRecipientTouched(true)}
+              onChange={(e) => {
+                setRecipientTouched(true);
+                const f = e.target.files?.[0];
+                if (f) onCsvFile(f);
+              }}
+            />
+            {csvRows.length > 0 ? (
+              <span className="mt-2 text-dark-primary">{csvRows.length} rows loaded</span>
+            ) : null}
+          </label>
+          {csvError ? (
+            <p className="mt-1 text-[11px] text-red-600">{csvError}</p>
+          ) : null}
+        </div>
+      ) : recipientPreviewText ? (
+        <p className="mt-2 text-xs text-mid-green" aria-live="polite">
+          {recipientPreviewText}
+        </p>
+      ) : null}
+      <button
+        type="button"
+        disabled={recipientsBusy || !recipientsValid}
+        onClick={onUpdate}
+        className="mt-3 w-full rounded-full border border-dark-primary/15 py-2 text-sm font-medium disabled:opacity-50"
+      >
+        {recipientsBusy ? "Updating…" : "Update recipients"}
+      </button>
+    </div>
+  );
+}
+
 function CampaignDrawer({
   campaign,
   loading,
@@ -565,6 +714,8 @@ function CampaignDrawer({
   onClose,
   onLaunch,
   onSave,
+  onDelete,
+  onUpdateRecipients,
 }: {
   campaign: CampaignDetailRecord | null;
   loading: boolean;
@@ -572,20 +723,142 @@ function CampaignDrawer({
   onClose: () => void;
   onLaunch: () => void;
   onSave: (patch: { name: string; messageBody: string }) => Promise<boolean>;
+  onDelete: () => Promise<boolean>;
+  onUpdateRecipients: (
+    body: Record<string, unknown>
+  ) => Promise<CampaignDetailRecord | null>;
 }) {
   const canEdit = campaign
     ? ["DRAFT", "SCHEDULED", "PAUSED"].includes(campaign.status)
     : false;
   const canLaunch = canEdit;
+  const canDelete = campaign ? canDeleteCampaign(campaign.status) : false;
+  const canEditRecipients = campaign
+    ? canEditCampaignRecipients(campaign.status)
+    : false;
   const [editName, setEditName] = useState(campaign?.name ?? "");
   const [editMessage, setEditMessage] = useState(campaign?.messageBody ?? "");
   const [saving, setSaving] = useState(false);
+  const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
+  const [deleteBusy, setDeleteBusy] = useState(false);
+  const [recipientsBusy, setRecipientsBusy] = useState(false);
+  const [recipientMode, setRecipientMode] = useState<CampaignRecipientMode>("TELEMARKETING");
+  const [csvRows, setCsvRows] = useState<Record<string, string>[]>([]);
+  const [csvHeaders, setCsvHeaders] = useState<string[]>([]);
+  const [phoneColumn, setPhoneColumn] = useState("");
+  const [recipientTouched, setRecipientTouched] = useState(false);
 
   useEffect(() => {
     if (!campaign) return;
     setEditName(campaign.name);
     setEditMessage(campaign.messageBody);
+    const mode = campaign.recipientMode as CampaignRecipientMode;
+    if (mode === "TELEMARKETING" || mode === "LEADS" || mode === "CSV") {
+      setRecipientMode(mode);
+    }
+    setCsvRows([]);
+    setCsvHeaders([]);
+    setPhoneColumn("");
+    setRecipientTouched(false);
   }, [campaign]);
+
+  const bulkMode: BulkCampaignRecipientMode | null =
+    recipientMode === "CSV" ? null : recipientMode;
+  const [recipientPreviewCount, setRecipientPreviewCount] = useState<number | null>(
+    null
+  );
+  const [recipientPreviewLoading, setRecipientPreviewLoading] = useState(false);
+
+  useEffect(() => {
+    if (!canEditRecipients || !bulkMode) {
+      setRecipientPreviewCount(null);
+      setRecipientPreviewLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setRecipientPreviewLoading(true);
+    setRecipientPreviewCount(null);
+    void (async () => {
+      try {
+        const res = await fetch(
+          `/api/campaigns/recipient-preview-count?mode=${encodeURIComponent(bulkMode)}`
+        );
+        const data = (await res.json()) as { count?: number };
+        if (cancelled) return;
+        if (res.ok && typeof data.count === "number") {
+          setRecipientPreviewCount(data.count);
+        }
+      } finally {
+        if (!cancelled) setRecipientPreviewLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [bulkMode, canEditRecipients]);
+
+  const recipientPreviewText =
+    canEditRecipients && bulkMode != null
+      ? bulkRecipientPreviewLabel(
+          bulkMode,
+          recipientPreviewCount,
+          recipientPreviewLoading
+        )
+      : null;
+
+  const recipientsValid = campaignRecipientsUpdateBodyValid({
+    recipientMode,
+    csvRowCount: csvRows.length,
+  });
+
+  function onRecipientCsvFile(file: File) {
+    void file.text().then((text) => {
+      const parsed = Papa.parse<Record<string, string>>(text, {
+        header: true,
+        skipEmptyLines: true,
+      });
+      const headers = parsed.meta.fields?.filter(Boolean) as string[] | undefined;
+      setCsvRows(parsed.data);
+      setCsvHeaders(headers || []);
+      setPhoneColumn(
+        headers?.find((h) => /phone|mobile/i.test(h)) || headers?.[0] || ""
+      );
+      setRecipientMode("CSV");
+      setRecipientTouched(true);
+    });
+  }
+
+  async function handleUpdateRecipients() {
+    if (!campaign || !canEditRecipients) return;
+    setRecipientTouched(true);
+    if (!recipientsValid) return;
+    const body: Record<string, unknown> = { mode: recipientMode };
+    if (recipientMode === "CSV" && csvRows.length) {
+      body.rows = csvRows;
+      body.mapping = {
+        phone: phoneColumn,
+        name: csvHeaders.find((h) => /name/i.test(h)),
+        company: csvHeaders.find((h) => /company/i.test(h)),
+        email: csvHeaders.find((h) => /email/i.test(h)),
+      };
+    }
+    setRecipientsBusy(true);
+    try {
+      await onUpdateRecipients(body);
+    } finally {
+      setRecipientsBusy(false);
+    }
+  }
+
+  async function handleConfirmDelete() {
+    setDeleteBusy(true);
+    try {
+      const ok = await onDelete();
+      if (ok) setDeleteConfirmOpen(false);
+    } finally {
+      setDeleteBusy(false);
+    }
+  }
 
   const previewRecipient = campaign?.recipients[0];
   const messageForPreview = canEdit ? editMessage : campaign?.messageBody ?? "";
@@ -601,7 +874,7 @@ function CampaignDrawer({
     }
   }
 
-  const dismissBlocked = saving;
+  const dismissBlocked = saving || recipientsBusy || deleteBusy;
   const dismiss = dismissBlocked ? () => {} : onClose;
   useDismissOnEscape(!dismissBlocked, onClose);
 
@@ -704,9 +977,33 @@ function CampaignDrawer({
                 >
                   Launch campaign
                 </button>
+                {canDelete ? (
+                  <button
+                    type="button"
+                    disabled={deleteBusy}
+                    onClick={() => setDeleteConfirmOpen(true)}
+                    className="w-full rounded-full border border-rose-200 py-2 text-sm font-medium text-rose-800 disabled:opacity-50"
+                  >
+                    Delete draft
+                  </button>
+                ) : null}
               </div>
             ) : null}
             <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+              {canEditRecipients ? (
+                <CampaignRecipientEditor
+                  recipientMode={recipientMode}
+                  setRecipientMode={setRecipientMode}
+                  csvRows={csvRows}
+                  recipientTouched={recipientTouched}
+                  setRecipientTouched={setRecipientTouched}
+                  onCsvFile={onRecipientCsvFile}
+                  recipientPreviewText={recipientPreviewText}
+                  recipientsBusy={recipientsBusy}
+                  recipientsValid={recipientsValid}
+                  onUpdate={() => void handleUpdateRecipients()}
+                />
+              ) : null}
               <p className="text-xs font-medium uppercase text-mid-green">Recipients</p>
               <table className="mt-2 w-full text-left text-xs">
                 <thead>
@@ -769,6 +1066,22 @@ function CampaignDrawer({
           </div>
         ) : null}
       </aside>
+      <ConfirmModal
+        open={deleteConfirmOpen}
+        title="Delete draft campaign?"
+        description={
+          campaign
+            ? `Permanently delete “${campaign.name}”? This cannot be undone.`
+            : "Permanently delete this draft? This cannot be undone."
+        }
+        confirmLabel="Delete"
+        tone="danger"
+        busy={deleteBusy}
+        onClose={() => {
+          if (!deleteBusy) setDeleteConfirmOpen(false);
+        }}
+        onConfirm={handleConfirmDelete}
+      />
     </div>
   );
 }
