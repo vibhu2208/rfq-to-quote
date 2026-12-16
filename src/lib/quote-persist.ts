@@ -35,6 +35,18 @@ import { formatQuoteInstant } from "@/lib/quote-format";
 
 const moneyAmount = z.coerce.number().nonnegative().max(MAX_QUOTE_MONEY);
 
+/** Autosave PATCH may send null for cleared optional strings (see normalizeQuotePatchFieldValue). */
+export function optionalNullableString(map?: (value: string) => string) {
+  return z
+    .union([z.string(), z.null()])
+    .optional()
+    .transform((value) => {
+      if (value === undefined) return undefined;
+      const raw = value === null ? "" : value;
+      return map ? map(raw) : raw;
+    });
+}
+
 export const quoteLineSchema = z.object({
   id: z.string().optional(),
   productId: z.string().nullable().optional(),
@@ -57,20 +69,13 @@ export const quoteLineSchema = z.object({
 });
 
 export const quoteUpdateSchema = z.object({
-  buyerName: z.string().optional(),
-  buyerCompany: z.string().optional(),
-  buyerEmail: z.string().optional(),
-  buyerPhone: z.string().optional(),
-  buyerState: z.string().optional(),
-  buyerAddress: z.string().optional(),
-  buyerGstin: z
-    .union([z.string(), z.null()])
-    .optional()
-    .transform((value) => {
-      if (value === undefined) return undefined;
-      if (value === null) return "";
-      return value.trim().toUpperCase();
-    }),
+  buyerName: optionalNullableString(),
+  buyerCompany: optionalNullableString(),
+  buyerEmail: optionalNullableString(),
+  buyerPhone: optionalNullableString(),
+  buyerState: optionalNullableString(),
+  buyerAddress: optionalNullableString(),
+  buyerGstin: optionalNullableString((value) => value.trim().toUpperCase()),
   withGst: z.boolean().optional(),
   showHsn: z.boolean().optional(),
   showUnit: z.boolean().optional(),
