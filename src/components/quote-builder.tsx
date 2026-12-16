@@ -59,6 +59,7 @@ import {
   MAX_QUOTE_UNIT_PRICE,
 } from "@/lib/accounting/money";
 import { catalogBindingLooksMismatched } from "@/lib/product-match";
+import { detachMismatchedQuoteCatalogBinding } from "@/lib/quote-line-catalog-bind";
 import { INDIAN_STATES } from "@/lib/states";
 import {
   resolveQuoteSendDefaults,
@@ -696,13 +697,40 @@ function quoteFormStateFromApiQuote(
       taxRate: 0,
       hsnCode: "",
     };
+    const productRow = li.product as Record<string, unknown> | undefined;
+    const catalogProduct =
+      productRow && typeof productRow.name === "string"
+        ? {
+            name: productRow.name,
+            description:
+              typeof productRow.description === "string"
+                ? productRow.description
+                : null,
+          }
+        : null;
+    const rawProductId =
+      li.productId === null || typeof li.productId === "string"
+        ? li.productId
+        : base.productId;
+    const aliasForBind =
+      typeof li.aliasName === "string" ? li.aliasName : base.aliasName;
+    const productId = detachMismatchedQuoteCatalogBinding({
+      aliasName: aliasForBind,
+      productId: rawProductId,
+      product: catalogProduct,
+    });
+
     return {
       ...base,
       key: lineId,
-      productId:
-        li.productId === null || typeof li.productId === "string"
-          ? li.productId
-          : base.productId,
+      productId,
+      ...(productId == null && rawProductId
+        ? {
+            catalogName: undefined,
+            catalogCode: undefined,
+            catalogSourceId: undefined,
+          }
+        : {}),
       description:
         typeof li.description === "string" ? li.description : base.description,
       aliasName: typeof li.aliasName === "string" ? li.aliasName : base.aliasName,
