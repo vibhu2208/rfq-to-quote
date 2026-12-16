@@ -181,6 +181,12 @@ const catalog = [
 describe("extractMatchConstraints", () => {
   it("reads screen size, cable length, kVA, port count, and RAM", () => {
     expect(extractMatchConstraints("24-inch FHD monitor").screenInches).toBe(24);
+    expect(
+      extractMatchConstraints("LED DELL E2225HSM 22 VA FHD IPS").screenInches
+    ).toBe(22);
+    expect(extractMatchConstraints("LED DELL 20TN HD+").screenInches).toBe(20);
+    expect(extractMatchConstraints("1000 VA UPS").capacityKva).toBe(1);
+    expect(extractMatchConstraints("1000 VA UPS").screenInches).toBeNull();
     expect(extractMatchConstraints('24" Full HD IPS display').screenInches).toBe(
       24
     );
@@ -389,6 +395,55 @@ describe("catalog auto-match constraints", () => {
       shouldAutoBindCatalogMatch(matches[0]?.matches[0], line.description)
     ).toBe(true);
     }
+  });
+
+  it("KAN-223: ranks real 24-inch catalog SKUs above 20/22-inch VA and TN names", () => {
+    const ticketCatalog = [
+      ...catalog,
+      fakeProduct({
+        id: "155139",
+        code: "155139",
+        name: "LED DELL E2225HSM 22 VA FHD IPS",
+        category: "TFT",
+        brand: "Dell",
+        description: "FHD IPS LED monitor HDMI DisplayPort",
+      }),
+      fakeProduct({
+        id: "155140",
+        code: "155140",
+        name: "LED DELL 20TN HD+",
+        category: "TFT",
+        brand: "Dell",
+        description: "HD+ TN monitor HDMI DisplayPort",
+      }),
+      fakeProduct({
+        id: "147677",
+        code: "147677",
+        name: "DELL 24 INCH MONITOR",
+        category: "TFT",
+        brand: "Dell",
+        description: "LCD monitor HDMI DisplayPort",
+      }),
+      fakeProduct({
+        id: "148934",
+        code: "148934",
+        name: "LG 24INCH LCD MONITOR",
+        category: "TFT",
+        brand: "LG",
+        description: "LCD HDMI DisplayPort",
+      }),
+    ];
+    const line =
+      "24-inch FHD IPS monitor with HDMI and DisplayPort";
+    const matches = matchProductsToRfqItems(ticketCatalog, {
+      parsedSpecs: {
+        items: [{ description: line, quantity: 15, unit: "pcs" }],
+      },
+    });
+    const codes = matches[0]?.matches.map((m) => m.product.code) || [];
+    expect(codes[0]).toMatch(/^(147677|148934|MON-24-DP)$/);
+    expect(codes).not.toContain("155139");
+    expect(codes).not.toContain("155140");
   });
 
   it("KAN-10: prefers 24-inch HDMI+DP over a 22-inch Dell for a 24-inch request", () => {

@@ -265,6 +265,9 @@ export function normalizeConstraintText(text: string): string {
     .replace(/\bcat[\s\-]*([56])e?\b/gi, "cat$1")
     .replace(/\b(\d{1,2})\s*u\b/gi, "$1u")
     .replace(/\b(\d{2}(?:\.\d+)?)\s*-?\s*in\b(?![a-z])/gi, "$1 inch")
+    // Catalog monitor SKUs: "20TN", "22 VA FHD" (panel type, not volt-amps).
+    .replace(/\b(\d{2})tn\b/gi, "$1 inch tn")
+    .replace(/\b(\d{2})\s+va\b/gi, "$1 inch va")
     .replace(/\b(twenty[\s\-]+four|twentyfour)\s*-?\s*ports?\b/gi, "24-port")
     .replace(/\b(thirty[\s\-]+two|thirtytwo)\s*-?\s*ports?\b/gi, "32-port")
     .replace(/\b(forty[\s\-]+eight|fortyeight)\s*-?\s*ports?\b/gi, "48-port")
@@ -318,7 +321,11 @@ export function extractMatchConstraints(text: string): MatchConstraints {
     );
     if (m2) return Number(m2[1]);
     const glued = withoutPorts.match(/\b(\d{2})(?:inch|in)\b/);
-    return glued ? Number(glued[1]) : null;
+    if (glued) return Number(glued[1]);
+    // Dell desktop monitors: E2225HSM → 22".
+    const dellModel = withoutPorts.match(/\be(\d{2})\d{3,4}[a-z0-9]*\b/);
+    if (dellModel) return Number(dellModel[1]);
+    return null;
   })();
 
   const cableMeters = (() => {
