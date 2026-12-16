@@ -1,5 +1,7 @@
 import {
+  displayStoredQuoteLineDescription,
   hydrateQuoteEditorCatalogBinding,
+  type QuoteEditorCatalogHydrateInput,
   type QuoteLineCatalogProduct,
 } from "@/lib/quote-line-catalog-bind";
 
@@ -42,4 +44,28 @@ export function hydrateQuoteEditorLineCatalogFromStored(input: {
     catalogCode: "",
     catalogSourceId: null,
   };
+}
+
+export function hydrateQuoteEditorLineDescriptionFromStored(input: {
+  aliasName: string;
+  lineDescription: string;
+  productId: string | null;
+  customItem: boolean;
+  rfqLineId: number | null;
+  rfqProductSelections: unknown;
+  product: QuoteLineCatalogProduct | null;
+}): string {
+  const hydrate: QuoteEditorCatalogHydrateInput = {
+    aliasName: input.aliasName,
+    productId: input.productId,
+    customItem: input.customItem,
+    rfqLineId: input.rfqLineId,
+    rfqProductSelections: input.rfqProductSelections,
+    product: input.product,
+  };
+  return displayStoredQuoteLineDescription({
+    aliasName: input.aliasName,
+    lineDescription: input.lineDescription,
+    hydrate,
+  });
 }

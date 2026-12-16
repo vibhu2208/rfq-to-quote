@@ -59,7 +59,10 @@ import {
   MAX_QUOTE_UNIT_PRICE,
 } from "@/lib/accounting/money";
 import { catalogBindingLooksMismatched } from "@/lib/product-match";
-import { hydrateQuoteEditorCatalogBinding } from "@/lib/quote-line-catalog-bind";
+import {
+  displayStoredQuoteLineDescription,
+  hydrateQuoteEditorCatalogBinding,
+} from "@/lib/quote-line-catalog-bind";
 import { INDIAN_STATES } from "@/lib/states";
 import {
   resolveQuoteSendDefaults,
@@ -677,7 +680,8 @@ function quoteSavePayload(
 function quoteFormStateFromApiQuote(
   api: Record<string, unknown>,
   prior: QuoteFormState,
-  company: QuotePreviewCompany
+  company: QuotePreviewCompany,
+  hydrateExtras?: { rfqProductSelections?: unknown }
 ): QuoteFormState {
   const lineItemsRaw = Array.isArray(api.lineItems) ? api.lineItems : [];
   const lineItems: QuoteFormState["lineItems"] = lineItemsRaw.map((row, index) => {
@@ -714,11 +718,23 @@ function quoteFormStateFromApiQuote(
         : base.productId;
     const aliasForBind =
       typeof li.aliasName === "string" ? li.aliasName : base.aliasName;
-    const productId = hydrateQuoteEditorCatalogBinding({
+    const customItem =
+      typeof li.customItem === "boolean" ? li.customItem : base.customItem ?? false;
+    const rfqLineId =
+      typeof li.rfqLineId === "number" && Number.isFinite(li.rfqLineId)
+        ? li.rfqLineId
+        : null;
+    const hydrateInput = {
       aliasName: aliasForBind,
       productId: rawProductId,
+      customItem,
+      rfqLineId,
+      rfqProductSelections: hydrateExtras?.rfqProductSelections ?? null,
       product: catalogProduct,
-    });
+    };
+    const productId = hydrateQuoteEditorCatalogBinding(hydrateInput);
+    const rawDescription =
+      typeof li.description === "string" ? li.description : base.description;
 
     return {
       ...base,
@@ -731,8 +747,11 @@ function quoteFormStateFromApiQuote(
             catalogSourceId: undefined,
           }
         : {}),
-      description:
-        typeof li.description === "string" ? li.description : base.description,
+      description: displayStoredQuoteLineDescription({
+        aliasName: aliasForBind,
+        lineDescription: rawDescription,
+        hydrate: hydrateInput,
+      }),
       aliasName: typeof li.aliasName === "string" ? li.aliasName : base.aliasName,
       qty: typeof li.qty === "number" && Number.isFinite(li.qty) ? li.qty : base.qty,
       unit: typeof li.unit === "string" ? li.unit : base.unit,
