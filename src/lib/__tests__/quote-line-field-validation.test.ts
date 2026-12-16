@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   quoteLineDiscountDraftError,
+  quoteLineTaxDraftError,
   resolveQuoteLineDiscountInput,
+  resolveQuoteLineTaxInput,
   resolveQuoteLineQtyInput,
   sanitizeQuoteLineDiscountDraft,
   sanitizeQuoteLineQtyDraft,
@@ -29,6 +31,35 @@ describe("quoteLineDiscountDraftError", () => {
   it("flags negative values while typing", () => {
     expect(quoteLineDiscountDraftError("-2")).toBe("Discount cannot be negative");
     expect(quoteLineDiscountDraftError("12")).toBeNull();
+  });
+});
+
+describe("resolveQuoteLineTaxInput", () => {
+  it("rejects negative and over-100 tax rates", () => {
+    expect(resolveQuoteLineTaxInput("-1", 18)).toEqual({
+      ok: false,
+      message: "Tax cannot be negative",
+    });
+    expect(resolveQuoteLineTaxInput("250", 18)).toEqual({
+      ok: false,
+      message: "Tax cannot exceed 100%",
+    });
+  });
+
+  it("accepts a valid tax rate and empty as zero", () => {
+    expect(resolveQuoteLineTaxInput("", 18)).toEqual({ ok: true, value: 0 });
+    expect(resolveQuoteLineTaxInput("18", 18)).toEqual({ ok: true, value: 18 });
+    expect(resolveQuoteLineTaxInput("12.5", 0)).toEqual({
+      ok: true,
+      value: 12.5,
+    });
+  });
+});
+
+describe("quoteLineTaxDraftError", () => {
+  it("flags over-100 values while typing", () => {
+    expect(quoteLineTaxDraftError("250")).toBe("Tax cannot exceed 100%");
+    expect(quoteLineTaxDraftError("18")).toBeNull();
   });
 });
 

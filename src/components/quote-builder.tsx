@@ -111,9 +111,12 @@ import { CalcMoneyInput } from "@/components/calc-money-input";
 import {
   QUOTE_LINE_ZERO_PRICE_WARNING,
   quoteLineDiscountDraftError,
+  quoteLineTaxDraftError,
   resolveQuoteLineDiscountInput,
+  resolveQuoteLineTaxInput,
   resolveQuoteLineQtyInput,
   sanitizeQuoteLineDiscountDraft,
+  sanitizeQuoteLineTaxDraft,
   sanitizeQuoteLineQtyDraft,
 } from "@/lib/quote-line-field-validation";
 import { hasFractionalDiscreteQuantity } from "@/lib/quote-discrete-units";
@@ -4891,21 +4894,14 @@ export function QuoteBuilder({
                           </div>
                         </td>
                         <td className="px-1.5 py-1.5 align-top">
-                          <input
-                            type="number"
-                            min={0}
-                            step="0.01"
-                            data-line-field={`tax-${idx}`}
+                          <LineTaxInput
                             value={line.taxRate}
-                            aria-label={`Tax rate, line ${idx + 1}`}
-                            onChange={(e) => {
-                              const raw = e.target.value;
-                              if (raw.trim() === "") return;
-                              const next = Number(raw);
-                              if (!Number.isFinite(next) || next < 0) return;
-                              updateLine(idx, { taxRate: next });
+                            fieldId={`tax-${idx}`}
+                            onCommit={(taxRate) => {
+                              updateLine(idx, { taxRate });
                             }}
                             className={numInput}
+                            ariaLabel={`Tax rate, line ${idx + 1}`}
                           />
                         </td>
                         <td className="whitespace-nowrap px-2 py-1.5 text-right align-middle text-sm font-semibold tabular-nums text-dark-primary">
@@ -5412,6 +5408,86 @@ export function QuoteBuilder({
           }}
         />
       </div>
+    </div>
+  );
+}
+
+function LineTaxInput({
+  value,
+  onCommit,
+  onDraftChange,
+  onFlushAutosave,
+  className,
+  ariaLabel,
+  fieldId,
+}: {
+  value: number;
+  onCommit: (taxRate: number) => void;
+  onDraftChange?: () => void;
+  onFlushAutosave?: () => void;
+  className?: string;
+  ariaLabel: string;
+  fieldId: string;
+}) {
+  const [focused, setFocused] = useState(false);
+  const [text, setText] = useState(() => String(value));
+  const [syncedValue, setSyncedValue] = useState(value);
+  const [inlineError, setInlineError] = useState("");
+  if (!focused && value !== syncedValue) {
+    setSyncedValue(value);
+    setText(String(value));
+    setInlineError("");
+  }
+
+  return (
+    <div className="min-w-0">
+      <input
+        data-line-field={fieldId}
+        type="text"
+        inputMode="decimal"
+        aria-label={ariaLabel}
+        aria-invalid={
+          inlineError
+            ? true
+            : focused && quoteLineTaxDraftError(text)
+              ? true
+              : undefined
+        }
+        className={className}
+        value={focused ? text : String(value)}
+        title="Per-line tax % (editable)"
+        onFocus={() => {
+          setFocused(true);
+          setInlineError("");
+          setText(String(value));
+        }}
+        onChange={(e) => {
+          const raw = e.target.value;
+          const nextDraft = sanitizeQuoteLineTaxDraft(raw);
+          if (nextDraft === null) return;
+          const draftError = quoteLineTaxDraftError(nextDraft);
+          setInlineError(draftError ?? "");
+          setText(nextDraft);
+          onDraftChange?.();
+        }}
+        onBlur={() => {
+          setFocused(false);
+          const result = resolveQuoteLineTaxInput(text, value);
+          if (!result.ok) {
+            setInlineError(result.message);
+            setText(String(value));
+            return;
+          }
+          setInlineError("");
+          if (result.value !== value) onCommit(result.value);
+          onFlushAutosave?.();
+        }}
+      />
+      {inlineError || (focused && quoteLineTaxDraftError(text)) ? (
+        <p className="mt-0.5 text-[10px] leading-snug text-red-700">
+          {inlineError || quoteLineTaxDraftError(text)}
+        </p>
+      ) : null}
     </div>
   );
 }
