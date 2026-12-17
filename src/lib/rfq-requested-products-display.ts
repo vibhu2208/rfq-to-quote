@@ -52,3 +52,54 @@ export function rfqRequestedProductsCardCopy(input: {
     detailsDisabled: true,
   };
 }
+
+function catalogMatchCountLabel(count: number): string {
+  const n = Math.max(0, count);
+  return `${n} catalog match${n === 1 ? "" : "es"}`;
+}
+
+/** Subtitle under "Requested products" in the Details dialog. */
+export function rfqRequestedProductsModalSubtitle(input: {
+  workspaceRequirements: RfqRequirementItem[];
+  parsedSpecs: unknown;
+  rawText?: string | null;
+  catalogMatchCount: number;
+}): string {
+  const lines = resolveRfqWorkspaceRequirements(
+    input.workspaceRequirements,
+    input.parsedSpecs,
+    input.rawText
+  );
+  if (lines.length > 0) {
+    return `${lines.length} line${lines.length === 1 ? "" : "s"} extracted from this RFQ`;
+  }
+  const matchCount = Math.max(0, input.catalogMatchCount);
+  if (matchCount > 0) {
+    return `No parsed lines · ${catalogMatchCountLabel(matchCount)}`;
+  }
+  return "0 lines extracted from this RFQ";
+}
+
+/** Empty-state body in the Details dialog when there are no parsed lines. */
+export function rfqRequestedProductsModalEmptyBody(input: {
+  workspaceRequirements: RfqRequirementItem[];
+  parsedSpecs: unknown;
+  rawText?: string | null;
+  catalogMatchCount: number;
+}): string {
+  const lines = resolveRfqWorkspaceRequirements(
+    input.workspaceRequirements,
+    input.parsedSpecs,
+    input.rawText
+  );
+  if (lines.length > 0) {
+    return "";
+  }
+  const matchCount = Math.max(0, input.catalogMatchCount);
+  if (matchCount > 0) {
+    const avail =
+      matchCount === 1 ? "is available below" : "are available below";
+    return `No parsed lines yet — ${catalogMatchCountLabel(matchCount)} ${avail}. Add a missing line above, pick from catalog matches, or re-parse the RFQ.`;
+  }
+  return "No requested products yet. Re-parse the RFQ to extract line items.";
+}

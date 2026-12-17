@@ -43,6 +43,8 @@ import { buildRfqProductSelectionsPayload } from "@/lib/rfq-product-selections-p
 import {
   resolveRfqWorkspaceRequirements,
   rfqRequestedProductsCardCopy,
+  rfqRequestedProductsModalEmptyBody,
+  rfqRequestedProductsModalSubtitle,
 } from "@/lib/rfq-requested-products-display";
 import { clearRfqConvertQuoteBusy } from "@/lib/rfq-convert-quote-busy";
 import { rfqConvertQuoteClickable } from "@/lib/rfq-convert-gate";
@@ -4885,6 +4887,12 @@ export default function RfqDetailPage() {
     rawText: rfq.rawText,
     catalogMatchCount: matches.length,
   });
+  const requestedProductsModalCopyInput = {
+    workspaceRequirements: requirements,
+    parsedSpecs: rfq.parsedSpecs,
+    rawText: rfq.rawText,
+    catalogMatchCount: matches.length,
+  };
   const quoteCostByLine = parsedRequirements.map((req) => {
     const vendorId = lineVendorSelection[req.lineNumber];
     const match = vendorId
@@ -6509,8 +6517,7 @@ export default function RfqDetailPage() {
                   Requested products
                 </h2>
                 <p className="mt-1 text-xs text-mid-green">
-                  {parsedRequirements.length} line
-                  {parsedRequirements.length === 1 ? "" : "s"} extracted from this RFQ
+                  {rfqRequestedProductsModalSubtitle(requestedProductsModalCopyInput)}
                 </p>
                 <form
                   className="mt-3 flex gap-2"
@@ -6549,7 +6556,7 @@ export default function RfqDetailPage() {
             <div className="min-h-0 flex-1 overflow-auto p-4">
               {parsedRequirements.length === 0 ? (
                 <p className="px-1 py-8 text-center text-sm text-mid-green">
-                  No requested products yet. Re-parse the RFQ to extract line items.
+                  {rfqRequestedProductsModalEmptyBody(requestedProductsModalCopyInput)}
                 </p>
               ) : (
                 <div className="overflow-x-auto rounded-xl border border-light-green/20">
