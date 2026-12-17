@@ -135,11 +135,13 @@ export function TelemarketingContactDrawer({
   users,
   onClose,
   onChanged,
+  onUpdated,
 }: {
   contactId: string;
   users: UserRef[];
   onClose: () => void;
   onChanged?: () => void;
+  onUpdated?: (info: { id: string; updatedAt: string }) => void;
 }) {
   const { toast } = useToast();
   const [contact, setContact] = useState<ContactDetail | null>(null);
@@ -291,6 +293,10 @@ export function TelemarketingContactDrawer({
       throw new Error(msg);
     }
     if (data.leadNumber) toast(`Lead ${data.leadNumber} created`, "success");
+    if (typeof data.updatedAt === "string") {
+      setContact((c) => (c ? { ...c, updatedAt: data.updatedAt } : c));
+      onUpdated?.({ id: contactId, updatedAt: data.updatedAt });
+    }
     await load();
     onChanged?.();
     return data;
