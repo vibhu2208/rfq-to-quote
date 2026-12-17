@@ -34,6 +34,7 @@ export function InlineEditableCell({
   const [error, setError] = useState("");
   const [hover, setHover] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
+  const cancelingRef = useRef(false);
 
   useEffect(() => {
     if (!editing) setDraft(value);
@@ -59,6 +60,7 @@ export function InlineEditableCell({
   }
 
   function startEdit() {
+    cancelingRef.current = false;
     setEditing(true);
     setError("");
   }
@@ -79,16 +81,31 @@ export function InlineEditableCell({
         <input
           ref={inputRef}
           value={draft}
-          onChange={(e) => setDraft(e.target.value)}
+          onChange={(e) => {
+            setDraft(e.target.value);
+            if (error) setError("");
+          }}
           onKeyDown={(e) => {
-            if (e.key === "Enter") void commit();
             if (e.key === "Escape") {
+              e.preventDefault();
+              e.stopPropagation();
+              cancelingRef.current = true;
               setDraft(value);
-              setEditing(false);
               setError("");
+              setEditing(false);
+            }
+            if (e.key === "Enter") {
+              e.preventDefault();
+              void commit();
             }
           }}
-          onBlur={() => void commit()}
+          onBlur={() => {
+            if (cancelingRef.current) {
+              cancelingRef.current = false;
+              return;
+            }
+            void commit();
+          }}
           placeholder={placeholder}
           className={`h-8 w-full rounded-md border border-mid-green/40 bg-white px-2 text-[12px] text-dark-primary outline-none focus:border-mid-green ${monospace ? "font-mono" : ""}`}
         />
