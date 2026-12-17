@@ -2856,6 +2856,17 @@ export function QuoteBuilder({
     ) => void;
   };
 
+  function setBuyerDraftValues(
+    updater: (prev: QuoteBuyerDialogDraft) => QuoteBuyerDialogDraft
+  ) {
+    setBuyerDraft((prev) => (prev ? updater(prev) : prev));
+  }
+
+  function buyerDialogFieldsSource(): BuyerDialogFieldsSource | undefined {
+    if (!buyerDraft) return undefined;
+    return { values: buyerDraft, setValues: setBuyerDraftValues };
+  }
+
   function patchBuyerFields(
     patch: Partial<QuoteBuyerDialogDraft>,
     source?: BuyerDialogFieldsSource
@@ -4136,10 +4147,9 @@ export function QuoteBuilder({
                   type="button"
                   className="mb-3 text-left text-xs text-mid-green underline"
                   onClick={() => {
-                    if (!buyerDraft) return;
                     patchBuyerFields(
                       { buyerState: suggestedState },
-                      { values: buyerDraft, setValues: setBuyerDraft }
+                      buyerDialogFieldsSource()
                     );
                   }}
                 >
@@ -4149,7 +4159,7 @@ export function QuoteBuilder({
               {buyerDraft
                 ? renderBuyerFields({
                     values: buyerDraft,
-                    setValues: setBuyerDraft,
+                    setValues: setBuyerDraftValues,
                   })
                 : null}
             </div>
