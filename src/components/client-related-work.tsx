@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState, type ReactNode } from "react";
+import { quoteActivitySummary } from "@/lib/client-related";
 import { formatLedgerStatusLabel } from "@/lib/ledger-status-label";
 
 type RelatedQuote = {
@@ -205,7 +206,7 @@ export function ClientRelatedWork({
                     </tr>
                   </thead>
                   <tbody>
-                    {data.quotes.slice(0, 12).map((quote) => (
+                    {data.quotes.map((quote) => (
                       <tr key={quote.id} className="border-t border-light-green/20">
                         <td className="py-1 pr-2 whitespace-nowrap text-mid-green">
                           {new Date(quote.updatedAt).toLocaleDateString("en-IN", {
@@ -232,6 +233,25 @@ export function ClientRelatedWork({
                     ))}
                   </tbody>
                 </table>
+                {(() => {
+                  const summary = quoteActivitySummary(
+                    data.quotes.length,
+                    data.quoteCount
+                  );
+                  if (!summary) return null;
+                  return (
+                    <p className="mt-2 text-xs text-mid-green">
+                      {summary}
+                      {" · "}
+                      <Link
+                        href={quotesHref}
+                        className="font-medium text-dark-secondary underline decoration-light-green/60 underline-offset-2 hover:text-dark-primary"
+                      >
+                        View all
+                      </Link>
+                    </p>
+                  );
+                })()}
               </div>
             ) : (
               <p className="mt-1 text-xs text-mid-green">No quotes yet for this client.</p>

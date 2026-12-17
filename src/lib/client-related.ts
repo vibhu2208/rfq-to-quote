@@ -76,6 +76,12 @@ export function quoteMatchesClient(
   );
 }
 
+/** Footer label when quote activity shows fewer rows than the client's quote total. */
+export function quoteActivitySummary(shown: number, total: number): string | null {
+  if (total === 0 || shown >= total) return null;
+  return `Showing ${shown} of ${total} quotes`;
+}
+
 export function leadMatchesClient(
   lead: {
     partyId?: string | null;
