@@ -38,7 +38,12 @@ import {
 } from "@/components/rfq-product-picker";
 import { extractRfqItems, parseQuantityFromDescription } from "@/lib/rfq-items";
 import { collectRfqWorkspaceProductIds } from "@/lib/rfq-inventory-ids";
+import { asAddedLinesFromSelections } from "@/lib/rfq-added-lines";
 import { buildRfqProductSelectionsPayload } from "@/lib/rfq-product-selections-payload";
+import {
+  resolveRfqWorkspaceRequirements,
+  rfqRequestedProductsCardCopy,
+} from "@/lib/rfq-requested-products-display";
 import { clearRfqConvertQuoteBusy } from "@/lib/rfq-convert-quote-busy";
 import { rfqConvertQuoteClickable } from "@/lib/rfq-convert-gate";
 import {
@@ -2665,6 +2670,16 @@ export default function RfqDetailPage() {
   const selectionsHydrated = useRef(false);
   const skipNextSave = useRef(true);
   const selectionDirtyRef = useRef(false);
+  const selectionSaveTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const selectionPersistSnapshotRef = useRef({
+    lineSelection: {} as Record<number, string>,
+    selectionSource: {} as Record<number, LineSelectionSource>,
+    lineVendorSelection: {} as Record<number, string>,
+    selected: new Set<string>(),
+    extraMatchesByLine: {} as Record<number, ProductMatch[]>,
+    matches: [] as ProductMatch[],
+    addedLines: [] as RfqRequirementItem[],
+  });
   const addedLinesRef = useRef<RfqRequirementItem[]>([]);
   const touchedLinesRef = useRef<Set<number>>(new Set());
   const confirmedLinesRef = useRef<Set<number>>(new Set());
@@ -2701,20 +2716,63 @@ export default function RfqDetailPage() {
       ),
       legacyContexts
     );
-  }, [lineSelection, selectionSource, itemMatches, extraMatchesByLine, addedLines]);
+    selectionPersistSnapshotRef.current = {
+      lineSelection,
+      selectionSource,
+      lineVendorSelection,
+      selected,
+      extraMatchesByLine,
+      matches,
+      addedLines,
+    };
+  }, [
+    lineSelection,
+    selectionSource,
+    lineVendorSelection,
+    selected,
+    extraMatchesByLine,
+    matches,
+    addedLines,
+    itemMatches,
+  ]);
 
-  function asAddedLines(
-    rows: ProductSelections["addedLines"] | undefined
-  ): RfqRequirementItem[] {
-    return (rows || [])
-      .filter((row) => row.description?.trim())
-      .map((row) => ({
-        lineNumber: row.lineNumber,
-        description: row.description.trim(),
-        quantity: row.quantity && row.quantity > 0 ? row.quantity : 1,
-        unit: row.unit?.trim() || "pcs",
-      }));
-  }
+  const flushProductSelections = useCallback(
+    (opts?: { keepalive?: boolean }) => {
+      if (!id || !selectionsHydrated.current || !selectionDirtyRef.current) {
+        return;
+      }
+      if (selectionSaveTimeoutRef.current) {
+        clearTimeout(selectionSaveTimeoutRef.current);
+        selectionSaveTimeoutRef.current = null;
+      }
+      const snap = selectionPersistSnapshotRef.current;
+      const payload = buildRfqProductSelectionsPayload({
+        lineSelection: snap.lineSelection,
+        selectionSource: snap.selectionSource,
+        lineVendorSelection: snap.lineVendorSelection,
+        selectedIds: snap.selected,
+        extraMatchesByLine: snap.extraMatchesByLine,
+        matches: snap.matches,
+        addedLines: snap.addedLines,
+      });
+      selectionDirtyRef.current = false;
+      void fetch(`/api/rfqs/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ productSelections: payload }),
+        ...(opts?.keepalive ? { keepalive: true } : {}),
+      }).then(async (res) => {
+        if (!res.ok || opts?.keepalive) return;
+        const updated = await res.json();
+        setRfq((prev) =>
+          prev
+            ? { ...prev, productSelections: updated.productSelections ?? payload }
+            : prev
+        );
+      });
+    },
+    [id]
+  );
 
   const catalogStockLookup = useCallback(
     (productId: string) => inventoryMapRef.current[productId],
@@ -2949,7 +3007,7 @@ export default function RfqDetailPage() {
       const perItem = (data.itemMatches || []) as RequirementMatch[];
       const reqs = (data.requirements || []) as RfqRequirementItem[];
       const added = saved?.addedLines
-        ? asAddedLines(saved.addedLines)
+        ? asAddedLinesFromSelections(saved.addedLines)
         : addedLinesRef.current;
       addedLinesRef.current = added;
       setAddedLines(added);
@@ -2964,6 +3022,22 @@ export default function RfqDetailPage() {
       setSelectionsSettled(true);
     } catch (err) {
       setError(userFacingFetchError(err, "Could not match catalog products"));
+      if (!selectionsHydrated.current) {
+        const added = saved?.addedLines
+          ? asAddedLinesFromSelections(saved.addedLines)
+          : addedLinesRef.current;
+        addedLinesRef.current = added;
+        setAddedLines(added);
+        const merged = mergeAddedRequirementLines([], [], added);
+        setMatches([]);
+        setItemMatches(merged.items);
+        setRequirements(merged.requirements);
+        skipNextSave.current = true;
+        selectionDirtyRef.current = false;
+        applySavedSelections(saved ?? null, [], merged.items);
+        selectionsHydrated.current = true;
+        setSelectionsSettled(true);
+      }
     } finally {
       setMatchesLoading(false);
     }
@@ -3536,7 +3610,7 @@ export default function RfqDetailPage() {
       const reqs = (matchData.requirements || []) as RfqRequirementItem[];
       let added = addedLinesRef.current;
       if (opts?.hydrateSelections !== false && !opts?.matchesOnly) {
-        added = asAddedLines(selections?.addedLines);
+        added = asAddedLinesFromSelections(selections?.addedLines);
         addedLinesRef.current = added;
         setAddedLines(added);
       }
@@ -3659,7 +3733,7 @@ export default function RfqDetailPage() {
           const list = (fastData.matches || []) as ProductMatch[];
           const perItem = (fastData.itemMatches || []) as RequirementMatch[];
           const reqs = (fastData.requirements || []) as RfqRequirementItem[];
-          const added = asAddedLines(selections?.addedLines);
+          const added = asAddedLinesFromSelections(selections?.addedLines);
           const merged = mergeAddedRequirementLines(perItem, reqs, added);
           const prefetchIds = collectRfqWorkspaceProductIds({
             matches: list,
@@ -3702,14 +3776,34 @@ export default function RfqDetailPage() {
               ? fastData.error
               : "Could not match catalog products"
           );
+          applyMatchPayload(
+            {
+              keywords: [],
+              matches: [],
+              itemMatches: [],
+              requirements: [],
+            },
+            selections
+          );
           setMatchesLoading(false);
+          void bootVendors();
           return;
         }
       } catch (err) {
         if (cancelled || bootSeq !== loadSeqRef.current) return;
         if (err instanceof DOMException && err.name === "AbortError") return;
         setError(userFacingFetchError(err, "Could not match catalog products"));
+        applyMatchPayload(
+          {
+            keywords: [],
+            matches: [],
+            itemMatches: [],
+            requirements: [],
+          },
+          selections
+        );
         setMatchesLoading(false);
+        void bootVendors();
         return;
       }
 
@@ -3796,34 +3890,20 @@ export default function RfqDetailPage() {
     }
     if (!selectionDirtyRef.current) return;
 
-    const payload = buildRfqProductSelectionsPayload({
-      lineSelection,
-      selectionSource,
-      lineVendorSelection,
-      selectedIds: selected,
-      extraMatchesByLine,
-      matches,
-      addedLines,
-    });
-
-    const timeout = setTimeout(() => {
-      void fetch(`/api/rfqs/${id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ productSelections: payload }),
-      }).then(async (res) => {
-        if (!res.ok) return;
-        const updated = await res.json();
-        selectionDirtyRef.current = false;
-        setRfq((prev) =>
-          prev
-            ? { ...prev, productSelections: updated.productSelections ?? payload }
-            : prev
-        );
-      });
+    if (selectionSaveTimeoutRef.current) {
+      clearTimeout(selectionSaveTimeoutRef.current);
+    }
+    selectionSaveTimeoutRef.current = setTimeout(() => {
+      selectionSaveTimeoutRef.current = null;
+      flushProductSelections();
     }, 450);
 
-    return () => clearTimeout(timeout);
+    return () => {
+      if (selectionSaveTimeoutRef.current) {
+        clearTimeout(selectionSaveTimeoutRef.current);
+        selectionSaveTimeoutRef.current = null;
+      }
+    };
   }, [
     id,
     selected,
@@ -3833,7 +3913,21 @@ export default function RfqDetailPage() {
     extraMatchesByLine,
     matches,
     addedLines,
+    flushProductSelections,
   ]);
+
+  useEffect(() => {
+    const flush = () => flushProductSelections({ keepalive: true });
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") flush();
+    };
+    window.addEventListener("pagehide", flush);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.removeEventListener("pagehide", flush);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [flushProductSelections]);
 
   useEffect(() => {
     if (
@@ -3915,7 +4009,7 @@ export default function RfqDetailPage() {
           const perItem = (matchData.itemMatches || []) as RequirementMatch[];
           const reqs = (matchData.requirements || []) as RfqRequirementItem[];
           const added = nextSelections?.addedLines
-            ? asAddedLines(nextSelections.addedLines)
+            ? asAddedLinesFromSelections(nextSelections.addedLines)
             : addedLinesRef.current;
           addedLinesRef.current = added;
           setAddedLines(added);
@@ -4390,6 +4484,7 @@ export default function RfqDetailPage() {
       { lineNumber, requirement: line, keywords: [], matches: [] },
     ]);
     touchedLinesRef.current.add(lineNumber);
+    selectionDirtyRef.current = true;
     selectProductForLine(lineNumber, product);
   }
 
@@ -4636,6 +4731,7 @@ export default function RfqDetailPage() {
     setExpandedSearchLine(lineNumber);
     setMissingItemText("");
     touchedLinesRef.current.add(lineNumber);
+    selectionDirtyRef.current = true;
   }
 
   function openAcceptStrongReview() {
@@ -4778,10 +4874,17 @@ export default function RfqDetailPage() {
   const specsForDisplay = { ...(rfq.parsedSpecs || {}) };
   delete specsForDisplay._meta;
   delete specsForDisplay.items;
-  const parsedRequirements =
-    requirements.length > 0
-      ? requirements
-      : extractRfqItems(rfq.parsedSpecs, rfq.rawText);
+  const parsedRequirements = resolveRfqWorkspaceRequirements(
+    requirements,
+    rfq.parsedSpecs,
+    rfq.rawText
+  );
+  const requestedProductsCard = rfqRequestedProductsCardCopy({
+    workspaceRequirements: requirements,
+    parsedSpecs: rfq.parsedSpecs,
+    rawText: rfq.rawText,
+    catalogMatchCount: matches.length,
+  });
   const quoteCostByLine = parsedRequirements.map((req) => {
     const vendorId = lineVendorSelection[req.lineNumber];
     const match = vendorId
@@ -5164,23 +5267,16 @@ export default function RfqDetailPage() {
                 Requested products
               </h2>
               <p className="mt-1.5 text-sm font-semibold text-dark-primary">
-                {parsedRequirements.length > 0
-                  ? `${parsedRequirements.length} line${parsedRequirements.length === 1 ? "" : "s"}`
-                  : "None yet"}
+                {requestedProductsCard.headline}
               </p>
               <p className="mt-1 line-clamp-2 text-xs text-mid-green">
-                {parsedRequirements.length > 0
-                  ? parsedRequirements
-                      .slice(0, 2)
-                      .map((req) => req.description)
-                      .join(" · ")
-                  : "Parse the RFQ to extract line items"}
+                {requestedProductsCard.detail}
               </p>
             </div>
             <button
               type="button"
               onClick={() => setRequestedProductsOpen(true)}
-              disabled={parsedRequirements.length === 0}
+              disabled={requestedProductsCard.detailsDisabled}
               className="shrink-0 rounded-full bg-dark-secondary/[0.05] px-2.5 py-1 text-[11px] font-medium text-mid-green hover:bg-light-green/20 disabled:cursor-not-allowed disabled:opacity-50"
             >
               Details
