@@ -43,7 +43,11 @@ import {
   vendorHasCategoryMapping,
 } from "@/lib/vendor-taxonomy-counts";
 import { vendorMappingHref } from "@/lib/vendor-mapping-url";
-import { shouldShowVendorMappingCategoryDetail } from "@/lib/vendor-mapping-category-filter";
+import {
+  resolveVendorMappingFallbackCategory,
+  shouldShowVendorMappingCategoryDetail,
+  vendorMappingCategoryPanelEmptyState,
+} from "@/lib/vendor-mapping-category-filter";
 import { useToast } from "@/components/app-toast";
 import { AppPageSkeleton } from "@/components/page-skeleton";
 
@@ -771,6 +775,40 @@ function AdminVendorsPageInner() {
       categoryListFilter,
     ]
   );
+
+  const categoryPanelEmptyState = useMemo(
+    () =>
+      vendorMappingCategoryPanelEmptyState(
+        filteredCategories,
+        selectedCategory,
+        categoryQuery,
+        categoryListFilter
+      ),
+    [
+      filteredCategories,
+      selectedCategory,
+      categoryQuery,
+      categoryListFilter,
+    ]
+  );
+
+  useEffect(() => {
+    const fallback = resolveVendorMappingFallbackCategory(
+      filteredCategories,
+      selectedCategory,
+      categoryQuery,
+      categoryListFilter
+    );
+    if (fallback != null && fallback !== selectedCategory) {
+      setSelectedCategory(fallback);
+      setSelectedSubcategory(null);
+    }
+  }, [
+    filteredCategories,
+    selectedCategory,
+    categoryQuery,
+    categoryListFilter,
+  ]);
 
   const taxonomyStats = useMemo(
     () => summarizeTaxonomyCoverage(taxonomy),
@@ -1910,18 +1948,22 @@ function AdminVendorsPageInner() {
             {!showCategoryDetail ? (
               <div className="flex flex-col items-center justify-center gap-3 py-16 text-center">
                 <MappingEmptyState>
-                  No categories match the current filter
+                  {categoryPanelEmptyState === "no-matches"
+                    ? "No categories match the current filter"
+                    : "Select a category from the list"}
                 </MappingEmptyState>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setCategoryQuery("");
-                    setCategoryListFilter("all");
-                  }}
-                  className="rounded-xl border border-light-green/35 bg-background/60 px-3.5 py-2 text-sm font-medium text-dark-primary transition hover:bg-light-green/15"
-                >
-                  Clear filter
-                </button>
+                {categoryPanelEmptyState === "no-matches" ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCategoryQuery("");
+                      setCategoryListFilter("all");
+                    }}
+                    className="rounded-xl border border-light-green/35 bg-background/60 px-3.5 py-2 text-sm font-medium text-dark-primary transition hover:bg-light-green/15"
+                  >
+                    Clear filter
+                  </button>
+                ) : null}
               </div>
             ) : (
             <>
