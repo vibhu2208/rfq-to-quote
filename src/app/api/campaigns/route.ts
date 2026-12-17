@@ -76,6 +76,17 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
   }
 
+  if (
+    (parsed.data.launchMode === "SCHEDULED" || parsed.data.saveAsScheduled) &&
+    parsed.data.scheduledAt &&
+    new Date(parsed.data.scheduledAt).getTime() <= Date.now()
+  ) {
+    return NextResponse.json(
+      { error: "Scheduled time must be in the future" },
+      { status: 400 }
+    );
+  }
+
   const status =
     parsed.data.saveAsScheduled || parsed.data.launchMode === "SCHEDULED"
       ? "SCHEDULED"

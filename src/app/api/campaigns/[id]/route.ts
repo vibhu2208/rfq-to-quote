@@ -61,6 +61,16 @@ export async function PATCH(req: NextRequest, { params }: Params) {
     return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
   }
 
+  if (
+    typeof parsed.data.scheduledAt === "string" &&
+    new Date(parsed.data.scheduledAt).getTime() <= Date.now()
+  ) {
+    return NextResponse.json(
+      { error: "Scheduled time must be in the future" },
+      { status: 400 }
+    );
+  }
+
   const campaign = await prisma.campaign.update({
     where: { id },
     data: {

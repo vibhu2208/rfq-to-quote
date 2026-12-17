@@ -60,6 +60,7 @@ import {
   useListSearchParamsSync,
 } from "@/lib/use-list-search-params-sync";
 import {
+  formatDatetimeLocalMin,
   newCampaignCanLaunch,
   newCampaignCanSaveDraft,
   newCampaignCanSchedule,
@@ -1261,6 +1262,7 @@ function CreateCampaignDrawer({
               Scheduled time
               <input
                 type="datetime-local"
+                min={formatDatetimeLocalMin()}
                 className={`${fieldClass} mt-1 w-full${
                   fieldErrors.scheduledAt ? " ring-1 ring-red-500/50" : ""
                 }`}
