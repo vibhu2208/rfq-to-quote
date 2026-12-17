@@ -1,4 +1,5 @@
 import type { Prisma } from "@prisma/client";
+import { resolveVendorDisplayContact } from "@/lib/vendor-detail-display";
 
 export type VendorPocContact = {
   name?: string | null;
@@ -107,20 +108,9 @@ export function vendorContactColumnLines(vendor: VendorPocShape): {
   if (!vendorHasPoc(vendor)) {
     return { primary: "—", secondary: null };
   }
-  const phone = trimContactField(vendor.phone);
-  const email = trimContactField(vendor.email);
+  const { phone, email } = resolveVendorDisplayContact(vendor);
   if (phone) {
     return { primary: phone, secondary: email || null };
-  }
-  for (const contact of vendor.contacts ?? []) {
-    const cPhone = trimContactField(contact.phone);
-    const cEmail = trimContactField(contact.email);
-    if (cPhone) {
-      return { primary: cPhone, secondary: cEmail || email || null };
-    }
-    if (cEmail) {
-      return { primary: cEmail, secondary: null };
-    }
   }
   if (email) {
     return { primary: email, secondary: null };

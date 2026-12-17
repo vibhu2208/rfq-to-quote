@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { countVendorPocs } from "@/lib/vendor-detail-display";
 import {
   vendorContactColumnLines,
   vendorHasPoc,
@@ -194,11 +195,7 @@ function VendorRows({
           ) : null}
           {slice.map((vendor, index) => {
             const absoluteIndex = startIndex + index;
-            const pocCount = (vendor.contacts || []).filter(
-              (contact) =>
-                String(contact.phone || "").trim() ||
-                String(contact.email || "").trim()
-            ).length;
+            const pocCount = countVendorPocs(vendor.contacts);
             const contactCol = vendorContactColumnLines(vendor);
             const hasPoc = vendorHasPoc(vendor);
             return (

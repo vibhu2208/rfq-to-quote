@@ -8,6 +8,10 @@ import {
   dialogBackdropDismissProps,
   useDismissOnEscape,
 } from "@/lib/dialog-dismiss";
+import {
+  resolveVendorDisplayContact,
+  visibleVendorContacts,
+} from "@/lib/vendor-detail-display";
 
 export type VendorDetailParty = {
   code?: string | null;
@@ -73,6 +77,8 @@ export function VendorDetailDialog({
 
   const billing = vendor.party?.addresses?.[0];
   const cityState = formatPartyCityState(billing?.city, billing?.state);
+  const displayContact = resolveVendorDisplayContact(vendor);
+  const contactsForDisplay = visibleVendorContacts(vendor.contacts);
   const keywords = [
     ...new Set(
       vendor.categories.flatMap((c) => c.keywords || []).filter(Boolean)
@@ -145,13 +151,13 @@ export function VendorDetailDialog({
               <dt className="text-[11px] uppercase tracking-wide text-mid-green">
                 Phone
               </dt>
-              <dd className="mt-0.5 text-sm">{fieldOrDash(vendor.phone)}</dd>
+              <dd className="mt-0.5 text-sm">{fieldOrDash(displayContact.phone)}</dd>
             </div>
             <div>
               <dt className="text-[11px] uppercase tracking-wide text-mid-green">
                 Email
               </dt>
-              <dd className="mt-0.5 break-all text-sm">{fieldOrDash(vendor.email)}</dd>
+              <dd className="mt-0.5 break-all text-sm">{fieldOrDash(displayContact.email)}</dd>
             </div>
             <div>
               <dt className="text-[11px] uppercase tracking-wide text-mid-green">
@@ -221,13 +227,13 @@ export function VendorDetailDialog({
                 {fieldOrDash(vendor.party?.remarks)}
               </dd>
             </div>
-            {vendor.contacts.length > 0 ? (
+            {contactsForDisplay.length > 0 ? (
               <div className="sm:col-span-2">
                 <dt className="text-[11px] uppercase tracking-wide text-mid-green">
                   Points of contact
                 </dt>
                 <dd className="mt-2 space-y-2">
-                  {vendor.contacts.map((c, i) => (
+                  {contactsForDisplay.map((c, i) => (
                     <div
                       key={`${c.name}-${c.email}-${i}`}
                       className="rounded-lg bg-white/50 px-3 py-2 text-sm"
