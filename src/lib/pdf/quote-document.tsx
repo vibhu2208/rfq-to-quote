@@ -10,6 +10,7 @@ import {
   formatTotalsQuantity,
   quoteProductLinesForTotals,
 } from "@/lib/quote-preview-display";
+import { PDF_FONT_FAMILY, pdfFontBold } from "@/lib/pdf/fonts";
 import {
   QUOTE_CLOSING,
   QUOTE_TEMPLATE_BLUE,
@@ -61,7 +62,7 @@ const BORDER = QUOTE_TEMPLATE_BORDER;
 
 const styles = StyleSheet.create({
   page: {
-    fontFamily: "Helvetica",
+    fontFamily: PDF_FONT_FAMILY,
     fontSize: 9,
     paddingTop: 88,
     paddingBottom: 108,
@@ -97,7 +98,8 @@ const styles = StyleSheet.create({
   },
   sellerName: {
     fontSize: 11,
-    fontFamily: "Helvetica-Bold",
+    fontFamily: PDF_FONT_FAMILY,
+    fontWeight: 700,
     marginBottom: 2,
   },
   sellerText: {
@@ -120,7 +122,8 @@ const styles = StyleSheet.create({
   },
   quoteTitle: {
     fontSize: 13,
-    fontFamily: "Helvetica-Bold",
+    fontFamily: PDF_FONT_FAMILY,
+    fontWeight: 700,
     textAlign: "center",
     textDecoration: "underline",
     paddingHorizontal: 10,
@@ -136,7 +139,8 @@ const styles = StyleSheet.create({
   },
   gstinBold: {
     fontSize: 9,
-    fontFamily: "Helvetica-Bold",
+    fontFamily: PDF_FONT_FAMILY,
+    fontWeight: 700,
     marginBottom: 8,
     textAlign: "left",
     lineHeight: 1.5,
@@ -156,7 +160,8 @@ const styles = StyleSheet.create({
   },
   buyerName: {
     fontSize: 10,
-    fontFamily: "Helvetica-Bold",
+    fontFamily: PDF_FONT_FAMILY,
+    fontWeight: 700,
     color: QUOTE_TEMPLATE_BLUE,
     marginBottom: 2,
   },
@@ -167,12 +172,14 @@ const styles = StyleSheet.create({
     marginBottom: 1,
   },
   gstinInline: {
-    fontFamily: "Helvetica-Bold",
+    fontFamily: PDF_FONT_FAMILY,
+    fontWeight: 700,
     color: QUOTE_TEMPLATE_BLUE,
   },
   subject: {
     fontSize: 9,
-    fontFamily: "Helvetica-Bold",
+    fontFamily: PDF_FONT_FAMILY,
+    fontWeight: 700,
     textDecoration: "underline",
     marginTop: 4,
     marginBottom: 6,
@@ -205,7 +212,8 @@ const styles = StyleSheet.create({
     minHeight: 22,
   },
   th: {
-    fontFamily: "Helvetica-Bold",
+    fontFamily: PDF_FONT_FAMILY,
+    fontWeight: 700,
     fontSize: 8,
     paddingVertical: 4,
     paddingHorizontal: 3,
@@ -221,7 +229,8 @@ const styles = StyleSheet.create({
   },
   tdBold: {
     fontSize: 8,
-    fontFamily: "Helvetica-Bold",
+    fontFamily: PDF_FONT_FAMILY,
+    fontWeight: 700,
     paddingVertical: 5,
     paddingHorizontal: 3,
     borderRightWidth: 0.6,
@@ -246,7 +255,7 @@ const styles = StyleSheet.create({
   right: { textAlign: "right" },
   lineDetails: {
     fontSize: 7.5,
-    fontFamily: "Helvetica",
+    fontFamily: PDF_FONT_FAMILY,
     marginTop: 2,
     lineHeight: 1.3,
   },
@@ -258,7 +267,8 @@ const styles = StyleSheet.create({
   wordsCell: {
     width: "68%",
     fontSize: 10,
-    fontFamily: "Helvetica-Bold",
+    fontFamily: PDF_FONT_FAMILY,
+    fontWeight: 700,
     paddingVertical: 5,
     paddingHorizontal: 4,
     borderRightWidth: 0.6,
@@ -267,7 +277,8 @@ const styles = StyleSheet.create({
   grandLabel: {
     width: "17%",
     fontSize: 8,
-    fontFamily: "Helvetica-Bold",
+    fontFamily: PDF_FONT_FAMILY,
+    fontWeight: 700,
     paddingVertical: 5,
     paddingHorizontal: 3,
     borderRightWidth: 0.6,
@@ -277,20 +288,23 @@ const styles = StyleSheet.create({
   grandValue: {
     width: "15%",
     fontSize: 8,
-    fontFamily: "Helvetica-Bold",
+    fontFamily: PDF_FONT_FAMILY,
+    fontWeight: 700,
     paddingVertical: 5,
     paddingHorizontal: 3,
     textAlign: "right",
   },
   taxAnalysis: {
     fontSize: 10,
-    fontFamily: "Helvetica-Bold",
+    fontFamily: PDF_FONT_FAMILY,
+    fontWeight: 700,
     paddingVertical: 5,
     paddingHorizontal: 4,
   },
   termsTitle: {
     fontSize: 11,
-    fontFamily: "Helvetica-Bold",
+    fontFamily: PDF_FONT_FAMILY,
+    fontWeight: 700,
     textDecoration: "underline",
     marginTop: 10,
     marginBottom: 4,
@@ -307,7 +321,8 @@ const styles = StyleSheet.create({
   },
   regards: {
     fontSize: 10,
-    fontFamily: "Helvetica-Bold",
+    fontFamily: PDF_FONT_FAMILY,
+    fontWeight: 700,
     marginBottom: 2,
   },
   yours: {
@@ -511,7 +526,7 @@ function QuoteDocument({ data }: { data: QuotePdfData }) {
               {seller.name ? <Text style={styles.sellerName}>{seller.name}</Text> : null}
               {seller.address ? <Text style={styles.sellerText}>{seller.address}</Text> : null}
               {seller.gstin ? (
-                <Text style={[styles.sellerText, { fontFamily: "Helvetica-Bold" }]}>
+                <Text style={[styles.sellerText, pdfFontBold]}>
                   Seller GSTIN: {seller.gstin}
                 </Text>
               ) : null}
@@ -590,7 +605,7 @@ function QuoteDocument({ data }: { data: QuotePdfData }) {
               <View key={i} style={styles.tableRow} wrap={false}>
                 <Text style={[styles.td, styles.colSn, styles.center]}>{i + 1}</Text>
                 <View style={[styles.td, descCol]}>
-                  <Text style={{ fontFamily: "Helvetica-Bold", fontSize: 8 }}>
+                  <Text style={{ ...pdfFontBold, fontSize: 8 }}>
                     {displayName || "—"}
                   </Text>
                   {detailBlock ? <Text style={styles.lineDetails}>{detailBlock}</Text> : null}
