@@ -105,6 +105,31 @@ type ContactDetail = {
 
 type Tab = "calls" | "reminders" | "timeline" | "linked";
 
+export type TelemarketingDrawerEscapeLayers = {
+  editField: string | null;
+  tagAdding: boolean;
+  logOpen: boolean;
+  reminderOpen: boolean;
+  linkFormOpen: boolean;
+  callbackOpen: boolean;
+  leadConfirmOpen: boolean;
+};
+
+/** True when Escape should dismiss an inner layer, not the whole drawer. */
+export function hasTelemarketingDrawerInnerEscapeLayer(
+  layers: TelemarketingDrawerEscapeLayers
+): boolean {
+  return (
+    layers.editField !== null ||
+    layers.tagAdding ||
+    layers.logOpen ||
+    layers.reminderOpen ||
+    layers.linkFormOpen ||
+    layers.callbackOpen ||
+    layers.leadConfirmOpen
+  );
+}
+
 export function TelemarketingContactDrawer({
   contactId,
   users,
@@ -220,26 +245,38 @@ export function TelemarketingContactDrawer({
     function onKey(e: KeyboardEvent) {
       if (e.key !== "Escape") return;
       if (logOpen) {
+        e.preventDefault();
         e.stopPropagation();
         setLogOpen(false);
         return;
       }
       if (reminderOpen) {
+        e.preventDefault();
         e.stopPropagation();
         setReminderOpen(false);
         return;
       }
       if (linkFormOpen) {
+        e.preventDefault();
         e.stopPropagation();
         setLinkFormOpen(false);
         return;
       }
       if (callbackOpen || leadConfirmOpen) return;
-      onClose();
+      if (editField) return;
+      if (tagAdding) return;
     }
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [onClose, logOpen, reminderOpen, callbackOpen, leadConfirmOpen, linkFormOpen]);
+  }, [
+    logOpen,
+    reminderOpen,
+    callbackOpen,
+    leadConfirmOpen,
+    linkFormOpen,
+    editField,
+    tagAdding,
+  ]);
 
   async function patch(body: Record<string, unknown>) {
     const res = await fetch(`/api/telemarketing/contacts/${contactId}`, {
@@ -488,8 +525,17 @@ export function TelemarketingContactDrawer({
     contact?.name?.trim() || contact?.company?.trim() || (loading ? "Loading…" : "Contact");
 
   const dismissBlocked = saving || noteSaving || leadConfirmBusy || linkSaving;
+  const hasActiveInnerEscapeLayer = hasTelemarketingDrawerInnerEscapeLayer({
+    editField,
+    tagAdding,
+    logOpen,
+    reminderOpen,
+    linkFormOpen,
+    callbackOpen,
+    leadConfirmOpen,
+  });
   const dismiss = dismissBlocked ? () => {} : onClose;
-  useDismissOnEscape(!dismissBlocked, onClose);
+  useDismissOnEscape(!dismissBlocked && !hasActiveInnerEscapeLayer, onClose);
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end">
@@ -627,9 +673,12 @@ export function TelemarketingContactDrawer({
                         onChange={(e) => setTagInput(e.target.value)}
                         onKeyDown={(e) => {
                           if (e.key === "Enter") {
+                            e.preventDefault();
                             void addTag().then(() => setTagAdding(false));
                           }
                           if (e.key === "Escape") {
+                            e.preventDefault();
+                            e.stopPropagation();
                             setTagAdding(false);
                             setTagInput("");
                           }
@@ -721,6 +770,7 @@ export function TelemarketingContactDrawer({
                       setFieldError("");
                     }}
                     onDraft={setFieldDraft}
+                    onDraftChangeClearError={() => setFieldError("")}
                     error={editField === "phone" ? fieldError : ""}
                     onSave={() => void saveField("phone", fieldDraft).catch(() => undefined)}
                     onCancel={() => {
@@ -741,6 +791,7 @@ export function TelemarketingContactDrawer({
                       setFieldError("");
                     }}
                     onDraft={setFieldDraft}
+                    onDraftChangeClearError={() => setFieldError("")}
                     error={editField === "email" ? fieldError : ""}
                     onSave={() => void saveField("email", fieldDraft).catch(() => undefined)}
                     onCancel={() => {
@@ -1242,6 +1293,7 @@ function CompactDetail({
   onDraft,
   onSave,
   onCancel,
+  onDraftChangeClearError,
 }: {
   icon: React.ReactNode;
   value: string;
@@ -1254,7 +1306,12 @@ function CompactDetail({
   onDraft: (v: string) => void;
   onSave: () => void;
   onCancel: () => void;
+  onDraftChangeClearError?: () => void;
 }) {
+  const cancelingRef = useRef(false);
+  useEffect(() => {
+    if (editing) cancelingRef.current = false;
+  }, [editing]);
   const shown = value.trim() || placeholder;
   const editAria = value.trim()
     ? `Edit ${editLabel}: ${value.trim()}`
@@ -1268,12 +1325,29 @@ function CompactDetail({
           autoFocus
           className="min-w-0 flex-1 rounded border border-mid-green/30 bg-white px-1.5 py-0.5 text-xs outline-none"
           value={draft}
-          onChange={(e) => onDraft(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") onSave();
-            if (e.key === "Escape") onCancel();
+          onChange={(e) => {
+            onDraft(e.target.value);
+            onDraftChangeClearError?.();
           }}
-          onBlur={onSave}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") {
+              e.preventDefault();
+              e.stopPropagation();
+              cancelingRef.current = true;
+              onCancel();
+            }
+            if (e.key === "Enter") {
+              e.preventDefault();
+              onSave();
+            }
+          }}
+          onBlur={() => {
+            if (cancelingRef.current) {
+              cancelingRef.current = false;
+              return;
+            }
+            onSave();
+          }}
         />
       ) : (
         <button
