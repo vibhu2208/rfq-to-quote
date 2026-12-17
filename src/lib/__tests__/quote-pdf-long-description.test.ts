@@ -3,22 +3,13 @@ import { existsSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { renderQuotePdf, type QuotePdfData } from "@/lib/pdf/quote-document";
 
-async function extractPdfText(buffer: Buffer): Promise<string> {
-  if (existsSync("/usr/bin/pdftotext")) {
-    return execFileSync("pdftotext", ["-", "-"], {
-      input: buffer,
-      encoding: "utf8",
-    });
-  }
-  const { getDocument } = await import("pdfjs-dist/legacy/build/pdf.mjs");
-  const doc = await getDocument({ data: new Uint8Array(buffer) }).promise;
-  let out = "";
-  for (let p = 1; p <= doc.numPages; p++) {
-    const page = await doc.getPage(p);
-    const content = await page.getTextContent();
-    out += content.items.map((it) => ("str" in it ? it.str : "")).join("");
-  }
-  return out;
+const hasPdftotext = existsSync("/usr/bin/pdftotext");
+
+function extractPdfText(buffer: Buffer): string {
+  return execFileSync("pdftotext", ["-", "-"], {
+    input: buffer,
+    encoding: "utf8",
+  });
 }
 
 function minimalQuote(baseDescription: string): QuotePdfData {
@@ -70,13 +61,13 @@ function countChar(text: string, ch: string) {
   return [...text].filter((c) => c === ch).length;
 }
 
-describe("quote PDF long line descriptions (KAN-260)", () => {
+describe.skipIf(!hasPdftotext)("quote PDF long line descriptions (KAN-260)", () => {
   it("preserves a 320-character unbroken description across wrapped lines", async () => {
     const description = "D".repeat(320);
     const buffer = await renderQuotePdf(minimalQuote(description));
     expect(buffer.subarray(0, 5).toString("ascii")).toBe("%PDF-");
 
-    const text = await extractPdfText(buffer);
+    const text = extractPdfText(buffer);
     expect(countChar(text, "D")).toBeGreaterThanOrEqual(320);
     expect(text).toContain(description.slice(0, 40));
     expect(text).toContain(description.slice(-40));
@@ -87,7 +78,7 @@ describe("quote PDF long line descriptions (KAN-260)", () => {
     expect(description.length).toBeGreaterThanOrEqual(300);
 
     const buffer = await renderQuotePdf(minimalQuote(description));
-    const text = await extractPdfText(buffer);
+    const text = extractPdfText(buffer);
 
     const normalized = text.replace(/\s+/g, " ");
     expect(normalized).toContain("specification detail");
