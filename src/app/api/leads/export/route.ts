@@ -6,12 +6,12 @@ import {
   parseLeadFiltersFromSearchParams,
 } from "@/lib/leads/filters";
 import { LEAD_CHANNEL_LABELS, LEAD_STAGE_LABELS } from "@/lib/leads/constants";
-
-function csvEscape(value: unknown) {
-  const s = value == null ? "" : String(value);
-  if (/[",\n]/.test(s)) return `"${s.replace(/"/g, '""')}"`;
-  return s;
-}
+import {
+  csvEscape,
+  formatLeadExportCreatedAt,
+  formatLeadExportPriority,
+  formatLeadExportQuote,
+} from "@/lib/leads/export-format";
 
 export async function GET(req: NextRequest) {
   const { session, error } = await requireSession();
@@ -69,14 +69,17 @@ export async function GET(req: NextRequest) {
         r.category || r.parsedCategory || "",
         r.subject || r.rawText.slice(0, 120),
         LEAD_STAGE_LABELS[r.leadStage],
-        r.priority,
+        formatLeadExportPriority(r.priority),
         r.assignedTo?.name || r.assignedTo?.email || "",
         r.expectedValue?.toString() || "",
         r.expectedClosureAt?.toISOString().slice(0, 10) || "",
         r.quotes[0]
-          ? `${r.quotes[0].quoteNumber} (${r.quotes[0].status})`
+          ? formatLeadExportQuote({
+              quoteNumber: r.quotes[0].quoteNumber,
+              status: r.quotes[0].status,
+            })
           : "",
-        r.createdAt.toISOString(),
+        formatLeadExportCreatedAt(r.createdAt),
       ]
         .map(csvEscape)
         .join(",")
