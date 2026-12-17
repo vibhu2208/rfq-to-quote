@@ -18,11 +18,16 @@ export type NewCampaignFieldErrors = {
   csvRecipients?: string;
 };
 
+export function formatDatetimeLocalMin(now: Date = new Date()): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}T${pad(now.getHours())}:${pad(now.getMinutes())}`;
+}
+
 export function newCampaignFieldErrors(
   draft: NewCampaignDraftInput,
-  opts: { touched: NewCampaignTouched; submitAttempted: boolean }
+  opts: { touched: NewCampaignTouched; submitAttempted: boolean; now?: Date }
 ): NewCampaignFieldErrors {
-  const { touched, submitAttempted } = opts;
+  const { touched, submitAttempted, now = new Date() } = opts;
   const show = (field: keyof NewCampaignTouched) =>
     Boolean(submitAttempted || touched[field]);
 
@@ -32,12 +37,16 @@ export function newCampaignFieldErrors(
     errors.name = "Campaign name is required";
   }
 
-  if (
-    draft.launchMode === "SCHEDULED" &&
-    show("scheduledAt") &&
-    !draft.scheduledAt.trim()
-  ) {
-    errors.scheduledAt = "Scheduled time is required";
+  if (draft.launchMode === "SCHEDULED") {
+    const trimmed = draft.scheduledAt.trim();
+    if (trimmed) {
+      const parsed = new Date(trimmed);
+      if (Number.isNaN(parsed.getTime()) || parsed.getTime() <= now.getTime()) {
+        errors.scheduledAt = "Scheduled time must be in the future";
+      }
+    } else if (show("scheduledAt")) {
+      errors.scheduledAt = "Scheduled time is required";
+    }
   }
 
   if (
@@ -61,8 +70,17 @@ export function newCampaignCanLaunch(draft: NewCampaignDraftInput): boolean {
   return newCampaignCanSaveDraft(draft);
 }
 
-export function newCampaignCanSchedule(draft: NewCampaignDraftInput): boolean {
+export function newCampaignCanSchedule(
+  draft: NewCampaignDraftInput,
+  now: Date = new Date()
+): boolean {
   if (!newCampaignCanSaveDraft(draft)) return false;
   if (draft.launchMode !== "SCHEDULED") return false;
-  return Boolean(draft.scheduledAt.trim());
+  const trimmed = draft.scheduledAt.trim();
+  if (!trimmed) return false;
+  const parsed = new Date(trimmed);
+  if (Number.isNaN(parsed.getTime()) || parsed.getTime() <= now.getTime()) {
+    return false;
+  }
+  return true;
 }
