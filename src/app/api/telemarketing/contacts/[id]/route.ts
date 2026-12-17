@@ -141,7 +141,15 @@ export async function PATCH(req: NextRequest, { params }: Params) {
       body: parsed.data.note.trim(),
       actorId: session?.user?.id,
     });
-    return NextResponse.json({ ok: true });
+    const updated = await prisma.telemarketingContact.update({
+      where: { id },
+      data: { updatedAt: new Date() },
+      select: { updatedAt: true },
+    });
+    return NextResponse.json({
+      ok: true,
+      updatedAt: updated.updatedAt.toISOString(),
+    });
   }
 
   if (parsed.data.moveToLead) {

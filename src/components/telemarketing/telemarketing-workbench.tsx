@@ -1344,6 +1344,11 @@ export function TelemarketingWorkbench() {
           contactId={drawerId}
           users={users}
           onClose={closeDrawer}
+          onUpdated={({ id, updatedAt }) =>
+            setItems((rows) =>
+              rows.map((r) => (r.id === id ? { ...r, updatedAt } : r))
+            )
+          }
           onChanged={() => refreshList()}
         />
       ) : null}
