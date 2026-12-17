@@ -12,6 +12,7 @@ import {
 } from "@/lib/accounting/money";
 import { getSellerStateCode } from "@/lib/company";
 import { effectiveUnitPrice } from "@/lib/quote-discount";
+import { freightTaxRateFromLines } from "@/lib/quote-preview-display";
 
 export type ManualOverrides = {
   subtotal?: boolean;
@@ -235,10 +236,7 @@ export function calculateQuoteTotals(input: QuoteCalcInput): QuoteCalcResult {
       cgstAmount = prev.cgstAmount;
       sgstAmount = prev.sgstAmount;
     } else if (gstSplit === "CGST_SGST" && taxable > 0) {
-      const rate =
-        pricedLines.length > 0
-          ? Math.max(...pricedLines.map((line) => Number(line.taxRate) || 0))
-          : 18;
+      const rate = freightTaxRateFromLines(pricedLines);
       const half = intraStateGstFromTaxable(taxable, rate);
       cgstAmount = half.cgstAmount;
       sgstAmount = half.sgstAmount;
@@ -248,10 +246,7 @@ export function calculateQuoteTotals(input: QuoteCalcInput): QuoteCalcResult {
     }
     igstAmount = prev.igstAmount ?? (gstSplit === "IGST" ? gstAmount : 0);
   } else if (input.withGst) {
-    const freightTaxRate =
-      pricedLines.length > 0
-        ? Math.max(...pricedLines.map((line) => Number(line.taxRate) || 0))
-        : 18;
+    const freightTaxRate = freightTaxRateFromLines(pricedLines);
     const calc = calculateDocumentTotals({
       lines: pricedLines,
       sellerStateCode: sellerCode,
