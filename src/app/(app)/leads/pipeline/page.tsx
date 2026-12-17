@@ -13,6 +13,7 @@ import {
   PROCESS_STAGES,
 } from "@/lib/leads/constants";
 import {
+  PIPELINE_LEADS_FETCH_URL,
   PIPELINE_PRIORITY_FILTER_OPTIONS,
   groupPipelineLeadsByStage,
   pipelineFiltersActive,
@@ -146,7 +147,7 @@ export default function PipelinePage() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await fetch("/api/leads?take=500&intakeKind=REQUIREMENT");
+      const res = await fetch(PIPELINE_LEADS_FETCH_URL);
       const data = await res.json();
       setRows(Array.isArray(data.items) ? data.items : []);
     } finally {

@@ -1,6 +1,9 @@
 import type { LeadPriority } from "@prisma/client";
 import { LEAD_PRIORITIES, LEAD_PRIORITY_LABELS } from "@/lib/leads/constants";
 
+/** Matches `/leads` workbench: all intake kinds (REQUIREMENT, JUNK, SKIPPED). */
+export const PIPELINE_LEADS_FETCH_URL = "/api/leads?take=500";
+
 export type PipelinePriorityFilter = "" | LeadPriority;
 
 export const PIPELINE_PRIORITY_FILTER_OPTIONS: {
