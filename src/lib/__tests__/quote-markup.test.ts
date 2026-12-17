@@ -98,6 +98,35 @@ describe("apply then clear markup session", () => {
   });
 });
 
+describe("lineMarginNet", () => {
+  it("reflects line discount percent including deep discounts below cost", () => {
+    const noDiscount = lineMarginNet(100, 0, 60);
+    expect(noDiscount.missing).toBe(false);
+    if (!noDiscount.missing) {
+      expect(noDiscount.amount).toBe(40);
+    }
+
+    const quarterOff = lineMarginNet(100, 12.5, 60);
+    expect(quarterOff.missing).toBe(false);
+    if (!quarterOff.missing) {
+      expect(quarterOff.amount).toBe(27.5);
+    }
+
+    const thirdOff = lineMarginNet(100, 33.333, 40);
+    expect(thirdOff.missing).toBe(false);
+    if (!thirdOff.missing) {
+      expect(thirdOff.amount).toBe(26.67);
+    }
+
+    const nearlyFree = lineMarginNet(100, 99.99, 50);
+    expect(nearlyFree.missing).toBe(false);
+    if (!nearlyFree.missing) {
+      expect(nearlyFree.amount).toBe(-49.99);
+      expect(nearlyFree.percent).toBeLessThan(0);
+    }
+  });
+});
+
 describe("margin vs cost", () => {
   it("uses net sell after line discount and skips lines without cost", () => {
     const margin = lineMarginNet(1000, 10, 600);
@@ -111,6 +140,28 @@ describe("margin vs cost", () => {
       { qty: 1, unitPrice: 5000, costPrice: null },
     ];
     expect(quoteMarginVsCost(lines)).toBe(300);
+    expect(quoteMarginVsCost(lines, 0)).toBe(300);
+  });
+
+  it("allocates whole-quote header discount to costed lines only", () => {
+    const allCosted = [
+      { qty: 1, unitPrice: 100, costPrice: 60 },
+      { qty: 1, unitPrice: 100, costPrice: 60 },
+    ];
+    expect(quoteMarginVsCost(allCosted)).toBe(80);
+    expect(quoteMarginVsCost(allCosted, 50)).toBe(30);
+
+    const mixed = [
+      { qty: 1, unitPrice: 1000, costPrice: 600, discountPercent: 10 },
+      { qty: 1, unitPrice: 5000, costPrice: null },
+    ];
+    // costed net 900, total net 5900, raw margin 300; header ₹590 → 90 on costed share
+    expect(quoteMarginVsCost(mixed, 590)).toBe(210);
+  });
+
+  it("allows negative margin when header discount exceeds margin", () => {
+    const lines = [{ qty: 1, unitPrice: 100, costPrice: 90 }];
+    expect(quoteMarginVsCost(lines, 100)).toBe(-90);
   });
 });
 
