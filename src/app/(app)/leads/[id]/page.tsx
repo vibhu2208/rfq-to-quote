@@ -34,6 +34,13 @@ import {
   userFacingConvertQuoteError,
 } from "@/lib/fetch-error";
 import { leadRequirementRawTextForDisplay } from "@/lib/leads/extracted-rfq-display";
+import {
+  isLeadFollowUpRowBusy,
+  leadCreateQuoteButtonLabel,
+  leadFollowUpActionButtonLabel,
+  type LeadFollowUpAction,
+  type LeadFollowUpBusyState,
+} from "@/lib/leads/follow-up-action-ui";
 
 type LeadDetail = {
   id: string;
@@ -162,6 +169,7 @@ export default function LeadDetailPage() {
   const [users, setUsers] = useState<User[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [creatingQuote, setCreatingQuote] = useState(false);
   const [note, setNote] = useState("");
   const [followTitle, setFollowTitle] = useState("");
   const [followDue, setFollowDue] = useState("");
@@ -169,7 +177,7 @@ export default function LeadDetailPage() {
   const [stageReason, setStageReason] = useState("");
   const [rescheduleFor, setRescheduleFor] = useState<string | null>(null);
   const [rescheduleDue, setRescheduleDue] = useState("");
-  const [followBusy, setFollowBusy] = useState<string | null>(null);
+  const [followBusy, setFollowBusy] = useState<LeadFollowUpBusyState>(null);
   const [schedulingFollowUp, setSchedulingFollowUp] = useState(false);
   const { toast } = useToast();
 
@@ -265,9 +273,9 @@ export default function LeadDetailPage() {
 
   async function updateFollowUp(
     followUpId: string,
-    body: Record<string, unknown>
+    body: { action: LeadFollowUpAction } & Record<string, unknown>
   ) {
-    setFollowBusy(followUpId);
+    setFollowBusy({ id: followUpId, action: body.action });
     try {
       const res = await fetch(`/api/leads/${id}/follow-ups`, {
         method: "PATCH",
@@ -365,7 +373,7 @@ export default function LeadDetailPage() {
   }
 
   async function createQuote() {
-    setSaving(true);
+    setCreatingQuote(true);
     try {
       const res = await fetch(`/api/rfqs/${id}/convert-quote`, { method: "POST" });
       const data = (await res.json().catch(() => ({}))) as {
@@ -385,7 +393,7 @@ export default function LeadDetailPage() {
     } catch {
       window.alert(CONVERT_QUOTE_FAILED_MESSAGE);
     } finally {
-      setSaving(false);
+      setCreatingQuote(false);
     }
   }
 
@@ -429,7 +437,7 @@ export default function LeadDetailPage() {
     opts?: { muted?: boolean }
   ) {
     const open = f.status === "PENDING" || f.status === "OVERDUE";
-    const busy = followBusy === f.id;
+    const busy = isLeadFollowUpRowBusy(followBusy, f.id);
     return (
       <div
         key={f.id}
@@ -454,7 +462,7 @@ export default function LeadDetailPage() {
               onClick={() => void updateFollowUp(f.id, { action: "complete" })}
               className="font-medium text-mid-green hover:underline disabled:opacity-50"
             >
-              {busy ? "Completing…" : "Complete"}
+              {leadFollowUpActionButtonLabel("complete", followBusy, f.id)}
             </button>
             <button
               type="button"
@@ -479,7 +487,7 @@ export default function LeadDetailPage() {
               }}
               className="font-medium text-red-700 hover:underline disabled:opacity-50"
             >
-              Cancel
+              {leadFollowUpActionButtonLabel("cancel", followBusy, f.id)}
             </button>
           </div>
         ) : null}
@@ -504,7 +512,7 @@ export default function LeadDetailPage() {
               }}
               className="rounded-full bg-dark-primary px-2 py-1 text-[11px] text-background disabled:opacity-50"
             >
-              Save time
+              {leadFollowUpActionButtonLabel("reschedule", followBusy, f.id)}
             </button>
           </div>
         ) : null}
@@ -586,11 +594,11 @@ export default function LeadDetailPage() {
           ) : continueQuoteTarget(lead.quotes) ? null : (
             <button
               type="button"
-              disabled={saving}
+              disabled={saving || creatingQuote}
               onClick={() => void createQuote()}
               className="rounded-full bg-mid-green px-3 py-1.5 text-sm font-medium text-white disabled:opacity-60"
             >
-              {saving ? "Creating…" : "Create quotation"}
+              {leadCreateQuoteButtonLabel(creatingQuote, "page")}
             </button>
           )}
         </div>

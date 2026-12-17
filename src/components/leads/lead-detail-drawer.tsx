@@ -55,6 +55,7 @@ import {
 } from "@/lib/leads/extracted-rfq-display";
 import { leadEmailFieldError } from "@/lib/lead-email";
 import { leadPhoneFieldError } from "@/lib/lead-phone";
+import { leadCreateQuoteButtonLabel } from "@/lib/leads/follow-up-action-ui";
 
 function DrawerCollapse({
   title,
@@ -302,6 +303,7 @@ export function LeadDetailDrawer({
   const queryClient = useQueryClient();
   const { toast } = useToast();
   const [saving, setSaving] = useState(false);
+  const [creatingQuote, setCreatingQuote] = useState(false);
   const [schedulingFollowUp, setSchedulingFollowUp] = useState(false);
   const [followBusy, setFollowBusy] = useState<string | null>(null);
   const [persistingFollowUpIds, setPersistingFollowUpIds] = useState<
@@ -616,7 +618,7 @@ export function LeadDetailDrawer({
         return;
       }
     }
-    setSaving(true);
+    setCreatingQuote(true);
     try {
       const res = await fetch(`/api/rfqs/${leadId}/convert-quote`, {
         method: "POST",
@@ -648,7 +650,7 @@ export function LeadDetailDrawer({
     } catch {
       window.alert(CONVERT_QUOTE_FAILED_MESSAGE);
     } finally {
-      setSaving(false);
+      setCreatingQuote(false);
     }
   }
 
@@ -1105,11 +1107,11 @@ export function LeadDetailDrawer({
               ) : (
                 <button
                   type="button"
-                  disabled={saving}
+                  disabled={saving || creatingQuote}
                   onClick={() => void createQuote()}
                   className="rounded-md bg-mid-green px-2.5 py-1.5 text-sm font-semibold text-background hover:bg-dark-secondary disabled:opacity-60"
                 >
-                  {saving ? "Creating…" : "Create quote"}
+                  {leadCreateQuoteButtonLabel(creatingQuote, "drawer")}
                 </button>
               )}
               <Link
