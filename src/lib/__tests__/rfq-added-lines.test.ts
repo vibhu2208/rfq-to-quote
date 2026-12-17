@@ -30,7 +30,9 @@ describe("savedSelectionsIncludeAddedLines", () => {
       { lineNumber: 5, description: "Parser missed me", quantity: 2, unit: "nos" },
     ]);
     expect(savedSelectionsIncludeAddedLines({ addedLines: added })).toBe(true);
-    const merged = mergeAddedRequirementLines([], [], added);
+    const merged = mergeAddedRequirementLines<
+      { lineNumber: number; requirement: (typeof added)[number]; keywords: string[]; matches: [] }
+    >([], [], added);
     expect(merged.requirements).toHaveLength(1);
     expect(merged.items[0]?.lineNumber).toBe(5);
   });

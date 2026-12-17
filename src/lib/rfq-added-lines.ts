@@ -1,7 +1,12 @@
 import type { RfqRequirementItem } from "@/lib/rfq-items";
-import type { ProductSelectionsPayload } from "@/lib/rfq-product-selections-payload";
 
-export type SavedAddedLine = NonNullable<ProductSelectionsPayload["addedLines"]>[number];
+/** Persisted `productSelections.addedLines` row (optional qty/unit on read). */
+export type SavedAddedLine = {
+  lineNumber: number;
+  description: string;
+  quantity?: number | null;
+  unit?: string | null;
+};
 
 /** Normalize persisted `productSelections.addedLines` for the RFQ workspace. */
 export function asAddedLinesFromSelections(
