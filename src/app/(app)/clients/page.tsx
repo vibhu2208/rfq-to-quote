@@ -30,6 +30,7 @@ import {
   clientListTypeFilterIsActive,
   normalizeClientListTypeFilter,
 } from "@/lib/clients-list-filters";
+import { normalizePartySearchQuery } from "@/lib/party-search";
 
 type BillingAddress = {
   id?: string;
@@ -110,7 +111,7 @@ export default function ClientsPage() {
   const [clients, setClients] = useState<Client[]>([]);
   const [q, setQ] = useState(() => searchParams.get("q") || "");
   const [debouncedQ, setDebouncedQ] = useState(() =>
-    (searchParams.get("q") || "").trim()
+    normalizePartySearchQuery(searchParams.get("q") || "")
   );
   const [type, setType] = useState(() => searchParams.get("type") || "");
   const [gst, setGst] = useState(() => searchParams.get("gst") || "");
@@ -162,9 +163,9 @@ export default function ClientsPage() {
     parseFromUrl: parseClientsListUrlState,
     applyFromUrl: useCallback((parsed: ReturnType<typeof parseClientsListUrlState>) => {
       setQ(parsed.q);
-      const trimmed = parsed.q.trim();
-      setDebouncedQ(trimmed);
-      debouncedQRef.current = trimmed;
+      const normalized = normalizePartySearchQuery(parsed.q);
+      setDebouncedQ(normalized);
+      debouncedQRef.current = normalized;
       setType(parsed.type);
       setGst(parsed.gst);
       setVendor(parsed.vendor);
@@ -195,7 +196,7 @@ export default function ClientsPage() {
     // `searchParams` (type/gst/vendor/pager): that aborted in-flight loads without
     // starting a replacement when filters changed while search was idle.
     const timeout = setTimeout(() => {
-      const next = q.trim();
+      const next = normalizePartySearchQuery(q);
       const previous = debouncedQRef.current;
       setDebouncedQ(next);
       debouncedQRef.current = next;
