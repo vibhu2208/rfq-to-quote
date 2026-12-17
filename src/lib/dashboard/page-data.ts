@@ -9,6 +9,7 @@ import {
 } from "@/lib/quote-list";
 import { getDashboardLeadKpis } from "@/lib/dashboard/stats-cache";
 import { vendorDirectoryWhereClause } from "@/lib/vendor-ledger-head";
+import { countOpenInvoices } from "@/lib/accounting/invoice-ledger-balance";
 
 const PIPELINE_STATUSES = PIPELINE_QUOTE_STATUSES;
 const WON_STATUSES = WON_QUOTE_STATUSES;
@@ -144,12 +145,21 @@ export async function loadDashboardPageData(now = new Date()): Promise<Dashboard
     }),
     prisma.quote.count({ where: { createdAt: { gte: monthStart } } }),
     prisma.quote.count({ where: { createdAt: { gte: weekAgo } } }),
-    prisma.invoice.count({
-      where: {
-        status: { in: ["ISSUED", "PARTIALLY_PAID"] },
-        balanceDue: { gt: 0 },
-      },
-    }),
+    prisma.invoice
+      .findMany({
+        where: {
+          status: { in: ["ISSUED", "PARTIALLY_PAID"] },
+          balanceDue: { gt: 0 },
+        },
+        select: {
+          total: true,
+          balanceDue: true,
+          status: true,
+          proformaInvoiceId: true,
+          proformaInvoice: { select: { amountPaid: true } },
+        },
+      })
+      .then(countOpenInvoices),
     prisma.vendor.count({ where: vendorDirectoryWhereClause() }),
     organisationIdPromise.then((organisationId) =>
       prisma.party.count({
