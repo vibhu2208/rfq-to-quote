@@ -1192,7 +1192,9 @@ export function QuoteBuilder({
       return;
     }
     setBuyerFieldErrors({});
-    setForm((f) => applyBuyerDialogDraftToForm(f, draft));
+    const nextForm = applyBuyerDialogDraftToForm(formRef.current, draft);
+    formRef.current = nextForm;
+    setForm(nextForm);
     const intent = buyerIntent;
     closeBuyerPanel();
     if (intent === "pdf") {
