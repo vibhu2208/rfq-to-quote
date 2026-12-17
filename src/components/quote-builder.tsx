@@ -1616,9 +1616,14 @@ export function QuoteBuilder({
     }, 0);
   }, [form.lineItems]);
 
-  const marginVsCostTotal = useMemo(
+  const markupTotal = useMemo(
     () => quoteMarginVsCost(form.lineItems),
     [form.lineItems]
+  );
+
+  const marginVsCostTotal = useMemo(
+    () => quoteMarginVsCost(form.lineItems, calc.discountAmount),
+    [form.lineItems, calc.discountAmount]
   );
 
   const calcRef = useRef(calc);
@@ -5082,7 +5087,7 @@ export function QuoteBuilder({
                       aria-readonly="true"
                     >
                       {hasAppliedMarkup && vendorCostTotal > 0
-                        ? formatMoney(Math.max(0, marginVsCostTotal))
+                        ? formatMoney(Math.max(0, markupTotal))
                         : "—"}
                     </div>
                   </div>
@@ -5298,7 +5303,7 @@ export function QuoteBuilder({
                         <div className="flex justify-between text-mid-green">
                           <span>Markup {appliedMarkupPercent}%</span>
                           <span className="tabular-nums font-medium">
-                            +{formatMoney(Math.max(0, marginVsCostTotal))}
+                            +{formatMoney(Math.max(0, markupTotal))}
                           </span>
                         </div>
                       ) : (
