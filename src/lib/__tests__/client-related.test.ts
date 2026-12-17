@@ -4,6 +4,7 @@ import {
   clientMatchNames,
   leadMatchesClient,
   normalizeCompanyName,
+  quoteActivitySummary,
   quoteMatchesClient,
 } from "@/lib/client-related";
 
@@ -118,5 +119,21 @@ describe("client related work matching", () => {
   it("describes quote-based activity instead of Books ledger history", () => {
     expect(CLIENT_BOOKS_BALANCE_NOTE).toMatch(/quote/i);
     expect(CLIENT_BOOKS_BALANCE_NOTE).toMatch(/opening balance/i);
+  });
+});
+
+describe("quoteActivitySummary", () => {
+  it("returns null when all quotes are shown", () => {
+    expect(quoteActivitySummary(13, 13)).toBeNull();
+    expect(quoteActivitySummary(15, 13)).toBeNull();
+  });
+
+  it("returns a partial count label when more quotes exist than shown", () => {
+    expect(quoteActivitySummary(12, 13)).toBe("Showing 12 of 13 quotes");
+    expect(quoteActivitySummary(15, 20)).toBe("Showing 15 of 20 quotes");
+  });
+
+  it("returns null when there are no quotes", () => {
+    expect(quoteActivitySummary(0, 0)).toBeNull();
   });
 });
