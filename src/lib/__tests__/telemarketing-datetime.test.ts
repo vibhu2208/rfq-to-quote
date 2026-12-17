@@ -14,6 +14,14 @@ describe("telemarketing datetime (IST)", () => {
     );
   });
 
+  it("formats IST midnight as 12:00 AM", () => {
+    expect(
+      formatTelemarketingInstant(new Date("2026-12-15T18:30:00.000Z"), {
+        withTime: true,
+      })
+    ).toBe("16 Dec 2026, 12:00 AM");
+  });
+
   it("formats follow-up timeline copy without raw ISO", () => {
     const body = formatFollowUpTimelineBody(new Date("2026-11-02T03:30:00.000Z"));
     expect(body).toContain("2 Nov 2026, 9:00 AM");

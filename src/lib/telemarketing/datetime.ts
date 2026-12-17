@@ -32,9 +32,11 @@ export function formatTelemarketingInstant(
   const day = get("day");
   const month = get("month");
   const year = get("year");
-  const hour = get("hour");
+  const rawHour = get("hour");
   const minute = get("minute");
   const dayPeriod = get("dayPeriod").toUpperCase();
+  // Some ICU builds report midnight as hour "0" with hour12; normalize to 12:xx AM.
+  const hour = rawHour === "0" || rawHour === "00" ? "12" : rawHour;
 
   if (!day || !month || !year) return "";
   return `${day} ${month} ${year}, ${hour}:${minute} ${dayPeriod}`;

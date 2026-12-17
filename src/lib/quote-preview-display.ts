@@ -145,12 +145,13 @@ export function quotePreviewTableTotalTax(calc: QuoteCalcResult, withGst: boolea
   return round2(calc.gstAmount);
 }
 
+/** GST rate applied to freight — max product-line rate, or fallback when there are no lines. */
 export function freightTaxRateFromLines(
   lines: Array<{ taxRate: number }>,
   fallback = 18
 ): number {
   if (lines.length === 0) return fallback;
-  return Math.max(...lines.map((line) => Number(line.taxRate) || 0), fallback);
+  return Math.max(...lines.map((line) => Number(line.taxRate) || 0));
 }
 
 export function buildQuotePreviewTableLines(
