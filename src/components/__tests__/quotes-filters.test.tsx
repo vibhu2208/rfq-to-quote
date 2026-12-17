@@ -169,6 +169,27 @@ describe("QuotesFilters search", () => {
     expect(last).not.toContain("page=9");
   });
 
+  it("does not use a fixed narrow width on the GST filter select", () => {
+    render(
+      <QuotesFilters filters={baseFilters()} total={0} needsHelpCount={0} />
+    );
+    const gst = screen.getByLabelText("GST");
+    expect(gst.className).toContain("w-auto");
+    expect(gst.className).toContain("min-w-[6.5rem]");
+    expect(gst.className).toContain("shrink-0");
+    expect(gst.className).toContain("pr-8");
+    const classes = gst.className.split(/\s+/);
+    expect(classes).not.toContain("w-[6.5rem]");
+  });
+
+  it("navigates when GST filter changes to without GST", () => {
+    render(
+      <QuotesFilters filters={baseFilters()} total={0} needsHelpCount={0} />
+    );
+    fireEvent.change(screen.getByLabelText("GST"), { target: { value: "no" } });
+    expect(replace).toHaveBeenCalledWith(expect.stringContaining("gst=no"));
+  });
+
   it("syncs the search box from the URL on browser back/forward (popstate)", () => {
     render(
       <QuotesFilters
