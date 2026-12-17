@@ -4,6 +4,43 @@ export type VendorMappingCategoryListFilter =
   | "no-subcategory"
   | "gap";
 
+export type VendorMappingTaxonomyCategory = {
+  category: string;
+  vendorCount: number;
+  subcategories: ReadonlyArray<{
+    subcategory: string;
+    vendorCount: number;
+  }>;
+};
+
+export function filterVendorMappingCategories<
+  T extends VendorMappingTaxonomyCategory,
+>(
+  taxonomy: ReadonlyArray<T>,
+  categoryQuery: string,
+  categoryListFilter: VendorMappingCategoryListFilter
+): T[] {
+  const q = categoryQuery.trim().toLowerCase();
+  return taxonomy.filter((row) => {
+    if (
+      q &&
+      !row.category.toLowerCase().includes(q) &&
+      !row.subcategories.some((sub) =>
+        sub.subcategory.toLowerCase().includes(q)
+      )
+    ) {
+      return false;
+    }
+    const named = row.subcategories.filter((sub) => sub.subcategory.trim());
+    if (categoryListFilter === "unmapped") return row.vendorCount === 0;
+    if (categoryListFilter === "no-subcategory") return named.length === 0;
+    if (categoryListFilter === "gap") {
+      return named.some((sub) => sub.vendorCount === 0);
+    }
+    return true;
+  });
+}
+
 export function vendorMappingCategoryFilterActive(
   categoryQuery: string,
   categoryListFilter: VendorMappingCategoryListFilter

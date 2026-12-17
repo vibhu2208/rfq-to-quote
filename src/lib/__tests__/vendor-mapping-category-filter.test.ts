@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  filterVendorMappingCategories,
   resolveVendorMappingFallbackCategory,
   shouldShowVendorMappingCategoryDetail,
   vendorMappingCategoryPanelEmptyState,
@@ -39,6 +40,29 @@ describe("shouldShowVendorMappingCategoryDetail", () => {
         "unmapped"
       )
     ).toBe(false);
+  });
+});
+
+describe("filterVendorMappingCategories", () => {
+  const taxonomy = [
+    {
+      category: "ACCESSORIES",
+      vendorCount: 3,
+      subcategories: [{ subcategory: "Mounts", vendorCount: 1 }],
+    },
+    {
+      category: "CCTV",
+      vendorCount: 9,
+      subcategories: [{ subcategory: "DVR", vendorCount: 2 }],
+    },
+  ];
+
+  it("matches category text search case-insensitively", () => {
+    expect(
+      filterVendorMappingCategories(taxonomy, "cctv", "all").map(
+        (row) => row.category
+      )
+    ).toEqual(["CCTV"]);
   });
 });
 
