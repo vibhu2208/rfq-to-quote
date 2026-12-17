@@ -21,10 +21,7 @@ import {
   LEAD_PRIORITY_LABELS,
   LEAD_STAGE_LABELS,
 } from "@/lib/leads/constants";
-import {
-  followUpCompletedTimelineTitle,
-  followUpScheduledTimelineTitle,
-} from "@/lib/leads/follow-up-timeline";
+import { followUpScheduledTimelineTitle } from "@/lib/leads/follow-up-timeline";
 import {
   partitionLeadFollowUps,
   sortLeadFollowUps,
