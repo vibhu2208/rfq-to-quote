@@ -335,8 +335,8 @@ function QuotesTableBody({
           <col />
           <col />
           <col className="w-[9.5rem]" />
-          <col className="w-[7.5rem]" />
-          <col className="w-[7.5rem]" />
+          <col className="w-[10.5rem]" />
+          <col className="w-[9.5rem]" />
           <col className="w-[14.5rem]" />
         </colgroup>
         <thead className="sticky top-0 z-10 border-t border-light-green/20 bg-[#fbfaf6] text-[10px] uppercase tracking-wide text-mid-green">
@@ -426,10 +426,10 @@ function QuotesTableBody({
                       </span>
                     ) : null}
                   </td>
-                  <td className="px-3 py-2 align-middle whitespace-nowrap text-mid-green">
+                  <td className="max-w-0 overflow-hidden text-ellipsis whitespace-nowrap px-3 py-2 align-middle text-mid-green">
                     {formatQuoteListUpdated(q.updatedAt)}
                   </td>
-                  <td className="px-3 py-2 align-middle text-right font-medium tabular-nums">
+                  <td className="whitespace-nowrap px-3 py-2 align-middle text-right font-medium tabular-nums">
                     <Money value={q.grandTotal} />
                   </td>
                   <td className="px-2 py-1.5 align-middle">
