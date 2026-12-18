@@ -52,7 +52,7 @@ import {
   shouldResetTelemarketingPageOnSearch,
   telemarketingAddressBarSearch,
   telemarketingListUrlPath,
-  telemarketingPageFromLocation,
+  telemarketingPageFromSearchParams,
 } from "@/lib/telemarketing/list-url";
 import { useListSearchParamsSync } from "@/lib/use-list-search-params-sync";
 import { oneBasedListPageSlice } from "@/lib/products-list-url";
@@ -133,9 +133,9 @@ export function TelemarketingWorkbench() {
   const [altDraftErrors, setAltDraftErrors] = useState<Record<string, string>>({});
   const [sortBy, setSortBy] = useState<SortColumn>("createdAt");
   const [sortAsc, setSortAsc] = useState(false);
-  const [addressBarSearch, setAddressBarSearch] = useState(() =>
-    typeof window !== "undefined" ? telemarketingAddressBarSearch() : ""
-  );
+  const [addressBarSearch, setAddressBarSearch] = useState<string | null>(null);
+  const addressBarSearchRef = useRef<string | null>(null);
+  addressBarSearchRef.current = addressBarSearch;
 
   useEffect(() => {
     setAddressBarSearch(searchParams.toString());
@@ -157,8 +157,8 @@ export function TelemarketingWorkbench() {
 
   const pageFromUrl = useMemo(
     () =>
-      telemarketingPageFromLocation(
-        new URLSearchParams(addressBarSearch || searchParams.toString())
+      telemarketingPageFromSearchParams(
+        new URLSearchParams(addressBarSearch ?? searchParams.toString())
       ),
     [addressBarSearch, searchParams]
   );
@@ -360,12 +360,9 @@ export function TelemarketingWorkbench() {
 
   const writePageOneBasedToUrl = useCallback(
     (oneBased: number, navigation: "push" | "replace") => {
-      const bar =
-        typeof window !== "undefined"
-          ? telemarketingAddressBarSearch()
-          : searchParamsForQRef.current.toString();
       const params = new URLSearchParams(
-        bar || searchParamsForQRef.current.toString()
+        addressBarSearchRef.current ??
+          searchParamsForQRef.current.toString()
       );
       patchTelemarketingListUrlPage(params, oneBased);
       noteListUrlWrite(params);
@@ -389,7 +386,7 @@ export function TelemarketingWorkbench() {
 
   const pageParamRaw = useMemo(() => {
     const params = new URLSearchParams(
-      addressBarSearch || searchParams.toString()
+      addressBarSearch ?? searchParams.toString()
     );
     return params.get("page");
   }, [addressBarSearch, searchParams]);
@@ -463,12 +460,8 @@ export function TelemarketingWorkbench() {
     prevListQueryBaseRef.current = listQueryBase;
     initialLoadedRef.current = false;
     setInitialLoaded(false);
-    const bar =
-      typeof window !== "undefined"
-        ? telemarketingAddressBarSearch()
-        : searchParamsForQRef.current.toString();
     const params = new URLSearchParams(
-      bar || searchParamsForQRef.current.toString()
+      addressBarSearchRef.current ?? searchParamsForQRef.current.toString()
     );
     if (params.has("page")) {
       params.delete("page");
