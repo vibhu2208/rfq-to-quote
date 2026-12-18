@@ -268,3 +268,23 @@ export function isNonWaivableReadinessGap(gap: ReadinessGap): boolean {
 export function waiveableReadinessGaps(gaps: ReadinessGap[]): ReadinessGap[] {
   return gaps.filter((gap) => !isNonWaivableReadinessGap(gap));
 }
+
+/** User-facing notice when export/print/send is blocked by readiness gaps. */
+export function formatExportReadinessBlockedNotice(input: {
+  blockingGaps: ReadinessGap[];
+  missingBuyerGaps: string[];
+}): string {
+  const { blockingGaps, missingBuyerGaps } = input;
+  if (blockingGaps.some((gap) => gap.id === "validity")) {
+    return "Quote validity is required before this quote is ready to send.";
+  }
+  if (blockingGaps.some((gap) => gap.id === "buyer-gstin-matches-seller")) {
+    return BUYER_GSTIN_MATCHES_SELLER_MESSAGE;
+  }
+  let notice =
+    "Resolve the ready-to-send checklist, or acknowledge the gaps to continue.";
+  if (missingBuyerGaps.length > 0) {
+    notice += ` Still required for the PDF: ${missingBuyerGaps.join(", ")}.`;
+  }
+  return notice;
+}
