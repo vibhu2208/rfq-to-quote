@@ -1,3 +1,22 @@
+import type { ProductsActiveFilter } from "@/lib/products-list-empty";
+
+export function parseProductsActiveFilterParam(
+  raw: string | null | undefined
+): ProductsActiveFilter {
+  if (raw === "true") return "true";
+  if (raw === "false") return "false";
+  return "all";
+}
+
+/** Write or remove `active` on list query params (`all` → omit param). */
+export function applyProductsActiveFilterToSearchParams(
+  params: URLSearchParams,
+  activeFilter: ProductsActiveFilter
+): void {
+  if (activeFilter === "all") params.delete("active");
+  else params.set("active", activeFilter);
+}
+
 export function parseProductsPageParam(raw: string | null | undefined): number {
   const n = Number(raw || "1");
   return Number.isFinite(n) && n >= 1 ? Math.floor(n) : 1;
@@ -64,14 +83,22 @@ export function shouldResetProductsPageOnSearch(
 export function buildProductsListCommittedSearch(input: {
   q: string;
   page: number;
+  active?: ProductsActiveFilter;
 }): string {
   const params = new URLSearchParams();
   const trimmedQ = input.q.trim();
   if (trimmedQ) params.set("q", trimmedQ);
+  applyProductsActiveFilterToSearchParams(params, input.active ?? "all");
   if (input.page > 1) params.set("page", String(input.page));
   return params.toString();
 }
 
-export function parseProductsListUrlState(params: URLSearchParams): { q: string } {
-  return { q: params.get("q") || "" };
+export function parseProductsListUrlState(params: URLSearchParams): {
+  q: string;
+  active: ProductsActiveFilter;
+} {
+  return {
+    q: params.get("q") || "",
+    active: parseProductsActiveFilterParam(params.get("active")),
+  };
 }

@@ -17,7 +17,6 @@ import {
   formatQuoteHsn,
   formatQuoteQty,
   formatQuoteRateLabel,
-  quoteBuyerContactParts,
   quoteLineDetails,
   quoteBankDetailsLines,
   collapseDuplicateContactPipeSegments,
@@ -31,6 +30,7 @@ import {
   quoteTableColCount,
   quoteWordsColSpan,
 } from "@/lib/quote-format";
+import { resolveQuoteBuyerDisplay } from "@/lib/quote-buyer-address";
 import { effectiveUnitPrice } from "@/lib/quote-discount";
 import { formatQuoteTaxAnalysis } from "@/lib/quote-tax-analysis";
 import {
@@ -128,6 +128,7 @@ function EditableBlock({
   label,
   className,
   children,
+  "data-testid": dataTestId,
 }: {
   section: PreviewSection;
   activeSection?: PreviewSection | null;
@@ -135,9 +136,14 @@ function EditableBlock({
   label: string;
   className?: string;
   children: ReactNode;
+  "data-testid"?: string;
 }) {
   if (!onSelectSection) {
-    return <div className={className}>{children}</div>;
+    return (
+      <div className={className} data-testid={dataTestId}>
+        {children}
+      </div>
+    );
   }
   const active = activeSection === section;
   return (
@@ -145,6 +151,7 @@ function EditableBlock({
       type="button"
       onClick={() => onSelectSection(section)}
       title={`Edit ${label}`}
+      data-testid={dataTestId}
       className={`rounded-md text-left transition ${
         active
           ? "bg-mid-green/5 ring-2 ring-mid-green/45"
@@ -224,10 +231,11 @@ export function QuotePreviewModal({
     otherTaxAmount: calc.otherTaxAmount,
     otherTaxLabel,
   });
-  const buyerContact = quoteBuyerContactParts({
-    state: buyer.state,
-    phone: buyer.phone,
-    gstin: buyer.gstin,
+  const { buyerAddress: buyerAddressDisplay, buyerContact } = resolveQuoteBuyerDisplay({
+    buyerAddress: buyer.address,
+    buyerState: buyer.state,
+    buyerPhone: buyer.phone,
+    buyerGstin: buyer.gstin,
   });
   const seller = quoteSellerHeader(company);
   const includeHsn = quoteShowHsn(showHsn);
@@ -311,23 +319,32 @@ export function QuotePreviewModal({
               activeSection={activeSection}
               onSelectSection={onSelectSection}
               label="buyer details"
-              className="min-w-0 px-1.5 py-1"
+              className="min-w-0 max-w-full break-words [overflow-wrap:anywhere] px-1.5 py-1"
+              data-testid="quote-preview-buyer-block"
             >
-              <p>To,</p>
-              <p className="font-bold text-[#0000FF]">{buyerTitle}</p>
+              <p className="min-w-0 break-words [overflow-wrap:anywhere]">To,</p>
+              <p className="min-w-0 break-words font-bold text-[#0000FF] [overflow-wrap:anywhere]">
+                {buyerTitle}
+              </p>
               {buyer.name && buyer.company && buyer.name !== buyer.company ? (
-                <p className="text-[#0000FF]">{buyer.name}</p>
+                <p className="min-w-0 break-words text-[#0000FF] [overflow-wrap:anywhere]">
+                  {buyer.name}
+                </p>
               ) : null}
-              {buyer.address ? (
-                <p className="whitespace-pre-line text-[#0000FF]">{buyer.address}</p>
+              {buyerAddressDisplay ? (
+                <p className="min-w-0 whitespace-pre-line break-words text-[#0000FF] [overflow-wrap:anywhere]">
+                  {buyerAddressDisplay}
+                </p>
               ) : (
                 <p className="italic text-slate-400">Add buyer details…</p>
               )}
               {buyerContact.lead ? (
-                <p className="text-[#0000FF]">{buyerContact.lead}</p>
+                <p className="min-w-0 break-words text-[#0000FF] [overflow-wrap:anywhere]">
+                  {buyerContact.lead}
+                </p>
               ) : null}
               {buyerContact.gstin ? (
-                <div>
+                <div className="min-w-0 break-words [overflow-wrap:anywhere]">
                   <p className="font-bold text-[#0000FF]">
                     Buyer GSTIN: {buyerContact.gstin}
                   </p>
@@ -338,15 +355,21 @@ export function QuotePreviewModal({
                   ) : null}
                 </div>
               ) : null}
-              {buyer.email ? <p className="text-[#0000FF]">Email: {buyer.email}</p> : null}
+              {buyer.email ? (
+                <p className="min-w-0 break-words text-[#0000FF] [overflow-wrap:anywhere]">
+                  Email: {buyer.email}
+                </p>
+              ) : null}
             </EditableBlock>
-            <p className="pt-1 text-center text-[15px] font-bold leading-5 underline">Quotation</p>
+            <p className="shrink-0 px-1 pt-1 text-center text-[15px] font-bold leading-5 underline">
+              Quotation
+            </p>
             <EditableBlock
               section="details"
               activeSection={activeSection}
               onSelectSection={onSelectSection}
               label="date and ref no"
-              className="mt-2 w-[13rem] justify-self-end px-1.5 py-1 text-left leading-6"
+              className="mt-2 w-[13rem] shrink-0 justify-self-end px-1.5 py-1 text-left leading-6"
             >
               <div className="grid grid-cols-[4.75rem_1fr] gap-x-2 gap-y-2">
                 <span>Ref No:</span>

@@ -12,7 +12,11 @@ import {
   parseTagsJson,
   type ContactFieldKey,
 } from "@/lib/telemarketing/contact-update";
-import { validateEmailInput, validatePhoneInput } from "@/lib/telemarketing/validation";
+import {
+  validateContactNameInput,
+  validateEmailInput,
+  validatePhoneInput,
+} from "@/lib/telemarketing/validation";
 import {
   formatFollowUpTimelineBody,
   reminderNotesForCallback,
@@ -141,7 +145,15 @@ export async function PATCH(req: NextRequest, { params }: Params) {
       body: parsed.data.note.trim(),
       actorId: session?.user?.id,
     });
-    return NextResponse.json({ ok: true });
+    const updated = await prisma.telemarketingContact.update({
+      where: { id },
+      data: { updatedAt: new Date() },
+      select: { updatedAt: true },
+    });
+    return NextResponse.json({
+      ok: true,
+      updatedAt: updated.updatedAt.toISOString(),
+    });
   }
 
   if (parsed.data.moveToLead) {
@@ -187,6 +199,25 @@ export async function PATCH(req: NextRequest, { params }: Params) {
           type: "CONTACT_UPDATED",
           title: "Contact updated",
           body: buildFieldUpdateBody("email", existing.email, v.value),
+          actorId,
+        });
+      }
+      continue;
+    }
+    if (key === "name") {
+      const v = validateContactNameInput(parsed.data.name!);
+      if (!v.ok) {
+        return NextResponse.json({ error: v.error }, { status: 400 });
+      }
+      const next = v.value;
+      const prev = existing.name.trim();
+      if (next !== prev) {
+        data.name = next;
+        await logTelemarketingTimeline({
+          contactId: id,
+          type: "CONTACT_UPDATED",
+          title: "Contact updated",
+          body: buildFieldUpdateBody("name", existing.name, next),
           actorId,
         });
       }

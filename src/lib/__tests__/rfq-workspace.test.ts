@@ -6,6 +6,7 @@ import {
   reconcileSettledLineSelection,
   restoreVisibleLineSelection,
   sortMatchesByScore,
+  sortMatchesForWorkspace,
   visibleSuggestions,
   workspaceLineSelectionKind,
   workspaceSelectionCounts,
@@ -311,6 +312,46 @@ describe("restoreVisibleLineSelection", () => {
         selectionSource: { 1: "auto", 2: "auto" },
       })
     ).toEqual({ saved: 0, suggested: 2, unmapped: 0 });
+  });
+});
+
+describe("sortMatchesForWorkspace", () => {
+  it("KAN-223: ranks spec-aligned 24-inch monitors above higher-scoring size mismatches (L-2026-00014)", () => {
+    const line = "24-inch Full HD IPS monitor (HDMI + DisplayPort)";
+    const dell24 = match(
+      "147677",
+      87,
+      "DELL 24 INCH MONITOR",
+      "LCD monitor HDMI DisplayPort"
+    );
+    const lg24 = match(
+      "148934",
+      87,
+      "LG 24INCH LCD MONITOR",
+      "LCD HDMI DisplayPort"
+    );
+    const wrong20 = match(
+      "155140",
+      129,
+      "LED DELL COMMERCIAL/Sandalone Monitor/ 20TN HD+100HZ",
+      "TN monitor HDMI DisplayPort"
+    );
+    const wrong22 = match(
+      "155139",
+      119,
+      "LED DELL COMMERCIAL/Sandalone Monitor/ 22 VA FHD 100HZ",
+      "IPS monitor HDMI DisplayPort"
+    );
+    const ordered = sortMatchesForWorkspace(
+      [dell24, wrong20, wrong22, lg24],
+      line
+    );
+    expect(ordered.map((m) => m.product.code)).toEqual([
+      "147677",
+      "148934",
+      "155140",
+      "155139",
+    ]);
   });
 });
 

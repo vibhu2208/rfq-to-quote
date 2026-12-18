@@ -247,3 +247,85 @@ describe.runIf(hasDatabase)("quote buyerGstin clear", () => {
     expect(row.buyerGstin).toBe("");
   });
 });
+
+describe.runIf(hasDatabase)("quote line reorder with Prisma cuid ids", () => {
+  let quoteId = "";
+  let domeId = "";
+  let dvrId = "";
+
+  beforeAll(async () => {
+    const quote = await prisma.quote.create({
+      data: {
+        quoteNumber: `CUID-REORDER-${Date.now()}`,
+        buyerName: "Buyer",
+        termsText: "",
+        introText: "",
+        closingText: "",
+        lineItems: {
+          create: [
+            {
+              description: "2MP Dome Camera",
+              aliasName: "2MP Dome Camera",
+              qty: 1,
+              unit: "nos",
+              unitPrice: 100,
+              taxRate: 18,
+              lineTotal: 100,
+              sortOrder: 0,
+            },
+            {
+              description: "8CH HD DVR",
+              aliasName: "8CH HD DVR",
+              qty: 1,
+              unit: "nos",
+              unitPrice: 200,
+              taxRate: 18,
+              lineTotal: 200,
+              sortOrder: 1,
+            },
+          ],
+        },
+      },
+      include: { lineItems: { orderBy: { sortOrder: "asc" } } },
+    });
+    quoteId = quote.id;
+    domeId = quote.lineItems[0]!.id;
+    dvrId = quote.lineItems[1]!.id;
+    expect(domeId).toMatch(/^c/i);
+  });
+
+  afterAll(async () => {
+    if (quoteId) {
+      await prisma.quote.delete({ where: { id: quoteId } }).catch(() => undefined);
+    }
+    await prisma.$disconnect();
+  });
+
+  it("persists display order when PATCH includes cuid line ids (editor autosave shape)", async () => {
+    const reordered = [dvrId, domeId];
+    const merged = await mergeQuotePatchWithExisting(quoteId, {
+      lineItems: reordered.map((id, index) => ({
+        id,
+        description: index === 0 ? "8CH HD DVR" : "2MP Dome Camera",
+        aliasName: index === 0 ? "8CH HD DVR" : "2MP Dome Camera",
+        qty: 1,
+        unit: "nos",
+        unitPrice: index === 0 ? 200 : 100,
+        taxRate: 18,
+        sortOrder: index,
+      })),
+      subtotal: 300,
+      gstAmount: 54,
+      grandTotal: 354,
+    });
+    const res = await persistQuoteFullUpdate(quoteId, merged!, { touchLineItems: true });
+    expect(res.status).toBe(200);
+
+    const rows = await prisma.quoteLineItem.findMany({
+      where: { quoteId },
+      orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
+    });
+    expect(rows.map((r) => r.id)).toEqual(reordered);
+    expect(rows.map((r) => r.aliasName)).toEqual(["8CH HD DVR", "2MP Dome Camera"]);
+  });
+});

@@ -61,6 +61,42 @@ export function resolveInvoiceLedgerDisplay(
   return { balanceDue: round2(balanceDue), status: statusAdjusted };
 }
 
+/** True when ledger-resolved status is unpaid issued/partial and balance remains. */
+export function isOpenInvoiceForDashboard(
+  invoice: {
+    total: unknown;
+    balanceDue: unknown;
+    status: string;
+    proformaInvoiceId?: string | null;
+  },
+  proforma?: { amountPaid?: unknown } | null
+): boolean {
+  const ledger = resolveInvoiceLedgerDisplay(invoice, proforma);
+  if (ledger.status !== "ISSUED" && ledger.status !== "PARTIALLY_PAID") {
+    return false;
+  }
+  return ledger.balanceDue > 0.009;
+}
+
+export function countOpenInvoices(
+  invoices: Array<{
+    total: unknown;
+    balanceDue: unknown;
+    status: string;
+    proformaInvoiceId?: string | null;
+    proformaInvoice?: { amountPaid?: unknown } | null;
+  }>
+): number {
+  let count = 0;
+  for (const inv of invoices) {
+    const { proformaInvoice, ...invoice } = inv;
+    if (isOpenInvoiceForDashboard(invoice, proformaInvoice)) {
+      count += 1;
+    }
+  }
+  return count;
+}
+
 export function sumOutstandingInvoiceBalances(
   rows: Array<{ balanceDue: number; status: string }>
 ): number {

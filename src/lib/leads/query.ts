@@ -1,4 +1,8 @@
 import type { LeadRow, LeadUser } from "@/components/leads/types";
+import {
+  calendarDateQueryParamNeedsNormalize,
+  parseCalendarDateQueryParam,
+} from "@/lib/calendar-date-param";
 import type { LeadIntakeFilter } from "@/lib/leads/filters";
 import { normalizeLeadPriorityQuery } from "@/lib/leads/filters";
 import { leadsWorkbenchDefaultIntakeKind } from "@/lib/dashboard/lead-kpi-scope";
@@ -51,6 +55,18 @@ export function leadsListPageUrlNeedsNormalize(
   const clamped = clampLeadsPageIndex(index, total, pageSize);
   if (clamped !== index) return true;
   return oneBasedListPageParamNeedsNormalize(urlPageRaw, clamped + 1);
+}
+
+/** True when React page index should be written to the address bar (pagination, clamp, stale `?page=`). */
+export function leadsWorkbenchPageOutOfSyncWithUrl(
+  pageIndex: number,
+  urlPageRaw: string | null | undefined,
+  total: number,
+  pageSize: number = LEADS_PAGE_SIZE
+): boolean {
+  if (leadsListPageUrlNeedsNormalize(urlPageRaw, total, pageSize)) return true;
+  const urlIndex = parseLeadsPageParam(urlPageRaw);
+  return pageIndex !== urlIndex;
 }
 
 export type LeadsListFilters = {
@@ -118,6 +134,40 @@ export function normalizeLeadsWorkbenchStageParam(raw: string): string {
   return LEAD_STAGES.includes(t as LeadStage) ? t : "";
 }
 
+export function leadsWorkbenchStageParamNeedsNormalize(
+  raw: string | null | undefined
+): boolean {
+  const trimmed = (raw ?? "").trim();
+  if (!trimmed) return false;
+  return normalizeLeadsWorkbenchStageParam(trimmed) !== trimmed;
+}
+
+/** Rewrite URL when invalid calendar dates, stage, or stray `from`/`to` params are present. */
+export function leadsWorkbenchSearchParamsNeedNormalize(
+  params: URLSearchParams
+): boolean {
+  if (leadsWorkbenchStageParamNeedsNormalize(params.get("stage"))) return true;
+  if (
+    calendarDateQueryParamNeedsNormalize(
+      params.get("dateFrom"),
+      parseCalendarDateQueryParam(params.get("dateFrom"))
+    )
+  ) {
+    return true;
+  }
+  if (
+    calendarDateQueryParamNeedsNormalize(
+      params.get("dateTo"),
+      parseCalendarDateQueryParam(params.get("dateTo"))
+    )
+  ) {
+    return true;
+  }
+  if ((params.get("from") ?? "").trim()) return true;
+  if ((params.get("to") ?? "").trim()) return true;
+  return false;
+}
+
 export function normalizeLeadsWorkbenchPriorityParam(raw: string): string {
   const t = raw.trim();
   if (!t) return "";
@@ -146,8 +196,8 @@ export function parseLeadsWorkbenchSearchParams(
     assignee: params.get("assignedToUserId") || "",
     category: params.get("category") || "",
     datePreset: params.get("datePreset") || "all",
-    dateFrom: params.get("dateFrom") || "",
-    dateTo: params.get("dateTo") || "",
+    dateFrom: parseCalendarDateQueryParam(params.get("dateFrom") || ""),
+    dateTo: parseCalendarDateQueryParam(params.get("dateTo") || ""),
     slaStatus: params.get("slaStatus") || "",
     page,
     leadId,
@@ -420,6 +470,8 @@ export type LeadsListResponse = {
   };
   /** Date scope the list payload was queried with (from GET /api/leads). */
   filters: LeadsListDateScopeFilters;
+  /** Distinct requirement categories for the current filter scope (not paginated). */
+  categoryOptions?: string[];
 };
 
 /** Stable list-cache key — always includes datePreset so a late “all” fetch cannot match a chip filter key. */
@@ -578,6 +630,9 @@ export async function fetchLeadsList(
       dateFrom: typeof apiFilters?.dateFrom === "string" ? apiFilters.dateFrom : "",
       dateTo: typeof apiFilters?.dateTo === "string" ? apiFilters.dateTo : "",
     },
+    categoryOptions: Array.isArray(data.categoryOptions)
+      ? (data.categoryOptions as string[])
+      : undefined,
   };
 }
 

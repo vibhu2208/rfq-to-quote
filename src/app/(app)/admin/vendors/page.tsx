@@ -24,8 +24,10 @@ import {
 import { formatCategoryDisplayLabel, PRODUCT_CATEGORIES } from "@/lib/categories";
 import {
   countNamedSubcategoryRows,
+  countUniqueMappedPocs,
   countVendorMappingCategories,
   countVendorMappingSubcategories,
+  filterCompanyLevelContacts,
   summarizeTaxonomyCoverage,
   vendorMappingGroupLabel,
 } from "@/lib/vendor-mapping-counts";
@@ -43,7 +45,13 @@ import {
   vendorHasCategoryMapping,
 } from "@/lib/vendor-taxonomy-counts";
 import { vendorMappingHref } from "@/lib/vendor-mapping-url";
-import { shouldShowVendorMappingCategoryDetail } from "@/lib/vendor-mapping-category-filter";
+import {
+  filterVendorMappingCategories,
+  resolveVendorMappingFallbackCategory,
+  shouldShowVendorMappingCategoryDetail,
+  vendorMappingCategoryPanelEmptyState,
+  type VendorMappingCategoryListFilter,
+} from "@/lib/vendor-mapping-category-filter";
 import { useToast } from "@/components/app-toast";
 import { AppPageSkeleton } from "@/components/page-skeleton";
 
@@ -734,31 +742,59 @@ function AdminVendorsPageInner() {
     [subcategoryRows, selectedSubcategory]
   );
 
-  const filteredCategories = useMemo(() => {
-    const q = categoryQuery.trim().toLowerCase();
-    return taxonomy.filter((row) => {
-      if (
-        q &&
-        !row.category.toLowerCase().includes(q) &&
-        !row.subcategories.some((sub) =>
-          sub.subcategory.toLowerCase().includes(q)
-        )
-      ) {
-        return false;
+  const filteredCategories = useMemo(
+    () =>
+      filterVendorMappingCategories(
+        taxonomy,
+        categoryQuery,
+        categoryListFilter
+      ),
+    [taxonomy, categoryQuery, categoryListFilter]
+  );
+
+  const syncCategorySelectionToFilter = useCallback(
+    (
+      nextQuery: string,
+      nextListFilter: VendorMappingCategoryListFilter
+    ) => {
+      const nextFiltered = filterVendorMappingCategories(
+        taxonomy,
+        nextQuery,
+        nextListFilter
+      );
+      const fallback = resolveVendorMappingFallbackCategory(
+        nextFiltered,
+        selectedCategory,
+        nextQuery,
+        nextListFilter
+      );
+      if (fallback != null && fallback !== selectedCategory) {
+        setSelectedCategory(fallback);
+        setSelectedSubcategory(null);
       }
-      const named = row.subcategories.filter((sub) => sub.subcategory.trim());
-      if (categoryListFilter === "unmapped") return row.vendorCount === 0;
-      if (categoryListFilter === "no-subcategory") return named.length === 0;
-      if (categoryListFilter === "gap") {
-        return named.some((sub) => sub.vendorCount === 0);
-      }
-      return true;
-    });
-  }, [taxonomy, categoryQuery, categoryListFilter]);
+    },
+    [taxonomy, selectedCategory]
+  );
 
   const showCategoryDetail = useMemo(
     () =>
       shouldShowVendorMappingCategoryDetail(
+        filteredCategories,
+        selectedCategory,
+        categoryQuery,
+        categoryListFilter
+      ),
+    [
+      filteredCategories,
+      selectedCategory,
+      categoryQuery,
+      categoryListFilter,
+    ]
+  );
+
+  const categoryPanelEmptyState = useMemo(
+    () =>
+      vendorMappingCategoryPanelEmptyState(
         filteredCategories,
         selectedCategory,
         categoryQuery,
@@ -1827,7 +1863,11 @@ function AdminVendorsPageInner() {
               <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-mid-green" />
               <input
                 value={categoryQuery}
-                onChange={(event) => setCategoryQuery(event.target.value)}
+                onChange={(event) => {
+                  const nextQuery = event.target.value;
+                  setCategoryQuery(nextQuery);
+                  syncCategorySelectionToFilter(nextQuery, categoryListFilter);
+                }}
                 placeholder="Filter categories"
                 aria-label="Filter categories"
                 className="w-full rounded-xl border border-light-green/35 bg-background/60 py-2 pl-8 pr-2 text-sm outline-none transition focus:border-mid-green focus:ring-2 focus:ring-mid-green/15"
@@ -1845,7 +1885,10 @@ function AdminVendorsPageInner() {
                 <button
                   key={value}
                   type="button"
-                  onClick={() => setCategoryListFilter(value)}
+                  onClick={() => {
+                    setCategoryListFilter(value);
+                    syncCategorySelectionToFilter(categoryQuery, value);
+                  }}
                   className={`rounded-md px-1.5 py-0.5 text-[10px] font-medium ${
                     categoryListFilter === value
                       ? "bg-mid-green text-background"
@@ -1910,18 +1953,22 @@ function AdminVendorsPageInner() {
             {!showCategoryDetail ? (
               <div className="flex flex-col items-center justify-center gap-3 py-16 text-center">
                 <MappingEmptyState>
-                  No categories match the current filter
+                  {categoryPanelEmptyState === "no-matches"
+                    ? "No categories match the current filter"
+                    : "Select a category from the list"}
                 </MappingEmptyState>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setCategoryQuery("");
-                    setCategoryListFilter("all");
-                  }}
-                  className="rounded-xl border border-light-green/35 bg-background/60 px-3.5 py-2 text-sm font-medium text-dark-primary transition hover:bg-light-green/15"
-                >
-                  Clear filter
-                </button>
+                {categoryPanelEmptyState === "no-matches" ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCategoryQuery("");
+                      setCategoryListFilter("all");
+                    }}
+                    className="rounded-xl border border-light-green/35 bg-background/60 px-3.5 py-2 text-sm font-medium text-dark-primary transition hover:bg-light-green/15"
+                  >
+                    Clear filter
+                  </button>
+                ) : null}
               </div>
             ) : (
             <>
@@ -2399,12 +2446,12 @@ function AdminVendorsPageInner() {
                 aria-busy={selectedVendorLoading}
               >
                 {(() => {
-                  const companyPocs = selectedVendor.contacts.filter(
-                    (contact) => !contact.vendorCategoryId
+                  const companyPocs = filterCompanyLevelContacts(
+                    selectedVendor.contacts
                   );
-                  const mappedPocCount = selectedVendor.contacts.filter(
-                    (contact) => contact.vendorCategoryId
-                  ).length;
+                  const mappedPocCount = countUniqueMappedPocs(
+                    selectedVendor.contacts
+                  );
                   const categoryGroups = Object.entries(
                     selectedVendor.categories.reduce<
                       Record<

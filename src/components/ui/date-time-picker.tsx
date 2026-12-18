@@ -91,15 +91,54 @@ function partsInZone(date: Date, timeZone?: string) {
   };
 }
 
-function isSlotPast(day: Date, h: number, m: number, timeZone?: string): boolean {
+export function isSlotPast(
+  day: Date,
+  h: number,
+  m: number,
+  timeZone?: string,
+  now: Date = new Date()
+): boolean {
   const selectedKey = calendarDayKey(day, timeZone);
-  const todayKey = calendarDayKey(new Date(), timeZone);
+  const todayKey = calendarDayKey(now, timeZone);
   if (selectedKey !== todayKey) return false;
-  const now = nowForZone(timeZone);
   const nowParts = partsInZone(now, timeZone);
   if (h < nowParts.hour) return true;
   if (h === nowParts.hour && m <= nowParts.minute) return true;
   return false;
+}
+
+/** Next 15-minute mark strictly after the given clock time in the zone. */
+function ceilToNextQuarterHour(hour: number, minute: number): { h: number; m: number } {
+  const totalMinutes = hour * 60 + minute + 1;
+  const ceiled = Math.min(Math.ceil(totalMinutes / 15) * 15, 23 * 60 + 45);
+  return { h: Math.floor(ceiled / 60), m: ceiled % 60 };
+}
+
+/**
+ * When picking "today", snaps (h, m) to the first future slot in TIME_SLOTS, or the next
+ * 15-minute increment before 23:45 if business slots are exhausted.
+ */
+export function pickFirstFutureSlot(
+  day: Date,
+  h: number,
+  m: number,
+  timeZone?: string,
+  now: Date = new Date()
+): { h: number; m: number } {
+  if (!isSlotPast(day, h, m, timeZone, now)) {
+    return { h, m };
+  }
+  for (const slot of TIME_SLOTS) {
+    if (!isSlotPast(day, slot.h, slot.m, timeZone, now)) {
+      return { h: slot.h, m: slot.m };
+    }
+  }
+  const nowParts = partsInZone(now, timeZone);
+  const snapped = ceilToNextQuarterHour(nowParts.hour, nowParts.minute);
+  if (!isSlotPast(day, snapped.h, snapped.m, timeZone, now)) {
+    return snapped;
+  }
+  return { h: 23, m: 45 };
 }
 
 type Props = {
@@ -188,6 +227,13 @@ export function DateTimePicker({
   function pickDay(day: Date) {
     const next = ensureBase();
     next.setFullYear(day.getFullYear(), day.getMonth(), day.getDate());
+    const snapped = pickFirstFutureSlot(
+      next,
+      next.getHours(),
+      next.getMinutes(),
+      timeZone
+    );
+    next.setHours(snapped.h, snapped.m, 0, 0);
     commit(next);
   }
 

@@ -1,4 +1,53 @@
 import { INDIAN_STATES } from "@/lib/states";
+
+export const MAX_QUOTE_NAME_LENGTH = 150;
+export const MAX_BUYER_COMPANY_LENGTH = 150;
+export const MAX_BUYER_ADDRESS_LENGTH = 400;
+
+export type QuoteLegacyTextFields = {
+  quoteName?: string | null;
+  buyerCompany?: string | null;
+  buyerAddress?: string | null;
+};
+
+const LEGACY_TEXT_KEYS = [
+  "quoteName",
+  "buyerCompany",
+  "buyerAddress",
+] as const satisfies readonly (keyof QuoteLegacyTextFields)[];
+
+function legacyTextMax(key: (typeof LEGACY_TEXT_KEYS)[number]): number {
+  if (key === "buyerAddress") return MAX_BUYER_ADDRESS_LENGTH;
+  return key === "quoteName" ? MAX_QUOTE_NAME_LENGTH : MAX_BUYER_COMPANY_LENGTH;
+}
+
+/** Drop unchanged over-limit text fields so full PUT/PATCH bodies with legacy DB values still parse. */
+export function stripUnchangedLegacyQuoteTextFields(
+  body: Record<string, unknown>,
+  existing: QuoteLegacyTextFields | null | undefined
+): Record<string, unknown> {
+  if (!existing) return body;
+  const next = { ...body };
+  for (const key of LEGACY_TEXT_KEYS) {
+    if (!(key in next)) continue;
+    const incoming = next[key];
+    if (incoming === undefined) continue;
+    const incomingStr =
+      incoming === null ? "" : typeof incoming === "string" ? incoming : null;
+    if (incomingStr === null) continue;
+    const max = legacyTextMax(key);
+    if (incomingStr.length <= max) continue;
+    const existingRaw = existing[key];
+    const existingStr =
+      existingRaw === null || existingRaw === undefined
+        ? ""
+        : String(existingRaw);
+    if (incomingStr === existingStr) {
+      delete next[key];
+    }
+  }
+  return next;
+}
 import {
   normalizeWarrantyService,
   normalizeWarrantyUnit,
@@ -61,6 +110,41 @@ function normalizeNotSpecified(raw: string): string {
   const value = raw.trim();
   if (!value || /^not specified$/i.test(value)) return "";
   return value;
+}
+
+const DURATION_UNIT =
+  "(?:working\\s+)?(?:day|days|week|weeks|month|months|year|years|hour|hours)";
+
+/** Reject negative or zero duration strings; null when valid or empty. */
+export function validateQuoteValidity(validity: string): string | null {
+  const value = validity.trim();
+  if (!value) return null;
+
+  if (new RegExp(`^-\\s*\\d+(?:\\.\\d+)?\\s*(?:${DURATION_UNIT})?\\s*$`, "i").test(value)) {
+    return "Validity must be a positive duration (e.g. 15 days)";
+  }
+  if (new RegExp(`(?:^|\\s)-\\s*\\d+(?:\\.\\d+)?\\s*(?:${DURATION_UNIT})?`, "i").test(value)) {
+    return "Validity must be a positive duration (e.g. 15 days)";
+  }
+  if (new RegExp(`\\b0+(?:\\.0+)?\\s*${DURATION_UNIT}\\b`, "i").test(value)) {
+    return "Validity must be greater than 0 (e.g. 15 days)";
+  }
+  if (/^0+(?:\.0+)?\s*$/.test(value)) {
+    return "Validity must be greater than 0 (e.g. 15 days)";
+  }
+  return null;
+}
+
+/** Block PATCH when validity is being changed to an invalid value (legacy invalid unchanged is allowed). */
+export function quoteValidityTermsPatchError(
+  existingTermsText: string | null | undefined,
+  nextTermsText: string,
+  fallbackPayment = "Against Delivery"
+): string | null {
+  const existing = parseCommercialTerms(existingTermsText, fallbackPayment);
+  const next = parseCommercialTerms(nextTermsText, fallbackPayment);
+  if (next.validity.trim() === existing.validity.trim()) return null;
+  return validateQuoteValidity(next.validity);
 }
 
 export function composeCommercialTerms(terms: CommercialTerms): string {

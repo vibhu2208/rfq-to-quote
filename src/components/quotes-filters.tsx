@@ -531,7 +531,13 @@ export function QuotesFilters({
           ))}
         </select>
 
-        <DateRangePicker from={dates.from} to={dates.to} onCommit={commitDates} />
+        <DateRangePicker
+          from={dates.from}
+          to={dates.to}
+          onCommit={commitDates}
+          placeholder="Updated"
+          aria-label="Updated date range"
+        />
 
         {filters.updatedFrom ? (
           <span className="shrink-0 text-[11px] text-mid-green">
@@ -544,7 +550,7 @@ export function QuotesFilters({
           value={filters.gst}
           onChange={(e) => navigate({ gst: e.target.value, q })}
           aria-label="GST"
-          className={`${fieldClass} w-[6.5rem]`}
+          className={`${fieldClass} w-auto min-w-[6.5rem] shrink-0 pr-8`}
         >
           <option value="">GST</option>
           <option value="yes">With GST</option>

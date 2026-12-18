@@ -1,6 +1,9 @@
 import type { LeadPriority } from "@prisma/client";
 import { LEAD_PRIORITIES, LEAD_PRIORITY_LABELS } from "@/lib/leads/constants";
 
+/** Matches `/leads` workbench: all intake kinds (REQUIREMENT, JUNK, SKIPPED). */
+export const PIPELINE_LEADS_FETCH_URL = "/api/leads?take=500";
+
 export type PipelinePriorityFilter = "" | LeadPriority;
 
 export const PIPELINE_PRIORITY_FILTER_OPTIONS: {
@@ -69,6 +72,45 @@ export function filterPipelineLeads<T extends PipelineLeadFilterFields>(
       pipelineLeadMatchesSearch(lead, filters.query) &&
       pipelineLeadMatchesPriority(lead.priority, filters.priority)
   );
+}
+
+export function pipelineStageCounts(
+  byStage: Record<string, unknown[] | undefined>,
+  stages: readonly string[]
+): number {
+  return stages.reduce(
+    (sum, stage) =>
+      sum + (Array.isArray(byStage[stage]) ? byStage[stage].length : 0),
+    0
+  );
+}
+
+export type PipelineLeadSummaryInput = {
+  processCount: number;
+  exitCount: number;
+  totalCount: number;
+  visibleCount: number;
+  filtersActive: boolean;
+};
+
+/** Header line after the qualification flow arrow list. */
+export function formatPipelineLeadSummary({
+  processCount,
+  exitCount,
+  totalCount,
+  visibleCount,
+  filtersActive,
+}: PipelineLeadSummaryInput): string {
+  if (filtersActive) {
+    if (exitCount > 0) {
+      return `${visibleCount} of ${totalCount} leads (${processCount} in flow · ${exitCount} exit)`;
+    }
+    return `${visibleCount} of ${totalCount} leads`;
+  }
+  if (exitCount > 0) {
+    return `${processCount} in flow · ${exitCount} exit (${totalCount} total)`;
+  }
+  return `${totalCount} leads`;
 }
 
 export function groupPipelineLeadsByStage<T extends { leadStage: string }>(

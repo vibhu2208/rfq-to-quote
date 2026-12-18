@@ -85,14 +85,19 @@ export function followUpScopeCountsFromRow(row: {
  * Dashboard lead KPIs — pending/overdue match /leads/follow-ups `scope=pending|overdue`.
  * `pending` is all open follow-ups (PENDING ∪ OVERDUE), so overdue is always a subset.
  */
+/**
+ * @param pendingPastDue Open rows still stored as PENDING with dueAt < now (subset of PENDING).
+ *   Matches {@link refreshOverdueFollowUps} without writing status on dashboard load.
+ */
 export function dashboardFollowUpKpisFromStatusCounts(
-  countsByStatus: Partial<Record<"PENDING" | "OVERDUE", number>>
+  countsByStatus: Partial<Record<"PENDING" | "OVERDUE", number>>,
+  pendingPastDue = 0
 ): Pick<FollowUpScopeCountRow, "pending" | "overdue"> {
-  const overdue = countsByStatus.OVERDUE ?? 0;
+  const overdueStored = countsByStatus.OVERDUE ?? 0;
   const pendingOnly = countsByStatus.PENDING ?? 0;
   return {
-    pending: pendingOnly + overdue,
-    overdue,
+    pending: pendingOnly + overdueStored,
+    overdue: overdueStored + pendingPastDue,
   };
 }
 
@@ -123,7 +128,13 @@ export async function followUpScopeCounts(input?: {
           AND "dueAt" >= ${startOfDayUtc}
           AND "dueAt" <= ${endOfDayUtc}
       ) AS today,
-      COUNT(*) FILTER (WHERE status = 'OVERDUE'::"FollowUpStatus") AS overdue,
+      COUNT(*) FILTER (
+        WHERE status = 'OVERDUE'::"FollowUpStatus"
+          OR (
+            status = 'PENDING'::"FollowUpStatus"
+            AND "dueAt" < ${now}
+          )
+      ) AS overdue,
       COUNT(*) AS all
     FROM "LeadFollowUp"
     WHERE 1 = 1

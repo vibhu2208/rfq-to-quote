@@ -25,6 +25,7 @@ import { validateFutureDateTime } from "@/lib/datetime/future-datetime";
 import {
   CONVERT_QUOTE_FAILED_MESSAGE,
   userFacingConvertQuoteError,
+  userFacingParseError,
 } from "@/lib/fetch-error";
 import { useFutureDateTimeField } from "@/lib/datetime/use-future-datetime-field";
 import { parseLocalDateTimeValue } from "@/components/ui/date-time-picker";
@@ -52,8 +53,10 @@ import {
   leadRequirementQtyPillLabel,
   leadRequirementRawTextForDisplay,
 } from "@/lib/leads/extracted-rfq-display";
+import { leadContactBlurSaveIntent } from "@/lib/lead-contact-field-blur";
 import { leadEmailFieldError } from "@/lib/lead-email";
 import { leadPhoneFieldError } from "@/lib/lead-phone";
+import { leadCreateQuoteButtonLabel } from "@/lib/leads/follow-up-action-ui";
 
 function DrawerCollapse({
   title,
@@ -301,6 +304,7 @@ export function LeadDetailDrawer({
   const queryClient = useQueryClient();
   const { toast } = useToast();
   const [saving, setSaving] = useState(false);
+  const [creatingQuote, setCreatingQuote] = useState(false);
   const [schedulingFollowUp, setSchedulingFollowUp] = useState(false);
   const [followBusy, setFollowBusy] = useState<string | null>(null);
   const [persistingFollowUpIds, setPersistingFollowUpIds] = useState<
@@ -313,6 +317,8 @@ export function LeadDetailDrawer({
   const patchSeqRef = useRef(0);
   const [phoneError, setPhoneError] = useState("");
   const [emailError, setEmailError] = useState("");
+  const [customerNameError, setCustomerNameError] = useState("");
+  const [customerNameFieldKey, setCustomerNameFieldKey] = useState(0);
   const [note, setNote] = useState("");
   const [followTitle, setFollowTitle] = useState("");
   const [followDue, setFollowDue] = useState("");
@@ -397,6 +403,8 @@ export function LeadDetailDrawer({
     setQuotesOpen(false);
     setPhoneError("");
     setEmailError("");
+    setCustomerNameError("");
+    setCustomerNameFieldKey(0);
   }, [leadId]);
 
   async function patch(body: Record<string, unknown>) {
@@ -422,9 +430,14 @@ export function LeadDetailDrawer({
             : undefined);
         const phoneMsg = fieldErrors?.customerPhone?.[0];
         const emailMsg = fieldErrors?.customerEmail?.[0];
+        const customerNameMsg = fieldErrors?.customerName?.[0];
         if (phoneMsg) setPhoneError(phoneMsg);
         if (emailMsg) setEmailError(emailMsg);
-        if (!phoneMsg && !emailMsg) {
+        if (customerNameMsg) {
+          setCustomerNameError(customerNameMsg);
+          setCustomerNameFieldKey((k) => k + 1);
+        }
+        if (!phoneMsg && !emailMsg && !customerNameMsg) {
           const err =
             typeof data.error === "string"
               ? data.error
@@ -498,6 +511,21 @@ export function LeadDetailDrawer({
     value: string,
     previous: string
   ) {
+    if (field === "customerName") {
+      const intent = leadContactBlurSaveIntent("customerName", value, previous);
+      if (intent.action === "noop_clear_error") {
+        setCustomerNameError("");
+        return;
+      }
+      if (intent.action === "reject") {
+        setCustomerNameError(intent.error);
+        setCustomerNameFieldKey((k) => k + 1);
+        return;
+      }
+      setCustomerNameError("");
+      void patch({ customerName: intent.value });
+      return;
+    }
     const trimmed =
       field === "customerPhone" || field === "customerEmail"
         ? value.trim()
@@ -615,7 +643,7 @@ export function LeadDetailDrawer({
         return;
       }
     }
-    setSaving(true);
+    setCreatingQuote(true);
     try {
       const res = await fetch(`/api/rfqs/${leadId}/convert-quote`, {
         method: "POST",
@@ -647,7 +675,7 @@ export function LeadDetailDrawer({
     } catch {
       window.alert(CONVERT_QUOTE_FAILED_MESSAGE);
     } finally {
-      setSaving(false);
+      setCreatingQuote(false);
     }
   }
 
@@ -1104,11 +1132,11 @@ export function LeadDetailDrawer({
               ) : (
                 <button
                   type="button"
-                  disabled={saving}
+                  disabled={saving || creatingQuote}
                   onClick={() => void createQuote()}
                   className="rounded-md bg-mid-green px-2.5 py-1.5 text-sm font-semibold text-background hover:bg-dark-secondary disabled:opacity-60"
                 >
-                  {saving ? "Creating…" : "Create quote"}
+                  {leadCreateQuoteButtonLabel(creatingQuote, "drawer")}
                 </button>
               )}
               <Link
@@ -1418,7 +1446,10 @@ export function LeadDetailDrawer({
                     Contact
                     <input
                       defaultValue={lead.customerName}
-                      key={`nm-${lead.id}-${lead.customerName}`}
+                      key={`nm-${lead.id}-${lead.customerName}-${customerNameFieldKey}`}
+                      onChange={() => {
+                        if (customerNameError) setCustomerNameError("");
+                      }}
                       onBlur={(e) => {
                         blurFieldSave(
                           "customerName",
@@ -1426,8 +1457,18 @@ export function LeadDetailDrawer({
                           lead.customerName
                         );
                       }}
-                      className="mt-1 h-11 w-full border-0 border-b border-dark-primary/15 bg-transparent px-0 text-base text-dark-primary outline-none focus:border-mid-green"
+                      aria-invalid={customerNameError ? true : undefined}
+                      className={
+                        customerNameError
+                          ? "mt-1 h-11 w-full border-0 border-b border-red-500/70 bg-transparent px-0 text-base text-dark-primary outline-none focus:border-red-500"
+                          : "mt-1 h-11 w-full border-0 border-b border-dark-primary/15 bg-transparent px-0 text-base text-dark-primary outline-none focus:border-mid-green"
+                      }
                     />
+                    {customerNameError ? (
+                      <span className="mt-1 block text-[11px] text-red-600" role="alert">
+                        {customerNameError}
+                      </span>
+                    ) : null}
                   </label>
                   <label className="text-sm text-mid-green">
                     Email
@@ -1587,7 +1628,7 @@ export function LeadDetailDrawer({
                   ) : null}
                   {lead.parseError ? (
                     <p className="mt-2 rounded-lg bg-amber-50 px-2.5 py-1.5 text-xs text-amber-900">
-                      Parse note: {lead.parseError}
+                      Parse note: {userFacingParseError(lead.parseError)}
                     </p>
                   ) : null}
                   {rfqItems.length ? (

@@ -23,13 +23,23 @@ function productCodeForTiebreak(match: WorkspaceMatch): string {
 
 export type CatalogStockLookup = (productId: string) => number | undefined;
 
+function workspaceBindingProductText(match: WorkspaceMatch): string {
+  return [match.product.name, match.product.description || ""].join(" ");
+}
+
+function workspaceBindingSpecMismatch(
+  match: WorkspaceMatch,
+  requirementText: string
+): boolean {
+  return catalogBindingLooksMismatched(requirementText, workspaceBindingProductText(match));
+}
+
 function workspaceSpecCompatible(
   match: WorkspaceMatch,
   requirementText: string
 ): boolean {
   if (!shouldAutoBindCatalogMatch(bindable(match), requirementText)) return false;
-  const productText = [match.product.name, match.product.description || ""].join(" ");
-  return !catalogBindingLooksMismatched(requirementText, productText);
+  return !workspaceBindingSpecMismatch(match, requirementText);
 }
 
 function workspaceAutoBindable(
@@ -220,7 +230,12 @@ export function sortMatchesForWorkspace<T extends WorkspaceMatch>(
     stockLookup?: CatalogStockLookup;
   }
 ): T[] {
-  const sorted = sortMatchesByScore(matches, options?.stockLookup);
+  const sorted = [...matches].sort((a, b) => {
+    const aMismatch = workspaceBindingSpecMismatch(a, requirementText);
+    const bMismatch = workspaceBindingSpecMismatch(b, requirementText);
+    if (aMismatch !== bMismatch) return aMismatch ? 1 : -1;
+    return compareMatchesByScore(a, b, options?.stockLookup);
+  });
   const leadId = options?.selectedId;
   if (!leadId) return sorted;
   const idx = sorted.findIndex((match) => match.product.id === leadId);

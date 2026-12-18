@@ -8,7 +8,11 @@ import { getDefaultOrgContext, getDefaultOrganisationId } from "@/lib/accounting
 import { verifyAndStorePartyGstin } from "@/lib/accounting/gstin";
 import { getStateCode } from "@/lib/accounting/states";
 import { isAccountingError } from "@/lib/accounting/errors";
-import { rankPartiesByQuery } from "@/lib/party-search";
+import {
+  extractNormalizedPhoneSearchDigits,
+  normalizePartySearchQuery,
+  rankPartiesByQuery,
+} from "@/lib/party-search";
 import {
   partyContactOrderBy,
   partyContactSelect,
@@ -24,6 +28,35 @@ import {
 } from "@/lib/client-onboard-save";
 import { withServerTiming } from "@/lib/server-timing";
 import { clampOneBasedListPage } from "@/lib/products-list-url";
+import { prismaIlikeContains, prismaIlikeStartsWith } from "@/lib/prisma-like";
+
+async function findPartyIdsByNormalizedPhoneDigits(
+  organisationId: string,
+  phoneDigits: string
+): Promise<string[]> {
+  const pattern = `%${phoneDigits}%`;
+  const rows = await prisma.$queryRaw<Array<{ id: string }>>`
+    SELECT DISTINCT p."id"
+    FROM "Party" p
+    LEFT JOIN "PartyContact" c ON c."partyId" = p."id"
+    WHERE p."organisationId" = ${organisationId}
+      AND p."type" <> 'OTHER'::"PartyType"
+      AND (
+        regexp_replace(coalesce(p."phone", ''), '[^0-9]', '', 'g') LIKE ${pattern}
+        OR regexp_replace(coalesce(p."phone2", ''), '[^0-9]', '', 'g') LIKE ${pattern}
+        OR regexp_replace(coalesce(c."phone", ''), '[^0-9]', '', 'g') LIKE ${pattern}
+      )
+  `;
+  return rows.map((row) => row.id);
+}
+
+function appendPhoneMatchToOr(
+  clauses: Prisma.PartyWhereInput[],
+  phoneMatchIds: string[]
+): Prisma.PartyWhereInput[] {
+  if (phoneMatchIds.length === 0) return clauses;
+  return [...clauses, { id: { in: phoneMatchIds } }];
+}
 
 function serializePartyListItem(
   party: {
@@ -195,7 +228,7 @@ export async function GET(req: NextRequest) {
 
   const t0 = performance.now();
   const url = new URL(req.url);
-  const q = url.searchParams.get("q")?.trim() || "";
+  const q = normalizePartySearchQuery(url.searchParams.get("q") || "");
   const activeParam = url.searchParams.get("active");
   const takeParam = url.searchParams.get("take");
   const take = takeParam
@@ -206,6 +239,11 @@ export async function GET(req: NextRequest) {
 
   if (autocomplete) {
     const organisationId = await getDefaultOrganisationId();
+    const phoneDigits = extractNormalizedPhoneSearchDigits(q);
+    const phoneMatchIds =
+      q && phoneDigits
+        ? await findPartyIdsByNormalizedPhoneDigits(organisationId, phoneDigits)
+        : [];
     const parties = await prisma.party.findMany({
       where: {
         organisationId,
@@ -217,27 +255,30 @@ export async function GET(req: NextRequest) {
             : {}),
         ...(q
           ? {
-              OR: [
-                { legalName: { startsWith: q, mode: "insensitive" } },
-                { tradeName: { startsWith: q, mode: "insensitive" } },
-                { code: { startsWith: q, mode: "insensitive" } },
-                { gstin: { startsWith: q, mode: "insensitive" } },
-                { sourceClientId: { startsWith: q, mode: "insensitive" } },
-                { managedByName: { contains: q, mode: "insensitive" } },
-                { email: { contains: q, mode: "insensitive" } },
-                { phone: { contains: q, mode: "insensitive" } },
-                {
-                  contacts: {
-                    some: {
-                      OR: [
-                        { name: { contains: q, mode: "insensitive" } },
-                        { email: { contains: q, mode: "insensitive" } },
-                        { phone: { contains: q, mode: "insensitive" } },
-                      ],
+              OR: appendPhoneMatchToOr(
+                [
+                  { legalName: prismaIlikeStartsWith(q) },
+                  { tradeName: prismaIlikeStartsWith(q) },
+                  { code: prismaIlikeStartsWith(q) },
+                  { gstin: prismaIlikeStartsWith(q) },
+                  { sourceClientId: prismaIlikeStartsWith(q) },
+                  { managedByName: prismaIlikeContains(q) },
+                  { email: prismaIlikeContains(q) },
+                  { phone: prismaIlikeContains(q) },
+                  {
+                    contacts: {
+                      some: {
+                        OR: [
+                          { name: prismaIlikeContains(q) },
+                          { email: prismaIlikeContains(q) },
+                          { phone: prismaIlikeContains(q) },
+                        ],
+                      },
                     },
                   },
-                },
-              ],
+                ],
+                phoneMatchIds
+              ),
             }
           : {}),
       },
@@ -271,6 +312,11 @@ export async function GET(req: NextRequest) {
   }
 
   const organisationId = await getDefaultOrganisationId();
+  const phoneDigits = extractNormalizedPhoneSearchDigits(q);
+  const phoneMatchIds =
+    q && phoneDigits
+      ? await findPartyIdsByNormalizedPhoneDigits(organisationId, phoneDigits)
+      : [];
   const pageParam = url.searchParams.get("page");
   const pageSizeParam = url.searchParams.get("pageSize");
   const typeParam = url.searchParams.get("type")?.trim() || "";
@@ -295,15 +341,15 @@ export async function GET(req: NextRequest) {
   const nameFilter = q
     ? {
         OR: [
-          { legalName: { startsWith: q, mode: "insensitive" as const } },
-          { tradeName: { startsWith: q, mode: "insensitive" as const } },
-          { code: { startsWith: q, mode: "insensitive" as const } },
-          { gstin: { startsWith: q, mode: "insensitive" as const } },
-          { sourceClientId: { startsWith: q, mode: "insensitive" as const } },
+          { legalName: prismaIlikeStartsWith(q) },
+          { tradeName: prismaIlikeStartsWith(q) },
+          { code: prismaIlikeStartsWith(q) },
+          { gstin: prismaIlikeStartsWith(q) },
+          { sourceClientId: prismaIlikeStartsWith(q) },
           ...(q.length >= 3
             ? [
-                { legalName: { contains: q, mode: "insensitive" as const } },
-                { tradeName: { contains: q, mode: "insensitive" as const } },
+                { legalName: prismaIlikeContains(q) },
+                { tradeName: prismaIlikeContains(q) },
               ]
             : []),
         ],
@@ -312,23 +358,26 @@ export async function GET(req: NextRequest) {
 
   const listFilter = q
     ? {
-        OR: [
-          ...(nameFilter.OR || []),
-          { email: { contains: q, mode: "insensitive" as const } },
-          { phone: { contains: q, mode: "insensitive" as const } },
-          { clientTypeName: { contains: q, mode: "insensitive" as const } },
-          {
-            contacts: {
-              some: {
-                OR: [
-                  { name: { contains: q, mode: "insensitive" as const } },
-                  { email: { contains: q, mode: "insensitive" as const } },
-                  { phone: { contains: q, mode: "insensitive" as const } },
-                ],
+        OR: appendPhoneMatchToOr(
+          [
+            ...(nameFilter.OR || []),
+            { email: prismaIlikeContains(q) },
+            { phone: prismaIlikeContains(q) },
+            { clientTypeName: prismaIlikeContains(q) },
+            {
+              contacts: {
+                some: {
+                  OR: [
+                    { name: prismaIlikeContains(q) },
+                    { email: prismaIlikeContains(q) },
+                    { phone: prismaIlikeContains(q) },
+                  ],
+                },
               },
             },
-          },
-        ],
+          ],
+          phoneMatchIds
+        ),
       }
     : {};
 

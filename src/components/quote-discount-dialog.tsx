@@ -5,10 +5,12 @@ import { Percent } from "lucide-react";
 import { formatMoney } from "@/lib/accounting/money";
 import {
   clampDiscountPercent,
+  formatMixedLineDiscountNote,
   grossLineSubtotal,
   headerDiscountAmount,
   previewDiscountedSubtotal,
   quoteDiscountApplyEnabled,
+  summarizeExistingLineDiscounts,
   validateDiscountApplication,
   validateFixedDiscountAmount,
   type QuoteDiscountMethod,
@@ -72,8 +74,15 @@ export function QuoteDiscountDialog({
   }
 
   const gross = grossLineSubtotal(lines);
-  const shownCurrent = currentSubtotal ?? gross;
   const usingAmount = amountMode && methods.method === "header";
+  const lineDiscountSummary = summarizeExistingLineDiscounts(lines);
+  const { hasMixedLineDiscounts } = lineDiscountSummary;
+  const mixedLinesIdle =
+    hasMixedLineDiscounts &&
+    methods.method === "lines" &&
+    !(percent > 0) &&
+    !usingAmount;
+  const shownCurrent = currentSubtotal ?? gross;
   const finalSubtotal = usingAmount
     ? Math.max(0, Math.round((gross - amount) * 100) / 100)
     : previewDiscountedSubtotal(lines, percent, methods);
@@ -102,14 +111,18 @@ export function QuoteDiscountDialog({
     validationOk: validation.ok,
     percent,
     amount,
+    hasMixedLineDiscounts,
+    discountMethod: methods.method,
   });
-  const primaryLabel = clearing
-    ? hasExistingDiscount
-      ? "Clear discount"
-      : "Apply discount"
-    : hasExistingDiscount
-      ? "Update discount"
-      : "Apply discount";
+  const primaryLabel = mixedLinesIdle
+    ? "Update discount"
+    : clearing
+      ? hasExistingDiscount
+        ? "Clear discount"
+        : "Apply discount"
+      : hasExistingDiscount
+        ? "Update discount"
+        : "Apply discount";
 
   function selectMethod(method: QuoteDiscountMethod) {
     onMethodsChange({ method });
@@ -168,6 +181,11 @@ export function QuoteDiscountDialog({
                 </>
               )}
             </p>
+            {hasMixedLineDiscounts ? (
+              <p className="mt-2 text-xs font-medium text-dark-primary/90">
+                {formatMixedLineDiscountNote(lineDiscountSummary)}
+              </p>
+            ) : null}
           </div>
         </div>
 
@@ -221,6 +239,9 @@ export function QuoteDiscountDialog({
           <input
             type="text"
             inputMode="decimal"
+            placeholder={
+              mixedLinesIdle ? "Mixed" : undefined
+            }
             value={percentText}
             onFocus={() => setFocused(true)}
             onChange={(e) => {
@@ -291,9 +312,19 @@ export function QuoteDiscountDialog({
                 Per-product discount
               </span>
               <span className="mt-1 block text-xs leading-relaxed text-mid-green">
-                Set {displayPercent(percent)}% on every line (editable per
-                product after). Sell subtotal becomes{" "}
-                {formatMoney(lineSubtotalAfter)}.
+                {mixedLinesIdle ? (
+                  <>
+                    Keep existing per-line discounts (enter a % above to set
+                    uniformly on every line). Current subtotal:{" "}
+                    {formatMoney(shownCurrent)}.
+                  </>
+                ) : (
+                  <>
+                    Set {displayPercent(percent)}% on every line (editable per
+                    product after). Sell subtotal becomes{" "}
+                    {formatMoney(lineSubtotalAfter)}.
+                  </>
+                )}
               </span>
             </span>
           </label>

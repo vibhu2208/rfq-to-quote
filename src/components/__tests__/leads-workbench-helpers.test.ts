@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
+  COLUMN_CELL_CLASS,
+  COLUMN_HEADER_TOOLTIPS,
+  COLUMN_LABELS,
   isDatePresetFilterActive,
+  LEADS_COLUMN_HEADER_MIN_WIDTH_REM,
+  LEADS_TABLE_MIN_WIDTH_REM,
   leadsListFiltersActive,
+  leadsTableMinWidthClass,
 } from "@/components/leads/leads-workbench-helpers";
 
 describe("leadsListFiltersActive", () => {
@@ -41,5 +47,33 @@ describe("leadsListFiltersActive", () => {
       false
     );
     expect(isDatePresetFilterActive("custom")).toBe(false);
+  });
+});
+
+describe("leads table column layout", () => {
+  it("keeps full Expected revert label and tooltip", () => {
+    expect(COLUMN_LABELS.expected).toBe("Expected revert");
+    expect(COLUMN_HEADER_TOOLTIPS.expected).toBe("Expected time of revert");
+    expect(COLUMN_LABELS.nextFollowUp).toBe("Follow-up");
+  });
+
+  it("uses fixed rem widths for expected and follow-up (table-fixed ignores min-width alone)", () => {
+    expect(COLUMN_CELL_CLASS.expected).toBe(
+      "hidden overflow-hidden lg:table-cell lg:w-[9.5rem] lg:min-w-[9.5rem]"
+    );
+    expect(COLUMN_CELL_CLASS.expected).not.toContain("%");
+    expect(COLUMN_CELL_CLASS.nextFollowUp).toBe(
+      "hidden overflow-hidden md:table-cell md:w-[7.25rem] md:min-w-[7.25rem]"
+    );
+    expect(COLUMN_CELL_CLASS.nextFollowUp).not.toContain("%");
+  });
+
+  it("exports table min-width class in sync with LEADS_TABLE_MIN_WIDTH_REM", () => {
+    expect(LEADS_TABLE_MIN_WIDTH_REM).toBe(80);
+    expect(leadsTableMinWidthClass).toBe(
+      `min-w-[${LEADS_TABLE_MIN_WIDTH_REM}rem]`
+    );
+    expect(LEADS_COLUMN_HEADER_MIN_WIDTH_REM.expected).toBe(9.5);
+    expect(LEADS_COLUMN_HEADER_MIN_WIDTH_REM.nextFollowUp).toBe(7.25);
   });
 });

@@ -27,4 +27,22 @@ describe("leadPatchActivityTitles", () => {
       )
     ).toEqual([]);
   });
+
+  it("logs Contact updated when customerName changes", () => {
+    expect(
+      leadPatchActivityTitles(
+        { customerName: "Ada" },
+        { customerName: "Grace" }
+      )
+    ).toEqual(["Contact updated"]);
+  });
+
+  it("skips customerName when trimmed value matches before", () => {
+    expect(
+      leadPatchActivityTitles(
+        { customerName: "Ada" },
+        { customerName: "  Ada  " }
+      )
+    ).toEqual([]);
+  });
 });

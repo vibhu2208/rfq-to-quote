@@ -14,6 +14,7 @@ import { reclassifyVendorLedgerHeads } from "@/lib/reclassify-vendor-ledger-head
 import { withServerTiming } from "@/lib/server-timing";
 import { declinedOutreachCountsByVendorId } from "@/lib/vendors/declined-outreach-counts";
 import { clampOneBasedListPage } from "@/lib/products-list-url";
+import { prismaIlikeContains, prismaLikeContains } from "@/lib/prisma-like";
 
 const MAX_PAGE_SIZE = 100;
 const DEFAULT_PAGE_SIZE = 50;
@@ -60,27 +61,17 @@ function vendorSearchWhere(
       q
         ? {
             OR: [
-              { name: { contains: q, mode: "insensitive" } },
-              { email: { contains: q, mode: "insensitive" } },
-              { phone: { contains: q } },
+              { name: prismaIlikeContains(q) },
+              { email: prismaIlikeContains(q) },
+              { phone: prismaLikeContains(q) },
               ...(includeRelationSearch
                 ? [
                     {
                       categories: {
                         some: {
                           OR: [
-                            {
-                              category: {
-                                contains: q,
-                                mode: "insensitive" as const,
-                              },
-                            },
-                            {
-                              subcategory: {
-                                contains: q,
-                                mode: "insensitive" as const,
-                              },
-                            },
+                            { category: prismaIlikeContains(q) },
+                            { subcategory: prismaIlikeContains(q) },
                           ],
                         },
                       },
@@ -89,19 +80,9 @@ function vendorSearchWhere(
                       contacts: {
                         some: {
                           OR: [
-                            {
-                              name: {
-                                contains: q,
-                                mode: "insensitive" as const,
-                              },
-                            },
-                            {
-                              email: {
-                                contains: q,
-                                mode: "insensitive" as const,
-                              },
-                            },
-                            { phone: { contains: q } },
+                            { name: prismaIlikeContains(q) },
+                            { email: prismaIlikeContains(q) },
+                            { phone: prismaLikeContains(q) },
                           ],
                         },
                       },

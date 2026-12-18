@@ -17,4 +17,25 @@ describe("buildRfqProductSelectionsPayload", () => {
     expect(payload.lineVendorSelection).toEqual({ "1": "ven-1" });
     expect(payload.selectedIds).toEqual(["prod-a"]);
   });
+
+  it("includes addedLines in PATCH payload", () => {
+    const payload = buildRfqProductSelectionsPayload({
+      lineSelection: {},
+      selectionSource: {},
+      lineVendorSelection: {},
+      selectedIds: new Set(),
+      extraMatchesByLine: {},
+      matches: [],
+      addedLines: [
+        {
+          lineNumber: 2,
+          description: "Missing parser line",
+          quantity: 1,
+          unit: "pcs",
+        },
+      ],
+    });
+    expect(payload.addedLines).toHaveLength(1);
+    expect(payload.addedLines[0]?.description).toBe("Missing parser line");
+  });
 });

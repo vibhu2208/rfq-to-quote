@@ -1,4 +1,8 @@
 import type { Prisma, QuoteStatus } from "@prisma/client";
+import {
+  calendarDateQueryParamNeedsNormalize,
+  parseCalendarDateQueryParam,
+} from "@/lib/calendar-date-param";
 import { clampOneBasedListPage } from "@/lib/products-list-url";
 
 /** Small enough that a few dozen quotes paginate instead of rendering the full set. */
@@ -87,6 +91,15 @@ export function quoteListMoneyParamNeedsNormalize(
 }
 
 /** Drop unknown status tokens from comma-separated list filters. */
+/** True when the URL still carries unknown or invalid status tokens. */
+export function quoteListStatusParamNeedsNormalize(
+  raw: string | null | undefined
+): boolean {
+  const trimmed = (raw ?? "").trim();
+  if (!trimmed) return false;
+  return normalizeQuoteListStatusParam(trimmed) !== trimmed;
+}
+
 export function normalizeQuoteListStatusParam(raw: string): string {
   const parts = raw
     .split(",")
@@ -116,8 +129,8 @@ export function parseQuoteListFilters(
     q: one(sp.q),
     client: one(sp.client),
     product: one(sp.product),
-    from: one(sp.from),
-    to: one(sp.to),
+    from: parseCalendarDateQueryParam(one(sp.from)),
+    to: parseCalendarDateQueryParam(one(sp.to)),
     status: normalizeQuoteListStatusParam(one(sp.status)),
     gst: one(sp.gst),
     assist: one(sp.assist),
@@ -125,7 +138,7 @@ export function parseQuoteListFilters(
     max: parseQuoteListMoneyParam(one(sp.max)),
     sort,
     dir: one(sp.dir) === "asc" ? "asc" : "desc",
-    updatedFrom: one(sp.updatedFrom),
+    updatedFrom: parseCalendarDateQueryParam(one(sp.updatedFrom)),
     page,
   };
 }
@@ -166,6 +179,11 @@ export function quoteListHasFilters(f: QuoteListFilters): boolean {
       f.max ||
       f.updatedFrom
   );
+}
+
+/** Footer label for the list value aggregate (sort/page are not filters). */
+export function quoteListFooterAggregateLabel(hasFilters: boolean): string {
+  return hasFilters ? "Filtered value" : "Total value";
 }
 
 export function quoteListQuery(f: Partial<QuoteListFilters>, page?: number): string {
@@ -381,15 +399,34 @@ export function quoteListCsv(rows: QuoteListCsvRow[]): string {
 }
 
 function dayStart(iso: string): Date | null {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return null;
-  const d = new Date(`${iso}T00:00:00`);
+  const parsed = parseCalendarDateQueryParam(iso);
+  if (!parsed) return null;
+  const d = new Date(`${parsed}T00:00:00`);
   return Number.isNaN(d.getTime()) ? null : d;
 }
 
 function dayEnd(iso: string): Date | null {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) return null;
-  const d = new Date(`${iso}T23:59:59.999`);
+  const parsed = parseCalendarDateQueryParam(iso);
+  if (!parsed) return null;
+  const d = new Date(`${parsed}T23:59:59.999`);
   return Number.isNaN(d.getTime()) ? null : d;
+}
+
+export { calendarDateQueryParamNeedsNormalize };
+
+/** User-facing message when min/max or issued-date range is inverted. */
+export function quoteListInvertedFilterMessage(
+  f: Pick<QuoteListFilters, "min" | "max" | "from" | "to">
+): string | null {
+  const min = moneyBound(f.min);
+  const max = moneyBound(f.max);
+  if (min != null && max != null && min > max) {
+    return "Min ₹ is greater than Max ₹ — adjust the range or clear filters";
+  }
+  if (f.from && f.to && f.from > f.to) {
+    return "Start date is after end date — adjust the date range or clear filters";
+  }
+  return null;
 }
 
 export function quoteListWhere(f: QuoteListFilters): Prisma.QuoteWhereInput {
@@ -452,9 +489,7 @@ export function quoteListWhere(f: QuoteListFilters): Prisma.QuoteWhereInput {
     const range: Prisma.DateTimeFilter = {};
     if (from) range.gte = from;
     if (to) range.lte = to;
-    and.push({
-      OR: [{ issuedAt: range }, { AND: [{ issuedAt: null }, { createdAt: range }] }],
-    });
+    and.push({ updatedAt: range });
   }
 
   const statuses = f.status

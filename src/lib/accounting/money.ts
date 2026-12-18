@@ -149,6 +149,28 @@ function threeDigits(n: number): string {
   return `${ones[Math.floor(n / 100)]} Hundred${n % 100 ? ` ${twoDigits(n % 100)}` : ""}`.trim();
 }
 
+/** Non-negative integer in Indian numbering (crore / lakh / thousand / hundreds). */
+export function indianIntegerWords(n: number): string {
+  const value = Math.floor(n);
+  if (value <= 0) return "";
+  if (value >= 10_000_000) {
+    const crorePart = Math.floor(value / 10_000_000);
+    const rest = value % 10_000_000;
+    const head = `${indianIntegerWords(crorePart)} Crore`;
+    const tail = indianIntegerWords(rest);
+    return tail ? `${head} ${tail}` : head;
+  }
+  const lakh = Math.floor(value / 100_000);
+  const rem = value % 100_000;
+  const thousand = Math.floor(rem / 1000);
+  const hundred = rem % 1000;
+  const parts: string[] = [];
+  if (lakh) parts.push(`${twoDigits(lakh)} Lakh`);
+  if (thousand) parts.push(`${twoDigits(thousand)} Thousand`);
+  if (hundred) parts.push(threeDigits(hundred));
+  return parts.join(" ");
+}
+
 /** Indian numbering: crore / lakh / thousand */
 export function amountInWords(amount: number, currency = "Rupees"): string {
   const value = round2(Math.abs(amount));
@@ -157,16 +179,9 @@ export function amountInWords(amount: number, currency = "Rupees"): string {
 
   if (rupees === 0 && paise === 0) return `${currency} Zero Only`;
 
-  const crore = Math.floor(rupees / 10000000);
-  const lakh = Math.floor((rupees % 10000000) / 100000);
-  const thousand = Math.floor((rupees % 100000) / 1000);
-  const hundred = rupees % 1000;
-
   const parts: string[] = [];
-  if (crore) parts.push(`${threeDigits(crore)} Crore`);
-  if (lakh) parts.push(`${threeDigits(lakh)} Lakh`);
-  if (thousand) parts.push(`${twoDigits(thousand)} Thousand`);
-  if (hundred) parts.push(threeDigits(hundred));
+  const rupeeWords = indianIntegerWords(rupees);
+  if (rupeeWords) parts.push(rupeeWords);
 
   let text = `${currency} ${parts.join(" ")}`;
   if (paise) text += ` and ${twoDigits(paise)} Paise`;

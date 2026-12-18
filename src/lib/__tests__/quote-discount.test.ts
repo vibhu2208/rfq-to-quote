@@ -3,12 +3,14 @@ import {
   applyPercentToLineDiscounts,
   applyPercentToLinePrices,
   effectiveUnitPrice,
+  formatMixedLineDiscountNote,
   headerDiscountAmount,
   inferDiscountMethods,
   lineSubtotal,
   previewDiscountedSubtotal,
   resolveDiscountApplication,
   shouldChooseQuoteDiscountMethod,
+  summarizeExistingLineDiscounts,
   uniformLineDiscountPercent,
   quoteDiscountApplyEnabled,
   validateDiscountApplication,
@@ -157,7 +159,87 @@ describe("applyPercentToLinePrices", () => {
   });
 });
 
+describe("summarizeExistingLineDiscounts", () => {
+  const fiveLines = [
+    { qty: 1, unitPrice: 100, discountPercent: 10 },
+    { qty: 1, unitPrice: 100, discountPercent: 0 },
+    { qty: 1, unitPrice: 100, discountPercent: 0 },
+    { qty: 1, unitPrice: 100, discountPercent: 0 },
+    { qty: 1, unitPrice: 100, discountPercent: 0 },
+  ];
+
+  it("detects mixed per-line discounts (one line discounted, others not)", () => {
+    const summary = summarizeExistingLineDiscounts(fiveLines);
+    expect(summary.pricedLineCount).toBe(5);
+    expect(summary.discountedLineCount).toBe(1);
+    expect(summary.distinctNonZeroPercents).toEqual([10]);
+    expect(summary.hasMixedLineDiscounts).toBe(true);
+  });
+
+  it("is not mixed when every line shares the same non-zero percent", () => {
+    const summary = summarizeExistingLineDiscounts(
+      fiveLines.map((line) => ({ ...line, discountPercent: 10 }))
+    );
+    expect(summary.hasMixedLineDiscounts).toBe(false);
+    expect(summary.discountedLineCount).toBe(5);
+  });
+
+  it("is not mixed when no line has a discount", () => {
+    expect(
+      summarizeExistingLineDiscounts(
+        fiveLines.map((line) => ({ ...line, discountPercent: 0 }))
+      ).hasMixedLineDiscounts
+    ).toBe(false);
+  });
+
+  it("detects multiple distinct non-zero percents", () => {
+    const summary = summarizeExistingLineDiscounts([
+      { qty: 1, unitPrice: 50, discountPercent: 10 },
+      { qty: 1, unitPrice: 50, discountPercent: 5 },
+    ]);
+    expect(summary.distinctNonZeroPercents).toEqual([5, 10]);
+    expect(summary.hasMixedLineDiscounts).toBe(true);
+  });
+
+  it("formats a note for mixed line discounts", () => {
+    const summary = summarizeExistingLineDiscounts(fiveLines);
+    expect(formatMixedLineDiscountNote(summary)).toMatch(
+      /1 of 5 lines discounted \(10%\)/
+    );
+  });
+});
+
 describe("quoteDiscountApplyEnabled", () => {
+  it("does not treat mixed per-line idle state as clearable apply", () => {
+    expect(
+      quoteDiscountApplyEnabled({
+        clearing: true,
+        hasExistingDiscount: true,
+        usingAmount: false,
+        validationOk: true,
+        percent: 0,
+        amount: 0,
+        hasMixedLineDiscounts: true,
+        discountMethod: "lines",
+      })
+    ).toBe(false);
+  });
+
+  it("still allows explicit clear when uniform line discount and percent 0", () => {
+    expect(
+      quoteDiscountApplyEnabled({
+        clearing: true,
+        hasExistingDiscount: true,
+        usingAmount: false,
+        validationOk: true,
+        percent: 0,
+        amount: 0,
+        hasMixedLineDiscounts: false,
+        discountMethod: "lines",
+      })
+    ).toBe(true);
+  });
+
   it("enables fixed ₹ apply without a percent", () => {
     expect(
       quoteDiscountApplyEnabled({

@@ -1,4 +1,4 @@
-import type { Prisma, UqcCode } from "@prisma/client";
+import { Prisma, type UqcCode } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { getDefaultOrgContext } from "@/lib/accounting/context";
 import { allocateNextNumber } from "@/lib/accounting/document-series";
@@ -26,6 +26,15 @@ import {
   pickPrimaryLinkedInvoice,
 } from "@/lib/accounting/proforma-detail";
 import { resolveInvoiceLedgerDisplay } from "@/lib/accounting/invoice-ledger-balance";
+
+function isProformaGstNumberUniqueViolation(err: unknown): boolean {
+  if (!(err instanceof Prisma.PrismaClientKnownRequestError) || err.code !== "P2002") {
+    return false;
+  }
+  const target = err.meta?.target;
+  if (!Array.isArray(target)) return false;
+  return target.includes("number") && target.includes("gstRegistrationId");
+}
 
 function mapUnitToUqc(unit: string): UqcCode {
   const u = unit.trim().toUpperCase();
@@ -213,52 +222,64 @@ export async function createProformaFromQuote(quoteId: string, userId?: string) 
         freightTaxable: false,
       });
 
-      const proforma = await tx.proformaInvoice.create({
-        data: {
-          organisationId: ctx.organisationId,
-          gstRegistrationId: ctx.gstRegistrationId,
-          partyId: party.id,
-          quoteId: quote.id,
-          number,
-          status: "DRAFT",
-          issueDate: new Date(),
-          placeOfSupplyCode,
-          subtotal: calc.subtotal,
-          taxAmount: calc.gstAmount,
-          total: calc.grandTotal,
-          billingSnapshot: partyBillingSnapshot(partyFull),
-          terms: { notes: quote.notes, ruleVersion: calc.ruleVersion },
-          lines: {
-            create: quote.lineItems.map((l, i) => {
-              const tl = calc.lines[i];
-              return {
-                lineNumber: i + 1,
-                productId: l.productId,
-                description:
-                  l.aliasName?.trim() ||
-                  l.description ||
-                  l.product?.name ||
-                  "Item",
-                hsnCode: resolveInvoiceLineHsn({
-                  hsnCode: l.hsnCode,
-                  product: l.product,
-                }),
-                uqc: mapUnitToUqc(l.unit || l.product?.unit || "pcs"),
-                quantity: toNumber(l.qty),
-                unitPrice: toNumber(l.unitPrice),
-                discountAmount: tl.lineDiscount,
-                taxableValue: tl.taxableValue,
-                taxRate: tl.taxRate,
-                cgstAmount: tl.cgstAmount,
-                sgstAmount: tl.sgstAmount,
-                igstAmount: tl.igstAmount,
-                lineTotal: tl.lineTotal,
-              };
-            }),
+      let proforma;
+      try {
+        proforma = await tx.proformaInvoice.create({
+          data: {
+            organisationId: ctx.organisationId,
+            gstRegistrationId: ctx.gstRegistrationId,
+            partyId: party.id,
+            quoteId: quote.id,
+            number,
+            status: "DRAFT",
+            issueDate: new Date(),
+            placeOfSupplyCode,
+            subtotal: calc.subtotal,
+            taxAmount: calc.gstAmount,
+            total: calc.grandTotal,
+            billingSnapshot: partyBillingSnapshot(partyFull),
+            terms: { notes: quote.notes, ruleVersion: calc.ruleVersion },
+            lines: {
+              create: quote.lineItems.map((l, i) => {
+                const tl = calc.lines[i];
+                return {
+                  lineNumber: i + 1,
+                  productId: l.productId,
+                  description:
+                    l.aliasName?.trim() ||
+                    l.description ||
+                    l.product?.name ||
+                    "Item",
+                  hsnCode: resolveInvoiceLineHsn({
+                    hsnCode: l.hsnCode,
+                    product: l.product,
+                  }),
+                  uqc: mapUnitToUqc(l.unit || l.product?.unit || "pcs"),
+                  quantity: toNumber(l.qty),
+                  unitPrice: toNumber(l.unitPrice),
+                  discountAmount: tl.lineDiscount,
+                  taxableValue: tl.taxableValue,
+                  taxRate: tl.taxRate,
+                  cgstAmount: tl.cgstAmount,
+                  sgstAmount: tl.sgstAmount,
+                  igstAmount: tl.igstAmount,
+                  lineTotal: tl.lineTotal,
+                };
+              }),
+            },
           },
-        },
-        include: { lines: true, party: true },
-      });
+          include: { lines: true, party: true },
+        });
+      } catch (err) {
+        if (isProformaGstNumberUniqueViolation(err)) {
+          throw new AccountingError(
+            "Could not create proforma because that document number is already in use. Please try again.",
+            "PROFORMA_NUMBER_COLLISION",
+            409
+          );
+        }
+        throw err;
+      }
 
       await writeAuditEvent({
         organisationId: ctx.organisationId,

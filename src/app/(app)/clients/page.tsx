@@ -30,6 +30,8 @@ import {
   clientListTypeFilterIsActive,
   normalizeClientListTypeFilter,
 } from "@/lib/clients-list-filters";
+import { clientsListTableMinWidthClass } from "@/lib/clients-list-table";
+import { normalizePartySearchQuery } from "@/lib/party-search";
 
 type BillingAddress = {
   id?: string;
@@ -110,7 +112,7 @@ export default function ClientsPage() {
   const [clients, setClients] = useState<Client[]>([]);
   const [q, setQ] = useState(() => searchParams.get("q") || "");
   const [debouncedQ, setDebouncedQ] = useState(() =>
-    (searchParams.get("q") || "").trim()
+    normalizePartySearchQuery(searchParams.get("q") || "")
   );
   const [type, setType] = useState(() => searchParams.get("type") || "");
   const [gst, setGst] = useState(() => searchParams.get("gst") || "");
@@ -162,9 +164,9 @@ export default function ClientsPage() {
     parseFromUrl: parseClientsListUrlState,
     applyFromUrl: useCallback((parsed: ReturnType<typeof parseClientsListUrlState>) => {
       setQ(parsed.q);
-      const trimmed = parsed.q.trim();
-      setDebouncedQ(trimmed);
-      debouncedQRef.current = trimmed;
+      const normalized = normalizePartySearchQuery(parsed.q);
+      setDebouncedQ(normalized);
+      debouncedQRef.current = normalized;
       setType(parsed.type);
       setGst(parsed.gst);
       setVendor(parsed.vendor);
@@ -195,7 +197,7 @@ export default function ClientsPage() {
     // `searchParams` (type/gst/vendor/pager): that aborted in-flight loads without
     // starting a replacement when filters changed while search was idle.
     const timeout = setTimeout(() => {
-      const next = q.trim();
+      const next = normalizePartySearchQuery(q);
       const previous = debouncedQRef.current;
       setDebouncedQ(next);
       debouncedQRef.current = next;
@@ -451,7 +453,9 @@ export default function ClientsPage() {
       </form>
 
       <div className="relative min-h-0 flex-1 overflow-auto">
-        <table className="w-full table-fixed text-left text-sm">
+        <table
+          className={`w-full table-fixed text-left text-sm ${clientsListTableMinWidthClass}`}
+        >
           <colgroup>
             <col className="w-[7.5rem]" />
             <col />
@@ -464,13 +468,13 @@ export default function ClientsPage() {
           </colgroup>
           <thead className="sticky top-0 z-10 border-t border-light-green/20 bg-[#fbfaf6] text-[10px] uppercase tracking-wide text-mid-green">
             <tr>
-              <th className="px-3 py-2 font-medium">Client ID</th>
-              <th className="px-3 py-2 font-medium">Client</th>
-              <th className="px-3 py-2 font-medium">Type</th>
-              <th className="px-3 py-2 font-medium">GSTIN</th>
-              <th className="px-3 py-2 font-medium">City</th>
-              <th className="px-3 py-2 font-medium">Phone</th>
-              <th className="px-3 py-2 font-medium">Contact</th>
+              <th className="whitespace-nowrap px-3 py-2 font-medium">Client ID</th>
+              <th className="whitespace-nowrap px-3 py-2 font-medium">Client</th>
+              <th className="whitespace-nowrap px-3 py-2 font-medium">Type</th>
+              <th className="whitespace-nowrap px-3 py-2 font-medium">GSTIN</th>
+              <th className="whitespace-nowrap px-3 py-2 font-medium">City</th>
+              <th className="whitespace-nowrap px-3 py-2 font-medium">Phone</th>
+              <th className="whitespace-nowrap px-3 py-2 font-medium">Contact</th>
               <th className="px-2 py-2 font-medium" />
             </tr>
           </thead>
@@ -573,7 +577,7 @@ export default function ClientsPage() {
       </div>
 
       {total > 0 || rangeLabel ? (
-        <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-light-green/20 px-3 py-2 pb-24 text-xs text-mid-green">
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-light-green/20 px-3 py-2 pb-24 pr-3 sm:pr-44 text-xs text-mid-green">
           <p>
             {loading
               ? "Loading…"

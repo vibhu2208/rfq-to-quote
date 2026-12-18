@@ -46,6 +46,13 @@ import {
   dialogBackdropDismissProps,
   useDismissOnEscape,
 } from "@/lib/dialog-dismiss";
+import {
+  buildTelemarketingDrawerRowUpdate,
+  insertTelemarketingReminderSorted,
+  mergeTelemarketingDrawerContactAfterPatch,
+  removeTelemarketingReminderById,
+  type TelemarketingDrawerRowUpdate,
+} from "@/lib/telemarketing/drawer-optimistic";
 
 type UserRef = { id: string; name: string; email: string };
 
@@ -105,16 +112,43 @@ type ContactDetail = {
 
 type Tab = "calls" | "reminders" | "timeline" | "linked";
 
+export type TelemarketingDrawerEscapeLayers = {
+  editField: string | null;
+  tagAdding: boolean;
+  logOpen: boolean;
+  reminderOpen: boolean;
+  linkFormOpen: boolean;
+  callbackOpen: boolean;
+  leadConfirmOpen: boolean;
+};
+
+/** True when Escape should dismiss an inner layer, not the whole drawer. */
+export function hasTelemarketingDrawerInnerEscapeLayer(
+  layers: TelemarketingDrawerEscapeLayers
+): boolean {
+  return (
+    layers.editField !== null ||
+    layers.tagAdding ||
+    layers.logOpen ||
+    layers.reminderOpen ||
+    layers.linkFormOpen ||
+    layers.callbackOpen ||
+    layers.leadConfirmOpen
+  );
+}
+
 export function TelemarketingContactDrawer({
   contactId,
   users,
   onClose,
   onChanged,
+  onUpdated,
 }: {
   contactId: string;
   users: UserRef[];
   onClose: () => void;
   onChanged?: () => void;
+  onUpdated?: (info: TelemarketingDrawerRowUpdate) => void;
 }) {
   const { toast } = useToast();
   const [contact, setContact] = useState<ContactDetail | null>(null);
@@ -153,6 +187,8 @@ export function TelemarketingContactDrawer({
   const [linkSaving, setLinkSaving] = useState(false);
   const [linkError, setLinkError] = useState("");
   const [fieldError, setFieldError] = useState("");
+  const [fieldSaving, setFieldSaving] = useState<string | null>(null);
+  const [completingReminderId, setCompletingReminderId] = useState<string | null>(null);
   const [nowMs] = useState(() => Date.now());
 
   const logFollowUpDate = useMemo(
@@ -220,26 +256,38 @@ export function TelemarketingContactDrawer({
     function onKey(e: KeyboardEvent) {
       if (e.key !== "Escape") return;
       if (logOpen) {
+        e.preventDefault();
         e.stopPropagation();
         setLogOpen(false);
         return;
       }
       if (reminderOpen) {
+        e.preventDefault();
         e.stopPropagation();
         setReminderOpen(false);
         return;
       }
       if (linkFormOpen) {
+        e.preventDefault();
         e.stopPropagation();
         setLinkFormOpen(false);
         return;
       }
       if (callbackOpen || leadConfirmOpen) return;
-      onClose();
+      if (editField) return;
+      if (tagAdding) return;
     }
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [onClose, logOpen, reminderOpen, callbackOpen, leadConfirmOpen, linkFormOpen]);
+  }, [
+    logOpen,
+    reminderOpen,
+    callbackOpen,
+    leadConfirmOpen,
+    linkFormOpen,
+    editField,
+    tagAdding,
+  ]);
 
   async function patch(body: Record<string, unknown>) {
     const res = await fetch(`/api/telemarketing/contacts/${contactId}`, {
@@ -253,9 +301,18 @@ export function TelemarketingContactDrawer({
       toast(msg, "error");
       throw new Error(msg);
     }
-    if (data.leadNumber) toast(`Lead ${data.leadNumber} created`, "success");
-    await load();
-    onChanged?.();
+    if (data.leadNumber) {
+      toast(`Lead ${data.leadNumber} created`, "success");
+    } else if (!body.note) {
+      toast("Saved", "success");
+    }
+    setContact((c) =>
+      c ? mergeTelemarketingDrawerContactAfterPatch(c, data) : c
+    );
+    const rowUpdate = buildTelemarketingDrawerRowUpdate(contactId, data);
+    if (rowUpdate) onUpdated?.(rowUpdate);
+    void load();
+    void onChanged?.();
     return data;
   }
 
@@ -306,8 +363,13 @@ export function TelemarketingContactDrawer({
       }
     }
     setFieldError("");
-    await patch({ [field]: value });
-    setEditField(null);
+    setFieldSaving(field);
+    try {
+      await patch({ [field]: value });
+      setEditField(null);
+    } finally {
+      setFieldSaving(null);
+    }
   }
 
   async function addTag() {
@@ -403,7 +465,7 @@ export function TelemarketingContactDrawer({
     if (!due) return;
     setSaving(true);
     try {
-      await fetch(`/api/telemarketing/contacts/${contactId}/reminders`, {
+      const res = await fetch(`/api/telemarketing/contacts/${contactId}/reminders`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -412,22 +474,67 @@ export function TelemarketingContactDrawer({
           notes: reminderNotes.trim(),
         }),
       });
+      const data = await res.json();
+      if (!res.ok) {
+        const msg = typeof data.error === "string" ? data.error : "Could not add reminder";
+        toast(msg, "error");
+        return;
+      }
+      const raw = data.reminder as {
+        id: string;
+        type: string;
+        status?: string;
+        dueAt: string;
+        notes: string;
+        assignedTo?: UserRef | null;
+      };
+      const created = {
+        id: raw.id,
+        type: raw.type,
+        status: raw.status ?? "PENDING",
+        dueAt: typeof raw.dueAt === "string" ? raw.dueAt : new Date(raw.dueAt).toISOString(),
+        notes: raw.notes,
+        assignedTo: raw.assignedTo ?? null,
+      };
+      setContact((c) =>
+        c
+          ? { ...c, reminders: insertTelemarketingReminderSorted(c.reminders, created) }
+          : c
+      );
       setReminderOpen(false);
       setReminderNotes("");
-      await load();
-      onChanged?.();
+      toast("Reminder added", "success");
+      void load();
+      void onChanged?.();
     } finally {
       setSaving(false);
     }
   }
 
   async function completeReminder(id: string) {
-    await fetch(`/api/telemarketing/reminders/${id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ status: "DONE" }),
-    });
-    await load();
+    if (completingReminderId) return;
+    setCompletingReminderId(id);
+    try {
+      const res = await fetch(`/api/telemarketing/reminders/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ status: "DONE" }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        const msg = typeof data.error === "string" ? data.error : "Could not complete reminder";
+        toast(msg, "error");
+        return;
+      }
+      setContact((c) =>
+        c ? { ...c, reminders: removeTelemarketingReminderById(c.reminders, id) } : c
+      );
+      toast("Reminder completed", "success");
+      void load();
+      void onChanged?.();
+    } finally {
+      setCompletingReminderId(null);
+    }
   }
 
   async function submitLinkedContact() {
@@ -488,8 +595,17 @@ export function TelemarketingContactDrawer({
     contact?.name?.trim() || contact?.company?.trim() || (loading ? "Loading…" : "Contact");
 
   const dismissBlocked = saving || noteSaving || leadConfirmBusy || linkSaving;
+  const hasActiveInnerEscapeLayer = hasTelemarketingDrawerInnerEscapeLayer({
+    editField,
+    tagAdding,
+    logOpen,
+    reminderOpen,
+    linkFormOpen,
+    callbackOpen,
+    leadConfirmOpen,
+  });
   const dismiss = dismissBlocked ? () => {} : onClose;
-  useDismissOnEscape(!dismissBlocked, onClose);
+  useDismissOnEscape(!dismissBlocked && !hasActiveInnerEscapeLayer, onClose);
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end">
@@ -627,9 +743,12 @@ export function TelemarketingContactDrawer({
                         onChange={(e) => setTagInput(e.target.value)}
                         onKeyDown={(e) => {
                           if (e.key === "Enter") {
+                            e.preventDefault();
                             void addTag().then(() => setTagAdding(false));
                           }
                           if (e.key === "Escape") {
+                            e.preventDefault();
+                            e.stopPropagation();
                             setTagAdding(false);
                             setTagInput("");
                           }
@@ -687,6 +806,7 @@ export function TelemarketingContactDrawer({
                     }}
                     onDraft={setFieldDraft}
                     error={editField === "name" ? fieldError : ""}
+                    saving={fieldSaving === "name"}
                     onSave={() => void saveField("name", fieldDraft)}
                     onCancel={() => {
                       setEditField(null);
@@ -705,6 +825,7 @@ export function TelemarketingContactDrawer({
                       setFieldDraft(contact.company);
                     }}
                     onDraft={setFieldDraft}
+                    saving={fieldSaving === "company"}
                     onSave={() => void saveField("company", fieldDraft)}
                     onCancel={() => setEditField(null)}
                   />
@@ -721,7 +842,9 @@ export function TelemarketingContactDrawer({
                       setFieldError("");
                     }}
                     onDraft={setFieldDraft}
+                    onDraftChangeClearError={() => setFieldError("")}
                     error={editField === "phone" ? fieldError : ""}
+                    saving={fieldSaving === "phone"}
                     onSave={() => void saveField("phone", fieldDraft).catch(() => undefined)}
                     onCancel={() => {
                       setEditField(null);
@@ -741,7 +864,9 @@ export function TelemarketingContactDrawer({
                       setFieldError("");
                     }}
                     onDraft={setFieldDraft}
+                    onDraftChangeClearError={() => setFieldError("")}
                     error={editField === "email" ? fieldError : ""}
+                    saving={fieldSaving === "email"}
                     onSave={() => void saveField("email", fieldDraft).catch(() => undefined)}
                     onCancel={() => {
                       setEditField(null);
@@ -760,6 +885,7 @@ export function TelemarketingContactDrawer({
                       setFieldDraft(contact.role);
                     }}
                     onDraft={setFieldDraft}
+                    saving={fieldSaving === "role"}
                     onSave={() => void saveField("role", fieldDraft)}
                     onCancel={() => setEditField(null)}
                   />
@@ -895,10 +1021,11 @@ export function TelemarketingContactDrawer({
                             {r.status === "PENDING" ? (
                               <button
                                 type="button"
-                                onClick={() => completeReminder(r.id)}
-                                className="text-xs text-mid-green underline"
+                                disabled={completingReminderId === r.id}
+                                onClick={() => void completeReminder(r.id)}
+                                className="text-xs text-mid-green underline disabled:opacity-50"
                               >
-                                Done
+                                {completingReminderId === r.id ? "Saving…" : "Done"}
                               </button>
                             ) : (
                               <span className="text-xs text-mid-green">{r.status}</span>
@@ -1238,10 +1365,12 @@ function CompactDetail({
   editing,
   draft,
   error,
+  saving,
   onStart,
   onDraft,
   onSave,
   onCancel,
+  onDraftChangeClearError,
 }: {
   icon: React.ReactNode;
   value: string;
@@ -1250,11 +1379,17 @@ function CompactDetail({
   editing: boolean;
   draft: string;
   error?: string;
+  saving?: boolean;
   onStart: () => void;
   onDraft: (v: string) => void;
   onSave: () => void;
   onCancel: () => void;
+  onDraftChangeClearError?: () => void;
 }) {
+  const cancelingRef = useRef(false);
+  useEffect(() => {
+    if (editing) cancelingRef.current = false;
+  }, [editing]);
   const shown = value.trim() || placeholder;
   const editAria = value.trim()
     ? `Edit ${editLabel}: ${value.trim()}`
@@ -1266,14 +1401,34 @@ function CompactDetail({
       {editing ? (
         <input
           autoFocus
-          className="min-w-0 flex-1 rounded border border-mid-green/30 bg-white px-1.5 py-0.5 text-xs outline-none"
+          disabled={saving}
+          className="min-w-0 flex-1 rounded border border-mid-green/30 bg-white px-1.5 py-0.5 text-xs outline-none disabled:opacity-60"
           value={draft}
-          onChange={(e) => onDraft(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") onSave();
-            if (e.key === "Escape") onCancel();
+          onChange={(e) => {
+            onDraft(e.target.value);
+            onDraftChangeClearError?.();
           }}
-          onBlur={onSave}
+          onKeyDown={(e) => {
+            if (saving) return;
+            if (e.key === "Escape") {
+              e.preventDefault();
+              e.stopPropagation();
+              cancelingRef.current = true;
+              onCancel();
+            }
+            if (e.key === "Enter") {
+              e.preventDefault();
+              onSave();
+            }
+          }}
+          onBlur={() => {
+            if (saving) return;
+            if (cancelingRef.current) {
+              cancelingRef.current = false;
+              return;
+            }
+            onSave();
+          }}
         />
       ) : (
         <button

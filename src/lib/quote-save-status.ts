@@ -60,12 +60,11 @@ export function quoteSaveStatusShowsRetry(status: QuoteSaveStatus): boolean {
 }
 
 export function quoteSaveStatusToneClass(status: QuoteSaveStatus): string {
-  if (
-    status === "error" ||
-    status === "conflict" ||
-    status === "unsaved"
-  ) {
+  if (status === "error" || status === "conflict") {
     return "bg-red-50 text-red-800";
+  }
+  if (status === "unsaved") {
+    return "bg-amber-50 text-amber-800";
   }
   if (status === "saving") {
     return "bg-light-green/30 text-dark-secondary";

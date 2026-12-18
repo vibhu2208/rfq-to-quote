@@ -26,6 +26,11 @@ import { isUncategorizedCategory } from "@/lib/categories";
 import { isSpecificProductKey, normalizeProductKey } from "@/lib/product-key";
 import { extractRfqItems } from "@/lib/rfq-items";
 import { pickOutreachCategory, productKeyForLine } from "@/lib/vendor-match";
+import {
+  dedupeRecoreContacts,
+  formatRecoreGreeting,
+  resolveRecoreContactIds,
+} from "@/lib/vendor-outreach-contacts";
 
 function makeThreadRef(rfqId: string): string {
   const rfqPart = rfqId.replace(/[^a-z0-9]/gi, "").slice(-6).toUpperCase();
@@ -368,10 +373,16 @@ export async function previewVendorRecore(input: {
     ];
   }
 
-  const preferred =
+  const deduped = dedupeRecoreContacts(contacts);
+  contacts = deduped.contacts;
+  const resolvedContactIds =
     input.contactIds && input.contactIds.length > 0
-      ? contacts.filter((contact) => input.contactIds!.includes(contact.id))
-      : contacts.filter((contact) => contact.isPrimary);
+      ? resolveRecoreContactIds(input.contactIds, deduped.aliasIdToKeptId)
+      : undefined;
+
+  const preferred = resolvedContactIds
+    ? contacts.filter((contact) => resolvedContactIds.includes(contact.id))
+    : contacts.filter((contact) => contact.isPrimary);
   const recipients =
     preferred.length > 0 ? preferred : contacts.slice(0, 1);
 
@@ -400,11 +411,7 @@ export async function previewVendorRecore(input: {
     ?._meta;
 
   const threadRef = existing?.threadRef || makeThreadRef(rfq.id);
-  const greeting =
-    recipients
-      .map((contact) => contact.name?.trim())
-      .filter(Boolean)
-      .join(", ") || vendor.name;
+  const greeting = formatRecoreGreeting(recipients, vendor.name);
   const outreachCategory = pickOutreachCategory({
     items,
     vendorCategories: vendor.categories,

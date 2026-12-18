@@ -1,4 +1,5 @@
 import type { QuoteCsvItem } from "@/lib/quote-csv";
+import { sanitizeHsnInput } from "@/lib/hsn";
 import { quoteLinePresentation } from "@/lib/quote-line-alias";
 
 export type SpreadsheetCatalogHit = {
@@ -16,6 +17,7 @@ export type SpreadsheetQuoteLine = {
   unit: string;
   unitPrice: number;
   taxRate: number;
+  hsnCode: string;
 };
 
 function catalogByCode(products: SpreadsheetCatalogHit[]): Map<string, SpreadsheetCatalogHit> {
@@ -28,6 +30,13 @@ function clientUnitFromSpreadsheet(unit: string): string {
   return unit.trim();
 }
 
+/** Spreadsheet HSN wins; otherwise catalog product HSN when the line is linked. */
+function spreadsheetLineHsn(item: QuoteCsvItem, hit?: SpreadsheetCatalogHit): string {
+  const fromSheet = sanitizeHsnInput(item.hsnCode || "");
+  if (fromSheet) return fromSheet;
+  return sanitizeHsnInput(hit?.hsnCode || "");
+}
+
 /** Map a quote spreadsheet onto quote lines. Spreadsheet values win over catalog. */
 export function quoteLinesFromSpreadsheetItems(
   items: QuoteCsvItem[],
@@ -36,12 +45,7 @@ export function quoteLinesFromSpreadsheetItems(
   const byCode = catalogByCode(products);
   return items.map((item) => {
     const hit = item.code ? byCode.get(item.code.trim().toLowerCase()) : undefined;
-    const extra = [
-      item.extraNotes,
-      !hit && item.hsnCode ? `HSN ${item.hsnCode}` : "",
-    ]
-      .filter(Boolean)
-      .join(" — ");
+    const extra = item.extraNotes?.trim() || "";
     const presented = quoteLinePresentation({
       clientName: item.productName,
       clientCode: item.code,
@@ -61,6 +65,7 @@ export function quoteLinesFromSpreadsheetItems(
       unit: presented.unit,
       unitPrice: item.unitPrice >= 0 ? item.unitPrice : 0,
       taxRate,
+      hsnCode: spreadsheetLineHsn(item, hit),
     };
   });
 }

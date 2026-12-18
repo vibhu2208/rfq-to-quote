@@ -12,6 +12,7 @@ import {
   REDUCTO_MAX_BYTES,
 } from "@/lib/reducto";
 import { invalidateQuoteListCaches } from "@/lib/quotes-list-stats-cache";
+import { formatQuoteBuyerAddressParts } from "@/lib/quote-buyer-address";
 
 function formString(form: FormData, key: string): string {
   const v = form.get(key);
@@ -164,9 +165,12 @@ export async function POST(req: NextRequest) {
     const buyerEmail = overrideEmail || party?.email || "";
     const buyerPhone = overridePhone || party?.phone || "";
     const buyerAddress = billing
-      ? [billing.addressLine1, billing.city, billing.state, billing.postalCode]
-          .filter(Boolean)
-          .join(", ")
+      ? formatQuoteBuyerAddressParts({
+          addressLine1: billing.addressLine1,
+          city: billing.city,
+          state: billing.state,
+          postalCode: billing.postalCode,
+        })
       : "";
 
     const quote = await prisma.quote.create({

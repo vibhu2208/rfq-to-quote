@@ -30,8 +30,11 @@ export async function GET(req: NextRequest, { params }: Params) {
   const quote = await prisma.quote.findUnique({
     where: { id },
     include: {
+      rfq: { select: { productSelections: true } },
       lineItems: {
-        include: { product: { select: { code: true, hsnCode: true } } },
+        include: {
+          product: { select: { code: true, hsnCode: true, name: true, description: true } },
+        },
         orderBy: { sortOrder: "asc" },
       },
     },

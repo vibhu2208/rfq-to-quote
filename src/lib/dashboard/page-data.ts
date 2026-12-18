@@ -1,4 +1,4 @@
-import { subDays, startOfMonth } from "date-fns";
+import { startOfDay, startOfMonth, subDays } from "date-fns";
 import type { Quote } from "@prisma/client";
 import { ensureRequestDbTarget } from "@/lib/auth-session";
 import { prisma } from "@/lib/prisma";
@@ -10,6 +10,7 @@ import {
 } from "@/lib/quote-list";
 import { getDashboardLeadKpis } from "@/lib/dashboard/stats-cache";
 import { vendorDirectoryWhereClause } from "@/lib/vendor-ledger-head";
+import { countOpenInvoices } from "@/lib/accounting/invoice-ledger-balance";
 
 const PIPELINE_STATUSES = PIPELINE_QUOTE_STATUSES;
 const WON_STATUSES = WON_QUOTE_STATUSES;
@@ -95,10 +96,15 @@ function sumStatusCounts(
   return statuses.reduce((sum, status) => sum + (statusCount[status] ?? 0), 0);
 }
 
+/** Start of the inclusive 7-calendar-day window ending today (DateRangePicker “Last 7 days”). */
+export function dashboardNewQuotesWeekStart(now: Date): Date {
+  return startOfDay(subDays(now, 6));
+}
+
 export async function loadDashboardPageData(now = new Date()): Promise<DashboardPageData> {
   await ensureRequestDbTarget();
   const monthStart = startOfMonth(now);
-  const weekAgo = subDays(now, 7);
+  const weekStart = dashboardNewQuotesWeekStart(now);
 
   const organisationIdPromise = getDefaultOrganisationId();
 
@@ -145,13 +151,22 @@ export async function loadDashboardPageData(now = new Date()): Promise<Dashboard
       _sum: { grandTotal: true },
     }),
     prisma.quote.count({ where: { createdAt: { gte: monthStart } } }),
-    prisma.quote.count({ where: { createdAt: { gte: weekAgo } } }),
-    prisma.invoice.count({
-      where: {
-        status: { in: ["ISSUED", "PARTIALLY_PAID"] },
-        balanceDue: { gt: 0 },
-      },
-    }),
+    prisma.quote.count({ where: { createdAt: { gte: weekStart } } }),
+    prisma.invoice
+      .findMany({
+        where: {
+          status: { in: ["ISSUED", "PARTIALLY_PAID"] },
+          balanceDue: { gt: 0 },
+        },
+        select: {
+          total: true,
+          balanceDue: true,
+          status: true,
+          proformaInvoiceId: true,
+          proformaInvoice: { select: { amountPaid: true } },
+        },
+      })
+      .then(countOpenInvoices),
     prisma.vendor.count({ where: vendorDirectoryWhereClause() }),
     organisationIdPromise.then((organisationId) =>
       prisma.party.count({

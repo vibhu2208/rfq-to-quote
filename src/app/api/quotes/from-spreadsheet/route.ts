@@ -8,6 +8,7 @@ import { isQuoteSpreadsheet, parseQuoteSpreadsheet } from "@/lib/quote-csv";
 import { quoteLinesFromSpreadsheetItems } from "@/lib/quote-from-spreadsheet";
 import { REDUCTO_MAX_BYTES } from "@/lib/reducto";
 import { invalidateQuoteListCaches } from "@/lib/quotes-list-stats-cache";
+import { formatQuoteBuyerAddressParts } from "@/lib/quote-buyer-address";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -125,9 +126,12 @@ export async function POST(req: NextRequest) {
     const quoteNumber = await nextQuoteNumber();
     const buyerCompany = party?.legalName || parsed.company || "";
     const buyerAddress = billing
-      ? [billing.addressLine1, billing.city, billing.state, billing.postalCode]
-          .filter(Boolean)
-          .join(", ")
+      ? formatQuoteBuyerAddressParts({
+          addressLine1: billing.addressLine1,
+          city: billing.city,
+          state: billing.state,
+          postalCode: billing.postalCode,
+        })
       : "";
 
     const quote = await prisma.quote.create({
@@ -163,6 +167,7 @@ export async function POST(req: NextRequest) {
             unit: l.unit,
             unitPrice: l.unitPrice,
             taxRate: l.taxRate,
+            hsnCode: l.hsnCode,
             lineTotal: calc.lineTotals[i] ?? l.qty * l.unitPrice,
             sortOrder: i,
           })),

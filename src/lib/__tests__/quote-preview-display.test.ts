@@ -3,11 +3,13 @@ import {
   buildQuotePreviewTableLines,
   formatQuotePreviewTotalQty,
   formatTotalsQuantity,
+  freightTaxRateFromLines,
   quoteLineTaxAmount,
   quotePreviewQtyTotal,
   quotePreviewTableTotalTax,
   quoteTotalsUnitKey,
 } from "@/lib/quote-preview-display";
+import { calculateQuoteTotals } from "@/lib/tax";
 
 describe("quote preview display totals", () => {
   it("uses editor gstAmount for the table total tax (includes freight GST)", () => {
@@ -156,5 +158,125 @@ describe("formatTotalsQuantity", () => {
 
   it("collapses pc/pcs for unit comparison", () => {
     expect(quoteTotalsUnitKey("PC")).toBe(quoteTotalsUnitKey("pcs"));
+  });
+});
+
+describe("freightTaxRateFromLines", () => {
+  it("uses the max line rate without flooring at 18%", () => {
+    expect(freightTaxRateFromLines([{ taxRate: 5 }, { taxRate: 12 }])).toBe(12);
+    expect(freightTaxRateFromLines([{ taxRate: 28 }])).toBe(28);
+  });
+
+  it("returns 0 when all lines are zero-rated", () => {
+    expect(freightTaxRateFromLines([{ taxRate: 0 }, { taxRate: 0 }])).toBe(0);
+  });
+
+  it("defaults to 18% when there are no product lines", () => {
+    expect(freightTaxRateFromLines([])).toBe(18);
+    expect(freightTaxRateFromLines([], 12)).toBe(12);
+  });
+});
+
+describe("freight GST alignment with calculateQuoteTotals", () => {
+  const baseCalcInput = {
+    withGst: true as const,
+    buyerState: "Gujarat",
+    sellerState: "Gujarat",
+    discountAmount: 0,
+    discountPercent: 0,
+    otherTaxAmount: 0,
+  };
+
+  function assertTableTaxMatchesCalc(
+    productLines: Array<{
+      key: string;
+      description: string;
+      qty: number;
+      unit: string;
+      unitPrice: number;
+      taxRate: number;
+      discountPercent?: number;
+    }>,
+    deliveryCharge: number
+  ) {
+    const calc = calculateQuoteTotals({
+      ...baseCalcInput,
+      lines: productLines.map((line) => ({
+        qty: line.qty,
+        unitPrice: line.unitPrice,
+        taxRate: line.taxRate,
+        discountPercent: line.discountPercent ?? 0,
+      })),
+      deliveryCharge,
+    });
+    const displayLines = buildQuotePreviewTableLines(productLines, calc, true);
+    const freightRow = displayLines.find((row) => row.key === "__freight__");
+    const expectedFreightRate = freightTaxRateFromLines(productLines);
+    expect(freightRow?.taxRate).toBe(expectedFreightRate);
+    const rowTaxSum = displayLines.reduce(
+      (sum, line) => sum + quoteLineTaxAmount(line, true),
+      0
+    );
+    expect(rowTaxSum).toBe(calc.gstAmount);
+    expect(quotePreviewTableTotalTax(calc, true)).toBe(calc.gstAmount);
+    return { calc, freightRow, displayLines };
+  }
+
+  it("mixed 5% and 12% lines tax freight at 12% on ₹1,000", () => {
+    const productLines = [
+      {
+        key: "a",
+        description: "Item A",
+        qty: 1,
+        unit: "nos",
+        unitPrice: 1000,
+        taxRate: 5,
+      },
+      {
+        key: "b",
+        description: "Item B",
+        qty: 1,
+        unit: "nos",
+        unitPrice: 1000,
+        taxRate: 12,
+      },
+    ];
+    const { freightRow, calc } = assertTableTaxMatchesCalc(productLines, 1000);
+    expect(freightRow?.taxRate).toBe(12);
+    expect(quoteLineTaxAmount(freightRow!, true)).toBe(120);
+    expect(calc.gstAmount).toBe(290);
+  });
+
+  it("28% lines pass the higher rate through to freight", () => {
+    const productLines = [
+      {
+        key: "1",
+        description: "Luxury",
+        qty: 1,
+        unit: "nos",
+        unitPrice: 100,
+        taxRate: 28,
+      },
+    ];
+    const { freightRow } = assertTableTaxMatchesCalc(productLines, 500);
+    expect(freightRow?.taxRate).toBe(28);
+    expect(quoteLineTaxAmount(freightRow!, true)).toBe(140);
+  });
+
+  it("zero-rated lines apply 0% GST to freight", () => {
+    const productLines = [
+      {
+        key: "1",
+        description: "Exempt",
+        qty: 2,
+        unit: "nos",
+        unitPrice: 50,
+        taxRate: 0,
+      },
+    ];
+    const { freightRow, calc } = assertTableTaxMatchesCalc(productLines, 200);
+    expect(freightRow?.taxRate).toBe(0);
+    expect(quoteLineTaxAmount(freightRow!, true)).toBe(0);
+    expect(calc.gstAmount).toBe(0);
   });
 });

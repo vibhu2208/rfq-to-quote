@@ -25,6 +25,10 @@ type Props = {
   from: string;
   to: string;
   onCommit: (from: string, to: string) => void;
+  /** Shown when no range is selected. */
+  placeholder?: string;
+  /** Accessible name for the range trigger (defaults from placeholder). */
+  "aria-label"?: string;
 };
 
 function parseDay(value: string): Date | null {
@@ -37,10 +41,10 @@ function iso(d: Date) {
   return format(d, "yyyy-MM-dd");
 }
 
-function label(from: string, to: string) {
+export function dateRangePickerLabel(from: string, to: string, placeholder = "Date") {
   const a = parseDay(from);
   const b = parseDay(to);
-  if (!a && !b) return "Date";
+  if (!a && !b) return placeholder;
   if (a && !b) return format(a, "d MMM");
   if (!a && b) return format(b, "d MMM");
   if (a && b && isSameDay(a, b)) return format(a, "d MMM yyyy");
@@ -136,7 +140,14 @@ const MonthGrid = memo(function MonthGrid({
   );
 });
 
-export function DateRangePicker({ from, to, onCommit }: Props) {
+export function DateRangePicker({
+  from,
+  to,
+  onCommit,
+  placeholder = "Date",
+  "aria-label": ariaLabel,
+}: Props) {
+  const triggerLabel = ariaLabel ?? `${placeholder} date range`;
   const rootRef = useRef<HTMLDivElement>(null);
   const popRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
@@ -251,10 +262,11 @@ export function DateRangePicker({ from, to, onCommit }: Props) {
           onClick={toggle}
           aria-expanded={open}
           aria-haspopup="dialog"
+          aria-label={triggerLabel}
           className="inline-flex items-center gap-1.5 py-1 pr-1"
         >
           <CalendarDays className="h-3.5 w-3.5 shrink-0" strokeWidth={1.5} />
-          <span className="whitespace-nowrap">{label(from, to)}</span>
+          <span className="whitespace-nowrap">{dateRangePickerLabel(from, to, placeholder)}</span>
         </button>
         {selected ? (
           <button

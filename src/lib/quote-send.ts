@@ -78,7 +78,11 @@ export async function sendQuoteToBuyer(
     where: { id: input.quoteId },
     include: {
       lineItems: {
-        include: { product: { select: { code: true, hsnCode: true } } },
+        include: {
+          product: {
+            select: { code: true, hsnCode: true, name: true, description: true },
+          },
+        },
         orderBy: { sortOrder: "asc" },
       },
       rfq: {
@@ -89,6 +93,7 @@ export async function sendQuoteToBuyer(
           subject: true,
           customerEmail: true,
           customerPhone: true,
+          productSelections: true,
         },
       },
     },

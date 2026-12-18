@@ -11,6 +11,7 @@ import {
   billingListStatusCounts,
   billingListToolbarClearFiltersVisible,
   filterBillingListRows,
+  billingListRowCountSummary,
   type BillingListStatusFilter,
 } from "@/lib/billing-list-filter";
 import {
@@ -37,6 +38,7 @@ export type ProformaListRow = {
   status: string;
   displayStatus: string;
   quoteNumber: string | null;
+  quoteId: string | null;
   issueDate: Date | string;
   total: number;
   rowStripe: boolean;
@@ -157,6 +159,11 @@ export function ProformasListTable({ rows }: { rows: ProformaListRow[] }) {
           filteredRows.length
         )}
         listKind="proforma"
+        rowCountSummary={billingListRowCountSummary(
+          filteredRows.length,
+          rows.length,
+          "proforma"
+        )}
       />
       <table className="w-full text-left text-sm">
         <thead className="bg-dark-secondary/5 text-mid-green">
@@ -229,7 +236,19 @@ export function ProformasListTable({ rows }: { rows: ProformaListRow[] }) {
                   <td className="px-4 py-3">
                     <StatusBadge status={p.displayStatus} />
                   </td>
-                  <td className="px-4 py-3 text-mid-green">{p.quoteNumber || "—"}</td>
+                  <td className="px-4 py-3 text-mid-green">
+                    {p.quoteId && p.quoteNumber ? (
+                      <Link
+                        href={`/quotes/${p.quoteId}`}
+                        onClick={(e) => e.stopPropagation()}
+                        className="underline hover:text-dark-primary"
+                      >
+                        {p.quoteNumber}
+                      </Link>
+                    ) : (
+                      "—"
+                    )}
+                  </td>
                   <td className="px-4 py-3 text-mid-green">
                     {format(p.issueDate, "dd MMM yyyy")}
                   </td>

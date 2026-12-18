@@ -59,6 +59,10 @@ import {
   MAX_QUOTE_UNIT_PRICE,
 } from "@/lib/accounting/money";
 import { catalogBindingLooksMismatched } from "@/lib/product-match";
+import {
+  displayStoredQuoteLineDescription,
+  hydrateQuoteEditorCatalogBinding,
+} from "@/lib/quote-line-catalog-bind";
 import { INDIAN_STATES } from "@/lib/states";
 import {
   resolveQuoteSendDefaults,
@@ -88,6 +92,7 @@ import {
 } from "@/components/client-company-field";
 import { buyerRequiredGaps } from "@/lib/quote-buyer-required";
 import { filterPlaceholderQuoteLines } from "@/lib/quote-line-content";
+import { persistedQuoteLineIdFromKey } from "@/lib/quote-line-id";
 import {
   downloadQuotePdf,
   openPrintWindow,
@@ -144,6 +149,7 @@ import {
 import {
   applyMarkupPercentToLines,
   lineMarginNet,
+  quoteAppliedMarkupAmount,
   quoteMarginVsCost,
   restoreSellPricesAfterMarkup,
   snapshotPreMarkupSellPrices,
@@ -160,19 +166,35 @@ import {
   type BuyerFieldErrors,
 } from "@/lib/quote-buyer-fields";
 import { hsnFieldError, sanitizeHsnInput } from "@/lib/hsn";
-import { collectReadinessGaps, waiveableReadinessGaps, type ReadinessGap } from "@/lib/quote-readiness";
+import {
+  collectReadinessGaps,
+  formatExportReadinessBlockedNotice,
+  isNonWaivableReadinessGap,
+  waiveableReadinessGaps,
+  type ReadinessGap,
+} from "@/lib/quote-readiness";
 import { QuoteReadinessModal } from "@/components/quote-readiness-modal";
 import {
   BUYER_GSTIN_MATCHES_SELLER_MESSAGE,
   isBuyerGstinSameAsSeller,
 } from "@/lib/quote-buyer-gstin";
 import {
+  applyBuyerDialogDraftToForm,
+  patchBuyerDialogDraft,
+  snapshotBuyerDialogDraftFromForm,
+  type QuoteBuyerDialogDraft,
+} from "@/lib/quote-buyer-dialog-draft";
+import {
   composeCommercialTerms,
   extractIndianState,
   extractDeliveryAsk,
   extractWarrantyAsk,
+  MAX_BUYER_ADDRESS_LENGTH,
+  MAX_BUYER_COMPANY_LENGTH,
+  MAX_QUOTE_NAME_LENGTH,
   parseCommercialTerms,
   rfqMentionsWarranty,
+  validateQuoteValidity,
   type CommercialTerms,
 } from "@/lib/quote-commercial";
 import {
@@ -425,13 +447,6 @@ function newKey() {
   return Math.random().toString(36).slice(2);
 }
 
-const PERSISTED_LINE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-
-function persistedQuoteLineId(key: string): string | undefined {
-  const trimmed = key.trim();
-  return PERSISTED_LINE_ID.test(trimmed) ? trimmed : undefined;
-}
-
 function matchIndianState(raw?: string | null): string {
   if (!raw?.trim()) return "";
   const n = raw.trim().toLowerCase();
@@ -552,11 +567,13 @@ function quoteLineTableHasInvalidInputs(
 function quoteAutosaveBlockedByInvalidInputs(
   lineItems: QuoteFormState["lineItems"],
   showHsn: boolean,
-  footerDrafts: QuoteFooterNumericDrafts
+  footerDrafts: QuoteFooterNumericDrafts,
+  commercial: CommercialTerms
 ): boolean {
   return (
     quoteLineTableHasInvalidInputs(lineItems, showHsn) ||
-    quoteFooterNumericBlocksAutosave(footerDrafts)
+    quoteFooterNumericBlocksAutosave(footerDrafts) ||
+    validateQuoteValidity(commercial.validity) != null
   );
 }
 
@@ -642,7 +659,7 @@ function quoteSavePayload(
     gstAmount: calc.gstAmount,
     grandTotal: calc.grandTotal,
     lineItems: filterPlaceholderQuoteLines(form.lineItems).map((l, i) => {
-      const lineId = persistedQuoteLineId(l.key);
+      const lineId = persistedQuoteLineIdFromKey(l.key);
       return {
       ...(lineId ? { id: lineId } : {}),
       productId: l.productId,
@@ -672,7 +689,8 @@ function quoteSavePayload(
 function quoteFormStateFromApiQuote(
   api: Record<string, unknown>,
   prior: QuoteFormState,
-  company: QuotePreviewCompany
+  company: QuotePreviewCompany,
+  hydrateExtras?: { rfqProductSelections?: unknown }
 ): QuoteFormState {
   const lineItemsRaw = Array.isArray(api.lineItems) ? api.lineItems : [];
   const lineItems: QuoteFormState["lineItems"] = lineItemsRaw.map((row, index) => {
@@ -692,15 +710,57 @@ function quoteFormStateFromApiQuote(
       taxRate: 0,
       hsnCode: "",
     };
+    const productRow = li.product as Record<string, unknown> | undefined;
+    const catalogProduct =
+      productRow && typeof productRow.name === "string"
+        ? {
+            name: productRow.name,
+            description:
+              typeof productRow.description === "string"
+                ? productRow.description
+                : null,
+          }
+        : null;
+    const rawProductId =
+      li.productId === null || typeof li.productId === "string"
+        ? li.productId
+        : base.productId;
+    const aliasForBind =
+      typeof li.aliasName === "string" ? li.aliasName : base.aliasName;
+    const customItem =
+      typeof li.customItem === "boolean" ? li.customItem : base.customItem ?? false;
+    const rfqLineId =
+      typeof li.rfqLineId === "number" && Number.isFinite(li.rfqLineId)
+        ? li.rfqLineId
+        : null;
+    const hydrateInput = {
+      aliasName: aliasForBind,
+      productId: rawProductId,
+      customItem,
+      rfqLineId,
+      rfqProductSelections: hydrateExtras?.rfqProductSelections ?? null,
+      product: catalogProduct,
+    };
+    const productId = hydrateQuoteEditorCatalogBinding(hydrateInput);
+    const rawDescription =
+      typeof li.description === "string" ? li.description : base.description;
+
     return {
       ...base,
       key: lineId,
-      productId:
-        li.productId === null || typeof li.productId === "string"
-          ? li.productId
-          : base.productId,
-      description:
-        typeof li.description === "string" ? li.description : base.description,
+      productId,
+      ...(productId == null && rawProductId
+        ? {
+            catalogName: undefined,
+            catalogCode: undefined,
+            catalogSourceId: undefined,
+          }
+        : {}),
+      description: displayStoredQuoteLineDescription({
+        aliasName: aliasForBind,
+        lineDescription: rawDescription,
+        hydrate: hydrateInput,
+      }),
       aliasName: typeof li.aliasName === "string" ? li.aliasName : base.aliasName,
       qty: typeof li.qty === "number" && Number.isFinite(li.qty) ? li.qty : base.qty,
       unit: typeof li.unit === "string" ? li.unit : base.unit,
@@ -920,6 +980,9 @@ export function QuoteBuilder({
     width: number;
   } | null>(null);
   const [buyerOpen, setBuyerOpen] = useState(false);
+  const [buyerDraft, setBuyerDraft] = useState<QuoteBuyerDialogDraft | null>(
+    null
+  );
   const [buyerIntent, setBuyerIntent] = useState<
     "edit" | "pdf" | "print" | "send" | null
   >(null);
@@ -1020,6 +1083,12 @@ export function QuoteBuilder({
   function openBuyerPanel(intent: "edit" | "pdf" | "print" | "send") {
     setBuyerIntent(intent);
     setBuyerError("");
+    setBuyerFieldErrors({});
+    setBuyerDraft(snapshotBuyerDialogDraftFromForm(formRef.current));
+    setBuyerContacts([]);
+    setSelectedContactId("");
+    setGstinTone("");
+    setGstinMsg("");
     setBuyerOpen(true);
   }
 
@@ -1060,8 +1129,14 @@ export function QuoteBuilder({
 
   function closeBuyerPanel() {
     setBuyerOpen(false);
+    setBuyerDraft(null);
     setBuyerIntent(null);
     setBuyerError("");
+    setBuyerFieldErrors({});
+    setBuyerContacts([]);
+    setSelectedContactId("");
+    setGstinTone("");
+    setGstinMsg("");
   }
 
   function requestPdf() {
@@ -1118,7 +1193,9 @@ export function QuoteBuilder({
   }
 
   async function confirmBuyer() {
-    const errors = validateBuyerDetails(form);
+    const draft =
+      buyerDraft ?? snapshotBuyerDialogDraftFromForm(formRef.current);
+    const errors = validateBuyerDetails(draft);
     const first = BUYER_FIELD_FOCUS_ORDER.find((key) => errors[key]);
     if (first) {
       setBuyerFieldErrors(errors);
@@ -1130,6 +1207,9 @@ export function QuoteBuilder({
       return;
     }
     setBuyerFieldErrors({});
+    const nextForm = applyBuyerDialogDraftToForm(formRef.current, draft);
+    formRef.current = nextForm;
+    setForm(nextForm);
     const intent = buyerIntent;
     closeBuyerPanel();
     if (intent === "pdf") {
@@ -1594,9 +1674,14 @@ export function QuoteBuilder({
     }, 0);
   }, [form.lineItems]);
 
+  const markupTotal = useMemo(() => {
+    if (appliedMarkupPercent == null || appliedMarkupPercent <= 0) return 0;
+    return quoteAppliedMarkupAmount(form.lineItems, appliedMarkupPercent);
+  }, [form.lineItems, appliedMarkupPercent]);
+
   const marginVsCostTotal = useMemo(
-    () => quoteMarginVsCost(form.lineItems),
-    [form.lineItems]
+    () => quoteMarginVsCost(form.lineItems, calc.discountAmount),
+    [form.lineItems, calc.discountAmount]
   );
 
   const calcRef = useRef(calc);
@@ -2072,7 +2157,8 @@ export function QuoteBuilder({
       quoteAutosaveBlockedByInvalidInputs(
         formRef.current.lineItems,
         formRef.current.showHsn,
-        footerNumericDraftsRef.current
+        footerNumericDraftsRef.current,
+        commercialForPayload
       )
     ) {
       return;
@@ -2195,7 +2281,8 @@ export function QuoteBuilder({
       quoteAutosaveBlockedByInvalidInputs(
         form.lineItems,
         form.showHsn,
-        footerNumericDrafts
+        footerNumericDrafts,
+        commercial
       )
     ) {
       return;
@@ -2805,8 +2892,44 @@ export function QuoteBuilder({
     }));
   }
 
-  async function fetchBuyerFromGstin() {
-    const value = form.buyerGstin.trim().toUpperCase();
+  type BuyerDialogFieldsSource = {
+    values: QuoteBuyerDialogDraft;
+    setValues: (
+      updater: (prev: QuoteBuyerDialogDraft) => QuoteBuyerDialogDraft
+    ) => void;
+  };
+
+  function setBuyerDraftValues(
+    updater: (prev: QuoteBuyerDialogDraft) => QuoteBuyerDialogDraft
+  ) {
+    setBuyerDraft((prev) => (prev ? updater(prev) : prev));
+  }
+
+  function buyerDialogFieldsSource(): BuyerDialogFieldsSource | undefined {
+    if (!buyerDraft) return undefined;
+    return { values: buyerDraft, setValues: setBuyerDraftValues };
+  }
+
+  function patchBuyerFields(
+    patch: Partial<QuoteBuyerDialogDraft>,
+    source?: BuyerDialogFieldsSource
+  ) {
+    if (source) {
+      source.setValues((prev) => patchBuyerDialogDraft(prev, patch));
+      return;
+    }
+    setForm((f) =>
+      applyBuyerDialogDraftToForm(
+        f,
+        patchBuyerDialogDraft(snapshotBuyerDialogDraftFromForm(f), patch)
+      )
+    );
+  }
+
+  async function fetchBuyerFromGstin(source?: BuyerDialogFieldsSource) {
+    const current =
+      source?.values ?? snapshotBuyerDialogDraftFromForm(formRef.current);
+    const value = current.buyerGstin.trim().toUpperCase();
     if (value.length !== 15) {
       setGstinTone("error");
       setGstinMsg("Invalid GSTIN");
@@ -2837,14 +2960,16 @@ export function QuoteBuilder({
         fallback: v.address,
       });
       const state = matchIndianState(a.state || v.stateName);
-      setForm((f) => ({
-        ...f,
-        buyerGstin: value,
-        buyerCompany: companyName || f.buyerCompany,
-        buyerAddress: address || f.buyerAddress,
-        buyerState: state || f.buyerState,
-        withGst: true,
-      }));
+      patchBuyerFields(
+        {
+          buyerGstin: value,
+          buyerCompany: companyName || current.buyerCompany,
+          buyerAddress: address || current.buyerAddress,
+          buyerState: state || current.buyerState,
+          withGst: true,
+        },
+        source
+      );
       setGstinTone("ok");
       setGstinMsg(companyName ? `Verified · ${companyName}` : "Verified");
     } catch (e) {
@@ -2857,22 +2982,32 @@ export function QuoteBuilder({
     }
   }
 
-  function applyContact(contact: ClientContactHit | null, fallback?: ClientHit | null) {
+  function applyContact(
+    contact: ClientContactHit | null,
+    fallback?: ClientHit | null,
+    source?: BuyerDialogFieldsSource
+  ) {
     const fields = contact
       ? { name: contact.name, email: contact.email, phone: contact.phone }
       : fallback
         ? contactFieldsFromClient(fallback)
         : null;
     if (!fields) return;
-    setForm((f) => ({
-      ...f,
-      buyerName: fields.name || f.buyerName,
-      buyerEmail: fields.email || f.buyerEmail,
-      buyerPhone: fields.phone || f.buyerPhone,
-    }));
+    const base = source?.values ?? snapshotBuyerDialogDraftFromForm(formRef.current);
+    patchBuyerFields(
+      {
+        buyerName: fields.name || base.buyerName,
+        buyerEmail: fields.email || base.buyerEmail,
+        buyerPhone: fields.phone || base.buyerPhone,
+      },
+      source
+    );
   }
 
-  async function applySelectedClient(client: ClientHit | null) {
+  async function applySelectedClient(
+    client: ClientHit | null,
+    source?: BuyerDialogFieldsSource
+  ) {
     if (!client) {
       setBuyerContacts([]);
       setSelectedContactId("");
@@ -2883,14 +3018,17 @@ export function QuoteBuilder({
     setBuyerContacts(initialContacts);
     setSelectedContactId(initial?.id || "");
     const fields = contactFieldsFromClient(client);
-    setForm((f) => ({
-      ...f,
-      buyerCompany: client.legalName || client.tradeName || f.buyerCompany,
-      buyerName: fields.name || f.buyerName,
-      buyerEmail: fields.email || f.buyerEmail,
-      buyerPhone: fields.phone || f.buyerPhone,
-      buyerGstin: (client.gstin || f.buyerGstin).toUpperCase(),
-    }));
+    const base = source?.values ?? snapshotBuyerDialogDraftFromForm(formRef.current);
+    patchBuyerFields(
+      {
+        buyerCompany: client.legalName || client.tradeName || base.buyerCompany,
+        buyerName: fields.name || base.buyerName,
+        buyerEmail: fields.email || base.buyerEmail,
+        buyerPhone: fields.phone || base.buyerPhone,
+        buyerGstin: (client.gstin || base.buyerGstin).toUpperCase(),
+      },
+      source
+    );
     try {
       const res = await fetch(`/api/parties/${client.id}`);
       if (!res.ok) return;
@@ -2919,16 +3057,19 @@ export function QuoteBuilder({
       setBuyerContacts(contacts);
       setSelectedContactId(primary?.id || "");
       const next = contactFieldsFromClient(full);
-      setForm((f) => ({
-        ...f,
-        buyerCompany: full.legalName || f.buyerCompany,
-        buyerName: next.name || f.buyerName,
-        buyerEmail: next.email || f.buyerEmail,
-        buyerPhone: next.phone || f.buyerPhone,
-        buyerGstin: (full.gstin || f.buyerGstin || "").toUpperCase(),
-        buyerAddress: address || f.buyerAddress,
-        buyerState: state || f.buyerState,
-      }));
+      const loaded = source?.values ?? snapshotBuyerDialogDraftFromForm(formRef.current);
+      patchBuyerFields(
+        {
+          buyerCompany: full.legalName || loaded.buyerCompany,
+          buyerName: next.name || loaded.buyerName,
+          buyerEmail: next.email || loaded.buyerEmail,
+          buyerPhone: next.phone || loaded.buyerPhone,
+          buyerGstin: (full.gstin || loaded.buyerGstin || "").toUpperCase(),
+          buyerAddress: address || loaded.buyerAddress,
+          buyerState: state || loaded.buyerState,
+        },
+        source
+      );
     } catch {
       // Slim autocomplete fields already applied
     }
@@ -3041,6 +3182,7 @@ export function QuoteBuilder({
         termsMissing:
           /\bdeliver/i.test(requirementText) && !commercial.delivery.trim(),
         validityMissing: !commercial.validity.trim(),
+        validity: commercial.validity,
         rfqItems: requirementContext?.items ?? [],
         lines: form.lineItems.map((line) => ({
           name: line.aliasName || line.description,
@@ -3076,16 +3218,30 @@ export function QuoteBuilder({
       (gap) => gap.fix !== "buyer" || gap.id === "buyer-gstin-matches-seller"
     );
     if (blocking.length === 0) return false;
-    if (blocking.some((gap) => gap.id === "validity")) {
+    const missingBuyerGaps = buyerGaps(formRef.current);
+    const blockedNotice = formatExportReadinessBlockedNotice({
+      blockingGaps: blocking,
+      missingBuyerGaps,
+    });
+    const showBlockedNotice = () => {
       setReadinessPopupOpen(true);
       document.getElementById("quote-readiness")?.scrollIntoView({ block: "center" });
-      setNotice("Quote validity is required before this quote is ready to send.");
+      setNotice(blockedNotice);
+    };
+    if (
+      blocking.some(
+        (gap) => gap.id === "validity" || gap.id === "validity-invalid"
+      )
+    ) {
+      showBlockedNotice();
+      return true;
+    }
+    if (blocking.some((gap) => isNonWaivableReadinessGap(gap))) {
+      showBlockedNotice();
       return true;
     }
     if (readinessWaived) return false;
-    setReadinessPopupOpen(true);
-    document.getElementById("quote-readiness")?.scrollIntoView({ block: "center" });
-    setNotice("Resolve the ready-to-send checklist, or acknowledge the gaps. Buyer company, address, and state are still required for the PDF.");
+    showBlockedNotice();
     return true;
   }
 
@@ -3131,16 +3287,21 @@ export function QuoteBuilder({
   function commitCommercialFields() {
     setCommercialOverride((prev) => {
       if (!prev) return prev;
+      if (validateQuoteValidity(prev.validity)) return prev;
       setForm((f) => ({ ...f, termsText: composeCommercialTerms(prev) }));
       return null;
     });
   }
+
+  const commercialValidityError = validateQuoteValidity(commercial.validity);
   const destinationLabel =
     sendChannel === "EMAIL" ? "Email address" : "WhatsApp number";
   const destinationPlaceholder =
     sendChannel === "EMAIL" ? "buyer@company.com" : "+919876543210";
 
-  function renderBuyerFields() {
+  function renderBuyerFields(source?: BuyerDialogFieldsSource) {
+    const buyerValues =
+      source?.values ?? snapshotBuyerDialogDraftFromForm(form);
     const border = (invalid?: string) =>
       `w-full rounded-lg border bg-background px-2.5 py-1.5 text-sm outline-none focus:border-mid-green ${
         invalid ? "border-[1.5px] border-red-600" : "border-light-green/40"
@@ -3151,14 +3312,14 @@ export function QuoteBuilder({
           <span className="mb-0.5 block text-mid-green">GSTIN</span>
           <div className="flex gap-1.5">
             <input
-              value={form.buyerGstin}
+              value={buyerValues.buyerGstin}
               onChange={(e) => {
                 setGstinTone("");
                 setGstinMsg("");
-                setForm((f) => ({
-                  ...f,
-                  buyerGstin: e.target.value.toUpperCase(),
-                }));
+                patchBuyerFields(
+                  { buyerGstin: e.target.value.toUpperCase() },
+                  source
+                );
               }}
               maxLength={15}
               placeholder="15-character GSTIN"
@@ -3166,14 +3327,16 @@ export function QuoteBuilder({
             />
             <button
               type="button"
-              onClick={fetchBuyerFromGstin}
-              disabled={gstinFetching || form.buyerGstin.trim().length !== 15}
+              onClick={() => void fetchBuyerFromGstin(source)}
+              disabled={
+                gstinFetching || buyerValues.buyerGstin.trim().length !== 15
+              }
               className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-mid-green/40 px-2.5 py-1.5 text-xs hover:bg-mid-green/10 disabled:opacity-50"
             >
               {gstinFetching ? "Fetching…" : "Fetch"}
             </button>
           </div>
-          {isBuyerGstinSameAsSeller(form.buyerGstin, company.gstin) ? (
+          {isBuyerGstinSameAsSeller(buyerValues.buyerGstin, company.gstin) ? (
             <p className="mt-1 text-xs font-medium text-amber-700" role="status">
               {BUYER_GSTIN_MATCHES_SELLER_MESSAGE}
             </p>
@@ -3205,15 +3368,16 @@ export function QuoteBuilder({
             fieldId="buyerCompany"
             invalid={Boolean(buyerFieldErrors.buyerCompany)}
             inputClassName={border(buyerFieldErrors.buyerCompany)}
-            value={form.buyerCompany}
-            email={form.buyerEmail}
-            phone={form.buyerPhone}
+            maxLength={MAX_BUYER_COMPANY_LENGTH}
+            value={buyerValues.buyerCompany}
+            email={buyerValues.buyerEmail}
+            phone={buyerValues.buyerPhone}
             placeholder="Type client name or initials"
             onChange={(next) => {
               setBuyerFieldErrors((prev) => ({ ...prev, buyerCompany: undefined }));
-              setForm((f) => ({ ...f, buyerCompany: next }));
+              patchBuyerFields({ buyerCompany: next }, source);
             }}
-            onSelectClient={(client) => void applySelectedClient(client)}
+            onSelectClient={(client) => void applySelectedClient(client, source)}
           />
           {buyerFieldErrors.buyerCompany ? (
             <span className="mt-1 block text-xs text-red-700">
@@ -3229,7 +3393,11 @@ export function QuoteBuilder({
               onChange={(e) => {
                 const id = e.target.value;
                 setSelectedContactId(id);
-                applyContact(buyerContacts.find((c) => c.id === id) || null);
+                applyContact(
+                  buyerContacts.find((c) => c.id === id) || null,
+                  undefined,
+                  source
+                );
               }}
               className="w-full rounded-lg border border-light-green/40 bg-background px-2.5 py-1.5 text-sm outline-none focus:border-mid-green"
             >
@@ -3259,7 +3427,7 @@ export function QuoteBuilder({
             <span className="mb-0.5 block text-mid-green">{label}</span>
             <input
               data-buyer-field={key}
-              value={form[key]}
+              value={buyerValues[key]}
               inputMode={key === "buyerPhone" ? "tel" : undefined}
               aria-invalid={Boolean(fieldError) || undefined}
               onChange={(e) => {
@@ -3270,7 +3438,7 @@ export function QuoteBuilder({
                 if (key === "buyerEmail" || key === "buyerPhone") {
                   setBuyerFieldErrors((prev) => ({ ...prev, [key]: undefined }));
                 }
-                setForm((f) => ({ ...f, [key]: value }));
+                patchBuyerFields({ [key]: value }, source);
               }}
               className={border(fieldError)}
             />
@@ -3286,11 +3454,11 @@ export function QuoteBuilder({
           </span>
           <select
             data-buyer-field="buyerState"
-            value={form.buyerState}
+            value={buyerValues.buyerState}
             aria-invalid={Boolean(buyerFieldErrors.buyerState) || undefined}
             onChange={(e) => {
               setBuyerFieldErrors((prev) => ({ ...prev, buyerState: undefined }));
-              setForm((f) => ({ ...f, buyerState: e.target.value }));
+              patchBuyerFields({ buyerState: e.target.value }, source);
             }}
             className={border(buyerFieldErrors.buyerState)}
           >
@@ -3313,11 +3481,12 @@ export function QuoteBuilder({
           </span>
           <textarea
             data-buyer-field="buyerAddress"
-            value={form.buyerAddress}
+            value={buyerValues.buyerAddress}
+            maxLength={MAX_BUYER_ADDRESS_LENGTH}
             aria-invalid={Boolean(buyerFieldErrors.buyerAddress) || undefined}
             onChange={(e) => {
               setBuyerFieldErrors((prev) => ({ ...prev, buyerAddress: undefined }));
-              setForm((f) => ({ ...f, buyerAddress: e.target.value }));
+              patchBuyerFields({ buyerAddress: e.target.value }, source);
             }}
             rows={3}
             className={border(buyerFieldErrors.buyerAddress)}
@@ -3603,13 +3772,14 @@ export function QuoteBuilder({
     <form onSubmit={(e) => onSave(e)} className="min-w-0 flex-1 space-y-3 pb-8">
       <header
         data-testid="quote-editor-header"
-        className="flex flex-wrap items-center gap-2 rounded-xl border border-light-green/15 bg-white px-3 py-2 shadow-[0_4px_16px_rgba(11,43,38,0.06)]"
+        className="flex min-w-0 flex-wrap items-center gap-2 rounded-xl border border-light-green/15 bg-white px-3 py-2 shadow-[0_4px_16px_rgba(11,43,38,0.06)]"
       >
         <h1 className="shrink-0 text-lg font-semibold tracking-tight text-dark-primary">
           {form.id ? form.quoteNumber || "Edit quote" : "New quote"}
         </h1>
         <input
           value={form.quoteName}
+          maxLength={MAX_QUOTE_NAME_LENGTH}
           onChange={(e) =>
             setForm((f) => {
               const next = { ...f, quoteName: e.target.value };
@@ -3620,7 +3790,7 @@ export function QuoteBuilder({
           placeholder="Quote name"
           aria-label="Quote name"
           onBlur={() => flushPendingAutosave()}
-          className="h-8 min-w-[10rem] flex-1 rounded-md border border-light-green/30 bg-background px-2.5 text-sm outline-none placeholder:text-mid-green/55 focus:border-mid-green sm:max-w-xs"
+          className="h-8 min-w-0 flex-1 truncate rounded-md border border-light-green/30 bg-background px-2.5 text-sm outline-none placeholder:text-mid-green/55 focus:border-mid-green sm:max-w-xs"
         />
         <span className="rounded-full bg-dark-secondary/8 px-2 py-0.5 text-[11px] font-medium capitalize text-dark-secondary">
           {(quoteStatus || form.status).replaceAll("_", " ").toLowerCase()}
@@ -3644,7 +3814,7 @@ export function QuoteBuilder({
         <button
           type="button"
           onClick={() => openBuyerPanel("edit")}
-          className="inline-flex h-8 max-w-[18rem] items-center gap-1.5 rounded-md border border-light-green/35 bg-white px-2 text-sm hover:bg-light-green/15"
+          className="inline-flex h-8 min-w-0 max-w-[18rem] shrink items-center gap-1.5 rounded-md border border-light-green/35 bg-white px-2 text-sm hover:bg-light-green/15"
         >
           <Building2 className="h-3.5 w-3.5 shrink-0 text-mid-green" strokeWidth={1.5} />
           <span className="truncate">
@@ -4042,14 +4212,22 @@ export function QuoteBuilder({
                 <button
                   type="button"
                   className="mb-3 text-left text-xs text-mid-green underline"
-                  onClick={() =>
-                    setForm((f) => ({ ...f, buyerState: suggestedState }))
-                  }
+                  onClick={() => {
+                    patchBuyerFields(
+                      { buyerState: suggestedState },
+                      buyerDialogFieldsSource()
+                    );
+                  }}
                 >
                   Use {suggestedState} from the RFQ (address is not filled in)
                 </button>
               ) : null}
-              {renderBuyerFields()}
+              {buyerDraft
+                ? renderBuyerFields({
+                    values: buyerDraft,
+                    setValues: setBuyerDraftValues,
+                  })
+                : null}
             </div>
             <div className="mt-6 flex justify-end gap-2">
               <button
@@ -5006,8 +5184,18 @@ export function QuoteBuilder({
                     placeholder="Not specified"
                     onChange={(e) => updateCommercial({ validity: e.target.value })}
                     onBlur={commitCommercialFields}
-                    className={field}
+                    aria-invalid={commercialValidityError ? true : undefined}
+                    className={`${field} ${
+                      commercialValidityError
+                        ? "border-[1.5px] border-red-600"
+                        : ""
+                    }`}
                   />
+                  {commercialValidityError ? (
+                    <span className="mt-1 block text-xs text-red-700">
+                      {commercialValidityError}
+                    </span>
+                  ) : null}
                 </label>
                 <label className="block text-xs">
                   <span className="mb-0.5 block text-mid-green">
@@ -5121,7 +5309,7 @@ export function QuoteBuilder({
                       aria-readonly="true"
                     >
                       {hasAppliedMarkup && vendorCostTotal > 0
-                        ? formatMoney(Math.max(0, marginVsCostTotal))
+                        ? formatMoney(Math.max(0, markupTotal))
                         : "—"}
                     </div>
                   </div>
@@ -5334,21 +5522,20 @@ export function QuoteBuilder({
                         <span>Vendor cost</span>
                         <span className="tabular-nums font-medium">{formatMoney(vendorCostTotal)}</span>
                       </div>
+                      <div className="flex justify-between text-mid-green">
+                        <span>Margin vs cost</span>
+                        <span className="tabular-nums font-medium">
+                          {formatMoney(marginVsCostTotal)}
+                        </span>
+                      </div>
                       {hasAppliedMarkup ? (
                         <div className="flex justify-between text-mid-green">
                           <span>Markup {appliedMarkupPercent}%</span>
                           <span className="tabular-nums font-medium">
-                            +{formatMoney(Math.max(0, marginVsCostTotal))}
+                            +{formatMoney(Math.max(0, markupTotal))}
                           </span>
                         </div>
-                      ) : (
-                        <div className="flex justify-between text-mid-green">
-                          <span>Margin vs cost</span>
-                          <span className="tabular-nums font-medium">
-                            {formatMoney(marginVsCostTotal)}
-                          </span>
-                        </div>
-                      )}
+                      ) : null}
                     </>
                   ) : null}
                   <div className="flex justify-between">
@@ -5472,10 +5659,23 @@ function LineDiscountInput({
   );
   const [syncedValue, setSyncedValue] = useState(value);
   const [inlineError, setInlineError] = useState("");
+  const skipBlurCommitRef = useRef(false);
   if (!focused && value !== syncedValue) {
     setSyncedValue(value);
     setText(value > 0 ? String(value) : "");
     setInlineError("");
+  }
+
+  function commitDraft() {
+    const result = resolveQuoteLineDiscountInput(text, value);
+    if (!result.ok) {
+      setInlineError(result.message);
+      setText(value > 0 ? String(value) : "");
+      return;
+    }
+    setInlineError("");
+    if (result.value !== value) onCommit(result.value);
+    onFlushAutosave?.();
   }
 
   return (
@@ -5512,15 +5712,19 @@ function LineDiscountInput({
         }}
         onBlur={() => {
           setFocused(false);
-          const result = resolveQuoteLineDiscountInput(text, value);
-          if (!result.ok) {
-            setInlineError(result.message);
-            setText(value > 0 ? String(value) : "");
+          if (skipBlurCommitRef.current) {
+            skipBlurCommitRef.current = false;
             return;
           }
-          setInlineError("");
-          if (result.value !== value) onCommit(result.value);
-          onFlushAutosave?.();
+          commitDraft();
+        }}
+        onKeyDown={(e) => {
+          if (e.key !== "Enter") return;
+          e.preventDefault();
+          skipBlurCommitRef.current = true;
+          setFocused(false);
+          commitDraft();
+          e.currentTarget.blur();
         }}
       />
       {inlineError || (focused && quoteLineDiscountDraftError(text)) ? (
@@ -5532,7 +5736,7 @@ function LineDiscountInput({
   );
 }
 
-function LineQtyInput({
+export function LineQtyInput({
   value,
   unit,
   onCommit,
@@ -5553,9 +5757,21 @@ function LineQtyInput({
   const [text, setText] = useState(String(value));
   const [syncedValue, setSyncedValue] = useState(value);
   const [inlineError, setInlineError] = useState("");
+  const skipBlurCommitRef = useRef(false);
   if (!focused && value !== syncedValue) {
     setSyncedValue(value);
     setText(Number.isFinite(value) ? String(value) : "");
+  }
+
+  function commitDraft() {
+    const result = resolveQuoteLineQtyInput(text, value);
+    if (!result.ok) {
+      setInlineError(result.message);
+      setText(String(value));
+      return;
+    }
+    setInlineError("");
+    if (result.value !== value) onCommit(result.value);
   }
 
   const fractionalDiscreteWarning =
@@ -5594,14 +5810,19 @@ function LineQtyInput({
         }}
         onBlur={() => {
           setFocused(false);
-          const result = resolveQuoteLineQtyInput(text, value);
-          if (!result.ok) {
-            setInlineError(result.message);
-            setText(String(value));
+          if (skipBlurCommitRef.current) {
+            skipBlurCommitRef.current = false;
             return;
           }
-          setInlineError("");
-          if (result.value !== value) onCommit(result.value);
+          commitDraft();
+        }}
+        onKeyDown={(e) => {
+          if (e.key !== "Enter") return;
+          e.preventDefault();
+          skipBlurCommitRef.current = true;
+          setFocused(false);
+          commitDraft();
+          e.currentTarget.blur();
         }}
       />
       {inlineError ? (

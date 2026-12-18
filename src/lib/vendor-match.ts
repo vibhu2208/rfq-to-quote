@@ -159,6 +159,7 @@ const WEAK_VENDOR_KEYWORDS = new Set([
   "media",
   "info",
   "infotech",
+  "it",
   "communications",
   "communication",
 ]);

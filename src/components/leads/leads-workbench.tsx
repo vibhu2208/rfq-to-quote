@@ -49,6 +49,7 @@ import {
   COLUMN_CELL_CLASS,
   COLUMN_HEADER_TOOLTIPS,
   COLUMN_LABELS,
+  leadsTableMinWidthClass,
   customDateRangeError,
   quotePopoverTitle,
   fixedPopoverCoords,
@@ -96,11 +97,15 @@ import {
   type LeadColumnId,
 } from "@/lib/leads/constants";
 import type { LeadIntakeFilter } from "@/lib/leads/filters";
+import { collectLeadCategoryOptions } from "@/lib/leads/category-options";
+import { shiftLeadStageCounts } from "@/lib/leads/stage-counts";
 import {
   LEADS_PAGE_SIZE,
   clampLeadsPageIndex,
   leadsListPageUrlNeedsNormalize,
+  leadsWorkbenchPageOutOfSyncWithUrl,
   leadsWorkbenchUrlPageClamp,
+  leadsWorkbenchSearchParamsNeedNormalize,
   buildLeadsWorkbenchSearchParams,
   kickLeadsWorkbenchListFetches,
   leadsAddressBarSearch,
@@ -214,6 +219,7 @@ type Props = {
   title: string;
   subtitle?: string;
   presetQuery?: Record<string, string>;
+  initialCategoryOptions?: string[];
 };
 
 export function LeadsWorkbench(props: Props) {
@@ -224,7 +230,12 @@ export function LeadsWorkbench(props: Props) {
   );
 }
 
-function LeadsWorkbenchInner({ title, subtitle, presetQuery }: Props) {
+function LeadsWorkbenchInner({
+  title,
+  subtitle,
+  presetQuery,
+  initialCategoryOptions,
+}: Props) {
   const pathname = usePathname();
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -559,7 +570,7 @@ function LeadsWorkbenchInner({ title, subtitle, presetQuery }: Props) {
       );
       kickLeadsWorkbenchListFetches(
         queryClient,
-        { ...filters, skip: 0 },
+        filters,
         isListFilterKeyCurrent
       );
     }
@@ -732,6 +743,17 @@ function LeadsWorkbenchInner({ title, subtitle, presetQuery }: Props) {
   const countsPending = countsFetching || (isLoading && !countsData);
   const scopeDataPending = listPending || countsPending;
 
+  const goLeadsPage = useCallback(
+    (nextIndex: number) => {
+      const clamped = clampLeadsPageIndex(nextIndex, total, LEADS_PAGE_SIZE);
+      pushWorkbenchUserUrl(
+        workbenchUrlSnapshot({ page: clamped, debouncedQ: debouncedQ })
+      );
+      setPage(clamped);
+    },
+    [total, debouncedQ, pushWorkbenchUserUrl]
+  );
+
   const [dataDateScope, setDataDateScope] = useState(selectedDateScope);
   useEffect(() => {
     if (scopeDataPending || !listData) return;
@@ -777,16 +799,24 @@ function LeadsWorkbenchInner({ title, subtitle, presetQuery }: Props) {
 
   useEffect(() => {
     if (countsPending || loading) return;
-    const urlPageRaw = searchParams.get("page");
-    if (!leadsListPageUrlNeedsNormalize(urlPageRaw, total, LEADS_PAGE_SIZE)) return;
+    const urlPageRaw = new URLSearchParams(leadsAddressBarSearch()).get("page");
+    if (
+      !leadsWorkbenchPageOutOfSyncWithUrl(
+        page,
+        urlPageRaw,
+        total,
+        LEADS_PAGE_SIZE
+      )
+    ) {
+      return;
+    }
     const urlPageClamp =
-      leadsWorkbenchUrlPageClamp(urlPageRaw, total, LEADS_PAGE_SIZE) ??
-      clampLeadsPageIndex(parseLeadsPageParam(urlPageRaw), total, LEADS_PAGE_SIZE);
+      leadsWorkbenchUrlPageClamp(urlPageRaw, total, LEADS_PAGE_SIZE) ?? page;
     const desired = buildLeadsWorkbenchSearchParams(
       {
         ...workbenchUrlSnapshot(),
         q: debouncedQ,
-        page: urlPageClamp,
+        page: clampLeadsPageIndex(urlPageClamp, total, LEADS_PAGE_SIZE),
       },
       presetQuery
     ).toString();
@@ -816,6 +846,34 @@ function LeadsWorkbenchInner({ title, subtitle, presetQuery }: Props) {
     sortDir,
     syncWorkbenchHistory,
   ]);
+
+  useEffect(() => {
+    const params = new URLSearchParams(searchParams.toString());
+    if (!leadsWorkbenchSearchParamsNeedNormalize(params)) return;
+    const parsed = parseLeadsWorkbenchSearchParams(params, presetQuery);
+    const desired = buildLeadsWorkbenchSearchParams(
+      {
+        intakeKind: parsed.intakeKind,
+        q: debouncedQ,
+        stage: parsed.stage,
+        priority: parsed.priority,
+        channel: parsed.channel,
+        assignee: parsed.assignee,
+        category: parsed.category,
+        datePreset: parsed.datePreset,
+        dateFrom: parsed.dateFrom,
+        dateTo: parsed.dateTo,
+        slaStatus: parsed.slaStatus,
+        page: parsed.page,
+        leadId: parsed.leadId,
+        openRfq: parsed.openRfq,
+        sort: parsed.sort,
+        dir: parsed.dir,
+      },
+      presetQuery
+    ).toString();
+    syncWorkbenchHistory(desired);
+  }, [searchParams, presetQuery, debouncedQ, syncWorkbenchHistory]);
 
   const { data: users = [] } = useQuery({
     queryKey: leadsKeys.users(),
@@ -850,6 +908,43 @@ function LeadsWorkbenchInner({ title, subtitle, presetQuery }: Props) {
     },
     [updateListCache]
   );
+
+  type LeadListCountsCache = Pick<
+    LeadsListResponse,
+    "stageCounts" | "intakeKindCounts"
+  >;
+
+  const shiftStageCountsCache = useCallback(
+    (
+      fromStage: string | null | undefined,
+      toStage: string | null | undefined
+    ) => {
+      const key = listFiltersRef.current;
+      if (!key || !toStage || fromStage === toStage) return;
+      const countsQueryKey = [...leadsKeys.list(key), "stage-counts"] as const;
+      queryClient.setQueryData<LeadListCountsCache>(countsQueryKey, (old) => {
+        if (!old) return old;
+        return {
+          ...old,
+          stageCounts: shiftLeadStageCounts(
+            old.stageCounts,
+            fromStage,
+            toStage
+          ),
+        };
+      });
+      void queryClient.invalidateQueries({ queryKey: countsQueryKey });
+    },
+    [queryClient]
+  );
+
+  const invalidateStageCountsCache = useCallback(() => {
+    const key = listFiltersRef.current;
+    if (!key) return;
+    void queryClient.invalidateQueries({
+      queryKey: [...leadsKeys.list(key), "stage-counts"],
+    });
+  }, [queryClient]);
 
   const prependActivity = useCallback(
     (
@@ -1001,6 +1096,7 @@ function LeadsWorkbenchInner({ title, subtitle, presetQuery }: Props) {
       : "";
     if (needsReason && !reason.trim()) return;
 
+    shiftStageCountsCache(current, toStage);
     patchRow(id, { leadStage: toStage });
 
     const res = await fetch(`/api/leads/${id}/stage`, {
@@ -1016,6 +1112,7 @@ function LeadsWorkbenchInner({ title, subtitle, presetQuery }: Props) {
       await load();
       return;
     }
+    invalidateStageCountsCache();
   }
 
   async function changeRowPriority(
@@ -1652,6 +1749,14 @@ function LeadsWorkbenchInner({ title, subtitle, presetQuery }: Props) {
     if (patch.category !== undefined) rowPatch.category = patch.category;
     if (patch.expectedValue !== undefined)
       rowPatch.expectedValue = patch.expectedValue;
+    if (patch.leadStage !== undefined) {
+      const existing = rows.find((r) => r.id === drawerLeadId);
+      if (existing && patch.leadStage !== existing.leadStage) {
+        shiftStageCountsCache(existing.leadStage, patch.leadStage);
+      } else if (!existing) {
+        invalidateStageCountsCache();
+      }
+    }
     if (Object.keys(rowPatch).length) patchRow(drawerLeadId, rowPatch);
   }
 
@@ -1669,14 +1774,18 @@ function LeadsWorkbenchInner({ title, subtitle, presetQuery }: Props) {
     }
   }
 
-  const categoryOptions = useMemo(() => {
-    const set = new Set<string>();
-    for (const row of rows) {
-      const value = (row.category || row.parsedCategory || "").trim();
-      if (value) set.add(value);
+  const serverCategoryOptions = useMemo(() => {
+    if (listData && Array.isArray(listData.categoryOptions)) {
+      return listData.categoryOptions;
     }
-    return Array.from(set).sort((a, b) => a.localeCompare(b));
-  }, [rows]);
+    return initialCategoryOptions ?? [];
+  }, [listData, initialCategoryOptions]);
+
+  const categoryOptions = useMemo(
+    () =>
+      collectLeadCategoryOptions(rows, serverCategoryOptions, category),
+    [rows, serverCategoryOptions, category]
+  );
 
   useEffect(() => {
     if (!remindForm && !callLogForm && !uploadForm) return;
@@ -2591,12 +2700,14 @@ function LeadsWorkbenchInner({ title, subtitle, presetQuery }: Props) {
       ) : null}
 
       <div
-        className={`min-h-0 flex-1 overflow-x-hidden overflow-y-auto rounded-xl border border-dark-primary/8 bg-white ${
+        className={`min-h-0 flex-1 overflow-x-auto overflow-y-auto rounded-xl border border-dark-primary/8 bg-white ${
           listPending ? "pointer-events-none opacity-55" : ""
         }`}
         aria-busy={loading || listPending}
       >
-        <table className="w-full table-fixed text-left text-sm">
+        <table
+          className={`w-full ${leadsTableMinWidthClass} table-fixed text-left text-sm`}
+        >
           <thead className="sticky top-0 z-20 border-b border-dark-primary/10 bg-white text-xs font-semibold text-dark-primary/80 shadow-[0_1px_0_rgba(11,43,38,0.06)] sm:text-[13px]">
             <tr>
               <th className="w-7 shrink-0 bg-white px-1 py-2.5 sm:w-8 sm:px-2">
@@ -2674,7 +2785,7 @@ function LeadsWorkbenchInner({ title, subtitle, presetQuery }: Props) {
                           setSortDir(next.dir);
                           setPage(0);
                         }}
-                        className="flex min-w-0 items-center gap-1 truncate whitespace-nowrap font-semibold leading-tight text-dark-primary/80 hover:text-dark-primary"
+                        className="inline-flex items-center gap-1 whitespace-nowrap font-semibold leading-tight text-dark-primary/80 hover:text-dark-primary"
                         aria-sort={
                           sortCol === SORTABLE_COLUMNS[col]
                             ? sortDir === "asc"
@@ -2831,7 +2942,7 @@ function LeadsWorkbenchInner({ title, subtitle, presetQuery }: Props) {
           pageSize={LEADS_PAGE_SIZE}
           loading={isFetching}
           unknownTotal={countsPending || loading || (isFetching && total === 0)}
-          onPageChange={setPage}
+          onPageChange={goLeadsPage}
         />
       </div>
       </div>

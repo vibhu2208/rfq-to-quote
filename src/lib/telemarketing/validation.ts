@@ -29,3 +29,13 @@ export function validateEmailInput(raw: string): { ok: true; value: string } | {
 export function contactRequiresPhoneOrEmail(phone: string, email: string) {
   return Boolean(phone.trim() || email.trim());
 }
+
+export function validateContactNameInput(
+  raw: string
+): { ok: true; value: string } | { ok: false; error: string } {
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return { ok: false, error: "Contact name cannot be empty" };
+  }
+  return { ok: true, value: trimmed };
+}

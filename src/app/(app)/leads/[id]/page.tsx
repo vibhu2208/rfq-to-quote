@@ -21,10 +21,7 @@ import {
   LEAD_PRIORITY_LABELS,
   LEAD_STAGE_LABELS,
 } from "@/lib/leads/constants";
-import {
-  followUpCompletedTimelineTitle,
-  followUpScheduledTimelineTitle,
-} from "@/lib/leads/follow-up-timeline";
+import { followUpScheduledTimelineTitle } from "@/lib/leads/follow-up-timeline";
 import {
   partitionLeadFollowUps,
   sortLeadFollowUps,
@@ -34,6 +31,20 @@ import {
   userFacingConvertQuoteError,
 } from "@/lib/fetch-error";
 import { leadRequirementRawTextForDisplay } from "@/lib/leads/extracted-rfq-display";
+import {
+  isLeadFollowUpRowBusy,
+  leadCreateQuoteButtonLabel,
+  leadFollowUpActionButtonLabel,
+  type LeadFollowUpAction,
+  type LeadFollowUpBusyState,
+} from "@/lib/leads/follow-up-action-ui";
+import { leadEmailFieldError } from "@/lib/lead-email";
+import { leadPhoneFieldError } from "@/lib/lead-phone";
+import {
+  leadContactBlurSaveIntent,
+  parseLeadPatchFieldErrors,
+  type LeadContactBlurField,
+} from "@/lib/lead-contact-field-blur";
 
 type LeadDetail = {
   id: string;
@@ -162,6 +173,7 @@ export default function LeadDetailPage() {
   const [users, setUsers] = useState<User[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [creatingQuote, setCreatingQuote] = useState(false);
   const [note, setNote] = useState("");
   const [followTitle, setFollowTitle] = useState("");
   const [followDue, setFollowDue] = useState("");
@@ -169,8 +181,14 @@ export default function LeadDetailPage() {
   const [stageReason, setStageReason] = useState("");
   const [rescheduleFor, setRescheduleFor] = useState<string | null>(null);
   const [rescheduleDue, setRescheduleDue] = useState("");
-  const [followBusy, setFollowBusy] = useState<string | null>(null);
+  const [followBusy, setFollowBusy] = useState<LeadFollowUpBusyState>(null);
   const [schedulingFollowUp, setSchedulingFollowUp] = useState(false);
+  const [customerEmailDraft, setCustomerEmailDraft] = useState("");
+  const [customerPhoneDraft, setCustomerPhoneDraft] = useState("");
+  const [emailError, setEmailError] = useState("");
+  const [customerNameError, setCustomerNameError] = useState("");
+  const [customerNameFieldKey, setCustomerNameFieldKey] = useState(0);
+  const [phoneError, setPhoneError] = useState("");
   const { toast } = useToast();
 
   const requirementDisplayRawText = useMemo(
@@ -187,6 +205,11 @@ export default function LeadDetailPage() {
       ]);
       if (leadRes.status === 404) {
         setLead(null);
+        setCustomerEmailDraft("");
+        setCustomerPhoneDraft("");
+        setEmailError("");
+        setPhoneError("");
+        setCustomerNameError("");
         return;
       }
       const data = (await leadRes.json()) as LeadDetail;
@@ -194,6 +217,11 @@ export default function LeadDetailPage() {
         data.followUps = sortLeadFollowUps(data.followUps);
       }
       setLead(data);
+      setCustomerEmailDraft(data.customerEmail);
+      setCustomerPhoneDraft(data.customerPhone);
+      setEmailError("");
+      setPhoneError("");
+      setCustomerNameError("");
       const u = await usersRes.json();
       setUsers(Array.isArray(u.items) ? u.items : []);
     } finally {
@@ -214,13 +242,86 @@ export default function LeadDetailPage() {
         body: JSON.stringify(body),
       });
       if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
-        window.alert(data.error || "Save failed");
+        const data = (await res.json().catch(() => ({}))) as {
+          error?: string | { fieldErrors?: Record<string, string[]> };
+          fieldErrors?: Record<string, string[]>;
+        };
+        const parsed = parseLeadPatchFieldErrors(data);
+        if (parsed.customerEmail) setEmailError(parsed.customerEmail);
+        if (parsed.customerPhone) setPhoneError(parsed.customerPhone);
+        if (parsed.customerName) {
+          setCustomerNameError(parsed.customerName);
+          setCustomerNameFieldKey((k) => k + 1);
+        }
+        const patchingEmail = "customerEmail" in body;
+        const patchingPhone = "customerPhone" in body;
+        const patchingName = "customerName" in body;
+        if (patchingEmail || patchingPhone || patchingName) {
+          if (patchingEmail && !parsed.customerEmail && parsed.generic) {
+            setEmailError(`${parsed.generic} (not saved)`);
+          }
+          if (patchingPhone && !parsed.customerPhone && parsed.generic) {
+            setPhoneError(`${parsed.generic} (not saved)`);
+          }
+          if (patchingName && !parsed.customerName && parsed.generic) {
+            setCustomerNameError(`${parsed.generic} (not saved)`);
+            setCustomerNameFieldKey((k) => k + 1);
+          }
+          return;
+        }
+        if (parsed.generic) {
+          window.alert(parsed.generic);
+        }
         return;
       }
       await load();
     } finally {
       setSaving(false);
+    }
+  }
+
+  function onContactDraftChange(field: LeadContactBlurField, value: string) {
+    if (field === "customerEmail") setCustomerEmailDraft(value);
+    else setCustomerPhoneDraft(value);
+    const trimmed = value.trim();
+    const err =
+      field === "customerEmail"
+        ? leadEmailFieldError(trimmed)
+        : leadPhoneFieldError(trimmed);
+    if (field === "customerEmail" && emailError && !err) setEmailError("");
+    if (field === "customerPhone" && phoneError && !err) setPhoneError("");
+  }
+
+  function blurContactFieldSave(field: LeadContactBlurField) {
+    if (!lead) return;
+    const value =
+      field === "customerEmail" ? customerEmailDraft : customerPhoneDraft;
+    const previous =
+      field === "customerEmail" ? lead.customerEmail : lead.customerPhone;
+    const intent = leadContactBlurSaveIntent(field, value, previous);
+    if (intent.action === "noop_clear_error") {
+      if (field === "customerEmail") setEmailError("");
+      else setPhoneError("");
+      return;
+    }
+    if (intent.action === "reject") {
+      if (field === "customerEmail") setEmailError(intent.error);
+      else setPhoneError(intent.error);
+      return;
+    }
+    if (field === "customerEmail") setEmailError("");
+    else setPhoneError("");
+    void patch({ [field]: intent.value });
+  }
+
+  function resetContactDraft(field: LeadContactBlurField) {
+    if (!lead) return;
+    if (field === "customerEmail") {
+      setCustomerEmailDraft(lead.customerEmail);
+      setEmailError("");
+    } else {
+      setCustomerPhoneDraft(lead.customerPhone);
+      setPhoneError("");
     }
   }
 
@@ -265,9 +366,9 @@ export default function LeadDetailPage() {
 
   async function updateFollowUp(
     followUpId: string,
-    body: Record<string, unknown>
+    body: { action: LeadFollowUpAction } & Record<string, unknown>
   ) {
-    setFollowBusy(followUpId);
+    setFollowBusy({ id: followUpId, action: body.action });
     try {
       const res = await fetch(`/api/leads/${id}/follow-ups`, {
         method: "PATCH",
@@ -365,7 +466,7 @@ export default function LeadDetailPage() {
   }
 
   async function createQuote() {
-    setSaving(true);
+    setCreatingQuote(true);
     try {
       const res = await fetch(`/api/rfqs/${id}/convert-quote`, { method: "POST" });
       const data = (await res.json().catch(() => ({}))) as {
@@ -385,7 +486,7 @@ export default function LeadDetailPage() {
     } catch {
       window.alert(CONVERT_QUOTE_FAILED_MESSAGE);
     } finally {
-      setSaving(false);
+      setCreatingQuote(false);
     }
   }
 
@@ -429,7 +530,7 @@ export default function LeadDetailPage() {
     opts?: { muted?: boolean }
   ) {
     const open = f.status === "PENDING" || f.status === "OVERDUE";
-    const busy = followBusy === f.id;
+    const busy = isLeadFollowUpRowBusy(followBusy, f.id);
     return (
       <div
         key={f.id}
@@ -454,7 +555,7 @@ export default function LeadDetailPage() {
               onClick={() => void updateFollowUp(f.id, { action: "complete" })}
               className="font-medium text-mid-green hover:underline disabled:opacity-50"
             >
-              {busy ? "Completing…" : "Complete"}
+              {leadFollowUpActionButtonLabel("complete", followBusy, f.id)}
             </button>
             <button
               type="button"
@@ -479,7 +580,7 @@ export default function LeadDetailPage() {
               }}
               className="font-medium text-red-700 hover:underline disabled:opacity-50"
             >
-              Cancel
+              {leadFollowUpActionButtonLabel("cancel", followBusy, f.id)}
             </button>
           </div>
         ) : null}
@@ -504,7 +605,7 @@ export default function LeadDetailPage() {
               }}
               className="rounded-full bg-dark-primary px-2 py-1 text-[11px] text-background disabled:opacity-50"
             >
-              Save time
+              {leadFollowUpActionButtonLabel("reschedule", followBusy, f.id)}
             </button>
           </div>
         ) : null}
@@ -586,11 +687,11 @@ export default function LeadDetailPage() {
           ) : continueQuoteTarget(lead.quotes) ? null : (
             <button
               type="button"
-              disabled={saving}
+              disabled={saving || creatingQuote}
               onClick={() => void createQuote()}
               className="rounded-full bg-mid-green px-3 py-1.5 text-sm font-medium text-white disabled:opacity-60"
             >
-              {saving ? "Creating…" : "Create quotation"}
+              {leadCreateQuoteButtonLabel(creatingQuote, "page")}
             </button>
           )}
         </div>
@@ -770,37 +871,108 @@ export default function LeadDetailPage() {
                 Contact person
                 <input
                   defaultValue={lead.customerName}
-                  onBlur={(e) => {
-                    if (e.target.value !== lead.customerName) {
-                      void patch({ customerName: e.target.value });
-                    }
+                  key={`nm-${lead.id}-${lead.customerName}-${customerNameFieldKey}`}
+                  onChange={() => {
+                    if (customerNameError) setCustomerNameError("");
                   }}
-                  className="mt-1 h-9 w-full rounded-lg bg-dark-secondary/[0.05] px-3 text-sm text-dark-primary"
+                  onBlur={(e) => {
+                    const intent = leadContactBlurSaveIntent(
+                      "customerName",
+                      e.target.value,
+                      lead.customerName
+                    );
+                    if (intent.action === "noop_clear_error") {
+                      setCustomerNameError("");
+                      return;
+                    }
+                    if (intent.action === "reject") {
+                      setCustomerNameError(intent.error);
+                      setCustomerNameFieldKey((k) => k + 1);
+                      return;
+                    }
+                    setCustomerNameError("");
+                    void patch({ customerName: intent.value });
+                  }}
+                  aria-invalid={customerNameError ? true : undefined}
+                  className={
+                    customerNameError
+                      ? "mt-1 h-9 w-full rounded-lg border border-red-500/70 bg-dark-secondary/[0.05] px-3 text-sm text-dark-primary outline-none focus:border-red-500"
+                      : "mt-1 h-9 w-full rounded-lg bg-dark-secondary/[0.05] px-3 text-sm text-dark-primary"
+                  }
                 />
+                {customerNameError ? (
+                  <span className="mt-1 block text-[11px] text-red-600" role="alert">
+                    {customerNameError}
+                  </span>
+                ) : null}
               </label>
               <label className="text-xs text-mid-green">
                 Email
                 <input
-                  defaultValue={lead.customerEmail}
-                  onBlur={(e) => {
-                    if (e.target.value !== lead.customerEmail) {
-                      void patch({ customerEmail: e.target.value });
-                    }
-                  }}
-                  className="mt-1 h-9 w-full rounded-lg bg-dark-secondary/[0.05] px-3 text-sm text-dark-primary"
+                  type="email"
+                  value={customerEmailDraft}
+                  onChange={(e) =>
+                    onContactDraftChange("customerEmail", e.target.value)
+                  }
+                  onBlur={() => blurContactFieldSave("customerEmail")}
+                  aria-invalid={emailError ? true : undefined}
+                  className={
+                    emailError
+                      ? "mt-1 h-9 w-full rounded-lg border border-red-500 bg-dark-secondary/[0.05] px-3 text-sm text-dark-primary"
+                      : "mt-1 h-9 w-full rounded-lg bg-dark-secondary/[0.05] px-3 text-sm text-dark-primary"
+                  }
                 />
+                {emailError ? (
+                  <span className="mt-1 block text-[11px] text-red-600" role="alert">
+                    {emailError}
+                    {customerEmailDraft !== lead.customerEmail ? (
+                      <>
+                        {" "}
+                        <button
+                          type="button"
+                          className="underline"
+                          onClick={() => resetContactDraft("customerEmail")}
+                        >
+                          Reset to saved
+                        </button>
+                      </>
+                    ) : null}
+                  </span>
+                ) : null}
               </label>
               <label className="text-xs text-mid-green">
                 Phone
                 <input
-                  defaultValue={lead.customerPhone}
-                  onBlur={(e) => {
-                    if (e.target.value !== lead.customerPhone) {
-                      void patch({ customerPhone: e.target.value });
-                    }
-                  }}
-                  className="mt-1 h-9 w-full rounded-lg bg-dark-secondary/[0.05] px-3 text-sm text-dark-primary"
+                  type="tel"
+                  value={customerPhoneDraft}
+                  onChange={(e) =>
+                    onContactDraftChange("customerPhone", e.target.value)
+                  }
+                  onBlur={() => blurContactFieldSave("customerPhone")}
+                  aria-invalid={phoneError ? true : undefined}
+                  className={
+                    phoneError
+                      ? "mt-1 h-9 w-full rounded-lg border border-red-500 bg-dark-secondary/[0.05] px-3 text-sm text-dark-primary"
+                      : "mt-1 h-9 w-full rounded-lg bg-dark-secondary/[0.05] px-3 text-sm text-dark-primary"
+                  }
                 />
+                {phoneError ? (
+                  <span className="mt-1 block text-[11px] text-red-600" role="alert">
+                    {phoneError}
+                    {customerPhoneDraft !== lead.customerPhone ? (
+                      <>
+                        {" "}
+                        <button
+                          type="button"
+                          className="underline"
+                          onClick={() => resetContactDraft("customerPhone")}
+                        >
+                          Reset to saved
+                        </button>
+                      </>
+                    ) : null}
+                  </span>
+                ) : null}
               </label>
             </div>
             {lead.party ? (

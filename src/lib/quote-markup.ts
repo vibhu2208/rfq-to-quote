@@ -66,18 +66,42 @@ export function lineMarginNet(
 /**
  * Quote-level margin vs cost: net sell minus cost, counting only lines with vendor cost.
  * Lines without cost are excluded (unknown cost is not counted as 100% margin).
+ * Optional whole-quote header discount is allocated proportionally to costed net subtotal.
  */
-export function quoteMarginVsCost(lines: MarginLine[]): number {
-  return round2(
-    lines.reduce((sum, line) => {
-      if (line.costPrice == null || Number(line.costPrice) <= 0) return sum;
-      const qty = Number(line.qty);
-      if (!(qty > 0)) return sum;
-      const netUnit = effectiveUnitPrice(line.unitPrice, line.discountPercent);
-      const cost = Number(line.costPrice);
-      return sum + round2(qty * (netUnit - cost));
-    }, 0)
-  );
+export function quoteMarginVsCost(
+  lines: MarginLine[],
+  headerDiscountAmount = 0
+): number {
+  let rawMargin = 0;
+  let costedNetSubtotal = 0;
+  let totalNetSubtotal = 0;
+
+  for (const line of lines) {
+    const qty = Number(line.qty);
+    if (!(qty > 0)) continue;
+    const netUnit = effectiveUnitPrice(line.unitPrice, line.discountPercent);
+    const lineNet = round2(qty * netUnit);
+    totalNetSubtotal = round2(totalNetSubtotal + lineNet);
+
+    if (line.costPrice == null || Number(line.costPrice) <= 0) continue;
+    const cost = Number(line.costPrice);
+    costedNetSubtotal = round2(costedNetSubtotal + lineNet);
+    rawMargin = round2(rawMargin + round2(qty * (netUnit - cost)));
+  }
+
+  const discount = Number(headerDiscountAmount) || 0;
+  if (
+    discount > 0 &&
+    totalNetSubtotal > 0 &&
+    costedNetSubtotal > 0
+  ) {
+    const allocatedDiscount = round2(
+      discount * (costedNetSubtotal / totalNetSubtotal)
+    );
+    return round2(rawMargin - allocatedDiscount);
+  }
+
+  return round2(rawMargin);
 }
 
 export function clampMarkupPercent(percent: number): number {
@@ -89,6 +113,34 @@ export function clampMarkupPercent(percent: number): number {
 export function headerMarkupAmount(baseSubtotal: number, percent: number): number {
   const p = clampMarkupPercent(percent);
   return round2(Math.max(0, Number(baseSubtotal) || 0) * (p / 100));
+}
+
+/**
+ * Markup amount shown after applying trader markup — same formula as
+ * {@link QuoteMarkupDialog} preview (`costSubtotal × percent`), not quote
+ * margin which can include unrelated sell on uncosted lines when conflated.
+ */
+export function quoteAppliedMarkupAmount(
+  lines: MarkupLine[],
+  appliedMarkupPercent: number
+): number {
+  const p = clampMarkupPercent(appliedMarkupPercent);
+  if (p <= 0) return 0;
+  return headerMarkupAmount(costSubtotal(lines), p);
+}
+
+/** Markup built into unit prices on lines with vendor cost only. */
+export function quoteMarkupAmountOnCostedLines(lines: MarkupLine[]): number {
+  let sum = 0;
+  for (const line of lines) {
+    const qty = Number(line.qty);
+    if (!(qty > 0)) continue;
+    const base = markupBasePrice(line);
+    if (base == null || !(base > 0)) continue;
+    const sell = Number(line.unitPrice) || 0;
+    sum = round2(sum + round2(qty * (sell - base)));
+  }
+  return round2(sum);
 }
 
 export function markedUpUnitPrice(base: number, percent: number): number {

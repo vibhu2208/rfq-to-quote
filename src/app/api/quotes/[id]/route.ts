@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { requireSession } from "@/lib/api";
 import { decimalToNumber } from "@/lib/quotes";
+import { stripUnchangedLegacyQuoteTextFields } from "@/lib/quote-commercial";
 import {
   mergeQuotePatchWithExisting,
   patchQuoteScalarsOnly,
@@ -115,13 +116,29 @@ export async function GET(req: NextRequest, { params }: Params) {
       lineItems: slim
         ? { orderBy: [{ sortOrder: "asc" }, { id: "asc" }] }
         : {
-            include: { product: { select: { id: true, code: true, name: true } } },
+            include: {
+              product: {
+                select: { id: true, code: true, name: true, description: true },
+              },
+            },
             orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
           },
     },
   });
   if (!quote) return NextResponse.json({ error: "Not found" }, { status: 404 });
   return NextResponse.json(serializeQuote(quote));
+}
+
+async function parseQuoteUpdateBody(
+  id: string,
+  body: Record<string, unknown>
+) {
+  const existing = await prisma.quote.findUnique({
+    where: { id },
+    select: { quoteName: true, buyerCompany: true, buyerAddress: true },
+  });
+  const forParse = stripUnchangedLegacyQuoteTextFields(body, existing);
+  return quoteSchema.safeParse(forParse);
 }
 
 export async function PUT(req: NextRequest, { params }: Params) {
@@ -132,7 +149,10 @@ export async function PUT(req: NextRequest, { params }: Params) {
   ]);
   if (error) return error;
 
-  const parsed = quoteSchema.safeParse(body);
+  const parsed = await parseQuoteUpdateBody(
+    id,
+    body && typeof body === "object" ? (body as Record<string, unknown>) : {}
+  );
   if (!parsed.success) {
     return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
   }
@@ -150,7 +170,10 @@ export async function PATCH(req: NextRequest, { params }: Params) {
   timer.mark("auth");
   if (error) return error;
 
-  const parsed = quoteUpdateSchema.safeParse(body);
+  const parsed = await parseQuoteUpdateBody(
+    id,
+    body && typeof body === "object" ? (body as Record<string, unknown>) : {}
+  );
   if (!parsed.success) {
     return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
   }

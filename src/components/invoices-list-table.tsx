@@ -11,6 +11,7 @@ import {
   billingListStatusCounts,
   billingListToolbarClearFiltersVisible,
   filterBillingListRows,
+  billingListRowCountSummary,
   type BillingListStatusFilter,
 } from "@/lib/billing-list-filter";
 import {
@@ -157,6 +158,11 @@ export function InvoicesListTable({ rows }: { rows: InvoiceListRow[] }) {
           filteredRows.length
         )}
         listKind="invoice"
+        rowCountSummary={billingListRowCountSummary(
+          filteredRows.length,
+          rows.length,
+          "invoice"
+        )}
       />
       <table className="w-full text-left text-sm">
         <thead className="bg-dark-secondary/5 text-mid-green">

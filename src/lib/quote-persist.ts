@@ -32,8 +32,31 @@ import {
   type CommercialFieldBases,
 } from "@/lib/quote-save-patch";
 import { formatQuoteInstant } from "@/lib/quote-format";
+import {
+  MAX_BUYER_ADDRESS_LENGTH,
+  MAX_BUYER_COMPANY_LENGTH,
+  MAX_QUOTE_NAME_LENGTH,
+  quoteValidityTermsPatchError,
+} from "@/lib/quote-commercial";
 
 const moneyAmount = z.coerce.number().nonnegative().max(MAX_QUOTE_MONEY);
+
+/** Autosave PATCH may send null for cleared optional strings (see normalizeQuotePatchFieldValue). */
+export function optionalNullableString(
+  map?: (value: string) => string,
+  maxLength?: number
+) {
+  const stringSchema =
+    maxLength != null ? z.string().max(maxLength) : z.string();
+  return z
+    .union([stringSchema, z.null()])
+    .optional()
+    .transform((value) => {
+      if (value === undefined) return undefined;
+      const raw = value === null ? "" : value;
+      return map ? map(raw) : raw;
+    });
+}
 
 export const quoteLineSchema = z.object({
   id: z.string().optional(),
@@ -57,20 +80,13 @@ export const quoteLineSchema = z.object({
 });
 
 export const quoteUpdateSchema = z.object({
-  buyerName: z.string().optional(),
-  buyerCompany: z.string().optional(),
-  buyerEmail: z.string().optional(),
-  buyerPhone: z.string().optional(),
-  buyerState: z.string().optional(),
-  buyerAddress: z.string().optional(),
-  buyerGstin: z
-    .union([z.string(), z.null()])
-    .optional()
-    .transform((value) => {
-      if (value === undefined) return undefined;
-      if (value === null) return "";
-      return value.trim().toUpperCase();
-    }),
+  buyerName: optionalNullableString(),
+  buyerCompany: optionalNullableString(undefined, MAX_BUYER_COMPANY_LENGTH),
+  buyerEmail: optionalNullableString(),
+  buyerPhone: optionalNullableString(),
+  buyerState: optionalNullableString(),
+  buyerAddress: optionalNullableString(undefined, MAX_BUYER_ADDRESS_LENGTH),
+  buyerGstin: optionalNullableString((value) => value.trim().toUpperCase()),
   withGst: z.boolean().optional(),
   showHsn: z.boolean().optional(),
   showUnit: z.boolean().optional(),
@@ -83,7 +99,7 @@ export const quoteUpdateSchema = z.object({
   notes: z.string().optional(),
   quoteNumber: z.string().optional(),
   quoteName: z
-    .union([z.string(), z.null()])
+    .union([z.string().max(MAX_QUOTE_NAME_LENGTH), z.null()])
     .optional()
     .transform((value) => {
       if (value === undefined) return undefined;
@@ -358,6 +374,22 @@ export function quotePatchTouchesLinesOrMoney(data: QuoteUpdateBody): boolean {
   );
 }
 
+function quoteValidityPatchReject(
+  existingTermsText: string,
+  nextTermsText: string,
+  fallbackPayment: string
+): NextResponse | null {
+  const err = quoteValidityTermsPatchError(
+    existingTermsText,
+    nextTermsText,
+    fallbackPayment
+  );
+  if (err) {
+    return NextResponse.json({ error: err }, { status: 400 });
+  }
+  return null;
+}
+
 export async function patchQuoteScalarsOnly(id: string, data: QuoteUpdateBody) {
   const expectedVersion = data.expectedVersion ?? null;
   const expectedUpdatedAt = data.expectedUpdatedAt
@@ -478,6 +510,15 @@ export async function patchQuoteScalarsOnly(id: string, data: QuoteUpdateBody) {
       );
     }
 
+    if (typeof scalarPatch.termsText === "string") {
+      const validityReject = quoteValidityPatchReject(
+        String(existing.termsText ?? ""),
+        scalarPatch.termsText,
+        fallbackPayment
+      );
+      if (validityReject) return validityReject;
+    }
+
     const patch: Record<string, unknown> = { updatedAt: new Date() };
     for (const key of scalarPatchKeys) {
       const value = scalarPatch[key];
@@ -560,6 +601,22 @@ export async function patchQuoteScalarsOnly(id: string, data: QuoteUpdateBody) {
     scheduleQuotePatchRevalidation(revalidateDashboardStats, invalidateQuoteListCaches);
     return NextResponse.json(responseBody);
   } else {
+    if (typeof scalarPatch.termsText === "string") {
+      const existingRow = await prisma.quote.findUnique({
+        where: { id },
+        select: { termsText: true },
+      });
+      if (!existingRow) {
+        return NextResponse.json({ error: "Not found" }, { status: 404 });
+      }
+      const validityReject = quoteValidityPatchReject(
+        String(existingRow.termsText ?? ""),
+        scalarPatch.termsText,
+        fallbackPayment
+      );
+      if (validityReject) return validityReject;
+    }
+
     const patch: Record<string, unknown> = { updatedAt: new Date() };
     for (const key of scalarPatchKeys) {
       const value = scalarPatch[key];
@@ -739,6 +796,21 @@ export async function persistQuoteFullUpdate(
 ) {
   const touchLineItems = options?.touchLineItems !== false;
   const company = getCompanyConfig();
+  if (data.termsText !== undefined) {
+    const existingTerms = await prisma.quote.findUnique({
+      where: { id },
+      select: { termsText: true },
+    });
+    if (!existingTerms) {
+      return NextResponse.json({ error: "Not found" }, { status: 404 });
+    }
+    const validityReject = quoteValidityPatchReject(
+      String(existingTerms.termsText ?? ""),
+      data.termsText,
+      company.paymentTerms
+    );
+    if (validityReject) return validityReject;
+  }
   let lineItems = ensureUniqueQuoteLineIds(
     filterPlaceholderQuoteLines(data.lineItems ?? [])
   );

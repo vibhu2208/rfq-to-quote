@@ -1,3 +1,5 @@
+import { normalizePartySearchQuery } from "@/lib/party-search";
+
 export { parseProductsPageParam as parseClientsPageParam } from "@/lib/products-list-url";
 
 export function shouldResetClientsPageOnSearch(
@@ -20,7 +22,7 @@ export function buildClientsListCommittedSearch(input: {
   page: number;
 }): string {
   const params = new URLSearchParams();
-  const trimmedQ = input.q.trim();
+  const trimmedQ = normalizePartySearchQuery(input.q);
   if (trimmedQ) params.set("q", trimmedQ);
   const type = input.type.trim();
   if (type) params.set("type", type);

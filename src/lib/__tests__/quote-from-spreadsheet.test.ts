@@ -29,7 +29,8 @@ ZXQ Core Switch,48-port SFP+ HQ,2,No's,12500,18,851762`
       taxRate: 18,
     });
     expect(lines[0].description).toContain("48-port SFP+ HQ");
-    expect(lines[0].description).toContain("851762");
+    expect(lines[0].description).not.toMatch(/\b851762\b/);
+    expect(lines[0].hsnCode).toBe("851762");
   });
 
   it("does not treat EST. UNIT PRICE as the UOM, and keeps that value as the ex-GST rate", () => {
@@ -76,6 +77,28 @@ ZXQ Core Switch,48-port SFP+ HQ,2,No's,12500,18,851762`
       qty: 3,
       unitPrice: 41000,
       taxRate: 12,
+      hsnCode: "8471",
     });
+  });
+
+  it("keeps spreadsheet HSN over catalog when both are present", () => {
+    const parsed = parseQuoteSpreadsheet(
+      Buffer.from(`Item,SKU,Qty,Rate,HSN\nOffice laptop,LAP-9,1,41000,8517`),
+      "quote.csv"
+    );
+    const lines = quoteLinesFromSpreadsheetItems(parsed.items, [
+      { id: "prod-1", code: "LAP-9", taxRate: 12, hsnCode: "8471" },
+    ]);
+    expect(lines[0].hsnCode).toBe("8517");
+  });
+
+  it("does not prefix HSN into the line description when there is no catalog hit", () => {
+    const parsed = parseQuoteSpreadsheet(
+      Buffer.from(`Item,Qty,Unit Price,HSN,GST%\nCable,1,100,85444299,18`),
+      "quote.xlsx"
+    );
+    const lines = quoteLinesFromSpreadsheetItems(parsed.items);
+    expect(lines[0].hsnCode).toBe("85444299");
+    expect(lines[0].description).not.toMatch(/HSN/i);
   });
 });

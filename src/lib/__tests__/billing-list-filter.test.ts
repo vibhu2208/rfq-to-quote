@@ -4,6 +4,7 @@ import {
   billingListStatusCounts,
   billingListStatusLabel,
   billingListStatusMatchesFilter,
+  billingListRowCountSummary,
   billingListToolbarClearFiltersVisible,
   filterBillingListRows,
   normalizeBillingListStatusKey,
@@ -125,5 +126,17 @@ describe("filterBillingListRows and counts", () => {
     );
     expect(counts.PAID).toBe(1);
     expect(counts.ISSUED).toBe(2);
+  });
+});
+
+describe("billingListRowCountSummary", () => {
+  it("formats visible row counts", () => {
+    expect(billingListRowCountSummary(3, 10, "proforma")).toBe(
+      "Showing 3 of 10 proformas"
+    );
+    expect(billingListRowCountSummary(5, 5, "invoice")).toBe(
+      "Showing 5 of 5 invoices"
+    );
+    expect(billingListRowCountSummary(0, 0, "invoice")).toBeNull();
   });
 });

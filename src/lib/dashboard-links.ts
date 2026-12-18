@@ -24,5 +24,26 @@ export function dashboardDrilldowns(now = new Date()) {
     followUps: "/leads/follow-ups",
     followUpsPending: "/leads/follow-ups?scope=pending",
     followUpsOverdue: "/leads/follow-ups?scope=overdue",
+    vendors: "/vendors",
+    products: "/products?active=true",
+    invoices: "/invoices",
   };
+}
+
+/** Quick-actions count tiles — align list filters with dashboard counts where applicable. */
+export const dashboardDirectoryTileHrefs = {
+  clients: "/clients",
+  vendors: "/vendors",
+  products: "/products?active=true",
+  invoices: "/invoices",
+} as const;
+
+export function dashboardActiveDealsViewAllLabel(
+  pipelineCount: number,
+  shownCount: number
+): string {
+  if (pipelineCount > shownCount) {
+    return `View all (${pipelineCount})`;
+  }
+  return "View all";
 }

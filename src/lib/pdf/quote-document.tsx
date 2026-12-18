@@ -10,6 +10,7 @@ import {
   formatTotalsQuantity,
   quoteProductLinesForTotals,
 } from "@/lib/quote-preview-display";
+import { PDF_FONT_FAMILY, pdfFontBold } from "@/lib/pdf/fonts";
 import {
   QUOTE_CLOSING,
   QUOTE_TEMPLATE_BLUE,
@@ -19,7 +20,6 @@ import {
   formatQuoteHsn,
   formatQuoteQty,
   formatQuoteRateLabel,
-  quoteBuyerContactParts,
   quoteGstSplitFromAmounts,
   quoteLineDetails,
   formatTaxAnalysis,
@@ -31,6 +31,7 @@ import {
   quoteSellerHeader,
   quoteSignatoryName,
 } from "@/lib/quote-format";
+import { resolveQuoteBuyerDisplay } from "@/lib/quote-buyer-address";
 
 type JpegSource = { data: Buffer; format: "jpg" };
 
@@ -61,7 +62,7 @@ const BORDER = QUOTE_TEMPLATE_BORDER;
 
 const styles = StyleSheet.create({
   page: {
-    fontFamily: "Helvetica",
+    fontFamily: PDF_FONT_FAMILY,
     fontSize: 9,
     paddingTop: 88,
     paddingBottom: 108,
@@ -97,7 +98,8 @@ const styles = StyleSheet.create({
   },
   sellerName: {
     fontSize: 11,
-    fontFamily: "Helvetica-Bold",
+    fontFamily: PDF_FONT_FAMILY,
+    fontWeight: 700,
     marginBottom: 2,
   },
   sellerText: {
@@ -112,6 +114,9 @@ const styles = StyleSheet.create({
   },
   toCol: {
     flex: 1,
+    flexShrink: 1,
+    minWidth: 0,
+    maxWidth: "42%",
     paddingRight: 8,
   },
   toLabel: {
@@ -119,14 +124,18 @@ const styles = StyleSheet.create({
     marginBottom: 2,
   },
   quoteTitle: {
+    flexShrink: 0,
     fontSize: 13,
-    fontFamily: "Helvetica-Bold",
+    fontFamily: PDF_FONT_FAMILY,
+    fontWeight: 700,
     textAlign: "center",
     textDecoration: "underline",
     paddingHorizontal: 10,
   },
   detailsCol: {
     flex: 1,
+    flexShrink: 0,
+    minWidth: 158,
     paddingLeft: 8,
     alignItems: "flex-end",
   },
@@ -136,7 +145,8 @@ const styles = StyleSheet.create({
   },
   gstinBold: {
     fontSize: 9,
-    fontFamily: "Helvetica-Bold",
+    fontFamily: PDF_FONT_FAMILY,
+    fontWeight: 700,
     marginBottom: 8,
     textAlign: "left",
     lineHeight: 1.5,
@@ -156,7 +166,8 @@ const styles = StyleSheet.create({
   },
   buyerName: {
     fontSize: 10,
-    fontFamily: "Helvetica-Bold",
+    fontFamily: PDF_FONT_FAMILY,
+    fontWeight: 700,
     color: QUOTE_TEMPLATE_BLUE,
     marginBottom: 2,
   },
@@ -167,12 +178,14 @@ const styles = StyleSheet.create({
     marginBottom: 1,
   },
   gstinInline: {
-    fontFamily: "Helvetica-Bold",
+    fontFamily: PDF_FONT_FAMILY,
+    fontWeight: 700,
     color: QUOTE_TEMPLATE_BLUE,
   },
   subject: {
     fontSize: 9,
-    fontFamily: "Helvetica-Bold",
+    fontFamily: PDF_FONT_FAMILY,
+    fontWeight: 700,
     textDecoration: "underline",
     marginTop: 4,
     marginBottom: 6,
@@ -205,7 +218,8 @@ const styles = StyleSheet.create({
     minHeight: 22,
   },
   th: {
-    fontFamily: "Helvetica-Bold",
+    fontFamily: PDF_FONT_FAMILY,
+    fontWeight: 700,
     fontSize: 8,
     paddingVertical: 4,
     paddingHorizontal: 3,
@@ -221,7 +235,8 @@ const styles = StyleSheet.create({
   },
   tdBold: {
     fontSize: 8,
-    fontFamily: "Helvetica-Bold",
+    fontFamily: PDF_FONT_FAMILY,
+    fontWeight: 700,
     paddingVertical: 5,
     paddingHorizontal: 3,
     borderRightWidth: 0.6,
@@ -246,7 +261,7 @@ const styles = StyleSheet.create({
   right: { textAlign: "right" },
   lineDetails: {
     fontSize: 7.5,
-    fontFamily: "Helvetica",
+    fontFamily: PDF_FONT_FAMILY,
     marginTop: 2,
     lineHeight: 1.3,
   },
@@ -258,7 +273,8 @@ const styles = StyleSheet.create({
   wordsCell: {
     width: "68%",
     fontSize: 10,
-    fontFamily: "Helvetica-Bold",
+    fontFamily: PDF_FONT_FAMILY,
+    fontWeight: 700,
     paddingVertical: 5,
     paddingHorizontal: 4,
     borderRightWidth: 0.6,
@@ -267,7 +283,8 @@ const styles = StyleSheet.create({
   grandLabel: {
     width: "17%",
     fontSize: 8,
-    fontFamily: "Helvetica-Bold",
+    fontFamily: PDF_FONT_FAMILY,
+    fontWeight: 700,
     paddingVertical: 5,
     paddingHorizontal: 3,
     borderRightWidth: 0.6,
@@ -277,20 +294,23 @@ const styles = StyleSheet.create({
   grandValue: {
     width: "15%",
     fontSize: 8,
-    fontFamily: "Helvetica-Bold",
+    fontFamily: PDF_FONT_FAMILY,
+    fontWeight: 700,
     paddingVertical: 5,
     paddingHorizontal: 3,
     textAlign: "right",
   },
   taxAnalysis: {
     fontSize: 10,
-    fontFamily: "Helvetica-Bold",
+    fontFamily: PDF_FONT_FAMILY,
+    fontWeight: 700,
     paddingVertical: 5,
     paddingHorizontal: 4,
   },
   termsTitle: {
     fontSize: 11,
-    fontFamily: "Helvetica-Bold",
+    fontFamily: PDF_FONT_FAMILY,
+    fontWeight: 700,
     textDecoration: "underline",
     marginTop: 10,
     marginBottom: 4,
@@ -307,7 +327,8 @@ const styles = StyleSheet.create({
   },
   regards: {
     fontSize: 10,
-    fontFamily: "Helvetica-Bold",
+    fontFamily: PDF_FONT_FAMILY,
+    fontWeight: 700,
     marginBottom: 2,
   },
   yours: {
@@ -413,13 +434,17 @@ export type QuotePdfData = {
   }>;
 };
 
-function QuoteDocument({ data }: { data: QuotePdfData }) {
+export function QuoteDocument({ data }: { data: QuotePdfData }) {
   const buyerTitle = data.buyerCompany || data.buyerName || "—";
   const contactPhone = data.company.mobile || data.company.phone;
   const signatory = quoteSignatoryName(data.company.signatory);
   const paymentTerms = data.paymentTerms || "Against Delivery";
   const intro = data.introText?.trim() || quoteIntro(data.company.name);
   const terms = data.termsText?.trim() || `Payment Terms: ${paymentTerms}`;
+  const termLines = terms.split("\n");
+  const termsHeadingLineCount = Math.min(2, termLines.length);
+  const termsHeadingLines = termLines.slice(0, termsHeadingLineCount);
+  const termsRestLines = termLines.slice(termsHeadingLineCount);
   const closing = data.closingText?.trim() || QUOTE_CLOSING;
   const withGst = data.withGst;
   const totalTax = withGst ? data.gstAmount : 0;
@@ -474,10 +499,11 @@ function QuoteDocument({ data }: { data: QuotePdfData }) {
     otherTaxAmount: data.otherTaxAmount,
     otherTaxLabel: data.otherTaxLabel,
   });
-  const buyerContact = quoteBuyerContactParts({
-    state: data.buyerState,
-    phone: data.buyerPhone,
-    gstin: data.buyerGstin,
+  const { buyerAddress: buyerAddressDisplay, buyerContact } = resolveQuoteBuyerDisplay({
+    buyerAddress: data.buyerAddress,
+    buyerState: data.buyerState,
+    buyerPhone: data.buyerPhone,
+    buyerGstin: data.buyerGstin,
   });
   const seller = quoteSellerHeader(data.company);
 
@@ -510,8 +536,8 @@ function QuoteDocument({ data }: { data: QuotePdfData }) {
             <View style={{ flex: 1 }}>
               {seller.name ? <Text style={styles.sellerName}>{seller.name}</Text> : null}
               {seller.gstin ? (
-                <Text style={[styles.sellerText, { fontFamily: "Helvetica-Bold" }]}>
-                  GSTIN: {seller.gstin}
+                <Text style={[styles.sellerText, pdfFontBold]}>
+                  Seller GSTIN: {seller.gstin}
                 </Text>
               ) : null}
             </View>
@@ -525,7 +551,9 @@ function QuoteDocument({ data }: { data: QuotePdfData }) {
             {data.buyerName && data.buyerCompany && data.buyerName !== data.buyerCompany ? (
               <Text style={styles.buyerText}>{data.buyerName}</Text>
             ) : null}
-            {data.buyerAddress ? <Text style={styles.buyerText}>{data.buyerAddress}</Text> : null}
+            {buyerAddressDisplay ? (
+              <Text style={styles.buyerText}>{buyerAddressDisplay}</Text>
+            ) : null}
             {buyerContact.lead ? (
               <Text style={styles.buyerText}>{buyerContact.lead}</Text>
             ) : null}
@@ -589,7 +617,7 @@ function QuoteDocument({ data }: { data: QuotePdfData }) {
               <View key={i} style={styles.tableRow} wrap={false}>
                 <Text style={[styles.td, styles.colSn, styles.center]}>{i + 1}</Text>
                 <View style={[styles.td, descCol]}>
-                  <Text style={{ fontFamily: "Helvetica-Bold", fontSize: 8 }}>
+                  <Text style={{ ...pdfFontBold, fontSize: 8 }}>
                     {displayName || "—"}
                   </Text>
                   {detailBlock ? <Text style={styles.lineDetails}>{detailBlock}</Text> : null}
@@ -622,57 +650,68 @@ function QuoteDocument({ data }: { data: QuotePdfData }) {
             );
           })}
 
-          <View style={styles.tableRow}>
-            <Text style={[styles.td, styles.colSn]} />
-            <Text style={[styles.td, descCol]} />
-            {showHsn ? <Text style={[styles.td, styles.colHsn]} /> : null}
-            <Text style={[styles.tdBold, styles.colQty, styles.center]}>
-              {totalQtyLabel}
-            </Text>
-            {withGst ? (
-              <>
-                <Text style={[styles.td, styles.colRate]} />
-                <Text style={[styles.tdBold, styles.colGst, styles.center]}>Total</Text>
-                <Text style={[styles.tdBold, styles.colTax, styles.right]}>
-                  {formatQuoteAmount(totalTax)}
-                </Text>
-              </>
-            ) : (
-              <Text style={[styles.tdBold, styles.colRate, styles.right]}>Total</Text>
-            )}
-            <Text style={[styles.tdBold, amtCol, styles.right, styles.lastCell]}>
-              {formatQuoteAmount(data.grandTotal)}
-            </Text>
-          </View>
+          <View wrap={false}>
+            <View style={styles.tableRow}>
+              <Text style={[styles.td, styles.colSn]} />
+              <Text style={[styles.td, descCol]} />
+              {showHsn ? <Text style={[styles.td, styles.colHsn]} /> : null}
+              <Text style={[styles.tdBold, styles.colQty, styles.center]}>
+                {totalQtyLabel}
+              </Text>
+              {withGst ? (
+                <>
+                  <Text style={[styles.td, styles.colRate]} />
+                  <Text style={[styles.tdBold, styles.colGst, styles.center]}>Total</Text>
+                  <Text style={[styles.tdBold, styles.colTax, styles.right]}>
+                    {formatQuoteAmount(totalTax)}
+                  </Text>
+                </>
+              ) : (
+                <Text style={[styles.tdBold, styles.colRate, styles.right]}>Total</Text>
+              )}
+              <Text style={[styles.tdBold, amtCol, styles.right, styles.lastCell]}>
+                {formatQuoteAmount(data.grandTotal)}
+              </Text>
+            </View>
 
-          <View style={styles.wordsRow}>
-            <Text style={styles.wordsCell}>Amount in Words: {words}</Text>
-            <Text style={styles.grandLabel}>
-              {withGst ? "Grand total\nincl. GST" : "Grand total"}
-            </Text>
-            <Text style={styles.grandValue}>{formatQuoteAmount(data.grandTotal)}</Text>
-          </View>
-          <View>
-            <Text style={styles.taxAnalysis}>{taxAnalysis}</Text>
+            <View style={styles.wordsRow}>
+              <Text style={styles.wordsCell}>Amount in Words: {words}</Text>
+              <Text style={styles.grandLabel}>
+                {withGst ? "Grand total\nincl. GST" : "Grand total"}
+              </Text>
+              <Text style={styles.grandValue}>{formatQuoteAmount(data.grandTotal)}</Text>
+            </View>
+            <View>
+              <Text style={styles.taxAnalysis}>{taxAnalysis}</Text>
+            </View>
           </View>
         </View>
 
-        <Text style={styles.termsTitle}>Terms & Conditions:</Text>
-        {terms.split("\n").map((line, i) => (
-          <Text key={`term-${i}`} style={styles.termsLine}>
+        <View wrap={false}>
+          <Text style={styles.termsTitle}>Terms & Conditions:</Text>
+          {termsHeadingLines.map((line, i) => (
+            <Text key={`term-head-${i}`} style={styles.termsLine}>
+              {line || " "}
+            </Text>
+          ))}
+        </View>
+        {termsRestLines.map((line, i) => (
+          <Text key={`term-rest-${i}`} style={styles.termsLine}>
             {line || " "}
           </Text>
         ))}
         <Text style={styles.closing}>{closing}</Text>
 
-        <Text style={styles.regards}>With thanks and best regards,</Text>
-        <Text style={styles.yours}>Yours sincerely</Text>
-        <View style={styles.signBlock} wrap={false}>
-          <Image src={stampSrc()} style={styles.stamp} />
-          <Text style={styles.signName}>
-            {signatory}
-            {signPhone ? ` (${signPhone})` : ""}
-          </Text>
+        <View wrap={false}>
+          <Text style={styles.regards}>With thanks and best regards,</Text>
+          <Text style={styles.yours}>Yours sincerely</Text>
+          <View style={styles.signBlock}>
+            <Image src={stampSrc()} style={styles.stamp} />
+            <Text style={styles.signName}>
+              {signatory}
+              {signPhone ? ` (${signPhone})` : ""}
+            </Text>
+          </View>
         </View>
 
         <View style={styles.footer} fixed wrap={false}>

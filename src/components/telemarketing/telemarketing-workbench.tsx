@@ -38,6 +38,7 @@ import { telemarketingTagFacetSearchParams } from "@/lib/telemarketing/tag-facet
 import {
   contactRequiresPhoneOrEmail,
   validateEmailInput,
+  validateContactNameInput,
   validatePhoneInput,
 } from "@/lib/telemarketing/validation";
 import {
@@ -48,7 +49,9 @@ import {
   buildTelemarketingListCommittedSearch,
   parseTelemarketingListUrlState,
   patchTelemarketingListUrlPage,
+  shouldResetTelemarketingPageOnListQueryChange,
   shouldResetTelemarketingPageOnSearch,
+  telemarketingAddressBarSearch,
   telemarketingListUrlPath,
   telemarketingPageFromSearchParams,
 } from "@/lib/telemarketing/list-url";
@@ -127,12 +130,36 @@ export function TelemarketingWorkbench() {
   const [assignee, setAssignee] = useState("ALL");
   const [districtTag, setDistrictTag] = useState("ALL");
   const [boardTag, setBoardTag] = useState("ALL");
+  const [otherTag, setOtherTag] = useState("ALL");
   const [altDraftErrors, setAltDraftErrors] = useState<Record<string, string>>({});
   const [sortBy, setSortBy] = useState<SortColumn>("createdAt");
   const [sortAsc, setSortAsc] = useState(false);
+  const [addressBarSearch, setAddressBarSearch] = useState<string | null>(null);
+
+  useEffect(() => {
+    setAddressBarSearch(searchParams.toString());
+  }, [searchParams]);
+
+  useEffect(() => {
+    function onPop() {
+      const bar = telemarketingAddressBarSearch();
+      setAddressBarSearch(bar);
+      const parsed = parseTelemarketingListUrlState(new URLSearchParams(bar));
+      setQInput(parsed.q);
+      const trimmed = parsed.q.trim();
+      setQDebounced(trimmed);
+      qDebouncedRef.current = trimmed;
+    }
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
+
   const pageFromUrl = useMemo(
-    () => telemarketingPageFromSearchParams(new URLSearchParams(searchParams.toString())),
-    [searchParams]
+    () =>
+      telemarketingPageFromSearchParams(
+        new URLSearchParams(addressBarSearch ?? searchParams.toString())
+      ),
+    [addressBarSearch, searchParams]
   );
   pageFromUrlForSyncRef.current = pageFromUrl;
 
@@ -178,7 +205,6 @@ export function TelemarketingWorkbench() {
   const [drawerId, setDrawerId] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<Record<string, ContactRow[]>>({});
   const [altDraft, setAltDraft] = useState<Record<string, { name: string; phone: string; email: string; role: string }>>({});
-  const [selected, setSelected] = useState<Set<string>>(new Set());
   const [newOpen, setNewOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [importStep, setImportStep] = useState<1 | 2 | 3>(1);
@@ -205,7 +231,8 @@ export function TelemarketingWorkbench() {
   const moreFiltersActive = telemarketingMoreFiltersActive(
     assignee,
     districtTag,
-    boardTag
+    boardTag,
+    otherTag
   );
 
   const listFiltersActive = useMemo(
@@ -218,8 +245,9 @@ export function TelemarketingWorkbench() {
         assignee,
         districtTag,
         boardTag,
+        otherTag,
       }),
-    [qDebounced, status, source, view, assignee, districtTag, boardTag]
+    [qDebounced, status, source, view, assignee, districtTag, boardTag, otherTag]
   );
 
   const clearListFilters = useCallback(() => {
@@ -232,6 +260,7 @@ export function TelemarketingWorkbench() {
     setAssignee("ALL");
     setDistrictTag("ALL");
     setBoardTag("ALL");
+    setOtherTag("ALL");
     const params = new URLSearchParams(searchParams.toString());
     params.delete("q");
     params.delete("page");
@@ -282,14 +311,32 @@ export function TelemarketingWorkbench() {
     if (status !== "ALL") p.set("status", status);
     if (source !== "ALL") p.set("source", source);
     if (assignee !== "ALL") p.set("assignee", assignee === "UNASSIGNED" ? "unassigned" : assignee);
-    const activeTag = districtTag !== "ALL" ? districtTag : boardTag !== "ALL" ? boardTag : null;
+    const activeTag =
+      districtTag !== "ALL"
+        ? districtTag
+        : boardTag !== "ALL"
+          ? boardTag
+          : otherTag !== "ALL"
+            ? otherTag
+            : null;
     if (activeTag) p.set("tag", activeTag);
     p.set("view", view);
     p.set("sort", sortAsc ? "asc" : "desc");
     p.set("sortBy", sortBy);
     p.set("take", String(PAGE_SIZE));
     return p.toString();
-  }, [qDebounced, status, source, view, assignee, districtTag, boardTag, sortAsc, sortBy]);
+  }, [
+    qDebounced,
+    status,
+    source,
+    view,
+    assignee,
+    districtTag,
+    boardTag,
+    otherTag,
+    sortAsc,
+    sortBy,
+  ]);
 
   const tagFacetQuery = useMemo(
     () => telemarketingTagFacetSearchParams(new URLSearchParams(listQueryBase)).toString(),
@@ -310,24 +357,46 @@ export function TelemarketingWorkbench() {
   );
   const page = listPageOneBased - 1;
 
-  const goPageOneBased = useCallback(
-    (oneBased: number) => {
-      const params = new URLSearchParams(searchParams.toString());
+  const writePageOneBasedToUrl = useCallback(
+    (oneBased: number, navigation: "push" | "replace") => {
+      const params = new URLSearchParams(
+        addressBarSearch ?? searchParamsForQRef.current.toString()
+      );
       patchTelemarketingListUrlPage(params, oneBased);
       noteListUrlWrite(params);
-      router.replace(telemarketingListUrlPath(params));
+      setAddressBarSearch(params.toString());
+      const path = telemarketingListUrlPath(params);
+      if (navigation === "push") router.push(path);
+      else router.replace(path);
     },
-    [router, searchParams, noteListUrlWrite]
+    [router, noteListUrlWrite, addressBarSearch]
   );
 
+  const replacePageOneBased = useCallback(
+    (oneBased: number) => writePageOneBasedToUrl(oneBased, "replace"),
+    [writePageOneBasedToUrl]
+  );
+
+  const pushPageOneBased = useCallback(
+    (oneBased: number) => writePageOneBasedToUrl(oneBased, "push"),
+    [writePageOneBasedToUrl]
+  );
+
+  const pageParamRaw = useMemo(() => {
+    const params = new URLSearchParams(
+      addressBarSearch ?? searchParams.toString()
+    );
+    return params.get("page");
+  }, [addressBarSearch, searchParams]);
+
   useSyncOneBasedListPageUrl({
-    pageParamRaw: searchParams.get("page"),
+    pageParamRaw,
     pageFromUrl,
     total,
     pageSize: PAGE_SIZE,
     pending: listPending,
     listReady: initialLoaded,
-    replacePage: goPageOneBased,
+    replacePage: replacePageOneBased,
   });
 
   const loadContactsPage = useCallback(
@@ -378,17 +447,27 @@ export function TelemarketingWorkbench() {
 
   const prevListQueryBaseRef = useRef(listQueryBase);
   useEffect(() => {
-    if (prevListQueryBaseRef.current === listQueryBase) return;
+    if (
+      !shouldResetTelemarketingPageOnListQueryChange(
+        prevListQueryBaseRef.current,
+        listQueryBase
+      )
+    ) {
+      return;
+    }
     prevListQueryBaseRef.current = listQueryBase;
     initialLoadedRef.current = false;
     setInitialLoaded(false);
-    const params = new URLSearchParams(searchParams.toString());
+    const params = new URLSearchParams(
+      addressBarSearch ?? searchParamsForQRef.current.toString()
+    );
     if (params.has("page")) {
       params.delete("page");
       noteListUrlWrite(params);
+      setAddressBarSearch(params.toString());
       router.replace(telemarketingListUrlPath(params));
     }
-  }, [listQueryBase, router, searchParams, noteListUrlWrite]);
+  }, [listQueryBase, router, noteListUrlWrite, addressBarSearch]);
 
   useEffect(() => {
     const skip = Math.max(0, pageFromUrl - 1) * PAGE_SIZE;
@@ -408,7 +487,8 @@ export function TelemarketingWorkbench() {
     source !== "ALL" ||
     assignee !== "ALL" ||
     districtTag !== "ALL" ||
-    boardTag !== "ALL";
+    boardTag !== "ALL" ||
+    otherTag !== "ALL";
 
   function emptyTableMessage() {
     if (view === "archived") return "No archived contacts";
@@ -418,24 +498,31 @@ export function TelemarketingWorkbench() {
   }
 
   const refreshList = useCallback(() => {
-    goPageOneBased(1);
+    replacePageOneBased(1);
     void loadContactsPage(0);
-  }, [goPageOneBased, loadContactsPage]);
+  }, [replacePageOneBased, loadContactsPage]);
 
   const refreshContactsOnly = useCallback(async () => {
     const params = new URLSearchParams(listQueryBase);
     params.set("skip", String(page * PAGE_SIZE));
-    const listRes = await fetch(`/api/telemarketing/contacts?${params}`);
+    const listRes = await fetch(`/api/telemarketing/contacts?${params}`, {
+      cache: "no-store",
+    });
+    if (!listRes.ok) {
+      toast("Could not refresh contacts", "error");
+      return;
+    }
     const list = await listRes.json();
     setItems(list.items || []);
     setStatusCounts(list.statusCounts || {});
     setTotal(list.total || 0);
-  }, [listQueryBase, page]);
+  }, [listQueryBase, page, toast]);
 
-  const { district: districtTags, board: boardTags } = useMemo(
-    () => partitionTelemarketingTags(tagOptions),
-    [tagOptions]
-  );
+  const {
+    district: districtTags,
+    board: boardTags,
+    other: otherTags,
+  } = useMemo(() => partitionTelemarketingTags(tagOptions), [tagOptions]);
 
   const openDrawer = useCallback(
     (id: string) => {
@@ -451,12 +538,22 @@ export function TelemarketingWorkbench() {
   }, [setDrawerOpen]);
 
   async function patchField(id: string, field: string, value: string) {
+    let patchValue = value;
+    if (field === "name") {
+      const v = validateContactNameInput(value);
+      if (!v.ok) {
+        toast(v.error, "error");
+        throw new Error(v.error);
+      }
+      patchValue = v.value;
+    }
     if (field === "phone") {
       const v = validatePhoneInput(value);
       if (!v.ok) {
         toast(v.error, "error");
         throw new Error(v.error);
       }
+      patchValue = v.value;
     }
     if (field === "email") {
       const v = validateEmailInput(value);
@@ -464,11 +561,12 @@ export function TelemarketingWorkbench() {
         toast(v.error, "error");
         throw new Error(v.error);
       }
+      patchValue = v.value;
     }
     const res = await fetch(`/api/telemarketing/contacts/${id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ [field]: value }),
+      body: JSON.stringify({ [field]: patchValue }),
     });
     const data = await res.json();
     if (!res.ok) {
@@ -476,8 +574,12 @@ export function TelemarketingWorkbench() {
       toast(msg, "error");
       throw new Error(msg);
     }
+    const stored =
+      field === "phone" || field === "email" || field === "name"
+        ? patchValue
+        : value.trim();
     setItems((rows) =>
-      rows.map((r) => (r.id === id ? { ...r, [field]: value.trim() } : r))
+      rows.map((r) => (r.id === id ? { ...r, [field]: stored } : r))
     );
   }
 
@@ -785,15 +887,6 @@ export function TelemarketingWorkbench() {
     refreshList();
   }
 
-  function toggleSelect(id: string) {
-    setSelected((s) => {
-      const next = new Set(s);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  }
-
   function renderRow(row: ContactRow, index: number, opts?: { child?: boolean }) {
     const child = opts?.child;
     const altCount = row._count?.alternatives ?? 0;
@@ -806,16 +899,6 @@ export function TelemarketingWorkbench() {
           if (!child) openDrawer(row.id);
         }}
       >
-        <td className="w-8 px-2 py-1.5" onClick={(e) => e.stopPropagation()}>
-          {!child ? (
-            <input
-              type="checkbox"
-              checked={selected.has(row.id)}
-              onChange={() => toggleSelect(row.id)}
-              className="rounded border-dark-primary/20"
-            />
-          ) : null}
-        </td>
         <td className="whitespace-nowrap px-2 py-1.5 text-mid-green">
           <div className="flex items-center gap-0.5">
             {!child && altCount > 0 ? (
@@ -883,6 +966,7 @@ export function TelemarketingWorkbench() {
             fieldLabel={row.company?.trim() || row.name?.trim() || "contact"}
             className="min-w-0 max-w-full"
             title={row.name?.trim() || undefined}
+            requireNonEmptyTrim
             onSave={(v) => patchField(row.id, "name", v)}
           />
         </td>
@@ -1072,7 +1156,10 @@ export function TelemarketingWorkbench() {
                     value={districtTag}
                     onChange={(e) => {
                       setDistrictTag(e.target.value);
-                      if (e.target.value !== "ALL") setBoardTag("ALL");
+                      if (e.target.value !== "ALL") {
+                        setBoardTag("ALL");
+                        setOtherTag("ALL");
+                      }
                     }}
                   >
                     <option value="ALL">All</option>
@@ -1092,7 +1179,10 @@ export function TelemarketingWorkbench() {
                     value={boardTag}
                     onChange={(e) => {
                       setBoardTag(e.target.value);
-                      if (e.target.value !== "ALL") setDistrictTag("ALL");
+                      if (e.target.value !== "ALL") {
+                        setDistrictTag("ALL");
+                        setOtherTag("ALL");
+                      }
                     }}
                   >
                     <option value="ALL">All</option>
@@ -1103,6 +1193,31 @@ export function TelemarketingWorkbench() {
                     ))}
                   </select>
                 </label>
+                {otherTags.length > 0 ? (
+                  <label htmlFor="tm-more-filter-other-tag" className="block space-y-1">
+                    <span className="text-[11px] font-medium text-mid-green">Tag / Area</span>
+                    <select
+                      id="tm-more-filter-other-tag"
+                      className={`${fieldClass} w-full`}
+                      aria-label="Filter by tag or area"
+                      value={otherTag}
+                      onChange={(e) => {
+                        setOtherTag(e.target.value);
+                        if (e.target.value !== "ALL") {
+                          setDistrictTag("ALL");
+                          setBoardTag("ALL");
+                        }
+                      }}
+                    >
+                      <option value="ALL">All</option>
+                      {otherTags.map((t) => (
+                        <option key={t.tag} value={t.tag}>
+                          {t.tag} ({t.count})
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                ) : null}
                 {moreFiltersActive ? (
                   <button
                     type="button"
@@ -1111,6 +1226,7 @@ export function TelemarketingWorkbench() {
                       setAssignee("ALL");
                       setDistrictTag("ALL");
                       setBoardTag("ALL");
+                      setOtherTag("ALL");
                     }}
                   >
                     Clear filters
@@ -1148,14 +1264,13 @@ export function TelemarketingWorkbench() {
               statusCounts={statusCounts}
               onSelect={(next) => {
                 setStatus(next);
-                goPageOneBased(1);
+                replacePageOneBased(1);
               }}
               countsPending={!initialLoaded}
             />
         <table className="w-full table-fixed text-left">
           <thead className="sticky top-0 z-10 border-b border-dark-primary/10 bg-[#f7f8f7] text-[10px] font-semibold uppercase tracking-wide text-mid-green">
             <tr>
-              <th className="w-8 px-2 py-2" />
               <th className="w-12 px-2 py-2">S.No.</th>
               <th className="w-[16rem] px-2 py-2">
                 <SortHeader label="Company" active={sortBy === "company"} asc={sortAsc} onClick={() => toggleSort("company")} />
@@ -1182,7 +1297,7 @@ export function TelemarketingWorkbench() {
               <TableSkeletonRows />
             ) : items.length === 0 && !listFetching ? (
               <tr>
-                <td colSpan={10} className="px-3 py-10 text-center text-sm text-mid-green">
+                <td colSpan={9} className="px-3 py-10 text-center text-sm text-mid-green">
                   <p>{emptyTableMessage()}</p>
                   {listFiltersActive ? (
                     <button
@@ -1202,7 +1317,6 @@ export function TelemarketingWorkbench() {
                   const draft = altDraft[row.id];
                   rows.push(
                     <tr key={`${row.id}-draft`} className="border-t border-dark-primary/6 bg-rose-50/30">
-                      <td />
                       <td className="px-2 py-2 text-mid-green">↳</td>
                       <td className="px-2 py-2 text-xs text-mid-green" colSpan={2}>
                         Alternative draft
@@ -1292,7 +1406,7 @@ export function TelemarketingWorkbench() {
           pageSize={PAGE_SIZE}
           loading={listFetching || loading}
           unknownTotal={!initialLoaded}
-          onPageChange={(pageIndex) => goPageOneBased(pageIndex + 1)}
+          onPageChange={(pageIndex) => pushPageOneBased(pageIndex + 1)}
         />
       </div>
 
@@ -1344,6 +1458,11 @@ export function TelemarketingWorkbench() {
           contactId={drawerId}
           users={users}
           onClose={closeDrawer}
+          onUpdated={(patch) =>
+            setItems((rows) =>
+              rows.map((r) => (r.id === patch.id ? { ...r, ...patch } : r))
+            )
+          }
           onChanged={() => refreshList()}
         />
       ) : null}
@@ -1570,7 +1689,7 @@ function TableSkeletonRows() {
     <>
       {Array.from({ length: 8 }).map((_, i) => (
         <tr key={i}>
-          <td colSpan={10} className="px-3 py-2">
+          <td colSpan={9} className="px-3 py-2">
             <div className="h-9 animate-pulse rounded-md bg-dark-secondary/10" />
           </td>
         </tr>

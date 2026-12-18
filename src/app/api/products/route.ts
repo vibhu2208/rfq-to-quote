@@ -18,6 +18,7 @@ import {
 } from "@/lib/product-write-fields";
 import { productCatalogListSelect } from "@/lib/products-list-api";
 import { clampOneBasedListPage } from "@/lib/products-list-url";
+import { prismaIlikeContains } from "@/lib/prisma-like";
 
 function emptyToNull(value?: string | null): string | null {
   const trimmed = value?.trim();
@@ -110,14 +111,14 @@ export async function GET(req: NextRequest) {
 
   const tokenOr = (token: string) => ({
     OR: [
-      { code: { contains: token, mode: "insensitive" as const } },
-      { sourceProductId: { contains: token, mode: "insensitive" as const } },
-      { name: { contains: token, mode: "insensitive" as const } },
-      { description: { contains: token, mode: "insensitive" as const } },
-      { category: { contains: token, mode: "insensitive" as const } },
-      { brand: { contains: token, mode: "insensitive" as const } },
-      { modelNo: { contains: token, mode: "insensitive" as const } },
-      { hsnCode: { contains: token, mode: "insensitive" as const } },
+      { code: prismaIlikeContains(token) },
+      { sourceProductId: prismaIlikeContains(token) },
+      { name: prismaIlikeContains(token) },
+      { description: prismaIlikeContains(token) },
+      { category: prismaIlikeContains(token) },
+      { brand: prismaIlikeContains(token) },
+      { modelNo: prismaIlikeContains(token) },
+      { hsnCode: prismaIlikeContains(token) },
     ],
   });
 

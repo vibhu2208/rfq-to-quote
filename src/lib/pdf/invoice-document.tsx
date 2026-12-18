@@ -7,6 +7,7 @@ import {
   StyleSheet,
   pdf,
 } from "@react-pdf/renderer";
+import { PDF_FONT_FAMILY } from "@/lib/pdf/fonts";
 import { formatMoney } from "@/lib/tax";
 import { amountInWords } from "@/lib/accounting/money";
 
@@ -21,7 +22,7 @@ const colors = {
 
 const styles = StyleSheet.create({
   page: {
-    fontFamily: "Helvetica",
+    fontFamily: PDF_FONT_FAMILY,
     fontSize: 10,
     padding: 40,
     backgroundColor: colors.background,
@@ -37,7 +38,8 @@ const styles = StyleSheet.create({
   },
   companyName: {
     fontSize: 18,
-    fontFamily: "Helvetica-Bold",
+    fontFamily: PDF_FONT_FAMILY,
+    fontWeight: 700,
     color: colors.darkPrimary,
     marginBottom: 4,
   },
@@ -48,7 +50,8 @@ const styles = StyleSheet.create({
   },
   title: {
     fontSize: 16,
-    fontFamily: "Helvetica-Bold",
+    fontFamily: PDF_FONT_FAMILY,
+    fontWeight: 700,
     color: colors.midGreen,
     textAlign: "right",
   },
@@ -63,7 +66,8 @@ const styles = StyleSheet.create({
   },
   sectionTitle: {
     fontSize: 11,
-    fontFamily: "Helvetica-Bold",
+    fontFamily: PDF_FONT_FAMILY,
+    fontWeight: 700,
     color: colors.midGreen,
     marginBottom: 6,
   },
@@ -94,7 +98,8 @@ const styles = StyleSheet.create({
   colTotal: { width: "18%", textAlign: "right" },
   headerCell: {
     color: colors.white,
-    fontFamily: "Helvetica-Bold",
+    fontFamily: PDF_FONT_FAMILY,
+    fontWeight: 700,
     fontSize: 8,
   },
   totalsBox: {
@@ -118,12 +123,14 @@ const styles = StyleSheet.create({
     borderTopColor: colors.midGreen,
   },
   grandLabel: {
-    fontFamily: "Helvetica-Bold",
+    fontFamily: PDF_FONT_FAMILY,
+    fontWeight: 700,
     fontSize: 11,
     color: colors.darkPrimary,
   },
   grandValue: {
-    fontFamily: "Helvetica-Bold",
+    fontFamily: PDF_FONT_FAMILY,
+    fontWeight: 700,
     fontSize: 11,
     color: colors.darkPrimary,
   },

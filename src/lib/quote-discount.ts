@@ -76,6 +76,61 @@ export function grossLineSubtotal(lines: PricedLine[]): number {
   );
 }
 
+export type LineDiscountSummary = {
+  pricedLineCount: number;
+  discountedLineCount: number;
+  distinctNonZeroPercents: number[];
+  hasMixedLineDiscounts: boolean;
+};
+
+/** Inspect per-line discount % on priced rows (qty and unit price > 0). */
+export function summarizeExistingLineDiscounts(
+  lines: Array<{
+    qty: number;
+    unitPrice: number;
+    discountPercent?: number | null;
+  }>
+): LineDiscountSummary {
+  const priced = lines.filter(
+    (line) => Number(line.qty) > 0 && Math.max(0, Number(line.unitPrice) || 0) > 0
+  );
+  const discountedLineCount = priced.filter(
+    (line) => clampDiscountPercent(line.discountPercent ?? 0) > 0
+  ).length;
+  const distinctNonZeroPercents = [
+    ...new Set(
+      priced
+        .map((line) => clampDiscountPercent(line.discountPercent ?? 0))
+        .filter((p) => p > 0)
+    ),
+  ].sort((a, b) => a - b);
+  const hasAnyLineDiscount = discountedLineCount > 0;
+  const uniform = uniformLineDiscountPercent(priced);
+  const hasMixedLineDiscounts =
+    hasAnyLineDiscount && uniform === null;
+  return {
+    pricedLineCount: priced.length,
+    discountedLineCount,
+    distinctNonZeroPercents,
+    hasMixedLineDiscounts,
+  };
+}
+
+export function formatMixedLineDiscountNote(summary: LineDiscountSummary): string {
+  const { pricedLineCount, discountedLineCount, distinctNonZeroPercents } =
+    summary;
+  const pctLabel =
+    distinctNonZeroPercents.length === 1
+      ? `${formatSummaryPercent(distinctNonZeroPercents[0])}%`
+      : distinctNonZeroPercents.map(formatSummaryPercent).join("%, ") + "%";
+  return `Current per-line discounts: ${discountedLineCount} of ${pricedLineCount} lines discounted (${pctLabel}). Enter a % below to set uniformly on every line, or click Remove discount to clear.`;
+}
+
+function formatSummaryPercent(percent: number): string {
+  const rounded = Math.round(percent * 100) / 100;
+  return Number.isInteger(rounded) ? String(rounded) : String(rounded);
+}
+
 export function quoteDiscountApplyEnabled(input: {
   clearing: boolean;
   hasExistingDiscount: boolean;
@@ -83,8 +138,19 @@ export function quoteDiscountApplyEnabled(input: {
   validationOk: boolean;
   percent: number;
   amount: number;
+  hasMixedLineDiscounts?: boolean;
+  discountMethod?: QuoteDiscountMethod;
 }): boolean {
-  if (input.clearing) return input.hasExistingDiscount;
+  if (input.clearing) {
+    if (
+      input.hasMixedLineDiscounts &&
+      input.discountMethod === "lines" &&
+      !input.usingAmount
+    ) {
+      return false;
+    }
+    return input.hasExistingDiscount;
+  }
   if (input.usingAmount) {
     return input.validationOk && input.amount > 0;
   }

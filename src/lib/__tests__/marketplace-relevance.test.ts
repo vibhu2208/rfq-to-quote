@@ -95,4 +95,20 @@ describe("listing relevance", () => {
     expect(listingRelevantToQuery("Speaker mount", query)).toBe(false);
     expect(listingRelevantToQuery("Wi-Fi 6 ceiling access point", query)).toBe(true);
   });
+
+  it("KAN-42: drops ceiling fans and does not treat them as BEST comparables", () => {
+    const ceilingQuery = "Ceiling mount Wi-Fi 6 access points";
+    expect(listingRelevantToQuery("RAYDEAN Mounted Ceiling Fan", ceilingQuery)).toBe(false);
+    expect(listingRelevantToQuery("RAYDEAN Mounted Ceiling Fan", query)).toBe(false);
+    expect(
+      relevantListings(
+        [
+          listing("RAYDEAN Mounted Ceiling Fan", 5900),
+          listing("Wi-Fi 6 ceiling access point", 4500),
+        ],
+        ceilingQuery
+      ).map((row) => row.title)
+    ).toEqual(["Wi-Fi 6 ceiling access point"]);
+    expect(lowestPositivePrice([5900, 4500])).toBe(4500);
+  });
 });

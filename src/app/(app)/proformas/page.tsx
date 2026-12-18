@@ -20,6 +20,7 @@ export default async function ProformasPage() {
     status: p.status,
     displayStatus: p.status,
     quoteNumber: p.quote?.quoteNumber ?? null,
+    quoteId: p.quote?.id ?? null,
     issueDate: p.issueDate,
     total: decimalToNumber(p.total),
     rowStripe: i % 2 === 1,

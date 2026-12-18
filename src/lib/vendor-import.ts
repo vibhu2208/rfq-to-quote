@@ -1,6 +1,7 @@
 import Papa from "papaparse";
 import * as XLSX from "xlsx";
 import { prisma } from "@/lib/prisma";
+import { normalizeVendorContactPrimaries } from "@/lib/vendor-form-validation";
 import {
   normalizeKeywords,
   normalizeVendorCategory,
@@ -268,14 +269,16 @@ export async function commitVendorImport(items: VendorImportPreviewItem[]) {
         });
         if (existingContacts === 0) {
           await transaction.vendorContact.createMany({
-            data: contacts.map((contact, index) => ({
-              vendorId,
-              name: contact.name,
-              email: contact.email,
-              phone: contact.phone,
-              role: contact.role,
-              isPrimary: contact.isPrimary || index === 0,
-            })),
+            data: normalizeVendorContactPrimaries(
+              contacts.map((contact) => ({
+                vendorId,
+                name: contact.name,
+                email: contact.email,
+                phone: contact.phone,
+                role: contact.role,
+                isPrimary: Boolean(contact.isPrimary),
+              }))
+            ),
           });
         }
       }
