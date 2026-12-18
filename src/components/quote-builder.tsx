@@ -153,6 +153,7 @@ import {
 import {
   applyMarkupPercentToLines,
   lineMarginNet,
+  quoteAppliedMarkupAmount,
   quoteMarginVsCost,
   restoreSellPricesAfterMarkup,
   snapshotPreMarkupSellPrices,
@@ -1648,10 +1649,10 @@ export function QuoteBuilder({
     }, 0);
   }, [form.lineItems]);
 
-  const markupTotal = useMemo(
-    () => quoteMarginVsCost(form.lineItems),
-    [form.lineItems]
-  );
+  const markupTotal = useMemo(() => {
+    if (appliedMarkupPercent == null || appliedMarkupPercent <= 0) return 0;
+    return quoteAppliedMarkupAmount(form.lineItems, appliedMarkupPercent);
+  }, [form.lineItems, appliedMarkupPercent]);
 
   const marginVsCostTotal = useMemo(
     () => quoteMarginVsCost(form.lineItems, calc.discountAmount),
@@ -5411,6 +5412,12 @@ export function QuoteBuilder({
                         <span>Vendor cost</span>
                         <span className="tabular-nums font-medium">{formatMoney(vendorCostTotal)}</span>
                       </div>
+                      <div className="flex justify-between text-mid-green">
+                        <span>Margin vs cost</span>
+                        <span className="tabular-nums font-medium">
+                          {formatMoney(marginVsCostTotal)}
+                        </span>
+                      </div>
                       {hasAppliedMarkup ? (
                         <div className="flex justify-between text-mid-green">
                           <span>Markup {appliedMarkupPercent}%</span>
@@ -5418,14 +5425,7 @@ export function QuoteBuilder({
                             +{formatMoney(Math.max(0, markupTotal))}
                           </span>
                         </div>
-                      ) : (
-                        <div className="flex justify-between text-mid-green">
-                          <span>Margin vs cost</span>
-                          <span className="tabular-nums font-medium">
-                            {formatMoney(marginVsCostTotal)}
-                          </span>
-                        </div>
-                      )}
+                      ) : null}
                     </>
                   ) : null}
                   <label className="flex items-center justify-between gap-3">

@@ -115,6 +115,34 @@ export function headerMarkupAmount(baseSubtotal: number, percent: number): numbe
   return round2(Math.max(0, Number(baseSubtotal) || 0) * (p / 100));
 }
 
+/**
+ * Markup amount shown after applying trader markup — same formula as
+ * {@link QuoteMarkupDialog} preview (`costSubtotal × percent`), not quote
+ * margin which can include unrelated sell on uncosted lines when conflated.
+ */
+export function quoteAppliedMarkupAmount(
+  lines: MarkupLine[],
+  appliedMarkupPercent: number
+): number {
+  const p = clampMarkupPercent(appliedMarkupPercent);
+  if (p <= 0) return 0;
+  return headerMarkupAmount(costSubtotal(lines), p);
+}
+
+/** Markup built into unit prices on lines with vendor cost only. */
+export function quoteMarkupAmountOnCostedLines(lines: MarkupLine[]): number {
+  let sum = 0;
+  for (const line of lines) {
+    const qty = Number(line.qty);
+    if (!(qty > 0)) continue;
+    const base = markupBasePrice(line);
+    if (base == null || !(base > 0)) continue;
+    const sell = Number(line.unitPrice) || 0;
+    sum = round2(sum + round2(qty * (sell - base)));
+  }
+  return round2(sum);
+}
+
 export function markedUpUnitPrice(base: number, percent: number): number {
   const p = clampMarkupPercent(percent);
   return round2(Math.max(0, Number(base) || 0) * (1 + p / 100));
