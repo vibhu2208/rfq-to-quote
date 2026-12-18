@@ -2,7 +2,11 @@ import Link from "next/link";
 import { Money, StatusBadge } from "@/components/ui";
 import { decimalToNumber } from "@/lib/quotes";
 import { LEAD_STAGE_LABELS } from "@/lib/leads/constants";
-import { dashboardDrilldowns } from "@/lib/dashboard-links";
+import {
+  dashboardActiveDealsViewAllLabel,
+  dashboardDirectoryTileHrefs,
+  dashboardDrilldowns,
+} from "@/lib/dashboard-links";
 import {
   DASHBOARD_HOT_HIGH_KPI_LABEL,
   DASHBOARD_HOT_HIGH_KPI_TITLE,
@@ -15,7 +19,6 @@ import {
   loadDashboardPageData,
   WON_STATUSES,
 } from "@/lib/dashboard/page-data";
-import { format } from "date-fns";
 import { formatQuoteListUpdated } from "@/lib/quote-format";
 import {
   ArrowUpRight,
@@ -381,9 +384,20 @@ export default async function DashboardPage() {
 
           {pipelineQuotes.length > 0 ? (
             <div className="mt-5 border-t border-dark-primary/8 pt-4">
-              <p className="mb-2 text-xs font-medium uppercase tracking-wide text-mid-green">
-                Active deals
-              </p>
+              <div className="mb-2 flex items-center justify-between gap-3">
+                <p className="text-xs font-medium uppercase tracking-wide text-mid-green">
+                  Active deals
+                </p>
+                <Link
+                  href={links.pipeline}
+                  className="text-xs font-medium text-mid-green hover:underline"
+                >
+                  {dashboardActiveDealsViewAllLabel(
+                    pipelineCount,
+                    pipelineQuotes.length
+                  )}
+                </Link>
+              </div>
               <ul className="space-y-2">
                 {pipelineQuotes.map((q) => (
                   <li key={q.id}>
@@ -435,7 +449,7 @@ export default async function DashboardPage() {
 
           <div className="mt-5 grid grid-cols-2 gap-2 border-t border-dark-primary/8 pt-4">
             <Link
-              href="/clients"
+              href={dashboardDirectoryTileHrefs.clients}
               title="Active parties in the clients directory, excluding inactive and other"
               className="rounded-xl bg-dark-primary/[0.03] px-3 py-2.5 hover:bg-dark-primary/[0.06]"
             >
@@ -443,18 +457,30 @@ export default async function DashboardPage() {
               <p className="mt-0.5 text-lg font-semibold tabular-nums">{clientCount}</p>
               <p className="text-[10px] text-mid-green/80">Active directory</p>
             </Link>
-            <div className="rounded-xl bg-dark-primary/[0.03] px-3 py-2.5">
+            <Link
+              href={dashboardDirectoryTileHrefs.vendors}
+              title="Vendors in the directory (ledger heads excluded)"
+              className="rounded-xl bg-dark-primary/[0.03] px-3 py-2.5 hover:bg-dark-primary/[0.06]"
+            >
               <p className="text-[11px] text-mid-green">Vendors</p>
               <p className="mt-0.5 text-lg font-semibold tabular-nums">{vendorCount}</p>
-            </div>
-            <div className="rounded-xl bg-dark-primary/[0.03] px-3 py-2.5">
+            </Link>
+            <Link
+              href={dashboardDirectoryTileHrefs.products}
+              title="Active products in the catalog"
+              className="rounded-xl bg-dark-primary/[0.03] px-3 py-2.5 hover:bg-dark-primary/[0.06]"
+            >
               <p className="text-[11px] text-mid-green">Products</p>
               <p className="mt-0.5 text-lg font-semibold tabular-nums">{productCount}</p>
-            </div>
-            <div className="rounded-xl bg-dark-primary/[0.03] px-3 py-2.5">
+            </Link>
+            <Link
+              href={dashboardDirectoryTileHrefs.invoices}
+              title="Tax invoices with an open balance"
+              className="rounded-xl bg-dark-primary/[0.03] px-3 py-2.5 hover:bg-dark-primary/[0.06]"
+            >
               <p className="text-[11px] text-mid-green">Open invoices</p>
               <p className="mt-0.5 text-lg font-semibold tabular-nums">{invoiceOpenCount}</p>
-            </div>
+            </Link>
           </div>
         </div>
       </section>
@@ -506,9 +532,7 @@ export default async function DashboardPage() {
                       {q.assistanceReason || q.lastAnalysisSummary || "—"}
                     </td>
                     <td className="px-4 py-3 text-mid-green">
-                      {q.lastBuyerReplyAt
-                        ? format(q.lastBuyerReplyAt, "dd MMM HH:mm")
-                        : "—"}
+                      {formatQuoteListUpdated(q.lastBuyerReplyAt)}
                     </td>
                   </tr>
                 ))}
