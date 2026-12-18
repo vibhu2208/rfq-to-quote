@@ -38,6 +38,7 @@ import { telemarketingTagFacetSearchParams } from "@/lib/telemarketing/tag-facet
 import {
   contactRequiresPhoneOrEmail,
   validateEmailInput,
+  validateContactNameInput,
   validatePhoneInput,
 } from "@/lib/telemarketing/validation";
 import {
@@ -537,12 +538,22 @@ export function TelemarketingWorkbench() {
   }, [setDrawerOpen]);
 
   async function patchField(id: string, field: string, value: string) {
+    let patchValue = value;
+    if (field === "name") {
+      const v = validateContactNameInput(value);
+      if (!v.ok) {
+        toast(v.error, "error");
+        throw new Error(v.error);
+      }
+      patchValue = v.value;
+    }
     if (field === "phone") {
       const v = validatePhoneInput(value);
       if (!v.ok) {
         toast(v.error, "error");
         throw new Error(v.error);
       }
+      patchValue = v.value;
     }
     if (field === "email") {
       const v = validateEmailInput(value);
@@ -550,11 +561,12 @@ export function TelemarketingWorkbench() {
         toast(v.error, "error");
         throw new Error(v.error);
       }
+      patchValue = v.value;
     }
     const res = await fetch(`/api/telemarketing/contacts/${id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ [field]: value }),
+      body: JSON.stringify({ [field]: patchValue }),
     });
     const data = await res.json();
     if (!res.ok) {
@@ -562,8 +574,12 @@ export function TelemarketingWorkbench() {
       toast(msg, "error");
       throw new Error(msg);
     }
+    const stored =
+      field === "phone" || field === "email" || field === "name"
+        ? patchValue
+        : value.trim();
     setItems((rows) =>
-      rows.map((r) => (r.id === id ? { ...r, [field]: value.trim() } : r))
+      rows.map((r) => (r.id === id ? { ...r, [field]: stored } : r))
     );
   }
 
@@ -950,6 +966,7 @@ export function TelemarketingWorkbench() {
             fieldLabel={row.company?.trim() || row.name?.trim() || "contact"}
             className="min-w-0 max-w-full"
             title={row.name?.trim() || undefined}
+            requireNonEmptyTrim
             onSave={(v) => patchField(row.id, "name", v)}
           />
         </td>

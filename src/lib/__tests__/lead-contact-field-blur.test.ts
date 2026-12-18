@@ -29,6 +29,20 @@ describe("leadContactBlurSaveIntent", () => {
       leadContactBlurSaveIntent("customerPhone", " 9876543210 ", "")
     ).toEqual({ action: "patch", value: "9876543210" });
   });
+
+  it("rejects whitespace-only customerName", () => {
+    const intent = leadContactBlurSaveIntent("customerName", "   ", "Ada Lovelace");
+    expect(intent.action).toBe("reject");
+    if (intent.action === "reject") {
+      expect(intent.error).toBe("Contact name cannot be empty");
+    }
+  });
+
+  it("patches trimmed customerName", () => {
+    expect(
+      leadContactBlurSaveIntent("customerName", "  Grace  ", "Ada")
+    ).toEqual({ action: "patch", value: "Grace" });
+  });
 });
 
 describe("leadContactFieldError", () => {

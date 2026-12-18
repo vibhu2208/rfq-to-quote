@@ -186,6 +186,8 @@ export default function LeadDetailPage() {
   const [customerEmailDraft, setCustomerEmailDraft] = useState("");
   const [customerPhoneDraft, setCustomerPhoneDraft] = useState("");
   const [emailError, setEmailError] = useState("");
+  const [customerNameError, setCustomerNameError] = useState("");
+  const [customerNameFieldKey, setCustomerNameFieldKey] = useState(0);
   const [phoneError, setPhoneError] = useState("");
   const { toast } = useToast();
 
@@ -207,6 +209,7 @@ export default function LeadDetailPage() {
         setCustomerPhoneDraft("");
         setEmailError("");
         setPhoneError("");
+        setCustomerNameError("");
         return;
       }
       const data = (await leadRes.json()) as LeadDetail;
@@ -218,6 +221,7 @@ export default function LeadDetailPage() {
       setCustomerPhoneDraft(data.customerPhone);
       setEmailError("");
       setPhoneError("");
+      setCustomerNameError("");
       const u = await usersRes.json();
       setUsers(Array.isArray(u.items) ? u.items : []);
     } finally {
@@ -245,14 +249,23 @@ export default function LeadDetailPage() {
         const parsed = parseLeadPatchFieldErrors(data);
         if (parsed.customerEmail) setEmailError(parsed.customerEmail);
         if (parsed.customerPhone) setPhoneError(parsed.customerPhone);
+        if (parsed.customerName) {
+          setCustomerNameError(parsed.customerName);
+          setCustomerNameFieldKey((k) => k + 1);
+        }
         const patchingEmail = "customerEmail" in body;
         const patchingPhone = "customerPhone" in body;
-        if (patchingEmail || patchingPhone) {
+        const patchingName = "customerName" in body;
+        if (patchingEmail || patchingPhone || patchingName) {
           if (patchingEmail && !parsed.customerEmail && parsed.generic) {
             setEmailError(`${parsed.generic} (not saved)`);
           }
           if (patchingPhone && !parsed.customerPhone && parsed.generic) {
             setPhoneError(`${parsed.generic} (not saved)`);
+          }
+          if (patchingName && !parsed.customerName && parsed.generic) {
+            setCustomerNameError(`${parsed.generic} (not saved)`);
+            setCustomerNameFieldKey((k) => k + 1);
           }
           return;
         }
@@ -858,13 +871,40 @@ export default function LeadDetailPage() {
                 Contact person
                 <input
                   defaultValue={lead.customerName}
-                  onBlur={(e) => {
-                    if (e.target.value !== lead.customerName) {
-                      void patch({ customerName: e.target.value });
-                    }
+                  key={`nm-${lead.id}-${lead.customerName}-${customerNameFieldKey}`}
+                  onChange={() => {
+                    if (customerNameError) setCustomerNameError("");
                   }}
-                  className="mt-1 h-9 w-full rounded-lg bg-dark-secondary/[0.05] px-3 text-sm text-dark-primary"
+                  onBlur={(e) => {
+                    const intent = leadContactBlurSaveIntent(
+                      "customerName",
+                      e.target.value,
+                      lead.customerName
+                    );
+                    if (intent.action === "noop_clear_error") {
+                      setCustomerNameError("");
+                      return;
+                    }
+                    if (intent.action === "reject") {
+                      setCustomerNameError(intent.error);
+                      setCustomerNameFieldKey((k) => k + 1);
+                      return;
+                    }
+                    setCustomerNameError("");
+                    void patch({ customerName: intent.value });
+                  }}
+                  aria-invalid={customerNameError ? true : undefined}
+                  className={
+                    customerNameError
+                      ? "mt-1 h-9 w-full rounded-lg border border-red-500/70 bg-dark-secondary/[0.05] px-3 text-sm text-dark-primary outline-none focus:border-red-500"
+                      : "mt-1 h-9 w-full rounded-lg bg-dark-secondary/[0.05] px-3 text-sm text-dark-primary"
+                  }
                 />
+                {customerNameError ? (
+                  <span className="mt-1 block text-[11px] text-red-600" role="alert">
+                    {customerNameError}
+                  </span>
+                ) : null}
               </label>
               <label className="text-xs text-mid-green">
                 Email

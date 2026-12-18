@@ -7,6 +7,7 @@ import {
 } from "@/lib/telemarketing/contact-update";
 import {
   contactRequiresPhoneOrEmail,
+  validateContactNameInput,
   validateEmailInput,
   validatePhoneInput,
 } from "@/lib/telemarketing/validation";
@@ -45,6 +46,21 @@ describe("telemarketing validation", () => {
   it("creation requires phone or email", () => {
     expect(contactRequiresPhoneOrEmail("", "")).toBe(false);
     expect(contactRequiresPhoneOrEmail("9876543210", "")).toBe(true);
+  });
+
+  it("rejects empty contact names on update", () => {
+    expect(validateContactNameInput("")).toEqual({
+      ok: false,
+      error: "Contact name cannot be empty",
+    });
+    expect(validateContactNameInput("   ")).toEqual({
+      ok: false,
+      error: "Contact name cannot be empty",
+    });
+    expect(validateContactNameInput("  Jane  ")).toEqual({
+      ok: true,
+      value: "Jane",
+    });
   });
 });
 

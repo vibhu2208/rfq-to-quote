@@ -1,7 +1,19 @@
 import { leadEmailFieldError } from "@/lib/lead-email";
 import { leadPhoneFieldError } from "@/lib/lead-phone";
 
-export type LeadContactBlurField = "customerEmail" | "customerPhone";
+export const LEAD_CUSTOMER_NAME_EMPTY_ERROR = "Contact name cannot be empty";
+
+export type LeadContactBlurField =
+  | "customerEmail"
+  | "customerPhone"
+  | "customerName";
+
+export function leadCustomerNameFieldError(value: string): string | null {
+  if (value.trim().length === 0) {
+    return LEAD_CUSTOMER_NAME_EMPTY_ERROR;
+  }
+  return null;
+}
 
 export function trimLeadContactFieldValue(
   field: LeadContactBlurField,
@@ -14,6 +26,7 @@ export function leadContactFieldError(
   field: LeadContactBlurField,
   trimmed: string
 ): string | null {
+  if (field === "customerName") return leadCustomerNameFieldError(trimmed);
   if (field === "customerEmail") return leadEmailFieldError(trimmed);
   return leadPhoneFieldError(trimmed);
 }
@@ -45,6 +58,7 @@ export function parseLeadPatchFieldErrors(data: {
 }): {
   customerEmail?: string;
   customerPhone?: string;
+  customerName?: string;
   generic?: string;
 } {
   const fieldErrors =
@@ -54,10 +68,12 @@ export function parseLeadPatchFieldErrors(data: {
       : undefined);
   const customerPhone = fieldErrors?.customerPhone?.[0];
   const customerEmail = fieldErrors?.customerEmail?.[0];
-  if (customerPhone || customerEmail) {
+  const customerName = fieldErrors?.customerName?.[0];
+  if (customerPhone || customerEmail || customerName) {
     return {
       ...(customerEmail ? { customerEmail } : {}),
       ...(customerPhone ? { customerPhone } : {}),
+      ...(customerName ? { customerName } : {}),
     };
   }
   const generic =
