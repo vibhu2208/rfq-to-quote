@@ -28,6 +28,7 @@ import {
 import { resolveLeadNextFollowUpAt } from "@/lib/leads/primary-open-follow-up";
 import { leadExtractedRfqLineCount } from "@/lib/leads/extracted-rfq-display";
 import { leadExpectedValueCreateZod } from "@/lib/leads/expected-value";
+import { collectLeadCategoryOptions } from "@/lib/leads/category-options";
 
 function truncate(text: string, max: number) {
   if (!text || text.length <= max) return text || "";
@@ -79,7 +80,13 @@ export async function GET(req: NextRequest) {
     stage: undefined,
   });
 
-  const [items, total, stageGroups, intakeGroups] = await Promise.all([
+  const categoryFacetWhere = buildLeadWhere({
+    ...filters,
+    category: undefined,
+  });
+
+  const [items, total, stageGroups, intakeGroups, categoryFacetRows] =
+    await Promise.all([
     countsOnly
       ? Promise.resolve([])
       : prisma.rfq.findMany({
@@ -104,7 +111,18 @@ export async function GET(req: NextRequest) {
           _count: { _all: true },
         })
       : Promise.resolve([]),
+    countsOnly
+      ? Promise.resolve([])
+      : prisma.rfq.findMany({
+          where: categoryFacetWhere,
+          select: { category: true, parsedCategory: true },
+          distinct: ["category", "parsedCategory"],
+        }),
   ]);
+
+  const categoryOptions = countsOnly
+    ? []
+    : collectLeadCategoryOptions(categoryFacetRows);
 
   const stageCounts = Object.fromEntries(
     LEAD_STAGES.map((s) => [s, 0])
@@ -221,6 +239,7 @@ export async function GET(req: NextRequest) {
     total,
     stageCounts: includeCounts ? stageCounts : {},
     intakeKindCounts: includeCounts ? intakeKindCounts : {},
+    categoryOptions,
     filters,
   });
 }
