@@ -78,4 +78,15 @@ describe("products list url", () => {
       ""
     );
   });
+
+  it("re-applies active filter when debounced search clears q so stale active= is not kept", () => {
+    const params = new URLSearchParams("active=false&q=switch");
+    params.delete("q");
+    params.delete("page");
+    applyProductsActiveFilterToSearchParams(params, "all");
+    expect(params.toString()).toBe("");
+    expect(buildProductsListCommittedSearch({ q: "", page: 1, active: "all" })).toBe(
+      ""
+    );
+  });
 });
