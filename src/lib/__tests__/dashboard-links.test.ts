@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { dashboardDrilldowns } from "@/lib/dashboard-links";
+import {
+  dashboardActiveDealsViewAllLabel,
+  dashboardDirectoryTileHrefs,
+  dashboardDrilldowns,
+} from "@/lib/dashboard-links";
+import { formatQuoteListUpdated } from "@/lib/quote-format";
 import { buildLeadWhere } from "@/lib/leads/filters";
 import { authErrorMessage } from "@/lib/auth-error";
 import { canRescheduleFollowUp } from "@/lib/leads/follow-ups";
@@ -20,6 +25,30 @@ describe("dashboardDrilldowns", () => {
     const won = new URLSearchParams(links.wonThisMonth.split("?")[1]);
     expect(won.get("updatedFrom")).toBe("2026-11-01");
     expect(won.get("status")).toContain("ACCEPTED");
+  });
+
+  it("exposes directory tile hrefs aligned with dashboard counts", () => {
+    expect(dashboardDirectoryTileHrefs).toEqual({
+      clients: "/clients",
+      vendors: "/vendors",
+      products: "/products?active=true",
+      invoices: "/invoices",
+    });
+    expect(links.vendors).toBe("/vendors");
+    expect(links.products).toBe("/products?active=true");
+    expect(links.invoices).toBe("/invoices");
+  });
+
+  it("labels active deals view-all with total when the list is truncated", () => {
+    expect(dashboardActiveDealsViewAllLabel(12, 5)).toBe("View all (12)");
+    expect(dashboardActiveDealsViewAllLabel(5, 5)).toBe("View all");
+    expect(dashboardActiveDealsViewAllLabel(3, 5)).toBe("View all");
+  });
+
+  it("formats needs-assistance reply timestamps with year like recent quotes", () => {
+    const formatted = formatQuoteListUpdated(new Date("2025-06-15T10:30:00.000Z"));
+    expect(formatted).toMatch(/^\d{2} \w{3} \d{4}, \d{2}:\d{2}$/);
+    expect(formatted).toContain("2025");
   });
 
   it("opens lead cards on the same population the dashboard counts", () => {
