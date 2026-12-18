@@ -7,6 +7,7 @@ import { buyerRequiredGaps } from "@/lib/quote-buyer-required";
 import { normalizeQuoteUnit } from "@/lib/quote-format";
 
 import { collectFractionalDiscreteLines } from "@/lib/quote-discrete-units";
+import { validateQuoteValidity } from "@/lib/quote-commercial";
 
 export type ReadinessFix =
   | "buyer"
@@ -78,6 +79,8 @@ export function collectReadinessGaps(input: {
   buyerGstin?: string | null;
   sellerGstin?: string | null;
   validityMissing?: boolean;
+  /** Parsed validity field — when set, invalid non-empty values block ready-to-send. */
+  validity?: string;
   lines: ReadinessLine[];
   warrantyAsked?: boolean;
   /** productId → quantity available to quote. Missing ids are unknown, not out of stock. */
@@ -182,12 +185,24 @@ export function collectReadinessGaps(input: {
     });
   }
 
-  if (input.validityMissing) {
-    gaps.push({
-      id: "validity",
-      message: "Quote validity is not specified",
-      fix: "terms",
-    });
+  const validityText = (input.validity ?? "").trim();
+  if (!validityText) {
+    if (input.validityMissing) {
+      gaps.push({
+        id: "validity",
+        message: "Quote validity is not specified",
+        fix: "terms",
+      });
+    }
+  } else {
+    const validityError = validateQuoteValidity(validityText);
+    if (validityError) {
+      gaps.push({
+        id: "validity-invalid",
+        message: validityError,
+        fix: "terms",
+      });
+    }
   }
 
   const rfqItems = input.rfqItems ?? [];
@@ -259,7 +274,7 @@ export function collectReadinessGaps(input: {
 
 /** Gaps that cannot be waived in the ready-to-send dialog (export/send still gated separately). */
 export function isNonWaivableReadinessGap(gap: ReadinessGap): boolean {
-  if (gap.id === "validity") return true;
+  if (gap.id === "validity" || gap.id === "validity-invalid") return true;
   if (gap.id === "buyer-gstin-matches-seller") return true;
   if (gap.id.startsWith("buyer-")) return true;
   return false;
@@ -275,6 +290,10 @@ export function formatExportReadinessBlockedNotice(input: {
   missingBuyerGaps: string[];
 }): string {
   const { blockingGaps, missingBuyerGaps } = input;
+  const invalidValidity = blockingGaps.find((gap) => gap.id === "validity-invalid");
+  if (invalidValidity) {
+    return invalidValidity.message;
+  }
   if (blockingGaps.some((gap) => gap.id === "validity")) {
     return "Quote validity is required before this quote is ready to send.";
   }

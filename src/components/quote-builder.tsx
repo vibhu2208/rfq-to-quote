@@ -195,6 +195,7 @@ import {
   extractWarrantyAsk,
   parseCommercialTerms,
   rfqMentionsWarranty,
+  validateQuoteValidity,
   type CommercialTerms,
 } from "@/lib/quote-commercial";
 import {
@@ -567,11 +568,13 @@ function quoteLineTableHasInvalidInputs(
 function quoteAutosaveBlockedByInvalidInputs(
   lineItems: QuoteFormState["lineItems"],
   showHsn: boolean,
-  footerDrafts: QuoteFooterNumericDrafts
+  footerDrafts: QuoteFooterNumericDrafts,
+  commercial: CommercialTerms
 ): boolean {
   return (
     quoteLineTableHasInvalidInputs(lineItems, showHsn) ||
-    quoteFooterNumericBlocksAutosave(footerDrafts)
+    quoteFooterNumericBlocksAutosave(footerDrafts) ||
+    validateQuoteValidity(commercial.validity) != null
   );
 }
 
@@ -2132,7 +2135,8 @@ export function QuoteBuilder({
       quoteAutosaveBlockedByInvalidInputs(
         formRef.current.lineItems,
         formRef.current.showHsn,
-        footerNumericDraftsRef.current
+        footerNumericDraftsRef.current,
+        commercialForPayload
       )
     ) {
       return;
@@ -2228,7 +2232,8 @@ export function QuoteBuilder({
       quoteAutosaveBlockedByInvalidInputs(
         form.lineItems,
         form.showHsn,
-        footerNumericDrafts
+        footerNumericDrafts,
+        commercial
       )
     ) {
       return;
@@ -3148,6 +3153,7 @@ export function QuoteBuilder({
         termsMissing:
           /\bdeliver/i.test(requirementText) && !commercial.delivery.trim(),
         validityMissing: !commercial.validity.trim(),
+        validity: commercial.validity,
         rfqItems: requirementContext?.items ?? [],
         lines: form.lineItems.map((line) => ({
           name: line.aliasName || line.description,
@@ -3193,7 +3199,11 @@ export function QuoteBuilder({
       document.getElementById("quote-readiness")?.scrollIntoView({ block: "center" });
       setNotice(blockedNotice);
     };
-    if (blocking.some((gap) => gap.id === "validity")) {
+    if (
+      blocking.some(
+        (gap) => gap.id === "validity" || gap.id === "validity-invalid"
+      )
+    ) {
       showBlockedNotice();
       return true;
     }
@@ -3248,10 +3258,13 @@ export function QuoteBuilder({
   function commitCommercialFields() {
     setCommercialOverride((prev) => {
       if (!prev) return prev;
+      if (validateQuoteValidity(prev.validity)) return prev;
       setForm((f) => ({ ...f, termsText: composeCommercialTerms(prev) }));
       return null;
     });
   }
+
+  const commercialValidityError = validateQuoteValidity(commercial.validity);
   const destinationLabel =
     sendChannel === "EMAIL" ? "Email address" : "WhatsApp number";
   const destinationPlaceholder =
@@ -5101,8 +5114,18 @@ export function QuoteBuilder({
                     placeholder="Not specified"
                     onChange={(e) => updateCommercial({ validity: e.target.value })}
                     onBlur={commitCommercialFields}
-                    className={field}
+                    aria-invalid={commercialValidityError ? true : undefined}
+                    className={`${field} ${
+                      commercialValidityError
+                        ? "border-[1.5px] border-red-600"
+                        : ""
+                    }`}
                   />
+                  {commercialValidityError ? (
+                    <span className="mt-1 block text-xs text-red-700">
+                      {commercialValidityError}
+                    </span>
+                  ) : null}
                 </label>
                 <label className="block text-xs">
                   <span className="mb-0.5 block text-mid-green">

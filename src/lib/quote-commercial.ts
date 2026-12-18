@@ -63,6 +63,41 @@ function normalizeNotSpecified(raw: string): string {
   return value;
 }
 
+const DURATION_UNIT =
+  "(?:working\\s+)?(?:day|days|week|weeks|month|months|year|years|hour|hours)";
+
+/** Reject negative or zero duration strings; null when valid or empty. */
+export function validateQuoteValidity(validity: string): string | null {
+  const value = validity.trim();
+  if (!value) return null;
+
+  if (new RegExp(`^-\\s*\\d+(?:\\.\\d+)?\\s*(?:${DURATION_UNIT})?\\s*$`, "i").test(value)) {
+    return "Validity must be a positive duration (e.g. 15 days)";
+  }
+  if (new RegExp(`(?:^|\\s)-\\s*\\d+(?:\\.\\d+)?\\s*(?:${DURATION_UNIT})?`, "i").test(value)) {
+    return "Validity must be a positive duration (e.g. 15 days)";
+  }
+  if (new RegExp(`\\b0+(?:\\.0+)?\\s*${DURATION_UNIT}\\b`, "i").test(value)) {
+    return "Validity must be greater than 0 (e.g. 15 days)";
+  }
+  if (/^0+(?:\.0+)?\s*$/.test(value)) {
+    return "Validity must be greater than 0 (e.g. 15 days)";
+  }
+  return null;
+}
+
+/** Block PATCH when validity is being changed to an invalid value (legacy invalid unchanged is allowed). */
+export function quoteValidityTermsPatchError(
+  existingTermsText: string | null | undefined,
+  nextTermsText: string,
+  fallbackPayment = "Against Delivery"
+): string | null {
+  const existing = parseCommercialTerms(existingTermsText, fallbackPayment);
+  const next = parseCommercialTerms(nextTermsText, fallbackPayment);
+  if (next.validity.trim() === existing.validity.trim()) return null;
+  return validateQuoteValidity(next.validity);
+}
+
 export function composeCommercialTerms(terms: CommercialTerms): string {
   const lines = [
     `Payment Terms: ${terms.paymentTerms.trim() || "Against Delivery"}`,

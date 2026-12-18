@@ -32,6 +32,7 @@ import {
   type CommercialFieldBases,
 } from "@/lib/quote-save-patch";
 import { formatQuoteInstant } from "@/lib/quote-format";
+import { quoteValidityTermsPatchError } from "@/lib/quote-commercial";
 
 const moneyAmount = z.coerce.number().nonnegative().max(MAX_QUOTE_MONEY);
 
@@ -363,6 +364,22 @@ export function quotePatchTouchesLinesOrMoney(data: QuoteUpdateBody): boolean {
   );
 }
 
+function quoteValidityPatchReject(
+  existingTermsText: string,
+  nextTermsText: string,
+  fallbackPayment: string
+): NextResponse | null {
+  const err = quoteValidityTermsPatchError(
+    existingTermsText,
+    nextTermsText,
+    fallbackPayment
+  );
+  if (err) {
+    return NextResponse.json({ error: err }, { status: 400 });
+  }
+  return null;
+}
+
 export async function patchQuoteScalarsOnly(id: string, data: QuoteUpdateBody) {
   const expectedVersion = data.expectedVersion ?? null;
   const expectedUpdatedAt = data.expectedUpdatedAt
@@ -483,6 +500,15 @@ export async function patchQuoteScalarsOnly(id: string, data: QuoteUpdateBody) {
       );
     }
 
+    if (typeof scalarPatch.termsText === "string") {
+      const validityReject = quoteValidityPatchReject(
+        String(existing.termsText ?? ""),
+        scalarPatch.termsText,
+        fallbackPayment
+      );
+      if (validityReject) return validityReject;
+    }
+
     const patch: Record<string, unknown> = { updatedAt: new Date() };
     for (const key of scalarPatchKeys) {
       const value = scalarPatch[key];
@@ -565,6 +591,22 @@ export async function patchQuoteScalarsOnly(id: string, data: QuoteUpdateBody) {
     scheduleQuotePatchRevalidation(revalidateDashboardStats, invalidateQuoteListCaches);
     return NextResponse.json(responseBody);
   } else {
+    if (typeof scalarPatch.termsText === "string") {
+      const existingRow = await prisma.quote.findUnique({
+        where: { id },
+        select: { termsText: true },
+      });
+      if (!existingRow) {
+        return NextResponse.json({ error: "Not found" }, { status: 404 });
+      }
+      const validityReject = quoteValidityPatchReject(
+        String(existingRow.termsText ?? ""),
+        scalarPatch.termsText,
+        fallbackPayment
+      );
+      if (validityReject) return validityReject;
+    }
+
     const patch: Record<string, unknown> = { updatedAt: new Date() };
     for (const key of scalarPatchKeys) {
       const value = scalarPatch[key];
@@ -744,6 +786,21 @@ export async function persistQuoteFullUpdate(
 ) {
   const touchLineItems = options?.touchLineItems !== false;
   const company = getCompanyConfig();
+  if (data.termsText !== undefined) {
+    const existingTerms = await prisma.quote.findUnique({
+      where: { id },
+      select: { termsText: true },
+    });
+    if (!existingTerms) {
+      return NextResponse.json({ error: "Not found" }, { status: 404 });
+    }
+    const validityReject = quoteValidityPatchReject(
+      String(existingTerms.termsText ?? ""),
+      data.termsText,
+      company.paymentTerms
+    );
+    if (validityReject) return validityReject;
+  }
   let lineItems = ensureUniqueQuoteLineIds(
     filterPlaceholderQuoteLines(data.lineItems ?? [])
   );
