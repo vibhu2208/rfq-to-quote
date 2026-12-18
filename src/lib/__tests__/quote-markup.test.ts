@@ -6,7 +6,9 @@ import {
   lineMarginNet,
   markedUpUnitPrice,
   markupBasePrice,
+  quoteAppliedMarkupAmount,
   quoteMarginVsCost,
+  quoteMarkupAmountOnCostedLines,
   restoreSellPricesAfterMarkup,
   snapshotPreMarkupSellPrices,
 } from "@/lib/quote-markup";
@@ -190,5 +192,33 @@ describe("restoreSellPricesAfterMarkup", () => {
 describe("markedUpUnitPrice", () => {
   it("applies percent over the base", () => {
     expect(markedUpUnitPrice(1000, 12.5)).toBe(1125);
+  });
+});
+
+describe("quoteAppliedMarkupAmount", () => {
+  it("on a mixed quote matches dialog preview and ignores uncosted sell", () => {
+    const lines = [
+      { qty: 1, unitPrice: 100, costPrice: 9900 },
+      { qty: 1, unitPrice: 30_000, costPrice: null },
+    ];
+    const percent = 10;
+    const preview = headerMarkupAmount(costSubtotal(lines), percent);
+    expect(preview).toBe(990);
+    expect(quoteAppliedMarkupAmount(lines, percent)).toBe(990);
+    expect(quoteMarginVsCost(lines)).not.toBe(preview);
+
+    const marked = applyMarkupPercentToLines(lines, percent);
+    expect(quoteMarkupAmountOnCostedLines(marked)).toBe(990);
+    expect(quoteAppliedMarkupAmount(marked, percent)).toBe(990);
+  });
+
+  it("on an all-costed quote matches applied markup on prices", () => {
+    const lines = [
+      { qty: 1, unitPrice: 100, costPrice: 100 },
+      { qty: 1, unitPrice: 200, costPrice: 200 },
+    ];
+    const marked = applyMarkupPercentToLines(lines, 10);
+    expect(quoteAppliedMarkupAmount(lines, 10)).toBe(30);
+    expect(quoteMarkupAmountOnCostedLines(marked)).toBe(30);
   });
 });
