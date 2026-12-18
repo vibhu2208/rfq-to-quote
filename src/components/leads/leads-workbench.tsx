@@ -260,9 +260,6 @@ function LeadsWorkbenchInner({
   const [channel, setChannel] = useState(initialUrl.channel);
   const [assignee, setAssignee] = useState(initialUrl.assignee);
   const [category, setCategory] = useState(initialUrl.category);
-  const [serverCategoryOptions, setServerCategoryOptions] = useState<string[]>(
-    initialCategoryOptions ?? []
-  );
   const [datePreset, setDatePreset] = useState(initialUrl.datePreset);
   const [dateFrom, setDateFrom] = useState(initialUrl.dateFrom);
   const [dateTo, setDateTo] = useState(initialUrl.dateTo);
@@ -1708,10 +1705,12 @@ function LeadsWorkbenchInner({
     }
   }
 
-  useEffect(() => {
-    if (!listData || !Array.isArray(listData.categoryOptions)) return;
-    setServerCategoryOptions(listData.categoryOptions);
-  }, [listData, listData?.categoryOptions]);
+  const serverCategoryOptions = useMemo(() => {
+    if (listData && Array.isArray(listData.categoryOptions)) {
+      return listData.categoryOptions;
+    }
+    return initialCategoryOptions ?? [];
+  }, [listData, initialCategoryOptions]);
 
   const categoryOptions = useMemo(
     () =>
