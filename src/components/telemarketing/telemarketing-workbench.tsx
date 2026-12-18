@@ -48,6 +48,7 @@ import {
   buildTelemarketingListCommittedSearch,
   parseTelemarketingListUrlState,
   patchTelemarketingListUrlPage,
+  shouldResetTelemarketingPageOnListQueryChange,
   shouldResetTelemarketingPageOnSearch,
   telemarketingAddressBarSearch,
   telemarketingListUrlPath,
@@ -358,24 +359,50 @@ export function TelemarketingWorkbench() {
   );
   const page = listPageOneBased - 1;
 
-  const goPageOneBased = useCallback(
-    (oneBased: number) => {
-      const params = new URLSearchParams(searchParams.toString());
+  const writePageOneBasedToUrl = useCallback(
+    (oneBased: number, navigation: "push" | "replace") => {
+      const bar =
+        typeof window !== "undefined"
+          ? telemarketingAddressBarSearch()
+          : searchParamsForQRef.current.toString();
+      const params = new URLSearchParams(
+        bar || searchParamsForQRef.current.toString()
+      );
       patchTelemarketingListUrlPage(params, oneBased);
       noteListUrlWrite(params);
-      router.replace(telemarketingListUrlPath(params));
+      setAddressBarSearch(params.toString());
+      const path = telemarketingListUrlPath(params);
+      if (navigation === "push") router.push(path);
+      else router.replace(path);
     },
-    [router, searchParams, noteListUrlWrite]
+    [router, noteListUrlWrite]
   );
 
+  const replacePageOneBased = useCallback(
+    (oneBased: number) => writePageOneBasedToUrl(oneBased, "replace"),
+    [writePageOneBasedToUrl]
+  );
+
+  const pushPageOneBased = useCallback(
+    (oneBased: number) => writePageOneBasedToUrl(oneBased, "push"),
+    [writePageOneBasedToUrl]
+  );
+
+  const pageParamRaw = useMemo(() => {
+    const params = new URLSearchParams(
+      addressBarSearch || searchParams.toString()
+    );
+    return params.get("page");
+  }, [addressBarSearch, searchParams]);
+
   useSyncOneBasedListPageUrl({
-    pageParamRaw: searchParams.get("page"),
+    pageParamRaw,
     pageFromUrl,
     total,
     pageSize: PAGE_SIZE,
     pending: listPending,
     listReady: initialLoaded,
-    replacePage: goPageOneBased,
+    replacePage: replacePageOneBased,
   });
 
   const loadContactsPage = useCallback(
@@ -426,17 +453,31 @@ export function TelemarketingWorkbench() {
 
   const prevListQueryBaseRef = useRef(listQueryBase);
   useEffect(() => {
-    if (prevListQueryBaseRef.current === listQueryBase) return;
+    if (
+      !shouldResetTelemarketingPageOnListQueryChange(
+        prevListQueryBaseRef.current,
+        listQueryBase
+      )
+    ) {
+      return;
+    }
     prevListQueryBaseRef.current = listQueryBase;
     initialLoadedRef.current = false;
     setInitialLoaded(false);
-    const params = new URLSearchParams(searchParams.toString());
+    const bar =
+      typeof window !== "undefined"
+        ? telemarketingAddressBarSearch()
+        : searchParamsForQRef.current.toString();
+    const params = new URLSearchParams(
+      bar || searchParamsForQRef.current.toString()
+    );
     if (params.has("page")) {
       params.delete("page");
       noteListUrlWrite(params);
+      setAddressBarSearch(params.toString());
       router.replace(telemarketingListUrlPath(params));
     }
-  }, [listQueryBase, router, searchParams, noteListUrlWrite]);
+  }, [listQueryBase, router, noteListUrlWrite]);
 
   useEffect(() => {
     const skip = Math.max(0, pageFromUrl - 1) * PAGE_SIZE;
@@ -467,9 +508,9 @@ export function TelemarketingWorkbench() {
   }
 
   const refreshList = useCallback(() => {
-    goPageOneBased(1);
+    replacePageOneBased(1);
     void loadContactsPage(0);
-  }, [goPageOneBased, loadContactsPage]);
+  }, [replacePageOneBased, loadContactsPage]);
 
   const refreshContactsOnly = useCallback(async () => {
     const params = new URLSearchParams(listQueryBase);
@@ -1211,7 +1252,7 @@ export function TelemarketingWorkbench() {
               statusCounts={statusCounts}
               onSelect={(next) => {
                 setStatus(next);
-                goPageOneBased(1);
+                replacePageOneBased(1);
               }}
               countsPending={!initialLoaded}
             />
@@ -1353,7 +1394,7 @@ export function TelemarketingWorkbench() {
           pageSize={PAGE_SIZE}
           loading={listFetching || loading}
           unknownTotal={!initialLoaded}
-          onPageChange={(pageIndex) => goPageOneBased(pageIndex + 1)}
+          onPageChange={(pageIndex) => pushPageOneBased(pageIndex + 1)}
         />
       </div>
 

@@ -46,6 +46,14 @@ export function shouldResetTelemarketingPageOnSearch(
   return previousDebounced !== nextDebounced;
 }
 
+/** True when list/API query inputs changed (filters, sort, view) — page should reset. */
+export function shouldResetTelemarketingPageOnListQueryChange(
+  previousListQueryBase: string,
+  nextListQueryBase: string
+): boolean {
+  return previousListQueryBase !== nextListQueryBase;
+}
+
 export function buildTelemarketingListCommittedSearch(input: {
   q: string;
   page: number;
