@@ -5,6 +5,7 @@ import {
 } from "@/lib/telemarketing/tag-facets";
 import {
   isTelemarketingBoardTag,
+  isTelemarketingDistrictTag,
   partitionTelemarketingTags,
 } from "@/lib/telemarketing/tag-groups";
 
@@ -57,8 +58,66 @@ describe("telemarketing tag facet partition", () => {
       { tag: "icse", count: 8 },
       { tag: "noida", count: 3 },
     ];
-    const { district, board } = partitionTelemarketingTags(options);
-    expect(district.map((o) => o.tag)).toEqual(["agra", "noida"]);
+    const { district, board, other } = partitionTelemarketingTags(options);
+    expect(district.map((o) => o.tag)).toEqual(["Agra", "Noida"]);
     expect(board.map((o) => o.tag)).toEqual(["CBSE/ICSE", "icse"]);
+    expect(other).toEqual([]);
+  });
+});
+
+describe("isTelemarketingDistrictTag", () => {
+  it("accepts curated district names", () => {
+    for (const name of [
+      "Agra",
+      "Kasganj",
+      "Mathura",
+      "Aligarh",
+      "Firozabad",
+      "Hathras",
+      "Etah",
+    ]) {
+      expect(isTelemarketingDistrictTag(name)).toBe(true);
+    }
+  });
+
+  it("rejects board tags", () => {
+    expect(isTelemarketingDistrictTag("CBSE")).toBe(false);
+    expect(isTelemarketingDistrictTag("ICSE")).toBe(false);
+    expect(isTelemarketingDistrictTag("UP Board")).toBe(false);
+  });
+
+  it("rejects QA tags, combined values, and localities", () => {
+    for (const name of [
+      "qa-tag-1",
+      "Mathura & Kosi Kalan",
+      "Kosi Kalan",
+      "Vrindavan",
+      "Civil Lines",
+      "AMU",
+      "Tundla (Railway)",
+      "Aligarh Bypass / Talanagri",
+      "Talanagri",
+    ]) {
+      expect(isTelemarketingDistrictTag(name)).toBe(false);
+    }
+  });
+});
+
+describe("partitionTelemarketingTags facets", () => {
+  it("routes non-district tags to other and merges district counts case-insensitively", () => {
+    const options = [
+      { tag: "Agra", count: 2 },
+      { tag: "agra", count: 3 },
+      { tag: "CBSE", count: 10 },
+      { tag: "qa-tag-1", count: 1 },
+      { tag: "Vrindavan", count: 4 },
+      { tag: "Mathura & Kosi Kalan", count: 2 },
+    ];
+    const { district, board, other } = partitionTelemarketingTags(options);
+    expect(district).toEqual([{ tag: "Agra", count: 5 }]);
+    expect(board.map((o) => o.tag)).toEqual(["CBSE"]);
+    expect(other.map((o) => o.tag).sort()).toEqual(
+      ["Mathura & Kosi Kalan", "qa-tag-1", "Vrindavan"].sort()
+    );
   });
 });

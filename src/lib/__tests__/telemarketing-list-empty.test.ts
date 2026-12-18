@@ -12,6 +12,7 @@ const defaults = {
   assignee: "ALL",
   districtTag: "ALL",
   boardTag: "ALL",
+  otherTag: "ALL",
 };
 
 describe("telemarketingMoreFiltersActive", () => {

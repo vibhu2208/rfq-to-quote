@@ -6,14 +6,21 @@ export type TelemarketingListFilterState = {
   assignee: string;
   districtTag: string;
   boardTag: string;
+  otherTag: string;
 };
 
 export function telemarketingMoreFiltersActive(
   assignee: string,
   districtTag: string,
-  boardTag: string
+  boardTag: string,
+  otherTag: string = "ALL"
 ): boolean {
-  return assignee !== "ALL" || districtTag !== "ALL" || boardTag !== "ALL";
+  return (
+    assignee !== "ALL" ||
+    districtTag !== "ALL" ||
+    boardTag !== "ALL" ||
+    otherTag !== "ALL"
+  );
 }
 
 /** True when search, status tab, source, view, or More Filters narrow the list. */
@@ -28,7 +35,8 @@ export function telemarketingListFiltersActive(
     telemarketingMoreFiltersActive(
       state.assignee,
       state.districtTag,
-      state.boardTag
+      state.boardTag,
+      state.otherTag
     )
   );
 }

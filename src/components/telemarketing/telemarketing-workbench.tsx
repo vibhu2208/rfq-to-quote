@@ -127,6 +127,7 @@ export function TelemarketingWorkbench() {
   const [assignee, setAssignee] = useState("ALL");
   const [districtTag, setDistrictTag] = useState("ALL");
   const [boardTag, setBoardTag] = useState("ALL");
+  const [otherTag, setOtherTag] = useState("ALL");
   const [altDraftErrors, setAltDraftErrors] = useState<Record<string, string>>({});
   const [sortBy, setSortBy] = useState<SortColumn>("createdAt");
   const [sortAsc, setSortAsc] = useState(false);
@@ -205,7 +206,8 @@ export function TelemarketingWorkbench() {
   const moreFiltersActive = telemarketingMoreFiltersActive(
     assignee,
     districtTag,
-    boardTag
+    boardTag,
+    otherTag
   );
 
   const listFiltersActive = useMemo(
@@ -218,8 +220,9 @@ export function TelemarketingWorkbench() {
         assignee,
         districtTag,
         boardTag,
+        otherTag,
       }),
-    [qDebounced, status, source, view, assignee, districtTag, boardTag]
+    [qDebounced, status, source, view, assignee, districtTag, boardTag, otherTag]
   );
 
   const clearListFilters = useCallback(() => {
@@ -232,6 +235,7 @@ export function TelemarketingWorkbench() {
     setAssignee("ALL");
     setDistrictTag("ALL");
     setBoardTag("ALL");
+    setOtherTag("ALL");
     const params = new URLSearchParams(searchParams.toString());
     params.delete("q");
     params.delete("page");
@@ -282,14 +286,32 @@ export function TelemarketingWorkbench() {
     if (status !== "ALL") p.set("status", status);
     if (source !== "ALL") p.set("source", source);
     if (assignee !== "ALL") p.set("assignee", assignee === "UNASSIGNED" ? "unassigned" : assignee);
-    const activeTag = districtTag !== "ALL" ? districtTag : boardTag !== "ALL" ? boardTag : null;
+    const activeTag =
+      districtTag !== "ALL"
+        ? districtTag
+        : boardTag !== "ALL"
+          ? boardTag
+          : otherTag !== "ALL"
+            ? otherTag
+            : null;
     if (activeTag) p.set("tag", activeTag);
     p.set("view", view);
     p.set("sort", sortAsc ? "asc" : "desc");
     p.set("sortBy", sortBy);
     p.set("take", String(PAGE_SIZE));
     return p.toString();
-  }, [qDebounced, status, source, view, assignee, districtTag, boardTag, sortAsc, sortBy]);
+  }, [
+    qDebounced,
+    status,
+    source,
+    view,
+    assignee,
+    districtTag,
+    boardTag,
+    otherTag,
+    sortAsc,
+    sortBy,
+  ]);
 
   const tagFacetQuery = useMemo(
     () => telemarketingTagFacetSearchParams(new URLSearchParams(listQueryBase)).toString(),
@@ -408,7 +430,8 @@ export function TelemarketingWorkbench() {
     source !== "ALL" ||
     assignee !== "ALL" ||
     districtTag !== "ALL" ||
-    boardTag !== "ALL";
+    boardTag !== "ALL" ||
+    otherTag !== "ALL";
 
   function emptyTableMessage() {
     if (view === "archived") return "No archived contacts";
@@ -432,10 +455,11 @@ export function TelemarketingWorkbench() {
     setTotal(list.total || 0);
   }, [listQueryBase, page]);
 
-  const { district: districtTags, board: boardTags } = useMemo(
-    () => partitionTelemarketingTags(tagOptions),
-    [tagOptions]
-  );
+  const {
+    district: districtTags,
+    board: boardTags,
+    other: otherTags,
+  } = useMemo(() => partitionTelemarketingTags(tagOptions), [tagOptions]);
 
   const openDrawer = useCallback(
     (id: string) => {
@@ -1072,7 +1096,10 @@ export function TelemarketingWorkbench() {
                     value={districtTag}
                     onChange={(e) => {
                       setDistrictTag(e.target.value);
-                      if (e.target.value !== "ALL") setBoardTag("ALL");
+                      if (e.target.value !== "ALL") {
+                        setBoardTag("ALL");
+                        setOtherTag("ALL");
+                      }
                     }}
                   >
                     <option value="ALL">All</option>
@@ -1092,7 +1119,10 @@ export function TelemarketingWorkbench() {
                     value={boardTag}
                     onChange={(e) => {
                       setBoardTag(e.target.value);
-                      if (e.target.value !== "ALL") setDistrictTag("ALL");
+                      if (e.target.value !== "ALL") {
+                        setDistrictTag("ALL");
+                        setOtherTag("ALL");
+                      }
                     }}
                   >
                     <option value="ALL">All</option>
@@ -1103,6 +1133,31 @@ export function TelemarketingWorkbench() {
                     ))}
                   </select>
                 </label>
+                {otherTags.length > 0 ? (
+                  <label htmlFor="tm-more-filter-other-tag" className="block space-y-1">
+                    <span className="text-[11px] font-medium text-mid-green">Tag / Area</span>
+                    <select
+                      id="tm-more-filter-other-tag"
+                      className={`${fieldClass} w-full`}
+                      aria-label="Filter by tag or area"
+                      value={otherTag}
+                      onChange={(e) => {
+                        setOtherTag(e.target.value);
+                        if (e.target.value !== "ALL") {
+                          setDistrictTag("ALL");
+                          setBoardTag("ALL");
+                        }
+                      }}
+                    >
+                      <option value="ALL">All</option>
+                      {otherTags.map((t) => (
+                        <option key={t.tag} value={t.tag}>
+                          {t.tag} ({t.count})
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                ) : null}
                 {moreFiltersActive ? (
                   <button
                     type="button"
@@ -1111,6 +1166,7 @@ export function TelemarketingWorkbench() {
                       setAssignee("ALL");
                       setDistrictTag("ALL");
                       setBoardTag("ALL");
+                      setOtherTag("ALL");
                     }}
                   >
                     Clear filters
