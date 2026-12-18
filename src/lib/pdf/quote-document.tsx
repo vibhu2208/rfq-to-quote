@@ -434,13 +434,17 @@ export type QuotePdfData = {
   }>;
 };
 
-function QuoteDocument({ data }: { data: QuotePdfData }) {
+export function QuoteDocument({ data }: { data: QuotePdfData }) {
   const buyerTitle = data.buyerCompany || data.buyerName || "—";
   const contactPhone = data.company.mobile || data.company.phone;
   const signatory = quoteSignatoryName(data.company.signatory);
   const paymentTerms = data.paymentTerms || "Against Delivery";
   const intro = data.introText?.trim() || quoteIntro(data.company.name);
   const terms = data.termsText?.trim() || `Payment Terms: ${paymentTerms}`;
+  const termLines = terms.split("\n");
+  const termsHeadingLineCount = Math.min(2, termLines.length);
+  const termsHeadingLines = termLines.slice(0, termsHeadingLineCount);
+  const termsRestLines = termLines.slice(termsHeadingLineCount);
   const closing = data.closingText?.trim() || QUOTE_CLOSING;
   const withGst = data.withGst;
   const totalTax = withGst ? data.gstAmount : 0;
@@ -644,57 +648,68 @@ function QuoteDocument({ data }: { data: QuotePdfData }) {
             );
           })}
 
-          <View style={styles.tableRow}>
-            <Text style={[styles.td, styles.colSn]} />
-            <Text style={[styles.td, descCol]} />
-            {showHsn ? <Text style={[styles.td, styles.colHsn]} /> : null}
-            <Text style={[styles.tdBold, styles.colQty, styles.center]}>
-              {totalQtyLabel}
-            </Text>
-            {withGst ? (
-              <>
-                <Text style={[styles.td, styles.colRate]} />
-                <Text style={[styles.tdBold, styles.colGst, styles.center]}>Total</Text>
-                <Text style={[styles.tdBold, styles.colTax, styles.right]}>
-                  {formatQuoteAmount(totalTax)}
-                </Text>
-              </>
-            ) : (
-              <Text style={[styles.tdBold, styles.colRate, styles.right]}>Total</Text>
-            )}
-            <Text style={[styles.tdBold, amtCol, styles.right, styles.lastCell]}>
-              {formatQuoteAmount(data.grandTotal)}
-            </Text>
-          </View>
+          <View wrap={false}>
+            <View style={styles.tableRow}>
+              <Text style={[styles.td, styles.colSn]} />
+              <Text style={[styles.td, descCol]} />
+              {showHsn ? <Text style={[styles.td, styles.colHsn]} /> : null}
+              <Text style={[styles.tdBold, styles.colQty, styles.center]}>
+                {totalQtyLabel}
+              </Text>
+              {withGst ? (
+                <>
+                  <Text style={[styles.td, styles.colRate]} />
+                  <Text style={[styles.tdBold, styles.colGst, styles.center]}>Total</Text>
+                  <Text style={[styles.tdBold, styles.colTax, styles.right]}>
+                    {formatQuoteAmount(totalTax)}
+                  </Text>
+                </>
+              ) : (
+                <Text style={[styles.tdBold, styles.colRate, styles.right]}>Total</Text>
+              )}
+              <Text style={[styles.tdBold, amtCol, styles.right, styles.lastCell]}>
+                {formatQuoteAmount(data.grandTotal)}
+              </Text>
+            </View>
 
-          <View style={styles.wordsRow}>
-            <Text style={styles.wordsCell}>Amount in Words: {words}</Text>
-            <Text style={styles.grandLabel}>
-              {withGst ? "Grand total\nincl. GST" : "Grand total"}
-            </Text>
-            <Text style={styles.grandValue}>{formatQuoteAmount(data.grandTotal)}</Text>
-          </View>
-          <View>
-            <Text style={styles.taxAnalysis}>{taxAnalysis}</Text>
+            <View style={styles.wordsRow}>
+              <Text style={styles.wordsCell}>Amount in Words: {words}</Text>
+              <Text style={styles.grandLabel}>
+                {withGst ? "Grand total\nincl. GST" : "Grand total"}
+              </Text>
+              <Text style={styles.grandValue}>{formatQuoteAmount(data.grandTotal)}</Text>
+            </View>
+            <View>
+              <Text style={styles.taxAnalysis}>{taxAnalysis}</Text>
+            </View>
           </View>
         </View>
 
-        <Text style={styles.termsTitle}>Terms & Conditions:</Text>
-        {terms.split("\n").map((line, i) => (
-          <Text key={`term-${i}`} style={styles.termsLine}>
+        <View wrap={false}>
+          <Text style={styles.termsTitle}>Terms & Conditions:</Text>
+          {termsHeadingLines.map((line, i) => (
+            <Text key={`term-head-${i}`} style={styles.termsLine}>
+              {line || " "}
+            </Text>
+          ))}
+        </View>
+        {termsRestLines.map((line, i) => (
+          <Text key={`term-rest-${i}`} style={styles.termsLine}>
             {line || " "}
           </Text>
         ))}
         <Text style={styles.closing}>{closing}</Text>
 
-        <Text style={styles.regards}>With thanks and best regards,</Text>
-        <Text style={styles.yours}>Yours sincerely</Text>
-        <View style={styles.signBlock} wrap={false}>
-          <Image src={stampSrc()} style={styles.stamp} />
-          <Text style={styles.signName}>
-            {signatory}
-            {signPhone ? ` (${signPhone})` : ""}
-          </Text>
+        <View wrap={false}>
+          <Text style={styles.regards}>With thanks and best regards,</Text>
+          <Text style={styles.yours}>Yours sincerely</Text>
+          <View style={styles.signBlock}>
+            <Image src={stampSrc()} style={styles.stamp} />
+            <Text style={styles.signName}>
+              {signatory}
+              {signPhone ? ` (${signPhone})` : ""}
+            </Text>
+          </View>
         </View>
 
         <View style={styles.footer} fixed wrap={false}>
