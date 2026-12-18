@@ -120,6 +120,10 @@ export function prepareProductMasterDetailView(
       if (seed.gstTaxName) merged.GSTTaxName = seed.gstTaxName;
       else if (seed.taxCategory) merged.GSTTaxName = seed.taxCategory;
     }
+    const seedDescription = seed.description?.trim();
+    if (seedDescription && (merged.Description == null || merged.Description === "")) {
+      merged.Description = seedDescription;
+    }
   }
 
   const ctx = seed ?? undefined;
@@ -143,6 +147,17 @@ export function prepareProductMasterDetailView(
     if (raw == null) continue;
     if (typeof raw === "string" && !raw.trim()) continue;
     out[key] = raw;
+  }
+
+  const descriptionDisplay =
+    (typeof merged.Description === "string" && merged.Description.trim()) ||
+    (typeof merged.Specs === "string" && merged.Specs.trim()) ||
+    seed?.description?.trim() ||
+    "";
+  if (descriptionDisplay) {
+    out.Description = descriptionDisplay;
+  } else if (seed && Object.prototype.hasOwnProperty.call(seed, "description")) {
+    out.Description = "";
   }
 
   return out;

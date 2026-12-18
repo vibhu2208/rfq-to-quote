@@ -14,7 +14,9 @@ import { Pencil, Plus, Search, Upload, X } from "lucide-react";
 import { Money } from "@/components/ui";
 import { MasterDetailDialog } from "@/components/master-detail-dialog";
 import { AppPageSkeleton } from "@/components/page-skeleton";
+import { useToast } from "@/components/app-toast";
 import { hasMasterFields, productMasterFallback } from "@/lib/master-data";
+import { mergeSavedProductIntoList } from "@/lib/products-list-api";
 import type { ProductsActiveFilter } from "@/lib/products-list-empty";
 import {
   applyProductsActiveFilterToSearchParams,
@@ -129,6 +131,7 @@ function productNumberFieldValue(value: number | null | undefined): string {
 export default function ProductsPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const { toast } = useToast();
   const [products, setProducts] = useState<Product[]>([]);
   const [q, setQ] = useState(() => searchParams.get("q") || "");
   const [debouncedQ, setDebouncedQ] = useState(() =>
@@ -262,7 +265,10 @@ export default function ProductsPage() {
     if (debouncedQ) params.set("q", debouncedQ);
     if (activeFilter !== "all") params.set("active", activeFilter);
     try {
-      const res = await fetch(`/api/products?${params}`, { signal: ac.signal });
+      const res = await fetch(`/api/products?${params}`, {
+        signal: ac.signal,
+        cache: "no-store",
+      });
       const data = (await res.json()) as ProductListResponse | Product[];
       // Drop stale responses so a slow initial load cannot overwrite newer search results (KAN-20).
       if (requestId !== requestIdRef.current) return;
@@ -386,7 +392,15 @@ export default function ProductsPage() {
       alert(typeof err.error === "string" ? err.error : "Save failed");
       return;
     }
+    const saved = (await res.json()) as Product;
     setModalOpen(false);
+    toast(editing ? "Product updated" : "Product created");
+    startTransition(() => {
+      setProducts((prev) => mergeSavedProductIntoList(prev, saved));
+      setDetail((current) =>
+        current?.id === saved.id ? { ...current, ...saved } : current
+      );
+    });
     await load();
   }
 

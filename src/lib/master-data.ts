@@ -106,7 +106,7 @@ const PRODUCT_GROUPS: { title: string; keys: string[] }[] = [
   },
   {
     title: "Specs",
-    keys: ["Specs", "PhotoPath"],
+    keys: ["Description", "Specs", "PhotoPath"],
   },
 ];
 
@@ -133,6 +133,8 @@ export function humanizeMasterKey(key: string): string {
     ClientTypeName: "Client type",
     ClientType: "Client type ID",
     ProductTypeName: "Product type",
+    Description: "Description",
+    Specs: "Specs",
   };
   if (special[key]) return normalizeMasterDisplayText(special[key]);
   return normalizeMasterDisplayText(
@@ -235,6 +237,7 @@ export function productMasterFallback(p: ProductMasterSeed): Record<string, unkn
   return {
     ProductID: p.sourceProductId || p.code,
     ProductName: p.name,
+    Description: p.description ?? null,
     Specs: p.description,
     LeadCatName: p.category,
     SubCatName: p.subCategory,
@@ -243,8 +246,8 @@ export function productMasterFallback(p: ProductMasterSeed): Record<string, unkn
     PartNo: p.partNo,
     UnitName: p.unit,
     Cost: p.basePrice,
-    MRP: p.mrp ?? p.offerPrice,
-    LastPrice: p.lastPrice ?? p.offerPrice,
+    MRP: p.mrp ?? null,
+    LastPrice: p.lastPrice ?? null,
     GSTTaxName: p.gstTaxName || p.taxCategory,
     HSN_SCA: p.hsnCode,
     ProductTypeName: p.productType,

@@ -2,7 +2,7 @@ import "dotenv/config";
 import { readFile } from "node:fs/promises";
 import { prisma } from "../src/lib/prisma";
 import { normalizeProductKey } from "../src/lib/product-key";
-import { matchVendorsToRfq } from "../src/lib/vendor-match";
+import { matchVendorsToRfq } from "../src/lib/vendor-match-server";
 import {
   buildVendorImportPreview,
   commitVendorImport,

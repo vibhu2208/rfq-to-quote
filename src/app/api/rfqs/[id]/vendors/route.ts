@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireSession } from "@/lib/api";
 import { normalizeStoredRfqCategories } from "@/lib/categories";
-import { matchVendorsToRfq, type VendorMatch } from "@/lib/vendor-match";
+import type { VendorMatch } from "@/lib/vendor-match";
+import { matchVendorsToRfq } from "@/lib/vendor-match-server";
 import { getOutreachMapForRfq } from "@/lib/vendor-outreach";
 import { withServerTiming } from "@/lib/server-timing";
 import {
