@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseRfqHeuristic } from "@/lib/heuristic-parse-rfq";
+import { extractRfqItems } from "@/lib/rfq-items";
 
 const SAMPLE = `Please quote:
 • 16-port switch – 3 nos
@@ -33,6 +34,36 @@ describe("parseRfqHeuristic", () => {
     const parsed = parseRfqHeuristic(text, "Networking RFQ");
     expect(parsed.items.length).toBe(6);
     expect(parsed.items.map((row) => row.quantity)).toEqual([3, 50, 2, 5, 15, 4]);
+  });
+
+  it("KAN-243: summary and items align with extractRfqItems (standalone Qty line)", () => {
+    const text =
+      "2MP Dome Camera x 2\n8CH HD DVR x 1\nCAT6 cable 305m box x 1\nQty: 2";
+    const parsed = parseRfqHeuristic(text);
+    const extracted = extractRfqItems(
+      {
+        description: parsed.specs.description,
+        quantity: parsed.specs.quantity,
+        unit: parsed.specs.unit,
+        brand: parsed.specs.brand,
+        items: parsed.items,
+      },
+      text
+    );
+    expect(extracted).toHaveLength(3);
+    expect(parsed.items).toHaveLength(3);
+    expect(parsed.summary).toBe(
+      "Heuristic parse found 3 lines from the message text."
+    );
+  });
+
+  it("KAN-243: drops stale Qty-only rows before building summary", () => {
+    const text =
+      "2MP Dome Camera x 2\n8CH HD DVR x 1\nCAT6 cable 305m box x 1\nQty: 2";
+    const parsed = parseRfqHeuristic(text);
+    expect(parsed.items.some((row) => /^qty$/i.test(row.description || ""))).toBe(
+      false
+    );
   });
 
   it("parses × counts and qty suffixes in plain lines", () => {
