@@ -70,7 +70,7 @@ const DELIVERY_RE = /^delivery:\s*(.*)$/i;
 
 export function parseCommercialTerms(
   termsText: string | null | undefined,
-  fallbackPayment = "Against Delivery"
+  _fallbackPayment = "Against Delivery"
 ): CommercialTerms {
   const lines = String(termsText ?? "")
     .split(/\r?\n/)
@@ -83,7 +83,7 @@ export function parseCommercialTerms(
   for (const line of lines) {
     const payment = line.match(PAYMENT_RE);
     if (payment) {
-      paymentTerms = payment[1].trim();
+      paymentTerms = normalizeNotSpecified(payment[1]);
       continue;
     }
     const validityMatch = line.match(VALIDITY_RE);
@@ -99,7 +99,7 @@ export function parseCommercialTerms(
     extra.push(line);
   }
   return {
-    paymentTerms: paymentTerms || fallbackPayment,
+    paymentTerms,
     validity,
     delivery,
     extra,
@@ -147,14 +147,28 @@ export function quoteValidityTermsPatchError(
   return validateQuoteValidity(next.validity);
 }
 
+function mentionedCommercialValue(raw: string): string {
+  return normalizeNotSpecified(raw);
+}
+
 export function composeCommercialTerms(terms: CommercialTerms): string {
+  const paymentTerms = mentionedCommercialValue(terms.paymentTerms);
+  const validity = mentionedCommercialValue(terms.validity);
+  const delivery = mentionedCommercialValue(terms.delivery);
   const lines = [
-    `Payment Terms: ${terms.paymentTerms.trim() || "Against Delivery"}`,
-    `Validity: ${terms.validity.trim() || "Not specified"}`,
-    `Delivery: ${terms.delivery.trim() || "Not specified"}`,
+    paymentTerms ? `Payment Terms: ${paymentTerms}` : "",
+    validity ? `Validity: ${validity}` : "",
+    delivery ? `Delivery: ${delivery}` : "",
     ...terms.extra.map((line) => line.trim()).filter(Boolean),
-  ];
+  ].filter(Boolean);
   return lines.join("\n");
+}
+
+/** Terms shown on preview/PDF: drop blank payment, validity, and delivery lines. */
+export function visibleQuoteTerms(
+  termsText: string | null | undefined
+): string {
+  return composeCommercialTerms(parseCommercialTerms(termsText));
 }
 
 export type WarrantyAsk = {

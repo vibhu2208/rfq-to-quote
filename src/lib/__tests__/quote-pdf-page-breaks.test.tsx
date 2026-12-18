@@ -114,4 +114,20 @@ describe("quote PDF page-break guards (KAN-203)", () => {
     expect(buffer.length).toBeGreaterThan(1000);
     expect(buffer.subarray(0, 5).toString("ascii")).toBe("%PDF-");
   });
+
+  it("omits empty payment, validity, and delivery lines", () => {
+    const tree = renderQuoteDocumentTree(
+      minimalQuotePdfData({
+        paymentTerms: "",
+        termsText:
+          "Payment Terms: \nValidity: Not specified\nDelivery: Not specified\nPrices are ex-works.",
+      })
+    );
+    const text = elementTextContent(tree);
+    expect(text).toContain("Prices are ex-works.");
+    expect(text).not.toContain("Payment Terms:");
+    expect(text).not.toContain("Validity:");
+    expect(text).not.toContain("Delivery:");
+    expect(text).not.toContain("Not specified");
+  });
 });

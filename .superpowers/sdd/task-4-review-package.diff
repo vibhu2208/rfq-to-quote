@@ -1,0 +1,245 @@
+﻿# Task 4 review package (uncommitted)
+NOTE: quote-builder.tsx also contains earlier session column-width UI tweaks (Item/Qty/Unit/Warranty/etc.). Those are OUT OF SCOPE for Task 4. Judge only price-context wiring: priceContextProductId, useQuery, QuoteProductPriceContext placement, pickProduct/openMappedProductDetail/onFocusCapture.
+
+## Grep hits for price context in quote-builder
+127:import { QuoteProductPriceContext } from "@/components/quote-product-price-context"; 883:const [priceContextProductId, setPriceContextProductId] = useState<string | null>( 1474:const priceContextQuery = useQuery({ 1475:queryKey: ["product-price-context", priceContextProductId], 1476:enabled: Boolean(priceContextProductId), 1479:`/api/products/${priceContextProductId}/price-context?limit=5` 1487:return body as import("@/lib/product-price").ProductPriceContext; 2750:setPriceContextProductId(p.id); 2764:setPriceContextProductId(line.productId); 4467:if (line.productId) setPriceContextProductId(line.productId); 5003:<QuoteProductPriceContext 5004:key={priceContextProductId ?? "none"} 5005:productId={priceContextProductId} 5006:loading={priceContextQuery.isFetching} 5008:priceContextQuery.isSuccess 5009:? (priceContextQuery.data ?? null) 5013:priceContextQuery.error instanceof Error 5014:? priceContextQuery.error.message
+
+## Diff (full file — filter mentally to price-context)
+--- a/src/components/quote-builder.tsx +++ b/src/components/quote-builder.tsx @@ -78,15 +78,10 @@ import { -import { -  applyCatalogNamesToAliases, -  restoreLineAliases, -  snapshotLineAliases, -} from "@/lib/quote-line-alias"; @@ -127,10 +122,11 @@ import { +import { QuoteProductPriceContext } from "@/components/quote-product-price-context"; @@ -835,11 +831,10 @@ export function QuoteBuilder({ -  const [aliasSnapshot, setAliasSnapshot] = useState<Record<string, string> | null>(null); @@ -883,10 +878,13 @@ export function QuoteBuilder({ +  const [priceContextProductId, setPriceContextProductId] = useState<string | null>( +    null +  ); @@ -1471,10 +1469,27 @@ export function QuoteBuilder({ +  const priceContextQuery = useQuery({ +    queryKey: ["product-price-context", priceContextProductId], +    enabled: Boolean(priceContextProductId), +    queryFn: async () => { +      const res = await fetch( +        `/api/products/${priceContextProductId}/price-context?limit=5` +      ); +      const body = await res.json().catch(() => ({})); +      if (!res.ok) { +        throw new Error( +          typeof body.error === "string" ? body.error : "Could not load price history" +        ); +      } +      return body as import("@/lib/product-price").ProductPriceContext; +    }, +  }); + @@ -2712,24 +2727,10 @@ export function QuoteBuilder({ -  function copyProductNamesToAliases() { -    setAliasSnapshot((prev) => prev ?? snapshotLineAliases(form.lineItems)); -    setForm((f) => ({ ...f, lineItems: applyCatalogNamesToAliases(f.lineItems) })); -  } - -  function restoreProductAliases() { -    if (!aliasSnapshot) return; -    setForm((f) => ({ -      ...f, -      lineItems: restoreLineAliases(f.lineItems, aliasSnapshot), -    })); -    setAliasSnapshot(null); -  } - @@ -2744,10 +2745,11 @@ export function QuoteBuilder({ +    setPriceContextProductId(p.id); @@ -2757,10 +2759,11 @@ export function QuoteBuilder({ +    setPriceContextProductId(line.productId); @@ -3562,10 +3565,12 @@ export function QuoteBuilder({ +  const compactSelect = +    "h-7 rounded-md border border-light-green/35 bg-background px-1.5 text-[11px] leading-tight outline-none focus:border-mid-green"; @@ -4323,30 +4328,10 @@ export function QuoteBuilder({ -                  <button -                    type="button" -                    onClick={copyProductNamesToAliases} -                    className="inline-flex h-7 items-center gap-1 rounded-md border border-light-green/40 bg-background px-2 text-xs hover:bg-light-green/15" -                    title="Copy each catalog product name onto the quote" -                  > -                    <Copy className="h-3 w-3" strokeWidth={1.5} /> -                    Use names -                  </button> -                  {aliasSnapshot ? ( -                    <button -                      type="button" -                      onClick={restoreProductAliases} -                      className="inline-flex h-7 items-center gap-1 rounded-md border border-light-green/40 bg-background px-2 text-xs hover:bg-light-green/15" -                      title="Restore the names that were on the quote before Use names" -                    > -                      <RotateCcw className="h-3 w-3" strokeWidth={1.5} /> -                      Revert names -                    </button> -                  ) : null} @@ -4364,17 +4349,17 @@ export function QuoteBuilder({ -              <table className="w-full min-w-[76rem] border-separate border-spacing-0 text-left text-sm"> +              <table className="w-full min-w-[80rem] border-separate border-spacing-0 text-left text-sm"> -                      <th className="min-w-[16rem] px-2 py-1.5 font-medium">Item</th> -                      <th className="min-w-[12rem] px-2 py-1.5 font-medium">Description</th> +                      <th className="min-w-[8.5rem] px-2 py-1.5 font-medium">Item</th> +                      <th className="min-w-[16rem] px-2 py-1.5 font-medium">Description</th> -                        <th className="px-1.5 py-1.5 font-medium"> +                        <th className="w-[5rem] px-1 py-1.5 font-medium"> @@ -4385,13 +4370,13 @@ export function QuoteBuilder({ -                      <th className="px-1.5 py-1.5 font-medium">Qty</th> +                      <th className="w-[3.5rem] px-1 py-1.5 font-medium">Qty</th> -                        <th className="px-1.5 py-1.5 font-medium"> +                        <th className="w-[4.5rem] px-1 py-1.5 font-medium"> @@ -4450,16 +4435,16 @@ export function QuoteBuilder({ -                      <th className="px-1.5 py-1.5 text-xs font-semibold">Sell</th> -                      <th className="px-1.5 py-1.5 font-medium" title="Per-product discount %"> +                      <th className="w-[7rem] px-1 py-1.5 text-xs font-semibold">Sell</th> +                      <th className="w-[3.75rem] px-1 py-1.5 font-medium" title="Per-product discount %"> -                      <th className="px-1.5 py-1.5 font-medium">Warranty</th> -                      <th className="px-1.5 py-1.5 font-medium">Tax%</th> +                      <th className="w-[7rem] px-1 py-1.5 font-medium">Warranty</th> +                      <th className="w-[3.5rem] px-1 py-1.5 font-medium">Tax%</th> @@ -4476,10 +4461,13 @@ export function QuoteBuilder({ +                        onFocusCapture={() => { +                          if (line.productId) setPriceContextProductId(line.productId); +                        }} @@ -4504,11 +4492,11 @@ export function QuoteBuilder({ -                                className={`${field} min-h-[2.5rem] min-w-[12rem] w-full resize-y px-2 py-1.5 leading-snug whitespace-pre-wrap break-words`} +                                className={`${field} min-h-[2.5rem] min-w-[6rem] w-full resize-y px-2 py-1.5 leading-snug whitespace-pre-wrap break-words`} @@ -4580,56 +4568,56 @@ export function QuoteBuilder({ -                            className={`${field} min-h-[2.5rem] min-w-[10rem] w-full resize-y px-2 py-1.5 leading-snug whitespace-pre-wrap break-words`} +                            className={`${field} min-h-[2.5rem] min-w-[14rem] w-full resize-y px-2 py-1.5 leading-snug whitespace-pre-wrap break-words`} -                          <td className="px-1.5 py-1.5 align-top"> +                          <td className="w-[5rem] px-1 py-1.5 align-top"> -                              className={`${cellInput} min-w-[6.5rem] px-1 font-mono text-xs`} +                              className={`${cellInput} px-1 font-mono text-xs`} -                        <td className="px-1.5 py-1.5 align-top"> +                        <td className="w-[3.5rem] px-1 py-1.5 align-top"> -                            className={numInput} +                            className={`${numInput} px-1`} -                        <td className="px-1.5 py-1.5 align-top"> +                        <td className="w-[4.5rem] px-1 py-1.5 align-top"> -                            className={`${cellInput} px-1`} +                            className={`${compactSelect} w-full`} @@ -4699,11 +4687,11 @@ export function QuoteBuilder({ -                        <td className="px-1.5 py-1.5 align-top"> +                        <td className="w-[7rem] px-1 py-1.5 align-top"> @@ -4711,11 +4699,11 @@ export function QuoteBuilder({ -                            className={moneyInput} +                            className={`${moneyInput} px-1.5`} @@ -4769,26 +4757,29 @@ export function QuoteBuilder({ -                        <td className="px-1.5 py-1.5 align-top"> +                        <td className="w-[3.75rem] px-1 py-1.5 align-top"> -                            className={numInput} +                            className={`${numInput} px-1`} -                        <td className="w-[6.5rem] px-1 py-1.5 align-top"> -                          <div className="flex w-full max-w-[6.25rem] flex-col gap-1"> -                            <div className="flex items-center gap-0.5"> +                        <td className="w-[7rem] max-w-[7rem] px-1 py-1.5 align-top"> +                          <div +                            className="flex flex-col gap-1 overflow-hidden" +                            style={{ width: "6.75rem", maxWidth: "6.75rem" }} +                          > +                            <div className="flex items-center gap-0.5 overflow-hidden"> @@ -4801,11 +4792,12 @@ export function QuoteBuilder({ -                                className={`${numInput} w-[2.35rem] px-0.5`} +                                className={`${numInput} h-7 shrink-0 px-0.5 text-[11px]`} +                                style={{ width: "2.5rem", maxWidth: "2.5rem" }} @@ -4816,17 +4808,28 @@ export function QuoteBuilder({ -                                className={`${cellInput} min-w-0 flex-1 px-0.5 text-[10px]`} -                                title="Warranty unit" +                                className={compactSelect} +                                style={{ width: "4rem", maxWidth: "4rem" }} +                                title={ +                                  WARRANTY_UNITS.find( +                                    (unit) => +                                      unit.value === +                                      normalizeWarrantyUnit(line.warrantyUnit) +                                  )?.label || "Warranty unit" +                                } -                                    {unit.label} +                                    {unit.value === "years" +                                      ? "Yrs" +                                      : unit.value === "months" +                                        ? "Mos" +                                        : "Days"} @@ -4835,23 +4838,26 @@ export function QuoteBuilder({ -                              className={`${cellInput} w-full px-0.5 text-[10px]`} +                              className={compactSelect} +                              style={{ width: "6.75rem", maxWidth: "6.75rem" }} -                                  {service.label} +                                  {service.value === "both" +                                    ? "Both" +                                    : service.label} -                        <td className="px-1.5 py-1.5 align-top"> +                        <td className="relative z-[1] w-[3.5rem] max-w-[3.5rem] px-1 py-1.5 align-top"> @@ -4862,11 +4868,11 @@ export function QuoteBuilder({ -                            className={numInput} +                            className={`${numInput} w-full px-1`} @@ -4991,11 +4997,27 @@ export function QuoteBuilder({ -                <div className="flex flex-wrap items-end gap-2"> +                <div className="flex min-w-0 flex-1 flex-col gap-2"> +                  <QuoteProductPriceContext +                    key={priceContextProductId ?? "none"} +                    productId={priceContextProductId} +                    loading={priceContextQuery.isFetching} +                    data={ +                      priceContextQuery.isSuccess +                        ? (priceContextQuery.data ?? null) +                        : null +                    } +                    error={ +                      priceContextQuery.error instanceof Error +                        ? priceContextQuery.error.message +                        : null +                    } +                  /> +                  <div className="flex flex-wrap items-end gap-2"> @@ -5230,10 +5252,11 @@ export function QuoteBuilder({ +                  </div>
+
+## Focused current-file excerpts
+
+--- around line 127 ---
+124|  type CatalogPriceStackValue,
+125|} from "@/components/catalog-price-stack";
+126|import { ProductDetailDialog } from "@/components/product-detail-dialog";
+127|import { QuoteProductPriceContext } from "@/components/quote-product-price-context";
+128|import {
+129|  dialogBackdropDismissProps,
+130|  useDismissOnEscape,
+131|} from "@/lib/dialog-dismiss";
+132|import { catalogProductRefLabel } from "@/lib/master-data";
+133|import { marketplaceQueryFromText } from "@/lib/marketplace/summary";
+134|import {
+135|  applyPercentToLineDiscounts,
+--- around line 883 ---
+880|  const [searchAiDone, setSearchAiDone] = useState(false);
+881|  const [searchAiError, setSearchAiError] = useState("");
+882|  const [productDetailKey, setProductDetailKey] = useState<string | null>(null);
+883|  const [priceContextProductId, setPriceContextProductId] = useState<string | null>(
+884|    null
+885|  );
+886|  const [msg, setMsg] = useState("");
+887|  const [saveError, setSaveError] = useState("");
+888|  const [notice, setNotice] = useState("");
+889|  const [conflict, setConflict] = useState(false);
+890|  const conflictHoldRef = useRef(false);
+891|  const forceSaveRef = useRef(false);
+--- around line 1474 ---
+1471|    placeholderData: (previous) => previous,
+1472|  });
+1473|
+1474|  const priceContextQuery = useQuery({
+1475|    queryKey: ["product-price-context", priceContextProductId],
+1476|    enabled: Boolean(priceContextProductId),
+1477|    queryFn: async () => {
+1478|      const res = await fetch(
+1479|        `/api/products/${priceContextProductId}/price-context?limit=5`
+1480|      );
+1481|      const body = await res.json().catch(() => ({}));
+1482|      if (!res.ok) {
+--- around line 1475 ---
+1472|  });
+1473|
+1474|  const priceContextQuery = useQuery({
+1475|    queryKey: ["product-price-context", priceContextProductId],
+1476|    enabled: Boolean(priceContextProductId),
+1477|    queryFn: async () => {
+1478|      const res = await fetch(
+1479|        `/api/products/${priceContextProductId}/price-context?limit=5`
+1480|      );
+1481|      const body = await res.json().catch(() => ({}));
+1482|      if (!res.ok) {
+1483|        throw new Error(
+--- around line 1476 ---
+1473|
+1474|  const priceContextQuery = useQuery({
+1475|    queryKey: ["product-price-context", priceContextProductId],
+1476|    enabled: Boolean(priceContextProductId),
+1477|    queryFn: async () => {
+1478|      const res = await fetch(
+1479|        `/api/products/${priceContextProductId}/price-context?limit=5`
+1480|      );
+1481|      const body = await res.json().catch(() => ({}));
+1482|      if (!res.ok) {
+1483|        throw new Error(
+1484|          typeof body.error === "string" ? body.error : "Could not load price history"
+--- around line 1479 ---
+1476|    enabled: Boolean(priceContextProductId),
+1477|    queryFn: async () => {
+1478|      const res = await fetch(
+1479|        `/api/products/${priceContextProductId}/price-context?limit=5`
+1480|      );
+1481|      const body = await res.json().catch(() => ({}));
+1482|      if (!res.ok) {
+1483|        throw new Error(
+1484|          typeof body.error === "string" ? body.error : "Could not load price history"
+1485|        );
+1486|      }
+1487|      return body as import("@/lib/product-price").ProductPriceContext;
+--- around line 1487 ---
+1484|          typeof body.error === "string" ? body.error : "Could not load price history"
+1485|        );
+1486|      }
+1487|      return body as import("@/lib/product-price").ProductPriceContext;
+1488|    },
+1489|  });
+1490|
+1491|  useEffect(() => {
+1492|    if (scopedStockMap && Object.keys(scopedStockMap).length > 0) {
+1493|      setStockByProductId((prev) => ({ ...prev, ...scopedStockMap }));
+1494|    }
+1495|  }, [scopedStockMap]);
+--- around line 2750 ---
+2747|    }));
+2748|    resetCatalogSearch();
+2749|    setProductDetailKey(null);
+2750|    setPriceContextProductId(p.id);
+2751|  }
+2752|
+2753|  function openCatalogSearch(idx: number) {
+2754|    resetCatalogSearch();
+2755|    setProductDetailKey(null);
+2756|    setSearchIdx(idx);
+2757|  }
+2758|
+--- around line 2764 ---
+2761|    if (!line?.productId) return;
+2762|    resetCatalogSearch();
+2763|    setProductDetailKey(line.key);
+2764|    setPriceContextProductId(line.productId);
+2765|  }
+2766|
+2767|  function setOverride(field: keyof ManualOverrides, value: number) {
+2768|    setForm((f) => ({
+2769|      ...f,
+2770|      [field]: value,
+2771|      manualOverrides: { ...f.manualOverrides, [field]: true },
+2772|    }));
+--- around line 4467 ---
+4464|                          idx === 0 ? " scroll-mt-32" : ""
+4465|                        }`}
+4466|                        onFocusCapture={() => {
+4467|                          if (line.productId) setPriceContextProductId(line.productId);
+4468|                        }}
+4469|                      >
+4470|                        <td className="px-2 py-1.5 align-top">
+4471|                          <div className="relative">
+4472|                            <div className="flex items-start gap-1.5">
+4473|                              <button
+4474|                                type="button"
+4475|                                data-catalog-trigger={idx}
+--- around line 5003 ---
+5000|              </div>
+5001|              <div className="flex flex-wrap items-end justify-between gap-3 border-t border-light-green/20 px-3 py-2">
+5002|                <div className="flex min-w-0 flex-1 flex-col gap-2">
+5003|                  <QuoteProductPriceContext
+5004|                    key={priceContextProductId ?? "none"}
+5005|                    productId={priceContextProductId}
+5006|                    loading={priceContextQuery.isFetching}
+5007|                    data={
+5008|                      priceContextQuery.isSuccess
+5009|                        ? (priceContextQuery.data ?? null)
+5010|                        : null
+5011|                    }
+--- around line 5004 ---
+5001|              <div className="flex flex-wrap items-end justify-between gap-3 border-t border-light-green/20 px-3 py-2">
+5002|                <div className="flex min-w-0 flex-1 flex-col gap-2">
+5003|                  <QuoteProductPriceContext
+5004|                    key={priceContextProductId ?? "none"}
+5005|                    productId={priceContextProductId}
+5006|                    loading={priceContextQuery.isFetching}
+5007|                    data={
+5008|                      priceContextQuery.isSuccess
+5009|                        ? (priceContextQuery.data ?? null)
+5010|                        : null
+5011|                    }
+5012|                    error={
+--- around line 5005 ---
+5002|                <div className="flex min-w-0 flex-1 flex-col gap-2">
+5003|                  <QuoteProductPriceContext
+5004|                    key={priceContextProductId ?? "none"}
+5005|                    productId={priceContextProductId}
+5006|                    loading={priceContextQuery.isFetching}
+5007|                    data={
+5008|                      priceContextQuery.isSuccess
+5009|                        ? (priceContextQuery.data ?? null)
+5010|                        : null
+5011|                    }
+5012|                    error={
+5013|                      priceContextQuery.error instanceof Error
+--- around line 5006 ---
+5003|                  <QuoteProductPriceContext
+5004|                    key={priceContextProductId ?? "none"}
+5005|                    productId={priceContextProductId}
+5006|                    loading={priceContextQuery.isFetching}
+5007|                    data={
+5008|                      priceContextQuery.isSuccess
+5009|                        ? (priceContextQuery.data ?? null)
+5010|                        : null
+5011|                    }
+5012|                    error={
+5013|                      priceContextQuery.error instanceof Error
+5014|                        ? priceContextQuery.error.message
+--- around line 5008 ---
+5005|                    productId={priceContextProductId}
+5006|                    loading={priceContextQuery.isFetching}
+5007|                    data={
+5008|                      priceContextQuery.isSuccess
+5009|                        ? (priceContextQuery.data ?? null)
+5010|                        : null
+5011|                    }
+5012|                    error={
+5013|                      priceContextQuery.error instanceof Error
+5014|                        ? priceContextQuery.error.message
+5015|                        : null
+5016|                    }
+--- around line 5009 ---
+5006|                    loading={priceContextQuery.isFetching}
+5007|                    data={
+5008|                      priceContextQuery.isSuccess
+5009|                        ? (priceContextQuery.data ?? null)
+5010|                        : null
+5011|                    }
+5012|                    error={
+5013|                      priceContextQuery.error instanceof Error
+5014|                        ? priceContextQuery.error.message
+5015|                        : null
+5016|                    }
+5017|                  />
+--- around line 5013 ---
+5010|                        : null
+5011|                    }
+5012|                    error={
+5013|                      priceContextQuery.error instanceof Error
+5014|                        ? priceContextQuery.error.message
+5015|                        : null
+5016|                    }
+5017|                  />
+5018|                  <div className="flex flex-wrap items-end gap-2">
+5019|                  <div className="block">
+5020|                    <span className="mb-0.5 block text-[10px] uppercase tracking-wide text-mid-green">
+5021|                      Markup
+--- around line 5014 ---
+5011|                    }
+5012|                    error={
+5013|                      priceContextQuery.error instanceof Error
+5014|                        ? priceContextQuery.error.message
+5015|                        : null
+5016|                    }
+5017|                  />
+5018|                  <div className="flex flex-wrap items-end gap-2">
+5019|                  <div className="block">
+5020|                    <span className="mb-0.5 block text-[10px] uppercase tracking-wide text-mid-green">
+5021|                      Markup
+5022|                    </span>

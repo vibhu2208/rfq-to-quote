@@ -125,9 +125,9 @@ export function QuoteReadinessModal({
                 />
                 <span>
                   I have reviewed the optional gaps above and want to continue
-                  anyway. Items marked <strong>Required</strong> — including quote
-                  validity, buyer company, address, state, and when buyer GSTIN
-                  matches the seller — cannot be waived.
+                  anyway. Items marked <strong>Required</strong> — including
+                  buyer company, address, state, invalid validity, and when buyer
+                  GSTIN matches the seller — cannot be waived.
                 </span>
               </label>
             ) : (

@@ -38,7 +38,7 @@ describe("QuoteReadinessModal", () => {
     cleanup();
     const gaps = collectReadinessGaps({
       buyerCompany: "",
-      validityMissing: true,
+      validity: "-5 days",
       lines: [{ name: "Switch", unitPrice: 0, hsnCode: "8517" }],
     });
     render(
@@ -55,7 +55,7 @@ describe("QuoteReadinessModal", () => {
     const badges = screen.getAllByTestId("readiness-gap-required-badge");
     expect(badges.length).toBeGreaterThanOrEqual(2);
     expect(
-      screen.getByTestId("readiness-gap-validity")
+      screen.getByTestId("readiness-gap-validity-invalid")
     ).toBeTruthy();
   });
 });

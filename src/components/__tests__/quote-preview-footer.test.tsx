@@ -197,6 +197,55 @@ describe("QuotePreviewModal seller header", () => {
   });
 });
 
+describe("QuotePreviewModal commercial terms", () => {
+  it("hides payment, validity, and delivery when they are empty", () => {
+    cleanup();
+    render(
+      <QuotePreviewModal
+        open
+        onClose={() => {}}
+        quoteNumber="Q-TEST"
+        termsText={"Validity: Not specified\nDelivery: Not specified"}
+        company={{
+          name: "Transoft",
+          address: "",
+          gstin: "",
+          email: "",
+          phone: "",
+          paymentTerms: "Against Delivery",
+        }}
+        buyer={{
+          name: "Buyer",
+          company: "Co",
+          email: "",
+          phone: "",
+          state: "Uttar Pradesh",
+          address: "",
+          gstin: "",
+        }}
+        withGst={false}
+        otherTaxLabel=""
+        lineItems={[
+          {
+            key: "l1",
+            description: "Item",
+            qty: 1,
+            unit: "NOS",
+            unitPrice: 100,
+            taxRate: 0,
+          },
+        ]}
+        calc={calc}
+      />
+    );
+
+    expect(screen.queryByText(/Payment Terms:/i)).toBeNull();
+    expect(screen.queryByText(/Validity:/i)).toBeNull();
+    expect(screen.queryByText(/Delivery:/i)).toBeNull();
+    expect(screen.queryByText(/Not specified/i)).toBeNull();
+  });
+});
+
 describe("QuotePreviewModal dismiss and a11y", () => {
   const minimalCompany = {
     name: "T",

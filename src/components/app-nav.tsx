@@ -333,12 +333,15 @@ export function AppNav({ email: userEmail }: { email: string }) {
   const pathname = useOptimisticPathname();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [userOpen, setUserOpen] = useState(false);
+  const [userMenuPos, setUserMenuPos] = useState({ top: 0, left: 0 });
   const [menuPath, setMenuPath] = useState(pathname);
   const [compactNav, setCompactNav] = useState(false);
   const [navLayoutReady, setNavLayoutReady] = useState(false);
   const [mounted, setMounted] = useState(false);
   const compactRef = useRef(false);
   const userMenuRef = useRef<HTMLDivElement>(null);
+  const userButtonRef = useRef<HTMLButtonElement>(null);
+  const userMenuPanelRef = useRef<HTMLDivElement>(null);
   const barRef = useRef<HTMLDivElement>(null);
   const navMeasureRef = useRef<HTMLDivElement>(null);
   const userSlotMeasureRef = useRef<HTMLDivElement>(null);
@@ -355,9 +358,37 @@ export function AppNav({ email: userEmail }: { email: string }) {
     setUserOpen(false);
   }
 
+  function updateUserMenuPosition() {
+    const button = userButtonRef.current;
+    if (!button) return;
+    const rect = button.getBoundingClientRect();
+    const menuWidth = 224;
+    setUserMenuPos({
+      top: rect.bottom + 8,
+      left: Math.max(8, Math.min(rect.right - menuWidth, window.innerWidth - menuWidth - 8)),
+    });
+  }
+
+  useLayoutEffect(() => {
+    if (!userOpen) return;
+    updateUserMenuPosition();
+    function onReposition() {
+      updateUserMenuPosition();
+    }
+    window.addEventListener("resize", onReposition);
+    window.addEventListener("scroll", onReposition, true);
+    return () => {
+      window.removeEventListener("resize", onReposition);
+      window.removeEventListener("scroll", onReposition, true);
+    };
+  }, [userOpen]);
+
   useEffect(() => {
     function onPointer(e: MouseEvent) {
-      if (!userMenuRef.current?.contains(e.target as Node)) setUserOpen(false);
+      const target = e.target as Node;
+      if (userMenuRef.current?.contains(target)) return;
+      if (userMenuPanelRef.current?.contains(target)) return;
+      setUserOpen(false);
     }
     function onKey(e: KeyboardEvent) {
       if (e.key !== "Escape") return;
@@ -528,8 +559,14 @@ export function AppNav({ email: userEmail }: { email: string }) {
         >
           <div className="relative" ref={userMenuRef}>
             <button
+              ref={userButtonRef}
               type="button"
-              onClick={() => setUserOpen((v) => !v)}
+              onClick={() => {
+                setUserOpen((open) => {
+                  if (!open) updateUserMenuPosition();
+                  return !open;
+                });
+              }}
               className="inline-flex max-w-full shrink-0 items-center gap-2 rounded-full py-1 pl-1 pr-2 outline-none ring-mid-green/60 hover:bg-background/10 focus-visible:ring-2"
               aria-expanded={userOpen}
               aria-haspopup="menu"
@@ -547,26 +584,31 @@ export function AppNav({ email: userEmail }: { email: string }) {
                 className={`h-3.5 w-3.5 shrink-0 text-light-green transition ${userOpen ? "rotate-180" : ""}`}
               />
             </button>
-            {userOpen ? (
-              <div
-                role="menu"
-                className="absolute right-0 mt-2 w-56 overflow-hidden rounded-xl border border-dark-primary/10 bg-background py-1 text-dark-primary shadow-[0_12px_40px_rgba(11,43,38,0.18)]"
-              >
-                <div className="border-b border-dark-primary/8 px-3 py-2.5">
-                  <p className="text-xs text-mid-green">Signed in</p>
-                  <p className="truncate text-sm font-medium">{userEmail || "Account"}</p>
-                </div>
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => signOut({ callbackUrl: "/login" })}
-                  className="flex w-full items-center gap-2 px-3 py-2.5 text-sm hover:bg-dark-primary/5"
-                >
-                  <LogOut className="h-4 w-4 text-mid-green" strokeWidth={1.6} />
-                  Sign out
-                </button>
-              </div>
-            ) : null}
+            {mounted && userOpen
+              ? createPortal(
+                  <div
+                    ref={userMenuPanelRef}
+                    role="menu"
+                    style={{ top: userMenuPos.top, left: userMenuPos.left }}
+                    className="fixed z-[100] w-56 overflow-hidden rounded-xl border border-dark-primary/10 bg-background py-1 text-dark-primary shadow-[0_12px_40px_rgba(11,43,38,0.18)]"
+                  >
+                    <div className="border-b border-dark-primary/8 px-3 py-2.5">
+                      <p className="text-xs text-mid-green">Signed in</p>
+                      <p className="truncate text-sm font-medium">{userEmail || "Account"}</p>
+                    </div>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => signOut({ callbackUrl: "/login" })}
+                      className="flex w-full items-center gap-2 px-3 py-2.5 text-sm hover:bg-dark-primary/5"
+                    >
+                      <LogOut className="h-4 w-4 text-mid-green" strokeWidth={1.6} />
+                      Sign out
+                    </button>
+                  </div>,
+                  document.body
+                )
+              : null}
           </div>
         </div>
       </div>

@@ -7,11 +7,11 @@ import { effectiveUnitPrice } from "@/lib/quote-discount";
 import { formatWarrantyLabel } from "@/lib/quote-warranty";
 import { renderQuotePdf } from "@/lib/pdf/quote-document";
 import {
-  defaultQuoteTerms,
   formatQuoteInstant,
   quoteIntro,
   QUOTE_CLOSING,
 } from "@/lib/quote-format";
+import { visibleQuoteTerms } from "@/lib/quote-commercial";
 import { sanitizeFileName } from "@/lib/quote-attachments";
 import {
   QUOTE_FREIGHT_ROW_DESCRIPTION,
@@ -51,7 +51,7 @@ export async function buildQuotePdfBuffer(
     quoteNumber: quote.quoteNumber,
     createdAt: formatQuoteInstant(quote.issuedAt ?? quote.createdAt, "dd/MM/yyyy"),
     introText: quote.introText?.trim() || quoteIntro(company.name),
-    termsText: quote.termsText?.trim() || defaultQuoteTerms(company.paymentTerms),
+    termsText: visibleQuoteTerms(quote.termsText),
     closingText: quote.closingText?.trim() || QUOTE_CLOSING,
     status: quote.status,
     withGst,

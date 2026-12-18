@@ -11,7 +11,6 @@ import {
   QUOTE_CLOSING,
   QUOTE_LETTERHEAD_SRC,
   QUOTE_STAMP_SRC,
-  defaultQuoteTerms,
   formatQuoteAmount,
   formatQuoteDateDisplay,
   formatQuoteHsn,
@@ -30,6 +29,7 @@ import {
   quoteTableColCount,
   quoteWordsColSpan,
 } from "@/lib/quote-format";
+import { visibleQuoteTerms } from "@/lib/quote-commercial";
 import { resolveQuoteBuyerDisplay } from "@/lib/quote-buyer-address";
 import { effectiveUnitPrice } from "@/lib/quote-discount";
 import { formatQuoteTaxAnalysis } from "@/lib/quote-tax-analysis";
@@ -204,7 +204,7 @@ export function QuotePreviewModal({
   const buyerTitle = buyer.company || buyer.name || "Buyer name";
   const displayDate = formatQuoteDateDisplay(quoteDate);
   const displayIntro = introText?.trim() || quoteIntro(company.name);
-  const displayTerms = termsText?.trim() || defaultQuoteTerms(company.paymentTerms);
+  const displayTerms = visibleQuoteTerms(termsText);
   const displayClosing = closingText?.trim() || QUOTE_CLOSING;
   const displayLines = buildQuotePreviewTableLines(lineItems, calc, withGst);
   const zeroPricePreviewWarning =
@@ -599,8 +599,12 @@ export function QuotePreviewModal({
             label="terms and conditions"
             className="mt-4 w-full px-1.5 py-1"
           >
-            <p className="text-[14px] font-bold underline">Terms & Conditions:</p>
-            <p className="whitespace-pre-line text-[13px]">{displayTerms}</p>
+            {displayTerms ? (
+              <>
+                <p className="text-[14px] font-bold underline">Terms & Conditions:</p>
+                <p className="whitespace-pre-line text-[13px]">{displayTerms}</p>
+              </>
+            ) : null}
             <p className="mt-5 whitespace-pre-line text-[12px] leading-relaxed">
               {displayClosing}
             </p>

@@ -36,12 +36,12 @@ describe("formatExportReadinessBlockedNotice", () => {
     );
   });
 
-  it("returns the validity required message when validity is blocking", () => {
+  it("returns the invalid validity message when validity is blocking", () => {
     const notice = formatExportReadinessBlockedNotice({
       blockingGaps: [
         {
-          id: "validity",
-          message: "Quote validity is not specified",
+          id: "validity-invalid",
+          message: "Validity must be a positive duration (e.g. 15 days)",
           fix: "terms",
         },
         hsnGap,
@@ -49,7 +49,7 @@ describe("formatExportReadinessBlockedNotice", () => {
       missingBuyerGaps: ["address"],
     });
     expect(notice).toBe(
-      "Quote validity is required before this quote is ready to send."
+      "Validity must be a positive duration (e.g. 15 days)"
     );
   });
 

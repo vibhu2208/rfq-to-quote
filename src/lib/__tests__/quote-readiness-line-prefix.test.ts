@@ -50,9 +50,7 @@ describe("readiness gap Line N prefixes", () => {
     expect(gaps.some((g) => g.message.startsWith("Buyer details"))).toBe(
       true
     );
-    expect(gaps.find((g) => g.id === "validity")?.message).toBe(
-      "Quote validity is not specified"
-    );
+    expect(gaps.some((g) => g.id === "validity")).toBe(false);
     expect(
       gaps.filter((g) => g.message.startsWith("Line ")).every((g) => g.lineIndex != null)
     ).toBe(true);

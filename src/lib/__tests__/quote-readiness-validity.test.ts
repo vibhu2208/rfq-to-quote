@@ -3,12 +3,13 @@ import { BUYER_GSTIN_MATCHES_SELLER_MESSAGE } from "@/lib/quote-buyer-gstin";
 import { collectReadinessGaps } from "@/lib/quote-readiness";
 
 describe("collectReadinessGaps validity", () => {
-  it("flags missing validity for ready-to-send", () => {
+  it("does not flag missing validity for ready-to-send", () => {
     const gaps = collectReadinessGaps({
       buyerCompany: "Acme",
       buyerAddress: "1 Main St",
       buyerState: "Delhi",
       validityMissing: true,
+      validity: "",
       lines: [
         {
           name: "Cable",
@@ -19,7 +20,7 @@ describe("collectReadinessGaps validity", () => {
         },
       ],
     });
-    expect(gaps.some((g) => g.id === "validity")).toBe(true);
+    expect(gaps.some((g) => g.id === "validity")).toBe(false);
   });
 });
 

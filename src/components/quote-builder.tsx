@@ -77,7 +77,6 @@ import {
 import {
   QUOTE_CLOSING,
   DEFAULT_QUOTE_UNIT,
-  defaultQuoteTerms,
   formatQuoteInstant,
   normalizeQuoteUnit,
   quoteIntro,
@@ -193,6 +192,7 @@ import {
   MAX_BUYER_COMPANY_LENGTH,
   MAX_QUOTE_NAME_LENGTH,
   parseCommercialTerms,
+  visibleQuoteTerms,
   rfqMentionsWarranty,
   validateQuoteValidity,
   type CommercialTerms,
@@ -877,7 +877,7 @@ function withDocumentDefaults(
     showUnit: state.showUnit !== false,
     quoteDate: state.quoteDate || todayQuoteDateIso(),
     introText: state.introText?.trim() || quoteIntro(company.name),
-    termsText: state.termsText?.trim() || defaultQuoteTerms(company.paymentTerms),
+    termsText: visibleQuoteTerms(state.termsText),
     closingText: state.closingText?.trim() || QUOTE_CLOSING,
   };
 }
@@ -3181,7 +3181,6 @@ export function QuoteBuilder({
         stockByProductId,
         termsMissing:
           /\bdeliver/i.test(requirementText) && !commercial.delivery.trim(),
-        validityMissing: !commercial.validity.trim(),
         validity: commercial.validity,
         rfqItems: requirementContext?.items ?? [],
         lines: form.lineItems.map((line) => ({
@@ -3229,9 +3228,7 @@ export function QuoteBuilder({
       setNotice(blockedNotice);
     };
     if (
-      blocking.some(
-        (gap) => gap.id === "validity" || gap.id === "validity-invalid"
-      )
+      blocking.some((gap) => gap.id === "validity-invalid")
     ) {
       showBlockedNotice();
       return true;

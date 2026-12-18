@@ -32,6 +32,7 @@ import {
   quoteSignatoryName,
 } from "@/lib/quote-format";
 import { resolveQuoteBuyerDisplay } from "@/lib/quote-buyer-address";
+import { visibleQuoteTerms } from "@/lib/quote-commercial";
 
 type JpegSource = { data: Buffer; format: "jpg" };
 
@@ -438,10 +439,9 @@ export function QuoteDocument({ data }: { data: QuotePdfData }) {
   const buyerTitle = data.buyerCompany || data.buyerName || "—";
   const contactPhone = data.company.mobile || data.company.phone;
   const signatory = quoteSignatoryName(data.company.signatory);
-  const paymentTerms = data.paymentTerms || "Against Delivery";
   const intro = data.introText?.trim() || quoteIntro(data.company.name);
-  const terms = data.termsText?.trim() || `Payment Terms: ${paymentTerms}`;
-  const termLines = terms.split("\n");
+  const terms = visibleQuoteTerms(data.termsText);
+  const termLines = terms ? terms.split("\n") : [];
   const termsHeadingLineCount = Math.min(2, termLines.length);
   const termsHeadingLines = termLines.slice(0, termsHeadingLineCount);
   const termsRestLines = termLines.slice(termsHeadingLineCount);
@@ -687,19 +687,23 @@ export function QuoteDocument({ data }: { data: QuotePdfData }) {
           </View>
         </View>
 
-        <View wrap={false}>
-          <Text style={styles.termsTitle}>Terms & Conditions:</Text>
-          {termsHeadingLines.map((line, i) => (
-            <Text key={`term-head-${i}`} style={styles.termsLine}>
-              {line || " "}
-            </Text>
-          ))}
-        </View>
-        {termsRestLines.map((line, i) => (
-          <Text key={`term-rest-${i}`} style={styles.termsLine}>
-            {line || " "}
-          </Text>
-        ))}
+        {terms ? (
+          <>
+            <View wrap={false}>
+              <Text style={styles.termsTitle}>Terms & Conditions:</Text>
+              {termsHeadingLines.map((line, i) => (
+                <Text key={`term-head-${i}`} style={styles.termsLine}>
+                  {line || " "}
+                </Text>
+              ))}
+            </View>
+            {termsRestLines.map((line, i) => (
+              <Text key={`term-rest-${i}`} style={styles.termsLine}>
+                {line || " "}
+              </Text>
+            ))}
+          </>
+        ) : null}
         <Text style={styles.closing}>{closing}</Text>
 
         <View wrap={false}>

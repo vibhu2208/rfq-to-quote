@@ -79,7 +79,7 @@ export function collectReadinessGaps(input: {
   buyerGstin?: string | null;
   sellerGstin?: string | null;
   validityMissing?: boolean;
-  /** Parsed validity field — when set, invalid non-empty values block ready-to-send. */
+  /** Parsed validity field. Empty is allowed; invalid non-empty values block ready-to-send. */
   validity?: string;
   lines: ReadinessLine[];
   warrantyAsked?: boolean;
@@ -186,15 +186,7 @@ export function collectReadinessGaps(input: {
   }
 
   const validityText = (input.validity ?? "").trim();
-  if (!validityText) {
-    if (input.validityMissing) {
-      gaps.push({
-        id: "validity",
-        message: "Quote validity is not specified",
-        fix: "terms",
-      });
-    }
-  } else {
+  if (validityText) {
     const validityError = validateQuoteValidity(validityText);
     if (validityError) {
       gaps.push({
@@ -274,7 +266,7 @@ export function collectReadinessGaps(input: {
 
 /** Gaps that cannot be waived in the ready-to-send dialog (export/send still gated separately). */
 export function isNonWaivableReadinessGap(gap: ReadinessGap): boolean {
-  if (gap.id === "validity" || gap.id === "validity-invalid") return true;
+  if (gap.id === "validity-invalid") return true;
   if (gap.id === "buyer-gstin-matches-seller") return true;
   if (gap.id.startsWith("buyer-")) return true;
   return false;
@@ -293,9 +285,6 @@ export function formatExportReadinessBlockedNotice(input: {
   const invalidValidity = blockingGaps.find((gap) => gap.id === "validity-invalid");
   if (invalidValidity) {
     return invalidValidity.message;
-  }
-  if (blockingGaps.some((gap) => gap.id === "validity")) {
-    return "Quote validity is required before this quote is ready to send.";
   }
   if (blockingGaps.some((gap) => gap.id === "buyer-gstin-matches-seller")) {
     return BUYER_GSTIN_MATCHES_SELLER_MESSAGE;

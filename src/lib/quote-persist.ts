@@ -107,7 +107,7 @@ export const quoteUpdateSchema = z.object({
       return value.trim();
     }),
   introText: z.string().optional(),
-  termsText: z.string().optional(),
+  termsText: optionalNullableString(),
   closingText: z.string().optional(),
   quoteDate: z.string().optional(),
   status: z.enum(["DRAFT", "SENT", "ACCEPTED", "REJECTED"]).optional(),
