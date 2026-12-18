@@ -1,6 +1,8 @@
+import type { TelemarketingCallStatus } from "@prisma/client";
 import { describe, expect, it } from "vitest";
 import {
   buildTelemarketingDrawerRowUpdate,
+  type DrawerContactPatchFields,
   insertTelemarketingReminderSorted,
   mergeTelemarketingDrawerContactAfterPatch,
   removeTelemarketingReminderById,
@@ -8,14 +10,14 @@ import {
 } from "@/lib/telemarketing/drawer-optimistic";
 
 describe("mergeTelemarketingDrawerContactAfterPatch", () => {
-  const base = {
+  const base: DrawerContactPatchFields = {
     name: "A",
     company: "Co",
     role: "",
     phone: "1",
     email: "",
     tags: ["a"],
-    callStatus: "NO_ACTION",
+    callStatus: "NO_ACTION" as TelemarketingCallStatus,
     updatedAt: "2024-01-01T00:00:00.000Z",
     assignedTo: null,
   };
@@ -60,6 +62,16 @@ describe("buildTelemarketingDrawerRowUpdate", () => {
       callStatus: "CONNECTED",
       updatedAt: "2024-01-02T00:00:00.000Z",
     });
+  });
+
+  it("ignores invalid callStatus values from PATCH payload", () => {
+    const row = buildTelemarketingDrawerRowUpdate("id1", {
+      contact: {
+        callStatus: "NOT_A_REAL_STATUS",
+        updatedAt: "2024-01-02T00:00:00.000Z",
+      },
+    });
+    expect(row?.callStatus).toBeUndefined();
   });
 });
 

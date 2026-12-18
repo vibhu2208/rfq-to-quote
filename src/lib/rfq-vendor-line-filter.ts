@@ -43,11 +43,11 @@ export function vendorMatchesRfqLine(
   return false;
 }
 
-export function filterVendorMatchesForRfqLine(
-  matches: RfqVendorLineMatch[],
+export function filterVendorMatchesForRfqLine<T extends RfqVendorLineMatch>(
+  matches: T[],
   lineNumber: number,
   options?: VendorLineFilterOptions
-): RfqVendorLineMatch[] {
+): T[] {
   return matches.filter((match) => vendorMatchesRfqLine(match, lineNumber, options));
 }
 

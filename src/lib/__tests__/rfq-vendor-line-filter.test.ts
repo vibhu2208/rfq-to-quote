@@ -54,6 +54,18 @@ describe("rfq vendor line filter", () => {
     expect(forLine1.map((m) => m.vendor.id)).toEqual(["net-1"]);
   });
 
+  it("preserves caller match subtype (e.g. vendor.email) when filtering", () => {
+    const withEmail = [
+      {
+        ...networkingVendor,
+        vendor: { ...networkingVendor.vendor, email: "net@vendor.example" },
+      },
+    ];
+    const filtered = filterVendorMatchesForRfqLine(withEmail, 1);
+    expect(filtered).toHaveLength(1);
+    expect(filtered[0].vendor.email).toBe("net@vendor.example");
+  });
+
   it("includes all vendors when filtering for all-line context is not applied", () => {
     expect(matches.length).toBe(2);
     expect(filterVendorMatchesForRfqLine(matches, 5).map((m) => m.vendor.id)).toEqual([
