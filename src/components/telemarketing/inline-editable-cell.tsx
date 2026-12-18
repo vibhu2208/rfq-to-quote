@@ -14,6 +14,8 @@ export function InlineEditableCell({
   fullWidth,
   title,
   className = "",
+  requireNonEmptyTrim,
+  emptyTrimError = "Contact name cannot be empty",
 }: {
   value: string;
   placeholder?: string;
@@ -28,6 +30,9 @@ export function InlineEditableCell({
   /** Native tooltip for truncated display text. */
   title?: string;
   className?: string;
+  /** Reject saves when trimmed value is empty (inline name edits). */
+  requireNonEmptyTrim?: boolean;
+  emptyTrimError?: string;
 }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(value);
@@ -48,6 +53,10 @@ export function InlineEditableCell({
     if (draft.trim() === value.trim()) {
       setEditing(false);
       setError("");
+      return;
+    }
+    if (requireNonEmptyTrim && !draft.trim()) {
+      setError(emptyTrimError);
       return;
     }
     try {

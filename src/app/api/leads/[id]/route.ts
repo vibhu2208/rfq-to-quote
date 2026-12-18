@@ -12,6 +12,7 @@ import { resolveCustomerIdentityFromEmail } from "@/lib/ai/extract-signature-ide
 import { revalidateDashboardStats } from "@/lib/dashboard/stats-cache";
 import { leadContactNormPatch } from "@/lib/leads/contact-norm";
 import { leadEmailFieldError } from "@/lib/lead-email";
+import { leadCustomerNameFieldError } from "@/lib/lead-contact-field-blur";
 import { leadPhoneFieldError } from "@/lib/lead-phone";
 import { leadPatchActivityTitles } from "@/lib/leads/patch-field-activity";
 import { leadExpectedValuePatchZod } from "@/lib/leads/expected-value";
@@ -54,6 +55,16 @@ const patchSchema = z.object({
         code: z.ZodIssueCode.custom,
         message: err,
         path: ["customerEmail"],
+      });
+    }
+  }
+  if (data.customerName !== undefined) {
+    const err = leadCustomerNameFieldError(data.customerName);
+    if (err) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message: err,
+        path: ["customerName"],
       });
     }
   }
@@ -321,11 +332,13 @@ export async function PATCH(req: NextRequest, { params }: Params) {
     const flat = parsed.error.flatten();
     const phoneMsg = flat.fieldErrors.customerPhone?.[0];
     const emailMsg = flat.fieldErrors.customerEmail?.[0];
+    const customerNameMsg = flat.fieldErrors.customerName?.[0];
     const expectedValueMsg = flat.fieldErrors.expectedValue?.[0];
-    if (phoneMsg || emailMsg || expectedValueMsg) {
+    if (phoneMsg || emailMsg || customerNameMsg || expectedValueMsg) {
       return NextResponse.json(
         {
-          error: phoneMsg ?? emailMsg ?? expectedValueMsg,
+          error:
+            phoneMsg ?? emailMsg ?? customerNameMsg ?? expectedValueMsg,
           fieldErrors: flat.fieldErrors,
         },
         { status: 400 }
@@ -351,7 +364,9 @@ export async function PATCH(req: NextRequest, { params }: Params) {
   const updated = await prisma.rfq.update({
     where: { id },
     data: {
-      ...(d.customerName !== undefined ? { customerName: d.customerName } : {}),
+      ...(d.customerName !== undefined
+        ? { customerName: d.customerName.trim() }
+        : {}),
       ...(d.customerCompany !== undefined
         ? { customerCompany: d.customerCompany }
         : {}),
@@ -403,6 +418,8 @@ export async function PATCH(req: NextRequest, { params }: Params) {
   }
 
   const activityTitles = leadPatchActivityTitles(existing, {
+    customerName:
+      d.customerName !== undefined ? d.customerName.trim() : undefined,
     customerPhone: d.customerPhone,
     customerEmail: d.customerEmail,
     rawText: d.rawText,
