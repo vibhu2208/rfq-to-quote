@@ -3,6 +3,7 @@ import { QuoteBuilder, type QuoteFormState } from "@/components/quote-builder";
 import { QuoteLifecyclePanel } from "@/components/quote-lifecycle-panel";
 import { QuoteAccountingActions } from "@/components/quote-accounting-actions";
 import type { QuoteRequirementContext } from "@/components/quote-requirement-sidebar";
+import { ensureRequestDbTarget } from "@/lib/auth-session";
 import { getCompanyConfig } from "@/lib/company";
 import { prisma } from "@/lib/prisma";
 import { productCatalogMrpValue } from "@/lib/product-list-display";
@@ -15,6 +16,7 @@ import { formatQuoteInstant } from "@/lib/quote-format";
 type Props = { params: Promise<{ id: string }> };
 
 export default async function EditQuotePage({ params }: Props) {
+  await ensureRequestDbTarget();
   const { id } = await params;
   if (id === "new") {
     const company = getCompanyConfig();

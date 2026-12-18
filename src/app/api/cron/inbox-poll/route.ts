@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth";
+import { getCachedServerSession } from "@/lib/auth-session";
 import { pollGmailInbox } from "@/lib/gmail-imap";
 import { pollWhatsAppInbox } from "@/lib/whatsapp-inbox";
 
@@ -21,7 +20,7 @@ function authorize(req: NextRequest): boolean {
  * Auth: logged-in session OR ?secret=MAIL_POLL_SECRET
  */
 export async function POST(req: NextRequest) {
-  const session = await getServerSession(authOptions);
+  const session = await getCachedServerSession();
   if (!session?.user && !authorize(req)) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }

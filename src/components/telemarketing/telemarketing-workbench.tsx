@@ -970,7 +970,7 @@ export function TelemarketingWorkbench() {
     "h-9 appearance-none rounded-lg border border-dark-primary/10 bg-white py-1.5 pl-3 pr-8 text-[13px] text-dark-primary outline-none focus:border-mid-green/40";
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-2 pb-32">
+    <div className="flex h-full min-h-0 flex-1 flex-col gap-2 overflow-hidden">
       <div className="max-h-[34dvh] shrink-0 overflow-y-auto rounded-xl border border-dark-primary/8 bg-gradient-to-b from-white to-[#f3f5f4] px-2.5 py-2 shadow-sm sm:max-h-none sm:overflow-visible sm:px-3 sm:py-2.5">
         <div className="flex flex-wrap items-center gap-2.5">
           <div className="mr-auto flex min-w-0 items-center gap-2.5">

@@ -497,7 +497,7 @@ function QuoteDocument({ data }: { data: QuotePdfData }) {
           <Image src={letterheadSrc()} style={styles.letterhead} />
         </View>
 
-        {seller.name || seller.address || seller.gstin ? (
+        {seller.name || seller.gstin ? (
           <View style={styles.sellerHeader}>
             {seller.logoSrc?.startsWith("/") ? (
               <Image
@@ -509,10 +509,9 @@ function QuoteDocument({ data }: { data: QuotePdfData }) {
             ) : null}
             <View style={{ flex: 1 }}>
               {seller.name ? <Text style={styles.sellerName}>{seller.name}</Text> : null}
-              {seller.address ? <Text style={styles.sellerText}>{seller.address}</Text> : null}
               {seller.gstin ? (
                 <Text style={[styles.sellerText, { fontFamily: "Helvetica-Bold" }]}>
-                  Seller GSTIN: {seller.gstin}
+                  GSTIN: {seller.gstin}
                 </Text>
               ) : null}
             </View>

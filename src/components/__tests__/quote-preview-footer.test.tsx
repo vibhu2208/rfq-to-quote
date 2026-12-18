@@ -158,6 +158,45 @@ describe("QuotePreviewModal footer", () => {
   });
 });
 
+describe("QuotePreviewModal seller header", () => {
+  it("shows GSTIN without the seller address line", () => {
+    cleanup();
+    render(
+      <QuotePreviewModal
+        open
+        onClose={() => {}}
+        quoteNumber="Q-TEST"
+        company={{
+          name: "Transoft Infotech",
+          address: "31/472-C, Sultan Ganj Crossing, Agra",
+          gstin: "09AANPA0445N1ZK",
+          email: "",
+          phone: "",
+        }}
+        buyer={{
+          name: "Buyer",
+          company: "Co",
+          email: "",
+          phone: "",
+          state: "Uttar Pradesh",
+          address: "",
+          gstin: "",
+        }}
+        withGst={false}
+        otherTaxLabel=""
+        lineItems={[]}
+        calc={calc}
+      />
+    );
+
+    const header = screen.getByTestId("quote-seller-header");
+    expect(header.textContent).toContain("Transoft Infotech");
+    expect(header.textContent).toContain("GSTIN: 09AANPA0445N1ZK");
+    expect(header.textContent).not.toContain("Seller GSTIN");
+    expect(header.textContent).not.toContain("Sultan Ganj");
+  });
+});
+
 describe("QuotePreviewModal dismiss and a11y", () => {
   const minimalCompany = {
     name: "T",

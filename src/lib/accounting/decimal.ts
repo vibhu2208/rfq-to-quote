@@ -1,5 +1,5 @@
 import { Decimal } from "@prisma/client/runtime/library";
-import { decimalToNumber } from "@/lib/quotes";
+import { decimalToNumber } from "@/lib/decimal-to-number";
 
 export { decimalToNumber };
 

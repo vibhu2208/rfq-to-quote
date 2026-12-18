@@ -1,4 +1,5 @@
 import type { Product } from "@prisma/client";
+import { getDbTarget } from "@/lib/db-context";
 import { prisma } from "@/lib/prisma";
 import {
   buildCatalogMatchContext,
@@ -47,11 +48,12 @@ type CatalogCacheStore = {
 const CATALOG_CACHE_KEY = "__quoteflowCatalogCache";
 
 function catalogStore(): CatalogCacheStore {
+  const cacheKey = `${CATALOG_CACHE_KEY}:${getDbTarget()}`;
   const g = globalThis as typeof globalThis & {
-    [CATALOG_CACHE_KEY]?: CatalogCacheStore;
+    [key: string]: CatalogCacheStore | undefined;
   };
-  if (!g[CATALOG_CACHE_KEY]) {
-    g[CATALOG_CACHE_KEY] = {
+  if (!g[cacheKey]) {
+    g[cacheKey] = {
       cached: null,
       loadInFlight: null,
       warmPromise: null,
@@ -59,7 +61,7 @@ function catalogStore(): CatalogCacheStore {
       lastRequestCatalogWaitMs: 0,
     };
   }
-  return g[CATALOG_CACHE_KEY];
+  return g[cacheKey];
 }
 
 /** Milliseconds spent loading the catalog from Postgres on the last refresh (0 when served from cache). */

@@ -1,7 +1,12 @@
 import { QUOTE_TIME_ZONE, formatQuoteInstant } from "@/lib/quote-format";
 import type { TelemarketingCallStatus } from "@prisma/client";
 import { TELEMARKETING_CALL_STATUS_LABELS } from "@/lib/telemarketing/constants";
-import { callStatusLabelForTimeline } from "@/lib/telemarketing/move-to-lead";
+
+function callStatusLabelForTimeline(
+  status: keyof typeof TELEMARKETING_CALL_STATUS_LABELS
+) {
+  return TELEMARKETING_CALL_STATUS_LABELS[status] || status;
+}
 
 /** Display telemarketing dates/times in IST (India). */
 export function formatTelemarketingInstant(

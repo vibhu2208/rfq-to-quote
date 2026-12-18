@@ -1,6 +1,6 @@
 import type { Product } from "@prisma/client";
-import { decimalToNumber } from "@/lib/quotes";
-import { catalogSellPrice } from "@/lib/product-price";
+import { decimalToNumber } from "@/lib/decimal-to-number";
+import { catalogSellPrice } from "@/lib/product-price-calc";
 import {
   extractRfqItems,
   requirementSearchText,

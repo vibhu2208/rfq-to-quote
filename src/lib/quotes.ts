@@ -1,5 +1,8 @@
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { decimalToNumber } from "@/lib/decimal-to-number";
+
+export { decimalToNumber };
 
 export function formatNextQuoteNumber(
   prefix: string,
@@ -50,16 +53,6 @@ export async function nextQuoteNumber(
     return allocateQuoteNumberFromCounter(tx, year);
   }
   return prisma.$transaction((inner) => allocateQuoteNumberFromCounter(inner, year));
-}
-
-export function decimalToNumber(v: unknown): number {
-  if (v == null) return 0;
-  if (typeof v === "number") return v;
-  if (typeof v === "string") return Number(v);
-  if (typeof v === "object" && v !== null && "toNumber" in v) {
-    return (v as { toNumber: () => number }).toNumber();
-  }
-  return Number(v);
 }
 
 export function makeQuoteThreadRef(quoteNumber: string): string {

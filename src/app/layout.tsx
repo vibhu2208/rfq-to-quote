@@ -1,9 +1,8 @@
 import type { Metadata } from "next";
 import { Manrope } from "next/font/google";
-import { getServerSession } from "next-auth";
 import { Providers } from "@/components/providers";
 import { BuildStampLog } from "@/components/build-stamp";
-import { authOptions } from "@/lib/auth";
+import { getCachedServerSession } from "@/lib/auth-session";
 import "./globals.css";
 
 const buildSha =
@@ -27,7 +26,7 @@ export default async function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  const session = await getServerSession(authOptions);
+  const session = await getCachedServerSession();
   return (
     <html lang="en" className={`${manrope.variable} h-full overflow-hidden antialiased`}>
       <head>

@@ -1,8 +1,10 @@
 import { GstWorkspace } from "@/components/gst-workspace";
+import { ensureRequestDbTarget } from "@/lib/auth-session";
 import { prisma } from "@/lib/prisma";
 import { getGstConfigurationSummary } from "@/lib/accounting/gstin";
 
 export default async function GstPage() {
+  await ensureRequestDbTarget();
   const [returns, reconciliations, drafts] = await Promise.all([
     prisma.gstReturn.findMany({ orderBy: { createdAt: "desc" }, take: 30 }),
     prisma.gstReconciliation.findMany({ orderBy: { createdAt: "desc" }, take: 50 }),

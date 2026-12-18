@@ -1,6 +1,7 @@
 /** Kick off catalog (and cheap org context) warm on Node server boot — never block startup. */
 export async function register() {
   if (process.env.NEXT_RUNTIME !== "nodejs") return;
+  await import("@/lib/db-context-node");
   const {
     catalogWarmReady,
     peekActiveCatalogProducts,

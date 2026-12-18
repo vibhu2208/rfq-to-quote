@@ -94,7 +94,7 @@ import {
   workspaceSelectionCounts,
 } from "@/lib/rfq-workspace";
 import { structureEmailBodyForDisplay } from "@/lib/email-text";
-import { catalogSellPrice } from "@/lib/product-price";
+import { catalogSellPrice } from "@/lib/product-price-calc";
 import {
   catalogProductHasListPrice,
   resolveGlobalCatalogPickTargetLine,

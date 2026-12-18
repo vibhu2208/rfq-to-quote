@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { ensureRequestDbTarget } from "@/lib/auth-session";
 import { prisma } from "@/lib/prisma";
 import { Money, StatusBadge } from "@/components/ui";
 import { decimalToNumber } from "@/lib/quotes";
@@ -11,6 +12,7 @@ import { pickPrimaryLinkedInvoice } from "@/lib/accounting/proforma-detail";
 type Props = { params: Promise<{ id: string }> };
 
 export default async function ProformaDetailPage({ params }: Props) {
+  await ensureRequestDbTarget();
   const { id } = await params;
   const proforma = await prisma.proformaInvoice.findUnique({
     where: { id },

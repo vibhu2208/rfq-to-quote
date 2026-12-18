@@ -1,4 +1,4 @@
-import { catalogBaseCost, catalogSellPrice } from "@/lib/product-price";
+import { catalogBaseCost, catalogSellPrice } from "@/lib/product-price-calc";
 import { productCatalogMrpValue } from "@/lib/product-list-display";
 import { normalizeQuoteUnit } from "@/lib/quote-format";
 

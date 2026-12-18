@@ -1,3 +1,4 @@
+import { getDbTarget } from "@/lib/db-context";
 import { prisma } from "@/lib/prisma";
 
 export type OrgContext = {
@@ -19,16 +20,17 @@ type OrgContextCacheStore = {
 const ORG_CONTEXT_CACHE_KEY = "__quoteflowOrgContextCache";
 
 function orgContextStore(): OrgContextCacheStore {
+  const cacheKey = `${ORG_CONTEXT_CACHE_KEY}:${getDbTarget()}`;
   const g = globalThis as typeof globalThis & {
-    [ORG_CONTEXT_CACHE_KEY]?: OrgContextCacheStore;
+    [key: string]: OrgContextCacheStore | undefined;
   };
-  if (!g[ORG_CONTEXT_CACHE_KEY]) {
-    g[ORG_CONTEXT_CACHE_KEY] = {
+  if (!g[cacheKey]) {
+    g[cacheKey] = {
       cachedOrgId: null,
       cachedOrgContext: null,
     };
   }
-  return g[ORG_CONTEXT_CACHE_KEY];
+  return g[cacheKey];
 }
 
 const ORG_CONTEXT_TTL_MS = 30 * 60_000;

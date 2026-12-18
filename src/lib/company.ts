@@ -73,28 +73,4 @@ export function getSellerStateCode(): string {
   return "27";
 }
 
-/** Optional async enrichment from DEFAULT org context — keeps env fallback. */
-export async function getCompanyConfigWithContext() {
-  const envConfig = getCompanyConfig();
-
-  try {
-    const { getDefaultOrgContext } = await import("@/lib/accounting/context");
-    const ctx = await getDefaultOrgContext();
-
-    return {
-      ...envConfig,
-      name: ctx.organisationName || envConfig.name,
-      gstin: ctx.gstin || envConfig.gstin,
-      sellerState: getStateName(ctx.stateCode) || envConfig.sellerState,
-      sellerStateCode: ctx.stateCode,
-      organisationId: ctx.organisationId,
-      gstRegistrationId: ctx.gstRegistrationId,
-      warehouseId: ctx.warehouseId,
-      legalEntityId: ctx.legalEntityId,
-    };
-  } catch {
-    return envConfig;
-  }
-}
-
 export { INDIAN_STATES } from "@/lib/states";

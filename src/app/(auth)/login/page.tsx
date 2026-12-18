@@ -4,12 +4,21 @@ import { FormEvent, useState } from "react";
 import { signIn } from "next-auth/react";
 import { useRouter } from "next/navigation";
 
+const DEMO_EMAIL = "demo@rfq.local";
+const DEMO_PASSWORD = "rfqdemo5373";
+
 export default function LoginPage() {
   const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+
+  function fillDemoLogin() {
+    setEmail(DEMO_EMAIL);
+    setPassword(DEMO_PASSWORD);
+    setError("");
+  }
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
@@ -117,6 +126,13 @@ export default function LoginPage() {
                   className="mt-1 w-full rounded-lg bg-mid-green px-4 py-3 text-sm font-semibold text-background shadow-[0_8px_20px_-8px_rgba(35,83,71,0.7)] transition hover:bg-dark-secondary focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-mid-green disabled:cursor-not-allowed disabled:opacity-60"
                 >
                   {loading ? "Signing in…" : "Sign in"}
+                </button>
+                <button
+                  type="button"
+                  onClick={fillDemoLogin}
+                  className="w-full rounded-lg border border-mid-green/40 bg-white/80 px-4 py-3 text-sm font-semibold text-dark-primary transition hover:border-mid-green hover:bg-background focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-mid-green"
+                >
+                  Demo
                 </button>
               </form>
             </div>

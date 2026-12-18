@@ -950,6 +950,8 @@ export async function persistQuoteFullUpdate(
             COALESCE((e->>'sortOrder')::int, 0),
             NULLIF(e->>'rfqLineId', '')::int
           FROM jsonb_array_elements(${linesJson}::jsonb) AS e
+          -- Force DELETE to finish before INSERT (sibling DML CTEs otherwise race).
+          CROSS JOIN (SELECT count(*)::int AS n FROM del) AS _line_delete_done
           WHERE EXISTS (SELECT 1 FROM upd)
             AND jsonb_array_length(${linesJson}::jsonb) > 0
           ON CONFLICT ("id") DO UPDATE SET
@@ -972,6 +974,7 @@ export async function persistQuoteFullUpdate(
             "lineTotal" = EXCLUDED."lineTotal",
             "sortOrder" = EXCLUDED."sortOrder",
             "rfqLineId" = EXCLUDED."rfqLineId"
+          RETURNING id
         )
         SELECT
           upd.id,
@@ -983,8 +986,12 @@ export async function persistQuoteFullUpdate(
           upd."gstAmount",
           upd."grandTotal",
           upd."rfqId",
-          (SELECT COUNT(*)::int FROM "QuoteLineItem" li WHERE li."quoteId" = upd.id) AS "lineCount"
+          -- Do not COUNT the base table here: same-statement snapshots cannot see
+          -- sibling INSERT/DELETE CTEs (false "expected=1 actual=0" on empty→N).
+          NULL::int AS "lineCount"
         FROM upd
+        -- Reference ins so the upsert CTE is always executed with the main query.
+        WHERE (SELECT count(*)::int FROM ins) >= 0
       `
     : await prisma.$queryRaw<QuotePatchRow[]>`
         WITH upd AS (
@@ -1093,7 +1100,8 @@ export async function persistQuoteFullUpdate(
     }
 
     if (touchLineItems && lineItems.length > 0) {
-      const lineCount = quote.lineCount ?? 0;
+      // Count after the CTE statement so we see committed INSERT/DELETE effects.
+      const lineCount = await prisma.quoteLineItem.count({ where: { quoteId: id } });
       if (lineCount !== lineItems.length) {
         console.error(
           `[quote-persist] line count mismatch quote=${id} expected=${lineItems.length} actual=${lineCount}`

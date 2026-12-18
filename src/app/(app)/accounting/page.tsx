@@ -1,10 +1,12 @@
 import { Money } from "@/components/ui";
 import { getTrialBalance, getArAgeing } from "@/lib/accounting/reports";
+import { ensureRequestDbTarget } from "@/lib/auth-session";
 import { prisma } from "@/lib/prisma";
 import { decimalToNumber } from "@/lib/quotes";
 import { format } from "date-fns";
 
 export default async function AccountingPage() {
+  await ensureRequestDbTarget();
   const [trial, ageing, payments, journals] = await Promise.all([
     getTrialBalance().catch(() => ({ rows: [], totalDebit: 0, totalCredit: 0, balanced: true })),
     getArAgeing().catch(() => []),

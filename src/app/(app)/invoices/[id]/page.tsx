@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { ensureRequestDbTarget } from "@/lib/auth-session";
 import { prisma } from "@/lib/prisma";
 import { Money, StatusBadge } from "@/components/ui";
 import { decimalToNumber } from "@/lib/quotes";
@@ -14,6 +15,7 @@ import { resolveInvoiceLedgerDisplay } from "@/lib/accounting/invoice-ledger-bal
 type Props = { params: Promise<{ id: string }> };
 
 export default async function InvoiceDetailPage({ params }: Props) {
+  await ensureRequestDbTarget();
   const { id } = await params;
   const invoice = await prisma.invoice.findUnique({
     where: { id },

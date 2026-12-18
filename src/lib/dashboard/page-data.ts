@@ -1,5 +1,6 @@
 import { subDays, startOfMonth } from "date-fns";
 import type { Quote } from "@prisma/client";
+import { ensureRequestDbTarget } from "@/lib/auth-session";
 import { prisma } from "@/lib/prisma";
 import { decimalToNumber } from "@/lib/quotes";
 import { getDefaultOrganisationId } from "@/lib/accounting/context";
@@ -95,6 +96,7 @@ function sumStatusCounts(
 }
 
 export async function loadDashboardPageData(now = new Date()): Promise<DashboardPageData> {
+  await ensureRequestDbTarget();
   const monthStart = startOfMonth(now);
   const weekAgo = subDays(now, 7);
 

@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { TrendingUp } from "lucide-react";
-import { formatMoney } from "@/lib/tax";
+import { formatMoney } from "@/lib/accounting/money";
 import { lineSubtotal } from "@/lib/quote-discount";
 import {
   applyMarkupPercentToLines,

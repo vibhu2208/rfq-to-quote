@@ -53,7 +53,7 @@ export function TelemarketingPagination({
   const items = pageWindow(safePage, totalPages);
 
   return (
-    <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 rounded-b-lg bg-[#eef1f0] px-4 py-2.5 pb-[5.5rem] sm:pb-[5.5rem]">
+    <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 rounded-b-lg bg-[#eef1f0] px-4 py-2.5 pr-36 sm:pr-40">
       <p className="text-[12px] tabular-nums text-dark-primary/70">
         {unknownTotal
           ? "Loading contacts…"

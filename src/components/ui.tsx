@@ -1,4 +1,4 @@
-import { formatMoney } from "@/lib/tax";
+import { formatMoney } from "@/lib/accounting/money";
 import { formatLedgerStatusLabel } from "@/lib/ledger-status-label";
 
 const statusStyles: Record<string, string> = {

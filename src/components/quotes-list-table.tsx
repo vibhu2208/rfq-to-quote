@@ -7,7 +7,6 @@ import { Money, StatusBadge } from "@/components/ui";
 import { QuoteRowActions } from "@/components/quote-row-actions";
 import { formatQuoteListUpdated } from "@/lib/quote-format";
 import {
-  quoteListExportHref,
   quoteListNextSort,
   quoteListQuery,
   quoteListShouldClientSort,
@@ -168,14 +167,6 @@ export function QuotesListTable({
   const allSelected = displayQuotes.length > 0 && displayQuotes.every((q) => selected.has(q.id));
   const someSelected = selected.size > 0;
 
-  const exportHref = useMemo(() => {
-    const base = quoteListExportHref(filters);
-    if (selected.size === 0) return base;
-    const url = new URL(base, "http://local");
-    url.searchParams.set("ids", [...selected].join(","));
-    return `${url.pathname}${url.search}`;
-  }, [filters, selected]);
-
   function toggleAll() {
     if (allSelected) setSelected(new Set());
     else setSelected(new Set(displayQuotes.map((q) => q.id)));
@@ -215,12 +206,6 @@ export function QuotesListTable({
       {someSelected ? (
         <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-light-green/20 bg-light-green/10 px-3 py-2 text-xs">
           <span className="font-medium text-dark-primary">{selected.size} selected</span>
-          <a
-            href={exportHref}
-            className="rounded-full bg-white px-2.5 py-1 font-medium text-mid-green ring-1 ring-light-green/40 hover:bg-light-green/20"
-          >
-            Export CSV
-          </a>
           <button
             type="button"
             disabled={bulkBusy}

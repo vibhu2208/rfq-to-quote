@@ -1,5 +1,12 @@
 import { prisma } from "@/lib/prisma";
-import { decimalToNumber } from "@/lib/quotes";
+import { decimalToNumber } from "@/lib/decimal-to-number";
+import {
+  catalogBaseCost,
+  catalogSellPrice,
+  resolveQuoteUnitPrice,
+} from "@/lib/product-price-calc";
+
+export { catalogBaseCost, catalogSellPrice, resolveQuoteUnitPrice };
 
 export type ProductQuotedPriceHistoryItem = {
   quoteId: string;
@@ -115,38 +122,201 @@ export async function getProductPriceHistory(
   };
 }
 
-/** Catalog purchase / base cost only — not used as a sell fallback. */
-export function catalogBaseCost(product: { basePrice?: unknown }): number {
-  const base = decimalToNumber(product.basePrice);
-  return base > 0 ? base : 0;
-}
+export type ProductPriceContextVendorRow = {
+  vendorId: string;
+  vendorName: string;
+  note?: string;
+  unitPrice: number;
+  at: string;
+};
 
-export function catalogSellPrice(product: {
-  lastPrice?: unknown;
-  offerPrice?: unknown;
-  mrp?: unknown;
-  basePrice?: unknown;
-}): number {
-  const last = decimalToNumber(product.lastPrice);
-  if (last > 0) return last;
-  const offer = decimalToNumber(product.offerPrice);
-  if (offer > 0) return offer;
-  const mrp = decimalToNumber(product.mrp);
-  if (mrp > 0) return mrp;
-  const base = decimalToNumber(product.basePrice);
-  return base > 0 ? base : 0;
-}
+export type ProductPriceContextClientRow = {
+  quoteId: string;
+  quoteNumber: string;
+  clientName: string;
+  unitPrice: number;
+  quotedAt: string;
+};
 
-/** Prefer a real quoted/vendor price; otherwise use catalog last → offer → MRP → cost. */
-export function resolveQuoteUnitPrice(
-  override: number | undefined | null,
-  product: {
-    lastPrice?: unknown;
-    offerPrice?: unknown;
-    mrp?: unknown;
-    basePrice?: unknown;
+export type ProductPriceContext = {
+  productId: string;
+  vendors: ProductPriceContextVendorRow[];
+  clients: ProductPriceContextClientRow[];
+};
+
+export function buildClientPriceContextRows(
+  lines: Array<{
+    quoteId: string;
+    quoteNumber: string;
+    clientName: string;
+    unitPrice: number;
+    quotedAt: string;
+  }>,
+  limit: number
+): ProductPriceContextClientRow[] {
+  const out: ProductPriceContextClientRow[] = [];
+  const seen = new Set<string>();
+  for (const line of lines) {
+    if (!(line.unitPrice > 0)) continue;
+    if (seen.has(line.quoteId)) continue;
+    seen.add(line.quoteId);
+    out.push({
+      quoteId: line.quoteId,
+      quoteNumber: line.quoteNumber,
+      clientName: line.clientName.trim() || "Unknown client",
+      unitPrice: line.unitPrice,
+      quotedAt: line.quotedAt,
+    });
+    if (out.length >= limit) break;
   }
-): number {
-  if (override != null && Number.isFinite(override) && override > 0) return override;
-  return catalogSellPrice(product);
+  return out;
+}
+
+function normalizeVendorNameKey(vendorName: string): string {
+  return (vendorName.trim() || "unknown vendor").toLowerCase();
+}
+
+export function buildVendorPriceContextRowsFromQuoteCosts(
+  lines: Array<{
+    quoteId: string;
+    vendorName: string;
+    unitPrice: number;
+    at: string;
+  }>,
+  limit: number
+): ProductPriceContextVendorRow[] {
+  const out: ProductPriceContextVendorRow[] = [];
+  const seenVendorNames = new Set<string>();
+  for (const line of lines) {
+    if (!(line.unitPrice > 0)) continue;
+    const nameKey = normalizeVendorNameKey(line.vendorName);
+    if (seenVendorNames.has(nameKey)) continue;
+    seenVendorNames.add(nameKey);
+    out.push({
+      vendorId: `quote:${line.quoteId}`,
+      vendorName: line.vendorName.trim() || "Unknown vendor",
+      unitPrice: line.unitPrice,
+      at: line.at,
+    });
+    if (out.length >= limit) break;
+  }
+  return out;
+}
+
+export async function getProductPriceContext(
+  productId: string,
+  limit = 5
+): Promise<ProductPriceContext> {
+  const product = await prisma.product.findUnique({
+    where: { id: productId },
+    select: { id: true, code: true, name: true, sourceProductId: true },
+  });
+  if (!product) throw new Error("Product not found");
+
+  const capped = Math.min(Math.max(1, Math.floor(limit) || 5), 20);
+
+  const sellLines = await prisma.quoteLineItem.findMany({
+    where: { productId, unitPrice: { gt: 0 } },
+    orderBy: [{ quote: { updatedAt: "desc" } }, { sortOrder: "asc" }],
+    take: 40,
+    select: {
+      unitPrice: true,
+      quote: {
+        select: {
+          id: true,
+          quoteNumber: true,
+          buyerCompany: true,
+          buyerName: true,
+          updatedAt: true,
+          createdAt: true,
+        },
+      },
+    },
+  });
+
+  const clients = buildClientPriceContextRows(
+    sellLines.map((line) => ({
+      quoteId: line.quote.id,
+      quoteNumber: line.quote.quoteNumber,
+      clientName:
+        line.quote.buyerCompany.trim() ||
+        line.quote.buyerName.trim() ||
+        "Unknown client",
+      unitPrice: decimalToNumber(line.unitPrice),
+      quotedAt: (line.quote.updatedAt || line.quote.createdAt).toISOString(),
+    })),
+    capped
+  );
+
+  const costLines = await prisma.quoteLineItem.findMany({
+    where: { productId, costPrice: { gt: 0 } },
+    orderBy: [{ quote: { updatedAt: "desc" } }, { sortOrder: "asc" }],
+    take: 40,
+    select: {
+      costPrice: true,
+      costVendorName: true,
+      quote: {
+        select: { id: true, updatedAt: true, createdAt: true },
+      },
+    },
+  });
+
+  const vendors = buildVendorPriceContextRowsFromQuoteCosts(
+    costLines.map((line) => ({
+      quoteId: line.quote.id,
+      vendorName: line.costVendorName,
+      unitPrice: decimalToNumber(line.costPrice),
+      at: (line.quote.updatedAt || line.quote.createdAt).toISOString(),
+    })),
+    capped
+  );
+
+  if (vendors.length < capped) {
+    const { normalizeProductKey, isSpecificProductKey } = await import(
+      "@/lib/product-key"
+    );
+    const key = normalizeProductKey({
+      subject: product.name,
+      parsedSpecs: { description: product.name, code: product.code },
+    });
+    const keys = [key, product.code, product.sourceProductId || ""]
+      .map((k) => k.trim().toLowerCase())
+      .filter((k) => k && isSpecificProductKey(k));
+
+    if (keys.length > 0) {
+      const history = await prisma.vendorProductHistory.findMany({
+        where: { productKey: { in: keys } },
+        orderBy: { lastQuotedAt: "desc" },
+        take: capped * 2,
+        select: {
+          vendorId: true,
+          lastPrice: true,
+          lastQuotedAt: true,
+          productKey: true,
+          vendor: { select: { id: true, name: true } },
+        },
+      });
+      const seenVendorNames = new Set(
+        vendors.map((v) => normalizeVendorNameKey(v.vendorName))
+      );
+      for (const row of history) {
+        if (vendors.length >= capped) break;
+        const vendorName = row.vendor.name.trim() || "Unknown vendor";
+        const nameKey = normalizeVendorNameKey(vendorName);
+        if (seenVendorNames.has(nameKey)) continue;
+        const price = decimalToNumber(row.lastPrice);
+        if (!(price > 0)) continue;
+        seenVendorNames.add(nameKey);
+        vendors.push({
+          vendorId: row.vendorId,
+          vendorName,
+          note: row.productKey,
+          unitPrice: price,
+          at: row.lastQuotedAt.toISOString(),
+        });
+      }
+    }
+  }
+
+  return { productId: product.id, vendors, clients };
 }

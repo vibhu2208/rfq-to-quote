@@ -14,7 +14,6 @@ import { useRouter } from "next/navigation";
 import { ChevronDown, Plus, Search, Sparkles, Upload, X } from "lucide-react";
 import {
   parseQuoteListFilters,
-  quoteListExportHref,
   quoteListHasFilters,
   quoteListQuery,
   QUOTE_LIST_STATUSES,
@@ -575,20 +574,6 @@ export function QuotesFilters({
         ) : null}
 
         <div className="ml-auto flex shrink-0 items-center gap-1.5">
-          <a
-            href={quoteListExportHref({
-              ...filters,
-              q,
-              client,
-              min: minAmount,
-              max: maxAmount,
-              from: dates.from,
-              to: dates.to,
-            })}
-            className="inline-flex h-9 items-center rounded-full border border-light-green/35 bg-white px-3 text-sm font-medium text-dark-secondary hover:bg-light-green/15"
-          >
-            Export
-          </a>
           <QuotesNewButton />
           <Link
             href="/quotes/generate"

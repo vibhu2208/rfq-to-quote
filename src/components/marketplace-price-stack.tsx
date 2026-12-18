@@ -1,6 +1,6 @@
 "use client";
 
-import { formatMoney } from "@/lib/tax";
+import { formatMoney } from "@/lib/accounting/money";
 import type { MarketplaceBestPrice } from "@/lib/marketplace/summary";
 
 const ROWS: Array<{ key: "amazon" | "flipkart" | "indiamart"; label: string }> = [

@@ -282,7 +282,7 @@ export function QuotePreviewModal({
           />
 
           <div className="flex flex-1 flex-col pb-10 pl-9 pr-5 sm:pl-14 sm:pr-7">
-          {seller.name || seller.address || seller.gstin ? (
+          {seller.name || seller.gstin ? (
             <div
               className="mb-3 flex gap-3 border-b border-slate-200 pb-3"
               data-testid="quote-seller-header"
@@ -299,11 +299,8 @@ export function QuotePreviewModal({
                 {seller.name ? (
                   <p className="text-[14px] font-bold text-dark-primary">{seller.name}</p>
                 ) : null}
-                {seller.address ? (
-                  <p className="whitespace-pre-line">{seller.address}</p>
-                ) : null}
                 {seller.gstin ? (
-                  <p className="font-bold">Seller GSTIN: {seller.gstin}</p>
+                  <p className="font-bold">GSTIN: {seller.gstin}</p>
                 ) : null}
               </div>
             </div>

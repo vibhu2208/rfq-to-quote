@@ -1,3 +1,4 @@
+import { ensureRequestDbTarget } from "@/lib/auth-session";
 import { prisma } from "@/lib/prisma";
 import { decimalToNumber } from "@/lib/quotes";
 import { invoicePartyDisplayName } from "@/lib/invoice-display";
@@ -5,6 +6,7 @@ import { resolveInvoiceLedgerDisplay } from "@/lib/accounting/invoice-ledger-bal
 import { InvoicesListTable } from "@/components/invoices-list-table";
 
 export default async function InvoicesPage() {
+  await ensureRequestDbTarget();
   const invoices = await prisma.invoice.findMany({
     include: {
       party: true,

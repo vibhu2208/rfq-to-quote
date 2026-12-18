@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { ensureRequestDbTarget } from "@/lib/auth-session";
 import { prisma } from "@/lib/prisma";
 import { QuotesFilters } from "@/components/quotes-filters";
 import { QuotesListTable, type QuotesListRow } from "@/components/quotes-list-table";
@@ -34,6 +35,7 @@ function oneQueryValue(
 }
 
 export default async function QuotesPage({ searchParams }: Props) {
+  await ensureRequestDbTarget();
   const sp = await searchParams;
   const rawFilters = parseQuoteListFilters(sp);
   const where = quoteListWhere(rawFilters);

@@ -1,3 +1,4 @@
+import { ensureRequestDbTarget } from "@/lib/auth-session";
 import { prisma } from "@/lib/prisma";
 import { Money, StatusBadge } from "@/components/ui";
 import { decimalToNumber } from "@/lib/quotes";
@@ -7,6 +8,7 @@ import { getDefaultOrgContext } from "@/lib/accounting/context";
 import { syncGoodsProductsToWarehouse } from "@/lib/accounting/inventory";
 
 export default async function InventoryPage() {
+  await ensureRequestDbTarget();
   const ctx = await getDefaultOrgContext();
   const sync = await syncGoodsProductsToWarehouse(prisma, {
     warehouseId: ctx.warehouseId,

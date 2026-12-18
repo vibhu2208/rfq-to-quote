@@ -1,7 +1,7 @@
 "use client";
 
 import { productCatalogMrpValue } from "@/lib/product-list-display";
-import { formatMoney } from "@/lib/tax";
+import { formatMoney } from "@/lib/accounting/money";
 
 export type CatalogPriceStackValue = {
   lastPrice: number | null;

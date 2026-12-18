@@ -1,9 +1,11 @@
+import { ensureRequestDbTarget } from "@/lib/auth-session";
 import { prisma } from "@/lib/prisma";
 import { decimalToNumber } from "@/lib/quotes";
 import { partyDisplayName } from "@/lib/party-display-name";
 import { ProformasListTable } from "@/components/proformas-list-table";
 
 export default async function ProformasPage() {
+  await ensureRequestDbTarget();
   const proformas = await prisma.proformaInvoice.findMany({
     include: { party: true, quote: true },
     orderBy: { createdAt: "desc" },

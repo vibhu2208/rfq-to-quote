@@ -113,4 +113,90 @@ describe("persistQuoteFullUpdate zero-row hardening", () => {
     const body = await res.json();
     expect(body.code).toBe("persist_conflict");
   });
+
+  it("does not 500 when CTE lineCount is stale 0 but lines were written (empty→1 line)", async () => {
+    queryRaw.mockResolvedValue([
+      {
+        id: "quote-1",
+        quoteNumber: "Q-1",
+        status: "DRAFT",
+        version: 2,
+        updatedAt: new Date("2026-12-16T10:00:00.000Z"),
+        subtotal: 10,
+        gstAmount: 1.8,
+        grandTotal: 11.8,
+        rfqId: null,
+        // Same-statement base-table COUNT cannot see sibling INSERT CTEs.
+        lineCount: 0,
+      },
+    ]);
+    quoteLineCount.mockResolvedValue(1);
+
+    const res = await persistQuoteFullUpdate(
+      "quote-1",
+      {
+        lineItems: [
+          {
+            id: "cmwline1",
+            description: "A",
+            qty: 1,
+            unit: "nos",
+            unitPrice: 10,
+            taxRate: 18,
+            sortOrder: 0,
+          },
+        ],
+        subtotal: 10,
+        gstAmount: 1.8,
+        grandTotal: 11.8,
+      },
+      { touchLineItems: true }
+    );
+
+    expect(res.status).toBe(200);
+    expect(quoteLineCount).toHaveBeenCalledWith({ where: { quoteId: "quote-1" } });
+  });
+
+  it("returns 500 when a follow-up line count still mismatches the payload", async () => {
+    queryRaw.mockResolvedValue([
+      {
+        id: "quote-1",
+        quoteNumber: "Q-1",
+        status: "DRAFT",
+        version: 2,
+        updatedAt: new Date("2026-12-16T10:00:00.000Z"),
+        subtotal: 10,
+        gstAmount: 1.8,
+        grandTotal: 11.8,
+        rfqId: null,
+        lineCount: 1,
+      },
+    ]);
+    quoteLineCount.mockResolvedValue(0);
+
+    const res = await persistQuoteFullUpdate(
+      "quote-1",
+      {
+        lineItems: [
+          {
+            id: "cmwline1",
+            description: "A",
+            qty: 1,
+            unit: "nos",
+            unitPrice: 10,
+            taxRate: 18,
+            sortOrder: 0,
+          },
+        ],
+        subtotal: 10,
+        gstAmount: 1.8,
+        grandTotal: 11.8,
+      },
+      { touchLineItems: true }
+    );
+
+    expect(res.status).toBe(500);
+    const body = await res.json();
+    expect(body.code).toBe("line_persist_mismatch");
+  });
 });
