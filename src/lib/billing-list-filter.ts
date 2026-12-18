@@ -122,3 +122,14 @@ export function billingListToolbarClearFiltersVisible(
 ): boolean {
   return filtersActive && filteredCount > 0;
 }
+
+/** List header/footer when rows are loaded (filtered count vs total in memory). */
+export function billingListRowCountSummary(
+  shown: number,
+  total: number,
+  kind: "proforma" | "invoice"
+): string | null {
+  if (total === 0) return null;
+  const noun = kind === "proforma" ? "proformas" : "invoices";
+  return `Showing ${shown} of ${total} ${noun}`;
+}

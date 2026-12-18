@@ -103,7 +103,8 @@ export function ProformaActions({
 
   return (
     <div className="space-y-3">
-      {needsGstinGate || gstinCode === "CLIENT_GSTIN_REQUIRED" ? (
+      {!alreadyConverted &&
+      (needsGstinGate || gstinCode === "CLIENT_GSTIN_REQUIRED") ? (
         <ClientGstinGate
           partyId={partyId}
           partyName={partyName}

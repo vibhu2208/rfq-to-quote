@@ -4,6 +4,7 @@ import {
   isProformaFullyPaid,
   isProformaPaymentLocked,
   pickPrimaryLinkedInvoice,
+  proformaLineGstAmount,
   proformaRemainingBalance,
 } from "@/lib/accounting/proforma-detail";
 
@@ -108,6 +109,27 @@ describe("findIssuedSiblingInvoice", () => {
       "inv-4"
     );
     expect(sibling?.id).toBe("inv-3");
+  });
+});
+
+describe("proformaLineGstAmount", () => {
+  it("sums CGST, SGST, IGST, and cess", () => {
+    expect(
+      proformaLineGstAmount({
+        cgstAmount: 90,
+        sgstAmount: 90,
+        igstAmount: 0,
+        cessAmount: 0,
+      })
+    ).toBe(180);
+    expect(
+      proformaLineGstAmount({
+        cgstAmount: 0,
+        sgstAmount: 0,
+        igstAmount: 180,
+        cessAmount: 5,
+      })
+    ).toBe(185);
   });
 });
 
