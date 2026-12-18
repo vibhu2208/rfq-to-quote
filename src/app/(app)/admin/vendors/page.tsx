@@ -24,8 +24,10 @@ import {
 import { formatCategoryDisplayLabel, PRODUCT_CATEGORIES } from "@/lib/categories";
 import {
   countNamedSubcategoryRows,
+  countUniqueMappedPocs,
   countVendorMappingCategories,
   countVendorMappingSubcategories,
+  filterCompanyLevelContacts,
   summarizeTaxonomyCoverage,
   vendorMappingGroupLabel,
 } from "@/lib/vendor-mapping-counts";
@@ -2444,12 +2446,12 @@ function AdminVendorsPageInner() {
                 aria-busy={selectedVendorLoading}
               >
                 {(() => {
-                  const companyPocs = selectedVendor.contacts.filter(
-                    (contact) => !contact.vendorCategoryId
+                  const companyPocs = filterCompanyLevelContacts(
+                    selectedVendor.contacts
                   );
-                  const mappedPocCount = selectedVendor.contacts.filter(
-                    (contact) => contact.vendorCategoryId
-                  ).length;
+                  const mappedPocCount = countUniqueMappedPocs(
+                    selectedVendor.contacts
+                  );
                   const categoryGroups = Object.entries(
                     selectedVendor.categories.reduce<
                       Record<

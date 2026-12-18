@@ -29,6 +29,15 @@ describe("resolveLineCategory", () => {
     ).toBe("CCTV");
   });
 
+  it("maps unmanaged network switch lines to NETWORKING", () => {
+    expect(
+      resolveLineCategory(
+        { description: "16-port unmanaged switch", brand: null, category: null },
+        null
+      )
+    ).toBe("NETWORKING");
+  });
+
   it("rewrites mislabeled Harman audio away from Ahuja", () => {
     expect(
       resolveLineCategory(
@@ -142,6 +151,40 @@ describe("scoreVendorCategoryForItem", () => {
         itemCategory: "INTERACTIVE PANELS",
         rfqCategory: "INTERACTIVE PANELS",
         rfqKeywords: ["interactive", "panel", "viewsonic"],
+      })
+    ).toBeNull();
+  });
+
+  it("does not match Misc vendors on company tokens for a network switch line", () => {
+    const itemCategory = resolveLineCategory(
+      { description: "16-port unmanaged switch", brand: null, category: null },
+      null
+    );
+    const rfqKeywords = ["16", "port", "unmanaged", "switch"];
+    expect(
+      scoreVendorCategoryForItem({
+        vendorCategory: {
+          id: "adept-misc",
+          category: "Misc",
+          subcategory: "",
+          keywords: ["adept", "it", "solutions"],
+        },
+        itemCategory,
+        rfqCategory: null,
+        rfqKeywords,
+      })
+    ).toBeNull();
+    expect(
+      scoreVendorCategoryForItem({
+        vendorCategory: {
+          id: "adept-tft",
+          category: "TFT",
+          subcategory: "",
+          keywords: ["adept", "it", "solutions"],
+        },
+        itemCategory,
+        rfqCategory: null,
+        rfqKeywords,
       })
     ).toBeNull();
   });

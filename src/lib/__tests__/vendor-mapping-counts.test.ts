@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   countNamedSubcategoryRows,
+  countUniqueMappedPocs,
   countVendorMappingCategories,
   countVendorMappingSubcategories,
+  filterCompanyLevelContacts,
   isCategoryOnlyMapping,
   summarizeTaxonomyCoverage,
   vendorMappingGroupLabel,
@@ -46,6 +48,31 @@ describe("vendor mapping counts", () => {
     expect(vendorMappingGroupLabel(astekMaps.filter((row) => row.category === "NETWORKING"))).toBe(
       "3 subcategories"
     );
+  });
+
+  it("dedupes mapped POCs across category rows", () => {
+    const contacts = [
+      {
+        id: "poc-1",
+        email: "sales@adept.in",
+        phone: "9876543210",
+        vendorCategoryId: "cat-tft",
+      },
+      {
+        id: "poc-1",
+        email: "sales@adept.in",
+        phone: "9876543210",
+        vendorCategoryId: "cat-misc",
+      },
+      {
+        id: "company-1",
+        email: "hq@adept.in",
+        phone: "",
+        vendorCategoryId: null,
+      },
+    ];
+    expect(countUniqueMappedPocs(contacts)).toBe(1);
+    expect(filterCompanyLevelContacts(contacts)).toHaveLength(1);
   });
 
   it("excludes blank subcategory buckets from named counts", () => {

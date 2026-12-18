@@ -64,6 +64,13 @@ import {
   vendorUnitCostForLine,
   vendorsWithPriceForLine,
 } from "@/lib/vendor-line-price";
+import {
+  countVendorMatchesForRfqLine,
+  filterVendorMatchesForRfqLine,
+  formatVendorMatchedLinesLabel,
+  rfqVendorPanelNeedsLineScopeToggle,
+  vendorDisplayMatchedLineNumbers,
+} from "@/lib/rfq-vendor-line-filter";
 import type { CatalogRequirementInput } from "@/lib/catalog-product-draft";
 import {
   CONVERT_QUOTE_FAILED_MESSAGE,
@@ -2648,6 +2655,10 @@ export default function RfqDetailPage() {
   const [requestedProductsOpen, setRequestedProductsOpen] = useState(false);
   const [summaryPanelOpen, setSummaryPanelOpen] = useState(false);
   const [expandedSearchLine, setExpandedSearchLine] = useState<number | null>(null);
+  const [focusedVendorLineNumber, setFocusedVendorLineNumber] = useState<number | null>(
+    null
+  );
+  const [vendorListScope, setVendorListScope] = useState<"line" | "all">("line");
   const [catalogDraft, setCatalogDraft] = useState<{
     lineNumber?: number;
     requirement: CatalogRequirementInput;
@@ -4821,6 +4832,12 @@ export default function RfqDetailPage() {
         requirements.find((row) => row.lineNumber === expandedSearchLine);
       if (hit) return hit;
     }
+    if (focusedVendorLineNumber != null) {
+      const hit =
+        itemMatches.find((row) => row.lineNumber === focusedVendorLineNumber)?.requirement ??
+        requirements.find((row) => row.lineNumber === focusedVendorLineNumber);
+      if (hit) return hit;
+    }
     const selectedLine = Number(
       Object.entries(lineSelection).sort((a, b) => Number(a[0]) - Number(b[0]))[0]?.[0]
     );
@@ -4831,7 +4848,36 @@ export default function RfqDetailPage() {
       if (hit) return hit;
     }
     return itemMatches[0]?.requirement ?? requirements[0] ?? null;
-  }, [rfq, expandedSearchLine, itemMatches, lineSelection, requirements]);
+  }, [rfq, expandedSearchLine, focusedVendorLineNumber, itemMatches, lineSelection, requirements]);
+
+  const vendorScopeLineNumber =
+    expandedSearchLine ??
+    focusedVendorLineNumber ??
+    activeVendorLine?.lineNumber ??
+    null;
+
+  const vendorPanelMultiLine = itemMatches.length > 1;
+
+  const showVendorLineScopeToggle = useMemo(() => {
+    if (!vendorPanelMultiLine || vendorScopeLineNumber == null) return false;
+    return rfqVendorPanelNeedsLineScopeToggle(vendorMatches, vendorScopeLineNumber);
+  }, [vendorPanelMultiLine, vendorScopeLineNumber, vendorMatches]);
+
+  const displayedVendorMatches = useMemo(() => {
+    if (
+      vendorListScope === "all" ||
+      !vendorPanelMultiLine ||
+      vendorScopeLineNumber == null
+    ) {
+      return vendorMatches;
+    }
+    return filterVendorMatchesForRfqLine(vendorMatches, vendorScopeLineNumber);
+  }, [vendorListScope, vendorPanelMultiLine, vendorScopeLineNumber, vendorMatches]);
+
+  const vendorsForActiveLineCount =
+    vendorScopeLineNumber != null
+      ? countVendorMatchesForRfqLine(vendorMatches, vendorScopeLineNumber)
+      : vendorMatches.length;
 
   const displayVendorProductKey = useMemo(() => {
     if (activeVendorLine && rfq) {
@@ -5569,12 +5615,40 @@ export default function RfqDetailPage() {
                   );
                   const requirementText = requirementMatchText(item.requirement);
                   return (
-                    <li key={item.lineNumber} className="px-3 py-3">
-                      <div className="mb-2 space-y-2">
+                    <li
+                      key={item.lineNumber}
+                      className={`px-3 py-3 ${
+                        focusedVendorLineNumber === item.lineNumber
+                          ? "bg-mid-green/[0.06]"
+                          : ""
+                      }`}
+                    >
+                      <section
+                        className="mb-2 space-y-2"
+                        onClick={() => {
+                          setFocusedVendorLineNumber(item.lineNumber);
+                          setVendorListScope("line");
+                        }}
+                        onKeyDown={(event) => {
+                          if (event.key === "Enter" || event.key === " ") {
+                            event.preventDefault();
+                            setFocusedVendorLineNumber(item.lineNumber);
+                            setVendorListScope("line");
+                          }
+                        }}
+                        role="button"
+                        tabIndex={0}
+                        aria-label={`Focus vendors for line ${item.lineNumber}`}
+                      >
                         <div className="min-w-0">
                           <p className="text-[11px] font-medium uppercase tracking-wide text-mid-green">
                             Line {item.lineNumber} · {item.requirement.quantity}{" "}
                             {item.requirement.unit}
+                            {focusedVendorLineNumber === item.lineNumber ? (
+                              <span className="ml-1.5 normal-case text-dark-primary/80">
+                                · vendor scope
+                              </span>
+                            ) : null}
                           </p>
                           <p className="mt-0.5 text-sm font-medium leading-snug text-dark-primary">
                             {item.requirement.description}
@@ -5666,18 +5740,21 @@ export default function RfqDetailPage() {
                           </button>
                           <button
                             type="button"
-                            onClick={() =>
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              setFocusedVendorLineNumber(item.lineNumber);
+                              setVendorListScope("line");
                               setExpandedSearchLine((current) =>
                                 current === item.lineNumber ? null : item.lineNumber
-                              )
-                            }
+                              );
+                            }}
                             title="Search the catalog to replace the selected product"
                             className="rounded-full px-2 py-1 text-[11px] font-medium text-mid-green hover:bg-light-green/20"
                           >
                             {expandedSearchLine === item.lineNumber ? "Close" : "Replace match"}
                           </button>
                         </div>
-                      </div>
+                      </section>
                       {expandedSearchLine === item.lineNumber ? (
                         <div className="mb-2 rounded-xl bg-light-green/10 p-2">
                           <RfqProductSearch
@@ -5898,9 +5975,44 @@ export default function RfqDetailPage() {
             <h2 className="text-sm font-semibold tracking-tight text-dark-primary">
               Vendors
             </h2>
-            <span className="rounded-full bg-dark-secondary/8 px-2 py-0.5 text-[11px] font-medium tabular-nums text-mid-green">
-              {vendorMatches.length}
+            <span
+              className="rounded-full bg-dark-secondary/8 px-2 py-0.5 text-[11px] font-medium tabular-nums text-mid-green"
+              title={
+                vendorPanelMultiLine && vendorListScope === "line"
+                  ? `${vendorsForActiveLineCount} for this line · ${vendorMatches.length} total`
+                  : undefined
+              }
+            >
+              {vendorPanelMultiLine && vendorListScope === "line"
+                ? vendorsForActiveLineCount
+                : vendorMatches.length}
             </span>
+            {showVendorLineScopeToggle ? (
+              <div className="flex flex-wrap items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => setVendorListScope("line")}
+                  className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
+                    vendorListScope === "line"
+                      ? "bg-mid-green/20 text-dark-primary"
+                      : "bg-dark-secondary/[0.05] text-mid-green hover:bg-light-green/20"
+                  }`}
+                >
+                  This line ({vendorsForActiveLineCount})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setVendorListScope("all")}
+                  className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
+                    vendorListScope === "all"
+                      ? "bg-mid-green/20 text-dark-primary"
+                      : "bg-dark-secondary/[0.05] text-mid-green hover:bg-light-green/20"
+                  }`}
+                >
+                  All lines ({vendorMatches.length})
+                </button>
+              </div>
+            ) : null}
             {displayVendorProductKeyLabel ? (
               <span className="truncate text-[11px] text-mid-green">
                 {displayVendorProductKeyLabel}
@@ -6139,9 +6251,40 @@ export default function RfqDetailPage() {
                   Add from directory
                 </button>
               </div>
+            ) : displayedVendorMatches.length === 0 ? (
+              <div className="space-y-3 px-3 py-8 text-center">
+                <p className="text-sm font-medium text-dark-primary">
+                  No mapped vendors for this line
+                </p>
+                <p className="text-xs text-mid-green">
+                  {vendorScopeLineNumber != null
+                    ? `Line ${vendorScopeLineNumber}`
+                    : "This line"}{" "}
+                  has no category matches yet. Other RFQ lines may still have vendors.
+                </p>
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setAddVendorOpen(true)}
+                    className="inline-flex h-8 items-center gap-1 rounded-full bg-mid-green px-3 text-xs font-medium text-background hover:bg-dark-secondary"
+                  >
+                    <Plus className="h-3 w-3" strokeWidth={1.75} />
+                    Add from directory
+                  </button>
+                  {showVendorLineScopeToggle ? (
+                    <button
+                      type="button"
+                      onClick={() => setVendorListScope("all")}
+                      className="inline-flex h-8 items-center rounded-full border border-light-green/35 bg-white px-3 text-xs font-medium text-dark-primary hover:bg-light-green/15"
+                    >
+                      All lines ({vendorMatches.length})
+                    </button>
+                  ) : null}
+                </div>
+              </div>
             ) : (
               <ul className="divide-y divide-light-green/15">
-                {vendorMatches.map((match) => {
+                {displayedVendorMatches.map((match) => {
                   const pricedLines = vendorPricedLineNumbers(match);
                   const costTotal = vendorCostTotal(match);
                   const usingCosts =
@@ -6164,6 +6307,12 @@ export default function RfqDetailPage() {
                     Boolean(match.vendor.whatsappId);
                   const canRecore = hasEmail || hasWhatsApp;
                   const isManual = manualVendorIdsRef.current.has(match.vendor.id);
+                  const matchedLineLabel =
+                    vendorListScope === "all" && vendorPanelMultiLine
+                      ? formatVendorMatchedLinesLabel(
+                          vendorDisplayMatchedLineNumbers(match)
+                        )
+                      : "";
                   return (
                     <li
                       key={match.vendor.id}
@@ -6197,8 +6346,9 @@ export default function RfqDetailPage() {
                           </div>
                           <p className="mt-0.5 truncate text-[11px] text-mid-green">
                             {match.category}
+                            {matchedLineLabel ? ` · ${matchedLineLabel}` : ""}
                             {pricedLines.length > 0
-                              ? ` · lines ${pricedLines.join(", ")}`
+                              ? ` · priced ${pricedLines.join(", ")}`
                               : ""}
                             {" · "}
                             {match.vendor.email || match.vendor.phone || "No contact"}
