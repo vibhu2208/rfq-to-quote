@@ -66,6 +66,17 @@ export function isProformaPaymentLocked(
   return isProformaFullyPaid(total, amountPaid) || hasLinkedTaxInvoice;
 }
 
+export function proformaLineGstAmount(line: {
+  cgstAmount: number;
+  sgstAmount: number;
+  igstAmount: number;
+  cessAmount: number;
+}): number {
+  return round2(
+    line.cgstAmount + line.sgstAmount + line.igstAmount + line.cessAmount
+  );
+}
+
 export function proformaPaymentStatusSummary(
   total: number,
   amountPaid: number,

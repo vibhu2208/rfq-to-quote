@@ -14,6 +14,7 @@ type Props = {
   onClearFilters: () => void;
   clearFiltersVisible: boolean;
   listKind?: "proforma" | "invoice";
+  rowCountSummary?: string | null;
 };
 
 export function BillingListFilterBar({
@@ -27,6 +28,7 @@ export function BillingListFilterBar({
   onClearFilters,
   clearFiltersVisible,
   listKind,
+  rowCountSummary,
 }: Props) {
   const allSelected = !statusFilter || statusFilter === "ALL";
 
@@ -85,6 +87,11 @@ export function BillingListFilterBar({
           </button>
         ) : null}
       </div>
+      {rowCountSummary ? (
+        <p className="w-full text-xs text-mid-green sm:w-auto sm:shrink-0">
+          {rowCountSummary}
+        </p>
+      ) : null}
     </div>
   );
 }
