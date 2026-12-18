@@ -116,6 +116,10 @@ import {
   type RecoreChannel,
 } from "@/lib/recore-draft";
 import {
+  dedupeRecoreContacts,
+  resolveRecoreContactIds,
+} from "@/lib/vendor-outreach-contacts";
+import {
   dialogBackdropDismissProps,
   useDismissOnEscape,
 } from "@/lib/dialog-dismiss";
@@ -1332,10 +1336,9 @@ function VendorRecoreLinePickerModal({
     return "EMAIL";
   }
 
-  const fallbackContacts: VendorContact[] = useMemo(
-    () => buildVendorContacts(match.vendor),
-    [match.vendor]
-  );
+  const { contacts: fallbackContacts, aliasIdToKeptId } = useMemo(() => {
+    return dedupeRecoreContacts(buildVendorContacts(match.vendor));
+  }, [match.vendor]);
   const defaultChannel: RecoreChannel = pickDefaultChannel(
     fallbackContacts,
     match.vendor,
@@ -1395,6 +1398,11 @@ function VendorRecoreLinePickerModal({
         fallbackContacts,
         defaultChannel,
         savedDraft?.contactIds
+          ? resolveRecoreContactIds(
+              savedDraft.contactIds,
+              aliasIdToKeptId
+            )
+          : undefined
       )
   );
   const draftStillValid = Boolean(savedDraft) && !staleDraft;
@@ -1653,10 +1661,12 @@ function VendorRecoreLinePickerModal({
         setLocalError("");
         if (Array.isArray(data.contacts) && data.contacts.length > 0) {
           contactsLoadedRef.current = true;
-          const nextContacts = normalizeContacts(
+          const normalized = normalizeContacts(
             data.contacts as VendorContact[],
             match.vendor.id
           );
+          const { contacts: nextContacts, aliasIdToKeptId: previewAliases } =
+            dedupeRecoreContacts(normalized);
           setContacts(nextContacts);
           const nextChannel = pickDefaultChannel(
             nextContacts,
@@ -1677,7 +1687,11 @@ function VendorRecoreLinePickerModal({
             setChannel(nextChannel);
           }
           setSelectedContactIds((prev) =>
-            seedContactIds(nextContacts, nextChannel, [...prev])
+            seedContactIds(
+              nextContacts,
+              nextChannel,
+              resolveRecoreContactIds([...prev], previewAliases)
+            )
           );
         }
         if (!draftTouchedRef.current) {
