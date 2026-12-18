@@ -458,6 +458,8 @@ export type LeadsListResponse = {
   };
   /** Date scope the list payload was queried with (from GET /api/leads). */
   filters: LeadsListDateScopeFilters;
+  /** Distinct requirement categories for the current filter scope (not paginated). */
+  categoryOptions?: string[];
 };
 
 /** Stable list-cache key — always includes datePreset so a late “all” fetch cannot match a chip filter key. */
@@ -616,6 +618,9 @@ export async function fetchLeadsList(
       dateFrom: typeof apiFilters?.dateFrom === "string" ? apiFilters.dateFrom : "",
       dateTo: typeof apiFilters?.dateTo === "string" ? apiFilters.dateTo : "",
     },
+    categoryOptions: Array.isArray(data.categoryOptions)
+      ? (data.categoryOptions as string[])
+      : undefined,
   };
 }
 

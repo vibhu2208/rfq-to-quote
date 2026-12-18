@@ -95,6 +95,7 @@ import {
   type LeadColumnId,
 } from "@/lib/leads/constants";
 import type { LeadIntakeFilter } from "@/lib/leads/filters";
+import { collectLeadCategoryOptions } from "@/lib/leads/category-options";
 import {
   LEADS_PAGE_SIZE,
   clampLeadsPageIndex,
@@ -214,6 +215,7 @@ type Props = {
   title: string;
   subtitle?: string;
   presetQuery?: Record<string, string>;
+  initialCategoryOptions?: string[];
 };
 
 export function LeadsWorkbench(props: Props) {
@@ -224,7 +226,12 @@ export function LeadsWorkbench(props: Props) {
   );
 }
 
-function LeadsWorkbenchInner({ title, subtitle, presetQuery }: Props) {
+function LeadsWorkbenchInner({
+  title,
+  subtitle,
+  presetQuery,
+  initialCategoryOptions,
+}: Props) {
   const pathname = usePathname();
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -1698,14 +1705,18 @@ function LeadsWorkbenchInner({ title, subtitle, presetQuery }: Props) {
     }
   }
 
-  const categoryOptions = useMemo(() => {
-    const set = new Set<string>();
-    for (const row of rows) {
-      const value = (row.category || row.parsedCategory || "").trim();
-      if (value) set.add(value);
+  const serverCategoryOptions = useMemo(() => {
+    if (listData && Array.isArray(listData.categoryOptions)) {
+      return listData.categoryOptions;
     }
-    return Array.from(set).sort((a, b) => a.localeCompare(b));
-  }, [rows]);
+    return initialCategoryOptions ?? [];
+  }, [listData, initialCategoryOptions]);
+
+  const categoryOptions = useMemo(
+    () =>
+      collectLeadCategoryOptions(rows, serverCategoryOptions, category),
+    [rows, serverCategoryOptions, category]
+  );
 
   useEffect(() => {
     if (!remindForm && !callLogForm && !uploadForm) return;
