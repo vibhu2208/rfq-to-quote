@@ -109,12 +109,47 @@ function isLedgerActive(pathname: string) {
   return ledger.some((item) => isActive(pathname, item.href));
 }
 
-function initialsFromEmail(email?: string | null) {
-  if (!email) return "Q";
-  const name = email.split("@")[0] || email;
-  const parts = name.split(/[._-]+/).filter(Boolean);
+function initialsFromIdentity(name?: string | null, email?: string | null) {
+  const source = name?.trim() || email?.split("@")[0] || "";
+  if (!source) return "Q";
+  const parts = source.split(/[._\s-]+/).filter(Boolean);
   if (parts.length >= 2) return `${parts[0][0]}${parts[1][0]}`.toUpperCase();
-  return name.slice(0, 2).toUpperCase();
+  return source.slice(0, 2).toUpperCase();
+}
+
+function displayNameFrom(name?: string | null, email?: string | null) {
+  if (name?.trim()) return name.trim();
+  if (!email) return "Account";
+  const local = email.split("@")[0] || email;
+  return local
+    .split(/[._-]+/)
+    .filter(Boolean)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(" ");
+}
+
+function ProfileAvatar({
+  initials,
+  size = "md",
+  tone = "onDark",
+}: {
+  initials: string;
+  size?: "sm" | "md";
+  tone?: "onDark" | "onLight";
+}) {
+  return (
+    <span
+      className={`flex shrink-0 items-center justify-center rounded-full font-semibold tracking-wide ${
+        size === "sm" ? "h-8 w-8 text-[11px]" : "h-9 w-9 text-xs"
+      } ${
+        tone === "onLight"
+          ? "bg-mid-green text-background"
+          : "bg-background text-dark-primary"
+      }`}
+    >
+      {initials}
+    </span>
+  );
 }
 
 function NavLink({
@@ -140,8 +175,10 @@ function NavLink({
         compact ? "w-full px-3 py-2.5 text-sm" : "px-2.5 py-1.5 text-[13px]"
       } ${
         active
-          ? "bg-background/15 text-background shadow-[inset_0_0_0_1px_rgba(245,241,232,0.08)]"
-          : "text-light-green hover:bg-background/10 hover:text-background"
+          ? "bg-background/18 text-background shadow-[inset_0_0_0_1px_rgba(245,241,232,0.16)]"
+          : compact
+            ? "text-background/90 hover:bg-background/10 hover:text-background"
+            : "text-[#d7eadc] hover:bg-background/10 hover:text-background"
       }`}
     >
       <Icon className={compact ? "h-4 w-4" : "h-3.5 w-3.5"} strokeWidth={1.6} />
@@ -295,7 +332,7 @@ function NavDropdown({
         className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[13px] transition ${
           active || open
             ? "bg-background/15 text-background shadow-[inset_0_0_0_1px_rgba(245,241,232,0.08)]"
-            : "text-light-green hover:bg-background/10 hover:text-background"
+            : "text-[#d7eadc] hover:bg-background/10 hover:text-background"
         }`}
       >
         <GroupIcon className="h-3.5 w-3.5" strokeWidth={1.6} />
@@ -329,16 +366,26 @@ function LedgerDropdown({
   );
 }
 
-export function AppNav({ email: userEmail }: { email: string }) {
+export function AppNav({
+  email: userEmail,
+  name: userName,
+}: {
+  email: string;
+  name?: string | null;
+}) {
+  const displayName = displayNameFrom(userName, userEmail);
+  const initials = initialsFromIdentity(userName, userEmail);
   const pathname = useOptimisticPathname();
   const [mobileOpen, setMobileOpen] = useState(false);
   const [userOpen, setUserOpen] = useState(false);
   const [userMenuPos, setUserMenuPos] = useState({ top: 0, left: 0 });
   const [menuPath, setMenuPath] = useState(pathname);
-  const [compactNav, setCompactNav] = useState(false);
+  // Start compact so SSR/first paint match the sidebar chrome instead of the
+  // full top-link row, which cannot fit on typical laptop widths.
+  const [compactNav, setCompactNav] = useState(true);
   const [navLayoutReady, setNavLayoutReady] = useState(false);
   const [mounted, setMounted] = useState(false);
-  const compactRef = useRef(false);
+  const compactRef = useRef(true);
   const userMenuRef = useRef<HTMLDivElement>(null);
   const userButtonRef = useRef<HTMLButtonElement>(null);
   const userMenuPanelRef = useRef<HTMLDivElement>(null);
@@ -348,7 +395,7 @@ export function AppNav({ email: userEmail }: { email: string }) {
   const userSlotRef = useRef<HTMLDivElement>(null);
   const brandRef = useRef<HTMLAnchorElement>(null);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     setMounted(true);
   }, []);
 
@@ -362,9 +409,9 @@ export function AppNav({ email: userEmail }: { email: string }) {
     const button = userButtonRef.current;
     if (!button) return;
     const rect = button.getBoundingClientRect();
-    const menuWidth = 224;
+    const menuWidth = 260;
     setUserMenuPos({
-      top: rect.bottom + 8,
+      top: rect.bottom + 16,
       left: Math.max(8, Math.min(rect.right - menuWidth, window.innerWidth - menuWidth - 8)),
     });
   }
@@ -419,12 +466,13 @@ export function AppNav({ email: userEmail }: { email: string }) {
     if (!bar || !measure || !brand || !userSlotMeasure) return;
 
     const sync = () => {
+      const needed = measure.scrollWidth;
+      if (bar.clientWidth <= 0 || needed <= 0) return;
       const available = navLinksAvailableWidth(
         bar.clientWidth,
         brand.offsetWidth,
         userSlotMeasure.offsetWidth
       );
-      const needed = measure.scrollWidth;
       const next = nextNavCompactState(compactRef.current, needed, available);
       if (next !== compactRef.current) {
         compactRef.current = next;
@@ -455,7 +503,8 @@ export function AppNav({ email: userEmail }: { email: string }) {
 
   // Insert Ledger after Invoices on desktop.
   const ledgerInsertAfter = "/invoices";
-  const showInlineNav = !navLayoutReady || !compactNav;
+  const showInlineNav = navLayoutReady && !compactNav;
+  const showCompactNav = !showInlineNav;
 
   return (
     <header className="sticky top-0 z-40 shrink-0 border-b border-white/10 bg-dark-secondary/95 text-background backdrop-blur-md">
@@ -463,10 +512,10 @@ export function AppNav({ email: userEmail }: { email: string }) {
         ref={barRef}
         className="flex h-14 min-w-0 items-center gap-1.5 overflow-x-hidden px-2 sm:gap-2 sm:px-4 lg:px-5"
       >
-        {navLayoutReady && compactNav ? (
+        {showCompactNav ? (
           <button
             type="button"
-            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-light-green outline-none ring-mid-green/60 hover:bg-background/10 hover:text-background focus-visible:ring-2"
+            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-background/90 outline-none ring-mid-green/60 hover:bg-background/10 hover:text-background focus-visible:ring-2"
             onClick={() => setMobileOpen((open) => !open)}
             aria-expanded={mobileOpen}
             aria-controls="app-mobile-nav"
@@ -542,14 +591,17 @@ export function AppNav({ email: userEmail }: { email: string }) {
           ref={userSlotMeasureRef}
           className="pointer-events-none invisible absolute -left-[9999px] top-0 flex w-max shrink-0 items-center gap-1.5 pl-1"
         >
-          <span className="inline-flex max-w-full shrink-0 items-center gap-2 rounded-full py-1 pl-1 pr-2">
-            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-light-green/25 text-xs font-semibold">
-              {initialsFromEmail(userEmail)}
+          <span className="inline-flex h-9 max-w-full shrink-0 items-center gap-2 rounded-full border border-white/12 bg-white/8 py-0.5 pl-0.5 pr-2.5">
+            <ProfileAvatar initials={initials} size="sm" />
+            <span className="hidden min-w-0 max-w-[10rem] sm:block">
+              <span className="block truncate text-[13px] font-medium leading-tight text-background">
+                {displayName}
+              </span>
+              <span className="block truncate text-[11px] leading-tight text-background/65">
+                {userEmail}
+              </span>
             </span>
-            <span className="max-w-[12rem] truncate text-sm text-light-green sm:inline">
-              {userEmail}
-            </span>
-            <ChevronDown className="h-3.5 w-3.5 shrink-0 text-light-green" />
+            <ChevronDown className="h-3.5 w-3.5 shrink-0 text-background/80" />
           </span>
         </div>
 
@@ -567,21 +619,28 @@ export function AppNav({ email: userEmail }: { email: string }) {
                   return !open;
                 });
               }}
-              className="inline-flex max-w-full shrink-0 items-center gap-2 rounded-full py-1 pl-1 pr-2 outline-none ring-mid-green/60 hover:bg-background/10 focus-visible:ring-2"
+              className={`inline-flex h-9 max-w-full shrink-0 items-center gap-2 rounded-full border py-0.5 pl-0.5 pr-2 outline-none transition focus-visible:ring-2 focus-visible:ring-mid-green/60 ${
+                userOpen
+                  ? "border-background/25 bg-background/15"
+                  : "border-white/12 bg-white/8 hover:border-white/20 hover:bg-white/12"
+              }`}
               aria-expanded={userOpen}
               aria-haspopup="menu"
-              aria-label={`Account menu for ${userEmail}`}
+              aria-label={`Account menu for ${displayName}`}
             >
-              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-light-green/25 text-xs font-semibold text-background">
-                {initialsFromEmail(userEmail)}
-              </span>
-              {showInlineNav ? (
-                <span className="hidden max-w-[12rem] truncate text-sm text-light-green sm:inline">
-                  {userEmail}
+              <ProfileAvatar initials={initials} size="sm" />
+              <span className="hidden min-w-0 max-w-[10rem] text-left sm:block">
+                <span className="block truncate text-[13px] font-medium leading-tight text-background">
+                  {displayName}
                 </span>
-              ) : null}
+                {showInlineNav ? (
+                  <span className="block truncate text-[11px] leading-tight text-background/65">
+                    {userEmail}
+                  </span>
+                ) : null}
+              </span>
               <ChevronDown
-                className={`h-3.5 w-3.5 shrink-0 text-light-green transition ${userOpen ? "rotate-180" : ""}`}
+                className={`h-3.5 w-3.5 shrink-0 text-background/80 transition ${userOpen ? "rotate-180" : ""}`}
               />
             </button>
             {mounted && userOpen
@@ -590,17 +649,20 @@ export function AppNav({ email: userEmail }: { email: string }) {
                     ref={userMenuPanelRef}
                     role="menu"
                     style={{ top: userMenuPos.top, left: userMenuPos.left }}
-                    className="fixed z-[100] w-56 overflow-hidden rounded-xl border border-dark-primary/10 bg-background py-1 text-dark-primary shadow-[0_12px_40px_rgba(11,43,38,0.18)]"
+                    className="fixed z-[100] w-[16.25rem] overflow-hidden rounded-2xl border border-dark-primary/10 bg-background p-1.5 text-dark-primary shadow-[0_16px_40px_rgba(11,43,38,0.2)]"
                   >
-                    <div className="border-b border-dark-primary/8 px-3 py-2.5">
-                      <p className="text-xs text-mid-green">Signed in</p>
-                      <p className="truncate text-sm font-medium">{userEmail || "Account"}</p>
+                    <div className="flex items-center gap-2.5 rounded-xl bg-dark-primary/[0.04] px-2.5 py-2.5">
+                      <ProfileAvatar initials={initials} tone="onLight" />
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-semibold">{displayName}</p>
+                        <p className="truncate text-xs text-mid-green">{userEmail || "Account"}</p>
+                      </div>
                     </div>
                     <button
                       type="button"
                       role="menuitem"
                       onClick={() => signOut({ callbackUrl: "/login" })}
-                      className="flex w-full items-center gap-2 px-3 py-2.5 text-sm hover:bg-dark-primary/5"
+                      className="mt-1 flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-sm font-medium hover:bg-dark-primary/5"
                     >
                       <LogOut className="h-4 w-4 text-mid-green" strokeWidth={1.6} />
                       Sign out
@@ -613,7 +675,7 @@ export function AppNav({ email: userEmail }: { email: string }) {
         </div>
       </div>
 
-      {mounted && mobileOpen && navLayoutReady && compactNav
+      {mounted && mobileOpen && showCompactNav
         ? createPortal(
             <div className="fixed inset-0 z-[200]">
               <button
@@ -638,17 +700,17 @@ export function AppNav({ email: userEmail }: { email: string }) {
                   </span>
                   <button
                     type="button"
-                    className="rounded-lg p-2 text-light-green hover:bg-background/10 hover:text-background"
+                    className="rounded-lg p-2 text-background/85 hover:bg-background/10 hover:text-background"
                     onClick={() => setMobileOpen(false)}
                     aria-label="Close menu"
                   >
                     <X className="h-5 w-5" />
                   </button>
                 </div>
-                <nav className="min-h-0 flex-1 overflow-y-auto px-3 py-4">
+                <nav className="app-nav-drawer-scroll min-h-0 flex-1 overflow-y-auto px-3 py-4 [scrollbar-color:rgba(245,241,232,0.38)_transparent] [scrollbar-width:thin] [&::-webkit-scrollbar]:w-2 [&::-webkit-scrollbar-button]:hidden [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:bg-background/35 [&::-webkit-scrollbar-track]:bg-transparent">
                   {groups.map((group) => (
                     <div key={group.title} className="mb-5">
-                      <p className="px-3 pb-1.5 text-[11px] font-medium uppercase tracking-wide text-light-green/70">
+                      <p className="px-3 pb-1.5 text-[11px] font-semibold uppercase tracking-wide text-background/85">
                         {group.title}
                       </p>
                       <div className="flex flex-col gap-0.5">
@@ -666,11 +728,17 @@ export function AppNav({ email: userEmail }: { email: string }) {
                   ))}
                 </nav>
                 <div className="shrink-0 border-t border-white/10 p-3">
-                  <p className="truncate px-3 pb-2 text-xs text-light-green">{userEmail}</p>
+                  <div className="mb-2 flex items-center gap-2.5 rounded-xl bg-white/8 px-2.5 py-2">
+                    <ProfileAvatar initials={initials} size="sm" />
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-medium text-background">{displayName}</p>
+                      <p className="truncate text-xs text-background/70">{userEmail}</p>
+                    </div>
+                  </div>
                   <button
                     type="button"
                     onClick={() => signOut({ callbackUrl: "/login" })}
-                    className="flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-sm text-light-green hover:bg-background/10 hover:text-background"
+                    className="flex w-full items-center gap-2 rounded-lg px-3 py-2.5 text-sm text-background/90 hover:bg-background/10 hover:text-background"
                   >
                     <LogOut className="h-4 w-4" strokeWidth={1.6} />
                     Sign out

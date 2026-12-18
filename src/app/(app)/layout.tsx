@@ -23,7 +23,10 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         <AppShellClient>
           <div className="relative flex h-dvh flex-col overflow-hidden bg-background">
             <NavigationProgress />
-            <AppNav email={session.user?.email ?? ""} />
+            <AppNav
+              email={session.user?.email ?? ""}
+              name={session.user?.name}
+            />
             <main className="relative mx-auto flex min-h-0 w-full max-w-[110rem] flex-1 flex-col overflow-y-auto px-3 py-3 sm:px-4 lg:px-5">
               {children}
               <RouteTransitionOverlay />

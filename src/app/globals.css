@@ -80,3 +80,35 @@ button {
 .nav-progress-bar {
   animation: nav-progress 1.05s ease-in-out infinite;
 }
+
+.app-nav-drawer-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(245, 241, 232, 0.38) transparent;
+}
+
+.app-nav-drawer-scroll::-webkit-scrollbar {
+  width: 8px;
+}
+
+.app-nav-drawer-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.app-nav-drawer-scroll::-webkit-scrollbar-thumb {
+  background: rgba(245, 241, 232, 0.32);
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+
+.app-nav-drawer-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(245, 241, 232, 0.5);
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+
+.app-nav-drawer-scroll::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+}

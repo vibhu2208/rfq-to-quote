@@ -537,7 +537,7 @@ export function QuoteDocument({ data }: { data: QuotePdfData }) {
               {seller.name ? <Text style={styles.sellerName}>{seller.name}</Text> : null}
               {seller.gstin ? (
                 <Text style={[styles.sellerText, pdfFontBold]}>
-                  Seller GSTIN: {seller.gstin}
+                  GSTIN: {seller.gstin}
                 </Text>
               ) : null}
             </View>
