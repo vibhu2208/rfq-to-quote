@@ -49,7 +49,9 @@ import {
   parseTelemarketingListUrlState,
   patchTelemarketingListUrlPage,
   shouldResetTelemarketingPageOnSearch,
+  telemarketingAddressBarSearch,
   telemarketingListUrlPath,
+  telemarketingPageFromLocation,
   telemarketingPageFromSearchParams,
 } from "@/lib/telemarketing/list-url";
 import { useListSearchParamsSync } from "@/lib/use-list-search-params-sync";
@@ -131,9 +133,34 @@ export function TelemarketingWorkbench() {
   const [altDraftErrors, setAltDraftErrors] = useState<Record<string, string>>({});
   const [sortBy, setSortBy] = useState<SortColumn>("createdAt");
   const [sortAsc, setSortAsc] = useState(false);
+  const [addressBarSearch, setAddressBarSearch] = useState(() =>
+    typeof window !== "undefined" ? telemarketingAddressBarSearch() : ""
+  );
+
+  useEffect(() => {
+    setAddressBarSearch(searchParams.toString());
+  }, [searchParams]);
+
+  useEffect(() => {
+    function onPop() {
+      const bar = telemarketingAddressBarSearch();
+      setAddressBarSearch(bar);
+      const parsed = parseTelemarketingListUrlState(new URLSearchParams(bar));
+      setQInput(parsed.q);
+      const trimmed = parsed.q.trim();
+      setQDebounced(trimmed);
+      qDebouncedRef.current = trimmed;
+    }
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
+
   const pageFromUrl = useMemo(
-    () => telemarketingPageFromSearchParams(new URLSearchParams(searchParams.toString())),
-    [searchParams]
+    () =>
+      telemarketingPageFromLocation(
+        new URLSearchParams(addressBarSearch || searchParams.toString())
+      ),
+    [addressBarSearch, searchParams]
   );
   pageFromUrlForSyncRef.current = pageFromUrl;
 
