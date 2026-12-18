@@ -20,7 +20,6 @@ import {
   formatQuoteHsn,
   formatQuoteQty,
   formatQuoteRateLabel,
-  quoteBuyerContactParts,
   quoteGstSplitFromAmounts,
   quoteLineDetails,
   formatTaxAnalysis,
@@ -32,6 +31,7 @@ import {
   quoteSellerHeader,
   quoteSignatoryName,
 } from "@/lib/quote-format";
+import { resolveQuoteBuyerDisplay } from "@/lib/quote-buyer-address";
 
 type JpegSource = { data: Buffer; format: "jpg" };
 
@@ -499,10 +499,11 @@ export function QuoteDocument({ data }: { data: QuotePdfData }) {
     otherTaxAmount: data.otherTaxAmount,
     otherTaxLabel: data.otherTaxLabel,
   });
-  const buyerContact = quoteBuyerContactParts({
-    state: data.buyerState,
-    phone: data.buyerPhone,
-    gstin: data.buyerGstin,
+  const { buyerAddress: buyerAddressDisplay, buyerContact } = resolveQuoteBuyerDisplay({
+    buyerAddress: data.buyerAddress,
+    buyerState: data.buyerState,
+    buyerPhone: data.buyerPhone,
+    buyerGstin: data.buyerGstin,
   });
   const seller = quoteSellerHeader(data.company);
 
@@ -551,7 +552,9 @@ export function QuoteDocument({ data }: { data: QuotePdfData }) {
             {data.buyerName && data.buyerCompany && data.buyerName !== data.buyerCompany ? (
               <Text style={styles.buyerText}>{data.buyerName}</Text>
             ) : null}
-            {data.buyerAddress ? <Text style={styles.buyerText}>{data.buyerAddress}</Text> : null}
+            {buyerAddressDisplay ? (
+              <Text style={styles.buyerText}>{buyerAddressDisplay}</Text>
+            ) : null}
             {buyerContact.lead ? (
               <Text style={styles.buyerText}>{buyerContact.lead}</Text>
             ) : null}

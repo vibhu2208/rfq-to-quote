@@ -6,6 +6,7 @@ import {
   createQuoteFromRfq,
   type ExtractedQuoteItem,
 } from "@/lib/quote-from-rfq";
+import { formatQuoteBuyerAddressParts } from "@/lib/quote-buyer-address";
 
 export type GenerateQuoteInput = {
   rawText: string;
@@ -118,9 +119,12 @@ export async function generateQuoteFromRequirement(input: GenerateQuoteInput) {
     lines,
     buyerGstin: party?.gstin || "",
     buyerAddress: billing
-      ? [billing.addressLine1, billing.city, billing.state, billing.postalCode]
-          .filter(Boolean)
-          .join(", ")
+      ? formatQuoteBuyerAddressParts({
+          addressLine1: billing.addressLine1,
+          city: billing.city,
+          state: billing.state,
+          postalCode: billing.postalCode,
+        })
       : "",
     buyerState: billing?.state || "",
   });

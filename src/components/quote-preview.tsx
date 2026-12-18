@@ -17,7 +17,6 @@ import {
   formatQuoteHsn,
   formatQuoteQty,
   formatQuoteRateLabel,
-  quoteBuyerContactParts,
   quoteLineDetails,
   quoteBankDetailsLines,
   collapseDuplicateContactPipeSegments,
@@ -31,6 +30,7 @@ import {
   quoteTableColCount,
   quoteWordsColSpan,
 } from "@/lib/quote-format";
+import { resolveQuoteBuyerDisplay } from "@/lib/quote-buyer-address";
 import { effectiveUnitPrice } from "@/lib/quote-discount";
 import { formatQuoteTaxAnalysis } from "@/lib/quote-tax-analysis";
 import {
@@ -231,10 +231,11 @@ export function QuotePreviewModal({
     otherTaxAmount: calc.otherTaxAmount,
     otherTaxLabel,
   });
-  const buyerContact = quoteBuyerContactParts({
-    state: buyer.state,
-    phone: buyer.phone,
-    gstin: buyer.gstin,
+  const { buyerAddress: buyerAddressDisplay, buyerContact } = resolveQuoteBuyerDisplay({
+    buyerAddress: buyer.address,
+    buyerState: buyer.state,
+    buyerPhone: buyer.phone,
+    buyerGstin: buyer.gstin,
   });
   const seller = quoteSellerHeader(company);
   const includeHsn = quoteShowHsn(showHsn);
@@ -333,9 +334,9 @@ export function QuotePreviewModal({
                   {buyer.name}
                 </p>
               ) : null}
-              {buyer.address ? (
+              {buyerAddressDisplay ? (
                 <p className="min-w-0 whitespace-pre-line break-words text-[#0000FF] [overflow-wrap:anywhere]">
-                  {buyer.address}
+                  {buyerAddressDisplay}
                 </p>
               ) : (
                 <p className="italic text-slate-400">Add buyer details…</p>
