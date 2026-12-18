@@ -577,7 +577,7 @@ export default function ClientsPage() {
       </div>
 
       {total > 0 || rangeLabel ? (
-        <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-light-green/20 px-3 py-2 pb-24 text-xs text-mid-green">
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-light-green/20 px-3 py-2 pb-24 pr-3 sm:pr-44 text-xs text-mid-green">
           <p>
             {loading
               ? "Loading…"

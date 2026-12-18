@@ -74,6 +74,45 @@ export function filterPipelineLeads<T extends PipelineLeadFilterFields>(
   );
 }
 
+export function pipelineStageCounts(
+  byStage: Record<string, unknown[] | undefined>,
+  stages: readonly string[]
+): number {
+  return stages.reduce(
+    (sum, stage) =>
+      sum + (Array.isArray(byStage[stage]) ? byStage[stage].length : 0),
+    0
+  );
+}
+
+export type PipelineLeadSummaryInput = {
+  processCount: number;
+  exitCount: number;
+  totalCount: number;
+  visibleCount: number;
+  filtersActive: boolean;
+};
+
+/** Header line after the qualification flow arrow list. */
+export function formatPipelineLeadSummary({
+  processCount,
+  exitCount,
+  totalCount,
+  visibleCount,
+  filtersActive,
+}: PipelineLeadSummaryInput): string {
+  if (filtersActive) {
+    if (exitCount > 0) {
+      return `${visibleCount} of ${totalCount} leads (${processCount} in flow · ${exitCount} exit)`;
+    }
+    return `${visibleCount} of ${totalCount} leads`;
+  }
+  if (exitCount > 0) {
+    return `${processCount} in flow · ${exitCount} exit (${totalCount} total)`;
+  }
+  return `${totalCount} leads`;
+}
+
 export function groupPipelineLeadsByStage<T extends { leadStage: string }>(
   leads: T[],
   stages: readonly string[]

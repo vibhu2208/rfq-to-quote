@@ -505,7 +505,7 @@ export default function ProductsPage() {
 
       {importMsg ? <p className="text-sm text-mid-green">{importMsg}</p> : null}
 
-      <div className="flex flex-wrap items-center gap-3">
+      <div className="flex flex-wrap items-center gap-3 pr-3 sm:pr-44">
         <div className="relative min-w-[240px] flex-1">
           <Search
             className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-mid-green"
@@ -711,7 +711,7 @@ export default function ProductsPage() {
       </div>
 
       {total > 0 ? (
-        <div className="flex flex-wrap items-center justify-between gap-3 pb-24 text-sm">
+        <div className="flex flex-wrap items-center justify-between gap-3 pb-24 pr-3 sm:pr-44 text-sm">
           <p className="text-mid-green tabular-nums">
             {from}–{to} of {pending ? "…" : total} · Page {listPage} of {totalPages}
           </p>

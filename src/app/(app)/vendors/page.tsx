@@ -953,7 +953,7 @@ export default function VendorsPage() {
       </div>
 
       {total > 0 ? (
-        <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-light-green/20 px-3 py-2 pb-24 text-sm">
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-light-green/20 px-3 py-2 pb-24 pr-3 sm:pr-44 text-sm">
           <p className="text-mid-green">
             Page {listPage} of {totalPages}
           </p>
