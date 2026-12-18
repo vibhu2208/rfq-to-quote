@@ -7,11 +7,16 @@ import pg from "pg";
 config({ path: ".env" });
 config({ path: ".env.local", override: false });
 
-const demoUrl = process.env.DEMO_DATABASE_URL?.trim();
-if (!demoUrl) {
-  console.error("DEMO_DATABASE_URL is missing from the env files");
-  process.exit(1);
+function requireDemoDatabaseUrl(): string {
+  const demoUrl = process.env.DEMO_DATABASE_URL?.trim();
+  if (!demoUrl) {
+    console.error("DEMO_DATABASE_URL is missing from the env files");
+    process.exit(1);
+  }
+  return demoUrl;
 }
+
+const demoUrl = requireDemoDatabaseUrl();
 
 function splitSqlStatements(sql: string): string[] {
   const statements: string[] = [];

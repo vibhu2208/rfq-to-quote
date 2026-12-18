@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { groupMasterData } from "@/lib/master-data";
+import { groupMasterData, productMasterFallback } from "@/lib/master-data";
 import {
   formatProductMasterFieldDisplay,
   formatProductMasterMoneyField,
@@ -94,6 +94,22 @@ describe("prepareProductMasterDetailView", () => {
     expect(out.MRP).toBeUndefined();
     expect(String(out.LastPrice)).toMatch(/7,168\.00/);
     expect(String(out.OfferPrice)).toMatch(/7,100\.00/);
+  });
+
+  it("never displays offer price as MRP when mrp is empty", () => {
+    const seed = {
+      name: "Widget",
+      offerPrice: 5000,
+      mrp: null as number | null,
+      lastPrice: null as number | null,
+    };
+    const view = prepareProductMasterDetailView(
+      productMasterFallback(seed),
+      seed
+    );
+    expect(view.MRP).toBeUndefined();
+    expect(view.LastPrice).toBeUndefined();
+    expect(String(view.OfferPrice)).toMatch(/5,000\.00/);
   });
 
   it("surfaces em dash for zero MRP via groupMasterData", () => {
