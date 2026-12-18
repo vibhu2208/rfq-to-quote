@@ -1,5 +1,56 @@
 import { normalizeVendorCategory } from "@/lib/vendor-schema";
 
+export type VendorMappingContactRef = {
+  id?: string | null;
+  email?: string | null;
+  phone?: string | null;
+  vendorCategoryId?: string | null;
+};
+
+function normalizeContactEmail(email: string | null | undefined): string {
+  return String(email || "")
+    .trim()
+    .toLowerCase();
+}
+
+function normalizeContactPhoneKey(phone: string | null | undefined): string {
+  const digits = String(phone || "").replace(/\D/g, "");
+  if (digits.length >= 10) return digits.slice(-10);
+  return digits;
+}
+
+function mappedContactDedupeKey(contact: VendorMappingContactRef): string | null {
+  const id = String(contact.id || "").trim();
+  if (id) return `id:${id}`;
+  const email = normalizeContactEmail(contact.email);
+  if (email) return `email:${email}`;
+  const phone = normalizeContactPhoneKey(contact.phone);
+  if (phone) return `phone:${phone}`;
+  return null;
+}
+
+/** Company-level POC rows (not tied to a category mapping). */
+export function filterCompanyLevelContacts<T extends VendorMappingContactRef>(
+  contacts: T[] | null | undefined
+): T[] {
+  return (contacts || []).filter((contact) => !contact.vendorCategoryId);
+}
+
+/** Unique POCs assigned to one or more category mappings (deduped like company POC list). */
+export function countUniqueMappedPocs(
+  contacts: VendorMappingContactRef[] | null | undefined
+): number {
+  const keys = new Set<string>();
+  let anonymous = 0;
+  for (const contact of contacts || []) {
+    if (!contact.vendorCategoryId) continue;
+    const key = mappedContactDedupeKey(contact);
+    if (key) keys.add(key);
+    else anonymous += 1;
+  }
+  return keys.size + anonymous;
+}
+
 /** One vendor↔category mapping row (subcategory may be empty = category-only). */
 export type VendorMappingRef = {
   category?: string | null;

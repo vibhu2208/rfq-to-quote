@@ -71,6 +71,7 @@ describe("inferProductCategoryFromText", () => {
         "24-inch FHD IPS monitor HDMI+DisplayPort x15"
       )
     ).toBe("TFT");
+    expect(inferProductCategoryFromText("16-port unmanaged switch")).toBe("NETWORKING");
     expect(inferProductCategoryFromText("HDMI cable 2m")).toBe("CABLE");
     expect(
       inferProductCategoryFromText("Cat6 patch cable 2 m x40")

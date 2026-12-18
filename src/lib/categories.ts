@@ -392,8 +392,8 @@ const CATEGORY_TEXT_CUES: Array<{ category: ProductCategory; patterns: RegExp[] 
   {
     category: "NETWORKING",
     patterns: [
-      /\bswitches?\b/i,
-      /\brouters?\b/i,
+      /\bswitch(?:es)?\b/i,
+      /\brouter(?:s)?\b/i,
       /\bnetworking\b/i,
       /\btx\s*-?\s*rx\b/i,
       /\btransmitter\b/i,
