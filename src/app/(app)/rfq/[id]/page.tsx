@@ -41,6 +41,7 @@ import { collectRfqWorkspaceProductIds } from "@/lib/rfq-inventory-ids";
 import { asAddedLinesFromSelections } from "@/lib/rfq-added-lines";
 import { buildRfqProductSelectionsPayload } from "@/lib/rfq-product-selections-payload";
 import {
+  reconcileHeuristicParseSummary,
   resolveRfqWorkspaceRequirements,
   rfqRequestedProductsCardCopy,
   rfqRequestedProductsModalEmptyBody,
@@ -4898,6 +4899,10 @@ export default function RfqDetailPage() {
     rfq.parsedSpecs,
     rfq.rawText
   );
+  const aiParseSummary = reconcileHeuristicParseSummary(
+    meta.summary,
+    parsedRequirements.length
+  );
   const requestedProductsCard = rfqRequestedProductsCardCopy({
     workspaceRequirements: requirements,
     parsedSpecs: rfq.parsedSpecs,
@@ -5265,8 +5270,8 @@ export default function RfqDetailPage() {
                   </span>
                 ) : null}
               </p>
-              {meta.summary ? (
-                <p className="mt-1 line-clamp-1 text-xs text-mid-green">{meta.summary}</p>
+              {aiParseSummary ? (
+                <p className="mt-1 line-clamp-1 text-xs text-mid-green">{aiParseSummary}</p>
               ) : (
                 <p className="mt-1 text-xs text-mid-green">
                   {Object.keys(specsForDisplay).length > 0
@@ -6668,10 +6673,10 @@ export default function RfqDetailPage() {
                   <p>{meta.language}</p>
                 </div>
               ) : null}
-              {meta.summary ? (
+              {aiParseSummary ? (
                 <div className="sm:col-span-2">
                   <p className="text-xs text-mid-green">Summary</p>
-                  <p>{meta.summary}</p>
+                  <p>{aiParseSummary}</p>
                 </div>
               ) : null}
             </div>

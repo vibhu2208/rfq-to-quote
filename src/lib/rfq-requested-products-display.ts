@@ -1,5 +1,30 @@
 import { extractRfqItems, type RfqRequirementItem } from "@/lib/rfq-items";
 
+const HEURISTIC_PARSE_LINE_COUNT_SUMMARY =
+  /^Heuristic parse found (\d+) lines? from the message text\.$/;
+
+/** Summary sentence for multi-line heuristic parses (matches persisted `_meta.summary`). */
+export function formatHeuristicParseLineCountSummary(lineCount: number): string {
+  return `Heuristic parse found ${lineCount} line${lineCount === 1 ? "" : "s"} from the message text.`;
+}
+
+/**
+ * Adjust stale heuristic `_meta.summary` counts so they match workspace line tables.
+ */
+export function reconcileHeuristicParseSummary(
+  summary: string | null | undefined,
+  displayedLineCount: number
+): string | null | undefined {
+  if (summary == null || summary === "") return summary;
+  const match = summary.trim().match(HEURISTIC_PARSE_LINE_COUNT_SUMMARY);
+  if (!match) return summary;
+  const storedCount = Number(match[1]);
+  if (!Number.isFinite(storedCount) || storedCount === displayedLineCount) {
+    return summary;
+  }
+  return formatHeuristicParseLineCountSummary(displayedLineCount);
+}
+
 /** Requirement lines shown in the RFQ workspace (state, then parser fallback). */
 export function resolveRfqWorkspaceRequirements(
   workspaceRequirements: RfqRequirementItem[],

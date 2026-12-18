@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  formatHeuristicParseLineCountSummary,
+  reconcileHeuristicParseSummary,
   resolveRfqWorkspaceRequirements,
   rfqRequestedProductsCardCopy,
   rfqRequestedProductsModalEmptyBody,
@@ -19,6 +21,37 @@ const emptyInput = {
   rawText: "",
   catalogMatchCount: 0,
 };
+
+describe("reconcileHeuristicParseSummary", () => {
+  it("leaves non-heuristic summaries unchanged", () => {
+    expect(
+      reconcileHeuristicParseSummary("AI extracted networking gear.", 3)
+    ).toBe("AI extracted networking gear.");
+  });
+
+  it("KAN-243: fixes stale plural heuristic counts for display", () => {
+    expect(
+      reconcileHeuristicParseSummary(
+        "Heuristic parse found 4 lines from the message text.",
+        3
+      )
+    ).toBe("Heuristic parse found 3 lines from the message text.");
+  });
+
+  it("fixes stale singular heuristic counts", () => {
+    expect(
+      reconcileHeuristicParseSummary(
+        "Heuristic parse found 2 lines from the message text.",
+        1
+      )
+    ).toBe(formatHeuristicParseLineCountSummary(1));
+  });
+
+  it("does not rewrite when count already matches", () => {
+    const summary = "Heuristic parse found 3 lines from the message text.";
+    expect(reconcileHeuristicParseSummary(summary, 3)).toBe(summary);
+  });
+});
 
 describe("resolveRfqWorkspaceRequirements", () => {
   it("prefers workspace state over parser fallback", () => {
