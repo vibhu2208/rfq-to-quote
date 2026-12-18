@@ -179,7 +179,6 @@ export function TelemarketingWorkbench() {
   const [drawerId, setDrawerId] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<Record<string, ContactRow[]>>({});
   const [altDraft, setAltDraft] = useState<Record<string, { name: string; phone: string; email: string; role: string }>>({});
-  const [selected, setSelected] = useState<Set<string>>(new Set());
   const [newOpen, setNewOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [importStep, setImportStep] = useState<1 | 2 | 3>(1);
@@ -809,15 +808,6 @@ export function TelemarketingWorkbench() {
     refreshList();
   }
 
-  function toggleSelect(id: string) {
-    setSelected((s) => {
-      const next = new Set(s);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  }
-
   function renderRow(row: ContactRow, index: number, opts?: { child?: boolean }) {
     const child = opts?.child;
     const altCount = row._count?.alternatives ?? 0;
@@ -830,16 +820,6 @@ export function TelemarketingWorkbench() {
           if (!child) openDrawer(row.id);
         }}
       >
-        <td className="w-8 px-2 py-1.5" onClick={(e) => e.stopPropagation()}>
-          {!child ? (
-            <input
-              type="checkbox"
-              checked={selected.has(row.id)}
-              onChange={() => toggleSelect(row.id)}
-              className="rounded border-dark-primary/20"
-            />
-          ) : null}
-        </td>
         <td className="whitespace-nowrap px-2 py-1.5 text-mid-green">
           <div className="flex items-center gap-0.5">
             {!child && altCount > 0 ? (
@@ -1211,7 +1191,6 @@ export function TelemarketingWorkbench() {
         <table className="w-full table-fixed text-left">
           <thead className="sticky top-0 z-10 border-b border-dark-primary/10 bg-[#f7f8f7] text-[10px] font-semibold uppercase tracking-wide text-mid-green">
             <tr>
-              <th className="w-8 px-2 py-2" />
               <th className="w-12 px-2 py-2">S.No.</th>
               <th className="w-[16rem] px-2 py-2">
                 <SortHeader label="Company" active={sortBy === "company"} asc={sortAsc} onClick={() => toggleSort("company")} />
@@ -1238,7 +1217,7 @@ export function TelemarketingWorkbench() {
               <TableSkeletonRows />
             ) : items.length === 0 && !listFetching ? (
               <tr>
-                <td colSpan={10} className="px-3 py-10 text-center text-sm text-mid-green">
+                <td colSpan={9} className="px-3 py-10 text-center text-sm text-mid-green">
                   <p>{emptyTableMessage()}</p>
                   {listFiltersActive ? (
                     <button
@@ -1258,7 +1237,6 @@ export function TelemarketingWorkbench() {
                   const draft = altDraft[row.id];
                   rows.push(
                     <tr key={`${row.id}-draft`} className="border-t border-dark-primary/6 bg-rose-50/30">
-                      <td />
                       <td className="px-2 py-2 text-mid-green">↳</td>
                       <td className="px-2 py-2 text-xs text-mid-green" colSpan={2}>
                         Alternative draft
@@ -1631,7 +1609,7 @@ function TableSkeletonRows() {
     <>
       {Array.from({ length: 8 }).map((_, i) => (
         <tr key={i}>
-          <td colSpan={10} className="px-3 py-2">
+          <td colSpan={9} className="px-3 py-2">
             <div className="h-9 animate-pulse rounded-md bg-dark-secondary/10" />
           </td>
         </tr>
