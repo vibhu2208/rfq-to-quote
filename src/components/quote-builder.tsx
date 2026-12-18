@@ -5556,10 +5556,23 @@ function LineDiscountInput({
   );
   const [syncedValue, setSyncedValue] = useState(value);
   const [inlineError, setInlineError] = useState("");
+  const skipBlurCommitRef = useRef(false);
   if (!focused && value !== syncedValue) {
     setSyncedValue(value);
     setText(value > 0 ? String(value) : "");
     setInlineError("");
+  }
+
+  function commitDraft() {
+    const result = resolveQuoteLineDiscountInput(text, value);
+    if (!result.ok) {
+      setInlineError(result.message);
+      setText(value > 0 ? String(value) : "");
+      return;
+    }
+    setInlineError("");
+    if (result.value !== value) onCommit(result.value);
+    onFlushAutosave?.();
   }
 
   return (
@@ -5596,15 +5609,19 @@ function LineDiscountInput({
         }}
         onBlur={() => {
           setFocused(false);
-          const result = resolveQuoteLineDiscountInput(text, value);
-          if (!result.ok) {
-            setInlineError(result.message);
-            setText(value > 0 ? String(value) : "");
+          if (skipBlurCommitRef.current) {
+            skipBlurCommitRef.current = false;
             return;
           }
-          setInlineError("");
-          if (result.value !== value) onCommit(result.value);
-          onFlushAutosave?.();
+          commitDraft();
+        }}
+        onKeyDown={(e) => {
+          if (e.key !== "Enter") return;
+          e.preventDefault();
+          skipBlurCommitRef.current = true;
+          setFocused(false);
+          commitDraft();
+          e.currentTarget.blur();
         }}
       />
       {inlineError || (focused && quoteLineDiscountDraftError(text)) ? (
@@ -5616,7 +5633,7 @@ function LineDiscountInput({
   );
 }
 
-function LineQtyInput({
+export function LineQtyInput({
   value,
   unit,
   onCommit,
@@ -5637,9 +5654,21 @@ function LineQtyInput({
   const [text, setText] = useState(String(value));
   const [syncedValue, setSyncedValue] = useState(value);
   const [inlineError, setInlineError] = useState("");
+  const skipBlurCommitRef = useRef(false);
   if (!focused && value !== syncedValue) {
     setSyncedValue(value);
     setText(Number.isFinite(value) ? String(value) : "");
+  }
+
+  function commitDraft() {
+    const result = resolveQuoteLineQtyInput(text, value);
+    if (!result.ok) {
+      setInlineError(result.message);
+      setText(String(value));
+      return;
+    }
+    setInlineError("");
+    if (result.value !== value) onCommit(result.value);
   }
 
   const fractionalDiscreteWarning =
@@ -5678,14 +5707,19 @@ function LineQtyInput({
         }}
         onBlur={() => {
           setFocused(false);
-          const result = resolveQuoteLineQtyInput(text, value);
-          if (!result.ok) {
-            setInlineError(result.message);
-            setText(String(value));
+          if (skipBlurCommitRef.current) {
+            skipBlurCommitRef.current = false;
             return;
           }
-          setInlineError("");
-          if (result.value !== value) onCommit(result.value);
+          commitDraft();
+        }}
+        onKeyDown={(e) => {
+          if (e.key !== "Enter") return;
+          e.preventDefault();
+          skipBlurCommitRef.current = true;
+          setFocused(false);
+          commitDraft();
+          e.currentTarget.blur();
         }}
       />
       {inlineError ? (
