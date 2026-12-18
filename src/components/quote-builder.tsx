@@ -193,6 +193,9 @@ import {
   extractIndianState,
   extractDeliveryAsk,
   extractWarrantyAsk,
+  MAX_BUYER_ADDRESS_LENGTH,
+  MAX_BUYER_COMPANY_LENGTH,
+  MAX_QUOTE_NAME_LENGTH,
   parseCommercialTerms,
   rfqMentionsWarranty,
   validateQuoteValidity,
@@ -3339,6 +3342,7 @@ export function QuoteBuilder({
             fieldId="buyerCompany"
             invalid={Boolean(buyerFieldErrors.buyerCompany)}
             inputClassName={border(buyerFieldErrors.buyerCompany)}
+            maxLength={MAX_BUYER_COMPANY_LENGTH}
             value={buyerValues.buyerCompany}
             email={buyerValues.buyerEmail}
             phone={buyerValues.buyerPhone}
@@ -3452,6 +3456,7 @@ export function QuoteBuilder({
           <textarea
             data-buyer-field="buyerAddress"
             value={buyerValues.buyerAddress}
+            maxLength={MAX_BUYER_ADDRESS_LENGTH}
             aria-invalid={Boolean(buyerFieldErrors.buyerAddress) || undefined}
             onChange={(e) => {
               setBuyerFieldErrors((prev) => ({ ...prev, buyerAddress: undefined }));
@@ -3739,13 +3744,14 @@ export function QuoteBuilder({
     <form onSubmit={(e) => onSave(e)} className="min-w-0 flex-1 space-y-3 pb-8">
       <header
         data-testid="quote-editor-header"
-        className="flex flex-wrap items-center gap-2 rounded-xl border border-light-green/15 bg-white px-3 py-2 shadow-[0_4px_16px_rgba(11,43,38,0.06)]"
+        className="flex min-w-0 flex-wrap items-center gap-2 rounded-xl border border-light-green/15 bg-white px-3 py-2 shadow-[0_4px_16px_rgba(11,43,38,0.06)]"
       >
         <h1 className="shrink-0 text-lg font-semibold tracking-tight text-dark-primary">
           {form.id ? form.quoteNumber || "Edit quote" : "New quote"}
         </h1>
         <input
           value={form.quoteName}
+          maxLength={MAX_QUOTE_NAME_LENGTH}
           onChange={(e) =>
             setForm((f) => {
               const next = { ...f, quoteName: e.target.value };
@@ -3756,7 +3762,7 @@ export function QuoteBuilder({
           placeholder="Quote name"
           aria-label="Quote name"
           onBlur={() => flushPendingAutosave()}
-          className="h-8 min-w-[10rem] flex-1 rounded-md border border-light-green/30 bg-background px-2.5 text-sm outline-none placeholder:text-mid-green/55 focus:border-mid-green sm:max-w-xs"
+          className="h-8 min-w-0 flex-1 truncate rounded-md border border-light-green/30 bg-background px-2.5 text-sm outline-none placeholder:text-mid-green/55 focus:border-mid-green sm:max-w-xs"
         />
         <span className="rounded-full bg-dark-secondary/8 px-2 py-0.5 text-[11px] font-medium capitalize text-dark-secondary">
           {(quoteStatus || form.status).replaceAll("_", " ").toLowerCase()}
@@ -3780,7 +3786,7 @@ export function QuoteBuilder({
         <button
           type="button"
           onClick={() => openBuyerPanel("edit")}
-          className="inline-flex h-8 max-w-[18rem] items-center gap-1.5 rounded-md border border-light-green/35 bg-white px-2 text-sm hover:bg-light-green/15"
+          className="inline-flex h-8 min-w-0 max-w-[18rem] shrink items-center gap-1.5 rounded-md border border-light-green/35 bg-white px-2 text-sm hover:bg-light-green/15"
         >
           <Building2 className="h-3.5 w-3.5 shrink-0 text-mid-green" strokeWidth={1.5} />
           <span className="truncate">
