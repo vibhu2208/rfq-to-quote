@@ -137,6 +137,10 @@ export default function ProductsPage() {
   const [activeFilter, setActiveFilter] = useState<ProductsActiveFilter>(() =>
     parseProductsActiveFilterParam(searchParams.get("active"))
   );
+  const activeFilterRef = useRef<ProductsActiveFilter>(
+    parseProductsActiveFilterParam(searchParams.get("active"))
+  );
+  activeFilterRef.current = activeFilter;
   const pageFromUrl = useMemo(
     () => parseProductsPageParam(searchParams.get("page")),
     [searchParams]
@@ -197,6 +201,7 @@ export default function ProductsPage() {
       const trimmed = parsed.q.trim();
       debouncedQRef.current = trimmed;
       setDebouncedQ(trimmed);
+      activeFilterRef.current = parsed.active;
       setActiveFilter(parsed.active);
     }, []),
     buildCommittedSearch: useCallback(
@@ -230,6 +235,10 @@ export default function ProductsPage() {
         if (next) params.set("q", next);
         else params.delete("q");
         params.delete("page");
+        applyProductsActiveFilterToSearchParams(
+          params,
+          activeFilterRef.current
+        );
         const qs = params.toString();
         noteListUrlWrite(params);
         router.replace(qs ? `/products?${qs}` : "/products");
@@ -437,7 +446,12 @@ export default function ProductsPage() {
   });
 
   function clearListFilters() {
+    qRef.current = "";
+    debouncedQRef.current = "";
+    debouncedQForSyncRef.current = "";
+    activeFilterRef.current = "all";
     setQ("");
+    setDebouncedQ("");
     setActiveFilter("all");
     const params = new URLSearchParams(searchParams.toString());
     params.delete("q");
@@ -511,6 +525,7 @@ export default function ProductsPage() {
           aria-label="Product status"
           onChange={(e) => {
             const next = e.target.value as ProductsActiveFilter;
+            activeFilterRef.current = next;
             setActiveFilter(next);
             const params = new URLSearchParams(searchParams.toString());
             params.delete("page");

@@ -4,6 +4,7 @@ import {
   quoteSaveStatusLabel,
   quoteSaveStatusShowsRetry,
   quoteSaveStatusShowsSaved,
+  quoteSaveStatusToneClass,
 } from "@/lib/quote-save-status";
 
 const clean = {
@@ -93,5 +94,19 @@ describe("deriveQuoteSaveStatus", () => {
         hasBaseline: false,
       })
     ).toBe("unsaved");
+  });
+});
+
+describe("quoteSaveStatusToneClass (KAN-220)", () => {
+  it("uses amber for pending unsaved edits, red only for error and conflict", () => {
+    expect(quoteSaveStatusToneClass("unsaved")).toBe("bg-amber-50 text-amber-800");
+    expect(quoteSaveStatusToneClass("error")).toBe("bg-red-50 text-red-800");
+    expect(quoteSaveStatusToneClass("conflict")).toBe("bg-red-50 text-red-800");
+    expect(quoteSaveStatusToneClass("saving")).toBe(
+      "bg-light-green/30 text-dark-secondary"
+    );
+    expect(quoteSaveStatusToneClass("saved")).toBe(
+      "bg-light-green/25 text-dark-secondary"
+    );
   });
 });
