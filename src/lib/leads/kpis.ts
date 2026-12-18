@@ -65,6 +65,7 @@ export async function computeLeadKpis(
     archivedAt: null,
     intakeKind: "REQUIREMENT",
   };
+  const followUpKpiNow = new Date();
 
   const [
     totalLeads,
@@ -76,6 +77,7 @@ export async function computeLeadKpis(
     sourceGroups,
     assigneeGroups,
     followUpStatusGroups,
+    pendingPastDueFollowUps,
     excludedIntake,
   ] = await Promise.all([
     prisma.rfq.count({ where: totalWhere }),
@@ -139,6 +141,9 @@ export async function computeLeadKpis(
       where: { status: { in: ["PENDING", "OVERDUE"] } },
       _count: { _all: true },
     }),
+    prisma.leadFollowUp.count({
+      where: { status: "PENDING", dueAt: { lt: followUpKpiNow } },
+    }),
     prisma.rfq.count({
       where: { archivedAt: null, intakeKind: { in: ["JUNK", "SKIPPED"] } },
     }),
@@ -148,7 +153,10 @@ export async function computeLeadKpis(
     followUpStatusGroups.map((row) => [row.status, row._count._all])
   ) as Partial<Record<"PENDING" | "OVERDUE", number>>;
   const { pending: pendingFollowUps, overdue: overdueFollowUps } =
-    dashboardFollowUpKpisFromStatusCounts(followUpCountByStatus);
+    dashboardFollowUpKpisFromStatusCounts(
+      followUpCountByStatus,
+      pendingPastDueFollowUps
+    );
 
   const byStage = Object.fromEntries(
     LEAD_STAGES.map((s) => [s, 0])
