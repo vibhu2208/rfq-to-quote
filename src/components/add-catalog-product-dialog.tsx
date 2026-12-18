@@ -11,6 +11,10 @@ import { quoteUnitOptions } from "@/lib/quote-format";
 import { apiFetch, parseApiJson, userFacingFetchError } from "@/lib/fetch-error";
 import type { PickableProduct } from "@/components/rfq-product-picker";
 import {
+  addCatalogProductDialogCopy,
+  type AddCatalogProductDialogMode,
+} from "@/lib/add-catalog-product-dialog-copy";
+import {
   dialogBackdropDismissProps,
   useDismissOnEscape,
 } from "@/lib/dialog-dismiss";
@@ -27,13 +31,16 @@ function emptyToPayload(value: string): string | null {
 
 export function AddCatalogProductDialog({
   requirement,
+  mode = "no_match",
   onClose,
   onCreated,
 }: {
   requirement: CatalogRequirementInput;
+  mode?: AddCatalogProductDialogMode;
   onClose: () => void;
   onCreated: (product: PickableProduct) => void;
 }) {
+  const copy = addCatalogProductDialogCopy(mode);
   const [form, setForm] = useState<CatalogProductDraft>(() => draftFromRequirement(requirement));
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -125,12 +132,9 @@ export function AddCatalogProductDialog({
         <div className="flex items-start justify-between gap-3">
           <div>
             <h2 id="add-catalog-title" className="text-lg font-semibold">
-              Add to catalog
+              {copy.title}
             </h2>
-            <p className="mt-1 text-sm text-mid-green">
-              No catalog match for this requirement. Fill the product fields and save it to
-              your catalog.
-            </p>
+            <p className="mt-1 text-sm text-mid-green">{copy.subtitle}</p>
           </div>
           <button
             type="button"

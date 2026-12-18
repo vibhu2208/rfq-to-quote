@@ -2636,6 +2636,7 @@ export default function RfqDetailPage() {
   const [catalogDraft, setCatalogDraft] = useState<{
     lineNumber?: number;
     requirement: CatalogRequirementInput;
+    mode?: "no_match" | "alternative";
   } | null>(null);
   const [addedLines, setAddedLines] = useState<RfqRequirementItem[]>([]);
   const [acceptUndo, setAcceptUndo] = useState<Record<number, string> | null>(null);
@@ -4510,11 +4511,13 @@ export default function RfqDetailPage() {
     lineNumber?: number;
     requirement?: CatalogRequirementInput | null;
     query?: string;
+    mode?: "no_match" | "alternative";
   }) {
     const query = input.query?.trim() || "";
     const requirement = input.requirement;
     setCatalogDraft({
       lineNumber: input.lineNumber,
+      mode: input.mode,
       requirement: {
         description: query || requirement?.description || "New product",
         unit: requirement?.unit,
@@ -5634,6 +5637,7 @@ export default function RfqDetailPage() {
                               openCatalogDraft({
                                 lineNumber: item.lineNumber,
                                 requirement: item.requirement,
+                                mode: "alternative",
                               })
                             }
                             className="rounded-full px-2 py-1 text-[11px] font-medium text-mid-green hover:bg-light-green/20"
@@ -5673,6 +5677,8 @@ export default function RfqDetailPage() {
                                 lineNumber: item.lineNumber,
                                 requirement: item.requirement,
                                 query,
+                                mode:
+                                  combinedMatches.length > 0 ? "alternative" : undefined,
                               })
                             }
                           />
@@ -6841,6 +6847,7 @@ export default function RfqDetailPage() {
       {catalogDraft ? (
         <AddCatalogProductDialog
           requirement={catalogDraft.requirement}
+          mode={catalogDraft.mode}
           onClose={() => setCatalogDraft(null)}
           onCreated={(product) => {
             selectProductForLine(catalogDraft.lineNumber, product);
