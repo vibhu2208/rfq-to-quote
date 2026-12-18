@@ -14,15 +14,40 @@ describe("dashboardFollowUpKpisFromStatusCounts", () => {
     ).toEqual({ pending: 13, overdue: 10 });
   });
 
+  it("includes PENDING rows past due in overdue without double-counting pending", () => {
+    expect(
+      dashboardFollowUpKpisFromStatusCounts(
+        { PENDING: 5, OVERDUE: 10 },
+        2
+      )
+    ).toEqual({ pending: 15, overdue: 12 });
+    expect(
+      dashboardFollowUpKpisFromStatusCounts(
+        { PENDING: 4, OVERDUE: 0 },
+        4
+      )
+    ).toEqual({ pending: 4, overdue: 4 });
+    expect(
+      dashboardFollowUpKpisFromStatusCounts(
+        { PENDING: 4, OVERDUE: 0 },
+        0
+      )
+    ).toEqual({ pending: 4, overdue: 0 });
+  });
+
   it("keeps overdue <= pending for every status split", () => {
     const cases = [
-      { PENDING: 0, OVERDUE: 0 },
-      { PENDING: 5, OVERDUE: 0 },
-      { PENDING: 0, OVERDUE: 2 },
-      { PENDING: 3, OVERDUE: 10 },
+      { counts: { PENDING: 0, OVERDUE: 0 }, pendingPastDue: 0 },
+      { counts: { PENDING: 5, OVERDUE: 0 }, pendingPastDue: 0 },
+      { counts: { PENDING: 5, OVERDUE: 0 }, pendingPastDue: 3 },
+      { counts: { PENDING: 0, OVERDUE: 2 }, pendingPastDue: 0 },
+      { counts: { PENDING: 3, OVERDUE: 10 }, pendingPastDue: 1 },
     ] as const;
-    for (const counts of cases) {
-      const kpis = dashboardFollowUpKpisFromStatusCounts(counts);
+    for (const { counts, pendingPastDue } of cases) {
+      const kpis = dashboardFollowUpKpisFromStatusCounts(
+        counts,
+        pendingPastDue
+      );
       expect(kpis.overdue).toBeLessThanOrEqual(kpis.pending);
       assertFollowUpKpiInvariant(kpis.pending, kpis.overdue);
     }
