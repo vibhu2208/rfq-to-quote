@@ -263,7 +263,7 @@ export function QuotesListTable({
       />
 
       {total > 0 ? (
-        <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-light-green/20 px-3 py-2 text-xs text-mid-green">
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-light-green/20 px-3 py-2 pr-3 sm:pr-44 text-xs text-mid-green">
           <p>
             {fromRow}–{toRow} of {total}
             <span className="mx-2 text-light-green">·</span>

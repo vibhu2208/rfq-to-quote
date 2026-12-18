@@ -15,10 +15,12 @@ import {
 import {
   PIPELINE_LEADS_FETCH_URL,
   PIPELINE_PRIORITY_FILTER_OPTIONS,
+  formatPipelineLeadSummary,
   groupPipelineLeadsByStage,
   pipelineFiltersActive,
   pipelineLeadMatchesPriority,
   pipelineLeadMatchesSearch,
+  pipelineStageCounts,
   type PipelineFilterState,
 } from "@/lib/leads/pipeline-filter";
 
@@ -179,6 +181,25 @@ export default function PipelinePage() {
   const filtersActive = pipelineFiltersActive(filters);
   const totalCount = rows.length;
   const visibleCount = visibleRows.length;
+  const processCount = useMemo(
+    () => pipelineStageCounts(byStage, PROCESS_STAGES),
+    [byStage]
+  );
+  const exitCount = useMemo(
+    () => pipelineStageCounts(byStage, EXIT_STAGES),
+    [byStage]
+  );
+  const leadSummaryLabel = useMemo(
+    () =>
+      formatPipelineLeadSummary({
+        processCount,
+        exitCount,
+        totalCount,
+        visibleCount,
+        filtersActive,
+      }),
+    [processCount, exitCount, totalCount, visibleCount, filtersActive]
+  );
 
   async function moveLead(id: string, toStage: string) {
     const needsReason = toStage === "DISQUALIFIED" || toStage === "DEAL_LOST";
@@ -231,11 +252,7 @@ export default function PipelinePage() {
             <p className="text-sm text-mid-green">
               Qualification flow: New → Contacted → Qualified → Quote → Negotiate
               → Won ·{" "}
-              {loading
-                ? "…"
-                : filtersActive
-                  ? `${visibleCount} of ${totalCount} leads`
-                  : `${totalCount} leads`}
+              {loading ? "…" : leadSummaryLabel}
             </p>
           </div>
           <Link
