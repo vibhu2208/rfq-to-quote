@@ -49,6 +49,7 @@ import {
   COLUMN_CELL_CLASS,
   COLUMN_HEADER_TOOLTIPS,
   COLUMN_LABELS,
+  leadsTableMinWidthClass,
   customDateRangeError,
   quotePopoverTitle,
   fixedPopoverCoords,
@@ -2699,12 +2700,14 @@ function LeadsWorkbenchInner({
       ) : null}
 
       <div
-        className={`min-h-0 flex-1 overflow-x-hidden overflow-y-auto rounded-xl border border-dark-primary/8 bg-white ${
+        className={`min-h-0 flex-1 overflow-x-auto overflow-y-auto rounded-xl border border-dark-primary/8 bg-white ${
           listPending ? "pointer-events-none opacity-55" : ""
         }`}
         aria-busy={loading || listPending}
       >
-        <table className="w-full table-fixed text-left text-sm">
+        <table
+          className={`w-full ${leadsTableMinWidthClass} table-fixed text-left text-sm`}
+        >
           <thead className="sticky top-0 z-20 border-b border-dark-primary/10 bg-white text-xs font-semibold text-dark-primary/80 shadow-[0_1px_0_rgba(11,43,38,0.06)] sm:text-[13px]">
             <tr>
               <th className="w-7 shrink-0 bg-white px-1 py-2.5 sm:w-8 sm:px-2">
@@ -2782,7 +2785,7 @@ function LeadsWorkbenchInner({
                           setSortDir(next.dir);
                           setPage(0);
                         }}
-                        className="flex min-w-0 items-center gap-1 truncate whitespace-nowrap font-semibold leading-tight text-dark-primary/80 hover:text-dark-primary"
+                        className="inline-flex items-center gap-1 whitespace-nowrap font-semibold leading-tight text-dark-primary/80 hover:text-dark-primary"
                         aria-sort={
                           sortCol === SORTABLE_COLUMNS[col]
                             ? sortDir === "asc"
