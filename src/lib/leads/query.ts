@@ -57,6 +57,18 @@ export function leadsListPageUrlNeedsNormalize(
   return oneBasedListPageParamNeedsNormalize(urlPageRaw, clamped + 1);
 }
 
+/** True when React page index should be written to the address bar (pagination, clamp, stale `?page=`). */
+export function leadsWorkbenchPageOutOfSyncWithUrl(
+  pageIndex: number,
+  urlPageRaw: string | null | undefined,
+  total: number,
+  pageSize: number = LEADS_PAGE_SIZE
+): boolean {
+  if (leadsListPageUrlNeedsNormalize(urlPageRaw, total, pageSize)) return true;
+  const urlIndex = parseLeadsPageParam(urlPageRaw);
+  return pageIndex !== urlIndex;
+}
+
 export type LeadsListFilters = {
   take?: number;
   skip?: number;

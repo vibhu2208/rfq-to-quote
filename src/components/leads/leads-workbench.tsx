@@ -100,6 +100,7 @@ import {
   LEADS_PAGE_SIZE,
   clampLeadsPageIndex,
   leadsListPageUrlNeedsNormalize,
+  leadsWorkbenchPageOutOfSyncWithUrl,
   leadsWorkbenchUrlPageClamp,
   leadsWorkbenchSearchParamsNeedNormalize,
   buildLeadsWorkbenchSearchParams,
@@ -566,7 +567,7 @@ function LeadsWorkbenchInner({
       );
       kickLeadsWorkbenchListFetches(
         queryClient,
-        { ...filters, skip: 0 },
+        filters,
         isListFilterKeyCurrent
       );
     }
@@ -739,6 +740,17 @@ function LeadsWorkbenchInner({
   const countsPending = countsFetching || (isLoading && !countsData);
   const scopeDataPending = listPending || countsPending;
 
+  const goLeadsPage = useCallback(
+    (nextIndex: number) => {
+      const clamped = clampLeadsPageIndex(nextIndex, total, LEADS_PAGE_SIZE);
+      pushWorkbenchUserUrl(
+        workbenchUrlSnapshot({ page: clamped, debouncedQ: debouncedQ })
+      );
+      setPage(clamped);
+    },
+    [total, debouncedQ, pushWorkbenchUserUrl]
+  );
+
   const [dataDateScope, setDataDateScope] = useState(selectedDateScope);
   useEffect(() => {
     if (scopeDataPending || !listData) return;
@@ -784,16 +796,24 @@ function LeadsWorkbenchInner({
 
   useEffect(() => {
     if (countsPending || loading) return;
-    const urlPageRaw = searchParams.get("page");
-    if (!leadsListPageUrlNeedsNormalize(urlPageRaw, total, LEADS_PAGE_SIZE)) return;
+    const urlPageRaw = new URLSearchParams(leadsAddressBarSearch()).get("page");
+    if (
+      !leadsWorkbenchPageOutOfSyncWithUrl(
+        page,
+        urlPageRaw,
+        total,
+        LEADS_PAGE_SIZE
+      )
+    ) {
+      return;
+    }
     const urlPageClamp =
-      leadsWorkbenchUrlPageClamp(urlPageRaw, total, LEADS_PAGE_SIZE) ??
-      clampLeadsPageIndex(parseLeadsPageParam(urlPageRaw), total, LEADS_PAGE_SIZE);
+      leadsWorkbenchUrlPageClamp(urlPageRaw, total, LEADS_PAGE_SIZE) ?? page;
     const desired = buildLeadsWorkbenchSearchParams(
       {
         ...workbenchUrlSnapshot(),
         q: debouncedQ,
-        page: urlPageClamp,
+        page: clampLeadsPageIndex(urlPageClamp, total, LEADS_PAGE_SIZE),
       },
       presetQuery
     ).toString();
@@ -2871,7 +2891,7 @@ function LeadsWorkbenchInner({
           pageSize={LEADS_PAGE_SIZE}
           loading={isFetching}
           unknownTotal={countsPending || loading || (isFetching && total === 0)}
-          onPageChange={setPage}
+          onPageChange={goLeadsPage}
         />
       </div>
       </div>

@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   LEADS_PAGE_SIZE,
+  buildLeadsWorkbenchSearchParams,
   clampLeadsPageIndex,
   leadsListPageUrlNeedsNormalize,
+  leadsWorkbenchPageOutOfSyncWithUrl,
   leadsWorkbenchUrlPageClamp,
   parseLeadsPageParam,
 } from "@/lib/leads/query";
@@ -46,5 +48,47 @@ describe("leadsWorkbenchUrlPageClamp", () => {
   it("returns clamped index for stale high ?page= values (138 rows → page 3)", () => {
     expect(leadsWorkbenchUrlPageClamp("999", 138, LEADS_PAGE_SIZE)).toBe(2);
     expect(leadsWorkbenchUrlPageClamp("3", 138, LEADS_PAGE_SIZE)).toBeNull();
+  });
+});
+
+describe("leadsWorkbenchPageOutOfSyncWithUrl", () => {
+  it("detects when list state page index is not reflected in the URL", () => {
+    expect(leadsWorkbenchPageOutOfSyncWithUrl(1, null, 200, LEADS_PAGE_SIZE)).toBe(
+      true
+    );
+    expect(leadsWorkbenchPageOutOfSyncWithUrl(0, null, 200, LEADS_PAGE_SIZE)).toBe(
+      false
+    );
+    expect(leadsWorkbenchPageOutOfSyncWithUrl(1, "2", 200, LEADS_PAGE_SIZE)).toBe(
+      false
+    );
+  });
+});
+
+describe("buildLeadsWorkbenchSearchParams page", () => {
+  const base = {
+    intakeKind: "REQUIREMENT" as const,
+    q: "",
+    stage: "",
+    priority: "",
+    channel: "",
+    assignee: "",
+    category: "",
+    datePreset: "all",
+    dateFrom: "",
+    dateTo: "",
+    slaStatus: "",
+    leadId: null,
+    sort: "created",
+    dir: "desc" as const,
+  };
+
+  it("omits page on the first page and writes 1-based ?page= for later pages", () => {
+    expect(buildLeadsWorkbenchSearchParams({ ...base, page: 0 }).get("page")).toBe(
+      null
+    );
+    expect(buildLeadsWorkbenchSearchParams({ ...base, page: 1 }).get("page")).toBe(
+      "2"
+    );
   });
 });
