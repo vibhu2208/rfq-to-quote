@@ -169,7 +169,13 @@ import {
   type BuyerFieldErrors,
 } from "@/lib/quote-buyer-fields";
 import { hsnFieldError, sanitizeHsnInput } from "@/lib/hsn";
-import { collectReadinessGaps, waiveableReadinessGaps, type ReadinessGap } from "@/lib/quote-readiness";
+import {
+  collectReadinessGaps,
+  formatExportReadinessBlockedNotice,
+  isNonWaivableReadinessGap,
+  waiveableReadinessGaps,
+  type ReadinessGap,
+} from "@/lib/quote-readiness";
 import { QuoteReadinessModal } from "@/components/quote-readiness-modal";
 import {
   BUYER_GSTIN_MATCHES_SELLER_MESSAGE,
@@ -3176,16 +3182,26 @@ export function QuoteBuilder({
       (gap) => gap.fix !== "buyer" || gap.id === "buyer-gstin-matches-seller"
     );
     if (blocking.length === 0) return false;
-    if (blocking.some((gap) => gap.id === "validity")) {
+    const missingBuyerGaps = buyerGaps(formRef.current);
+    const blockedNotice = formatExportReadinessBlockedNotice({
+      blockingGaps: blocking,
+      missingBuyerGaps,
+    });
+    const showBlockedNotice = () => {
       setReadinessPopupOpen(true);
       document.getElementById("quote-readiness")?.scrollIntoView({ block: "center" });
-      setNotice("Quote validity is required before this quote is ready to send.");
+      setNotice(blockedNotice);
+    };
+    if (blocking.some((gap) => gap.id === "validity")) {
+      showBlockedNotice();
+      return true;
+    }
+    if (blocking.some((gap) => isNonWaivableReadinessGap(gap))) {
+      showBlockedNotice();
       return true;
     }
     if (readinessWaived) return false;
-    setReadinessPopupOpen(true);
-    document.getElementById("quote-readiness")?.scrollIntoView({ block: "center" });
-    setNotice("Resolve the ready-to-send checklist, or acknowledge the gaps. Buyer company, address, and state are still required for the PDF.");
+    showBlockedNotice();
     return true;
   }
 
