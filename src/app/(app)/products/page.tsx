@@ -15,9 +15,12 @@ import { Money } from "@/components/ui";
 import { MasterDetailDialog } from "@/components/master-detail-dialog";
 import { AppPageSkeleton } from "@/components/page-skeleton";
 import { hasMasterFields, productMasterFallback } from "@/lib/master-data";
+import type { ProductsActiveFilter } from "@/lib/products-list-empty";
 import {
+  applyProductsActiveFilterToSearchParams,
   buildProductsListCommittedSearch,
   oneBasedListPageSlice,
+  parseProductsActiveFilterParam,
   parseProductsListUrlState,
   parseProductsPageParam,
   shouldResetProductsPageOnSearch,
@@ -131,7 +134,9 @@ export default function ProductsPage() {
   const [debouncedQ, setDebouncedQ] = useState(() =>
     (searchParams.get("q") || "").trim()
   );
-  const [activeFilter, setActiveFilter] = useState<"all" | "true" | "false">("all");
+  const [activeFilter, setActiveFilter] = useState<ProductsActiveFilter>(() =>
+    parseProductsActiveFilterParam(searchParams.get("active"))
+  );
   const pageFromUrl = useMemo(
     () => parseProductsPageParam(searchParams.get("page")),
     [searchParams]
@@ -192,14 +197,16 @@ export default function ProductsPage() {
       const trimmed = parsed.q.trim();
       debouncedQRef.current = trimmed;
       setDebouncedQ(trimmed);
+      setActiveFilter(parsed.active);
     }, []),
     buildCommittedSearch: useCallback(
       () =>
         buildProductsListCommittedSearch({
           q: debouncedQForSyncRef.current,
           page: pageFromUrlRef.current,
+          active: activeFilter,
         }),
-      []
+      [activeFilter]
     ),
     isQueryDebounceActive: useCallback(
       () => qRef.current.trim() !== debouncedQForSyncRef.current,
@@ -435,8 +442,10 @@ export default function ProductsPage() {
     const params = new URLSearchParams(searchParams.toString());
     params.delete("q");
     params.delete("page");
+    applyProductsActiveFilterToSearchParams(params, "all");
+    const qs = params.toString();
     noteListUrlWrite(params);
-    router.replace("/products");
+    router.replace(qs ? `/products?${qs}` : "/products");
   }
 
   // Initial client fetch: keep a route-level skeleton so soft-nav never lands on
@@ -501,9 +510,11 @@ export default function ProductsPage() {
           value={activeFilter}
           aria-label="Product status"
           onChange={(e) => {
-            setActiveFilter(e.target.value as typeof activeFilter);
+            const next = e.target.value as ProductsActiveFilter;
+            setActiveFilter(next);
             const params = new URLSearchParams(searchParams.toString());
             params.delete("page");
+            applyProductsActiveFilterToSearchParams(params, next);
             const qs = params.toString();
             noteListUrlWrite(params);
             router.replace(qs ? `/products?${qs}` : "/products");

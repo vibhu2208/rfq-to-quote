@@ -1,3 +1,18 @@
+import type { TelemarketingCallStatus } from "@prisma/client";
+import { TELEMARKETING_CALL_STATUSES } from "@/lib/telemarketing/constants";
+
+const TELEMARKETING_CALL_STATUS_SET = new Set<string>(TELEMARKETING_CALL_STATUSES);
+
+function parseTelemarketingCallStatus(
+  value: string | undefined
+): TelemarketingCallStatus | undefined {
+  if (value === undefined) return undefined;
+  if (TELEMARKETING_CALL_STATUS_SET.has(value)) {
+    return value as TelemarketingCallStatus;
+  }
+  return undefined;
+}
+
 /** Row fields the workbench list can update immediately after a drawer PATCH. */
 export type TelemarketingDrawerRowUpdate = {
   id: string;
@@ -8,7 +23,7 @@ export type TelemarketingDrawerRowUpdate = {
   phone?: string;
   email?: string;
   tags?: string[];
-  callStatus?: string;
+  callStatus?: TelemarketingCallStatus;
   assignedTo?: { id: string; name: string; email: string } | null;
 };
 
@@ -54,7 +69,8 @@ export function buildTelemarketingDrawerRowUpdate(
     if (c.phone !== undefined) patch.phone = c.phone;
     if (c.email !== undefined) patch.email = c.email;
     if (c.tags !== undefined) patch.tags = c.tags;
-    if (c.callStatus !== undefined) patch.callStatus = c.callStatus;
+    const callStatus = parseTelemarketingCallStatus(c.callStatus);
+    if (callStatus !== undefined) patch.callStatus = callStatus;
     if (c.assignedTo !== undefined) patch.assignedTo = c.assignedTo;
     return patch;
   }
@@ -71,7 +87,7 @@ export type DrawerContactPatchFields = {
   phone: string;
   email: string;
   tags: string[];
-  callStatus: string;
+  callStatus: TelemarketingCallStatus;
   updatedAt: string;
   assignedTo: { id: string; name: string; email: string } | null;
 };
@@ -94,7 +110,10 @@ export function mergeTelemarketingDrawerContactAfterPatch<
     phone: c.phone ?? contact.phone,
     email: c.email ?? contact.email,
     tags: c.tags ?? contact.tags,
-    callStatus: c.callStatus ?? contact.callStatus,
+    callStatus:
+      c.callStatus !== undefined
+        ? (parseTelemarketingCallStatus(c.callStatus) ?? contact.callStatus)
+        : contact.callStatus,
     updatedAt: toIso(c.updatedAt ?? contact.updatedAt),
     assignedTo: c.assignedTo !== undefined ? c.assignedTo : contact.assignedTo,
   };

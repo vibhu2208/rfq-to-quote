@@ -1,8 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
+  applyProductsActiveFilterToSearchParams,
+  buildProductsListCommittedSearch,
   clampOneBasedListPage,
   oneBasedListPageParamNeedsNormalize,
   oneBasedListPageSlice,
+  parseProductsActiveFilterParam,
+  parseProductsListUrlState,
   parseProductsPageParam,
   shouldResetProductsPageOnSearch,
 } from "@/lib/products-list-url";
@@ -48,5 +52,30 @@ describe("products list url", () => {
       from: 0,
       to: 0,
     });
+  });
+
+  it("parses and serializes products active filter query param", () => {
+    expect(parseProductsActiveFilterParam("true")).toBe("true");
+    expect(parseProductsActiveFilterParam("false")).toBe("false");
+    expect(parseProductsActiveFilterParam(null)).toBe("all");
+    expect(parseProductsActiveFilterParam("yes")).toBe("all");
+
+    const params = new URLSearchParams("q=cable&page=2&category=x");
+    applyProductsActiveFilterToSearchParams(params, "true");
+    expect(params.get("active")).toBe("true");
+    expect(params.get("q")).toBe("cable");
+    applyProductsActiveFilterToSearchParams(params, "all");
+    expect(params.has("active")).toBe(false);
+
+    expect(
+      parseProductsListUrlState(new URLSearchParams("active=false&q=wire"))
+    ).toEqual({ q: "wire", active: "false" });
+
+    expect(
+      buildProductsListCommittedSearch({ q: "a", page: 2, active: "true" })
+    ).toBe("q=a&active=true&page=2");
+    expect(buildProductsListCommittedSearch({ q: "", page: 1, active: "all" })).toBe(
+      ""
+    );
   });
 });
