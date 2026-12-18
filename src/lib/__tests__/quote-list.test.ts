@@ -226,6 +226,23 @@ describe("quoteListWhere continued", () => {
       ],
     });
   });
+
+  it("filters from/to on updatedAt (matches list Updated column)", () => {
+    const filters = parseQuoteListFilters({
+      from: "2026-12-01",
+      to: "2026-12-18",
+    });
+    expect(quoteListWhere(filters)).toEqual({
+      AND: [
+        {
+          updatedAt: {
+            gte: new Date("2026-12-01T00:00:00"),
+            lte: new Date("2026-12-18T23:59:59.999"),
+          },
+        },
+      ],
+    });
+  });
 });
 
 describe("quoteListShouldClientSort", () => {
