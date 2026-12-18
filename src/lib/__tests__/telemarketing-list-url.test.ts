@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   buildTelemarketingListCommittedSearch,
   patchTelemarketingListUrlPage,
+  shouldResetTelemarketingPageOnListQueryChange,
   telemarketingPageFromSearchParams,
 } from "@/lib/telemarketing/list-url";
 
@@ -36,5 +37,29 @@ describe("telemarketing list url page", () => {
     expect(buildTelemarketingListCommittedSearch({ q: "", page: 3 })).toBe(
       "page=3"
     );
+  });
+
+  it("keeps q when patching page for pagination", () => {
+    const params = new URLSearchParams("q=acme");
+    patchTelemarketingListUrlPage(params, 2);
+    expect(params.toString()).toBe("q=acme&page=2");
+    expect(telemarketingPageFromSearchParams(params)).toBe(2);
+  });
+});
+
+describe("shouldResetTelemarketingPageOnListQueryChange", () => {
+  it("is false when only the URL page changes (same list filters)", () => {
+    const filters = "sort=desc&sortBy=createdAt&take=50&view=active";
+    expect(
+      shouldResetTelemarketingPageOnListQueryChange(filters, filters)
+    ).toBe(false);
+  });
+
+  it("is true when filters or sort change", () => {
+    const before = "sort=desc&sortBy=createdAt&take=50&view=active";
+    const afterStatus = "sort=desc&sortBy=createdAt&status=NEW&take=50&view=active";
+    expect(
+      shouldResetTelemarketingPageOnListQueryChange(before, afterStatus)
+    ).toBe(true);
   });
 });
