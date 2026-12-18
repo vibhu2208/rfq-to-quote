@@ -96,6 +96,7 @@ import {
 } from "@/lib/leads/constants";
 import type { LeadIntakeFilter } from "@/lib/leads/filters";
 import { collectLeadCategoryOptions } from "@/lib/leads/category-options";
+import { shiftLeadStageCounts } from "@/lib/leads/stage-counts";
 import {
   LEADS_PAGE_SIZE,
   clampLeadsPageIndex,
@@ -906,6 +907,43 @@ function LeadsWorkbenchInner({
     [updateListCache]
   );
 
+  type LeadListCountsCache = Pick<
+    LeadsListResponse,
+    "stageCounts" | "intakeKindCounts"
+  >;
+
+  const shiftStageCountsCache = useCallback(
+    (
+      fromStage: string | null | undefined,
+      toStage: string | null | undefined
+    ) => {
+      const key = listFiltersRef.current;
+      if (!key || !toStage || fromStage === toStage) return;
+      const countsQueryKey = [...leadsKeys.list(key), "stage-counts"] as const;
+      queryClient.setQueryData<LeadListCountsCache>(countsQueryKey, (old) => {
+        if (!old) return old;
+        return {
+          ...old,
+          stageCounts: shiftLeadStageCounts(
+            old.stageCounts,
+            fromStage,
+            toStage
+          ),
+        };
+      });
+      void queryClient.invalidateQueries({ queryKey: countsQueryKey });
+    },
+    [queryClient]
+  );
+
+  const invalidateStageCountsCache = useCallback(() => {
+    const key = listFiltersRef.current;
+    if (!key) return;
+    void queryClient.invalidateQueries({
+      queryKey: [...leadsKeys.list(key), "stage-counts"],
+    });
+  }, [queryClient]);
+
   const prependActivity = useCallback(
     (
       id: string,
@@ -1057,6 +1095,7 @@ function LeadsWorkbenchInner({
       : "";
     if (needsReason && !reason.trim()) return;
 
+    shiftStageCountsCache(current, toStage);
     patchRow(id, { leadStage: toStage });
 
     const res = await fetch(`/api/leads/${id}/stage`, {
@@ -1072,6 +1111,7 @@ function LeadsWorkbenchInner({
       await load();
       return;
     }
+    invalidateStageCountsCache();
   }
 
   async function changeRowPriority(
@@ -1708,6 +1748,14 @@ function LeadsWorkbenchInner({
     if (patch.category !== undefined) rowPatch.category = patch.category;
     if (patch.expectedValue !== undefined)
       rowPatch.expectedValue = patch.expectedValue;
+    if (patch.leadStage !== undefined) {
+      const existing = rows.find((r) => r.id === drawerLeadId);
+      if (existing && patch.leadStage !== existing.leadStage) {
+        shiftStageCountsCache(existing.leadStage, patch.leadStage);
+      } else if (!existing) {
+        invalidateStageCountsCache();
+      }
+    }
     if (Object.keys(rowPatch).length) patchRow(drawerLeadId, rowPatch);
   }
 
