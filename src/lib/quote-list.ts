@@ -489,9 +489,7 @@ export function quoteListWhere(f: QuoteListFilters): Prisma.QuoteWhereInput {
     const range: Prisma.DateTimeFilter = {};
     if (from) range.gte = from;
     if (to) range.lte = to;
-    and.push({
-      OR: [{ issuedAt: range }, { AND: [{ issuedAt: null }, { createdAt: range }] }],
-    });
+    and.push({ updatedAt: range });
   }
 
   const statuses = f.status

@@ -1,11 +1,21 @@
 import { describe, expect, it } from "vitest";
-import { sumStatusCounts } from "@/lib/dashboard/page-data";
+import { dashboardNewQuotesWeekStart, sumStatusCounts } from "@/lib/dashboard/page-data";
+import { startOfDay, subDays } from "date-fns";
 import {
   dashboardLeadKpiFilters,
   leadsWorkbenchDefaultIntakeKind,
 } from "@/lib/dashboard/lead-kpi-scope";
 import { buildLeadWhere } from "@/lib/leads/filters";
 import { vendorDirectoryWhereClause } from "@/lib/vendor-ledger-head";
+
+describe("dashboardNewQuotesWeekStart", () => {
+  it("uses 7 inclusive calendar days ending today (Last 7 days preset)", () => {
+    const now = new Date("2026-12-18T15:30:00");
+    const weekStart = dashboardNewQuotesWeekStart(now);
+    expect(weekStart).toEqual(startOfDay(subDays(now, 6)));
+    expect(weekStart.getTime()).toBe(new Date("2026-12-12T00:00:00").getTime());
+  });
+});
 
 describe("sumStatusCounts", () => {
   it("sums counts for the requested statuses", () => {

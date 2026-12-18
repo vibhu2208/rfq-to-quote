@@ -1,4 +1,4 @@
-import { subDays, startOfMonth } from "date-fns";
+import { startOfDay, startOfMonth, subDays } from "date-fns";
 import type { Quote } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { decimalToNumber } from "@/lib/quotes";
@@ -95,9 +95,14 @@ function sumStatusCounts(
   return statuses.reduce((sum, status) => sum + (statusCount[status] ?? 0), 0);
 }
 
+/** Start of the inclusive 7-calendar-day window ending today (DateRangePicker “Last 7 days”). */
+export function dashboardNewQuotesWeekStart(now: Date): Date {
+  return startOfDay(subDays(now, 6));
+}
+
 export async function loadDashboardPageData(now = new Date()): Promise<DashboardPageData> {
   const monthStart = startOfMonth(now);
-  const weekAgo = subDays(now, 7);
+  const weekStart = dashboardNewQuotesWeekStart(now);
 
   const organisationIdPromise = getDefaultOrganisationId();
 
@@ -144,7 +149,7 @@ export async function loadDashboardPageData(now = new Date()): Promise<Dashboard
       _sum: { grandTotal: true },
     }),
     prisma.quote.count({ where: { createdAt: { gte: monthStart } } }),
-    prisma.quote.count({ where: { createdAt: { gte: weekAgo } } }),
+    prisma.quote.count({ where: { createdAt: { gte: weekStart } } }),
     prisma.invoice
       .findMany({
         where: {
