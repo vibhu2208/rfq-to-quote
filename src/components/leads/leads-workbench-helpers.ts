@@ -27,20 +27,20 @@ export const COLUMN_HEADER_TOOLTIPS: Partial<Record<LeadColumnId, string>> = {
 };
 
 /** Minimum total table width (rem) for default columns + checkbox; enables horizontal scroll instead of header overlap. */
-export const LEADS_TABLE_MIN_WIDTH_REM = 72 as const;
+export const LEADS_TABLE_MIN_WIDTH_REM = 80 as const;
 
 /**
  * Tailwind class for the leads list table minimum width.
  * Must stay in sync with {@link LEADS_TABLE_MIN_WIDTH_REM} (literal for Tailwind scan).
  */
-export const leadsTableMinWidthClass = "min-w-[72rem]" as const;
+export const leadsTableMinWidthClass = "min-w-[80rem]" as const;
 
-/** Column header minimum widths (rem) for sortable / long-label columns. */
+/** Fixed column widths (rem) for table-layout: fixed — percentage widths ignore min-width on cells. */
 export const LEADS_COLUMN_HEADER_MIN_WIDTH_REM: Partial<
   Record<LeadColumnId, number>
 > = {
-  expected: 8.75,
-  nextFollowUp: 6.25,
+  expected: 9.5,
+  nextFollowUp: 7.25,
 };
 
 /** Compact IST timestamp for leads table cells. */
@@ -76,9 +76,9 @@ export const COLUMN_CELL_CLASS: Record<LeadColumnId, string> = {
   createdAt: "hidden min-w-0 overflow-hidden xl:table-cell xl:w-[8%]",
   updatedAt: "hidden min-w-0 overflow-hidden xl:table-cell xl:w-[8%]",
   expected:
-    "hidden overflow-hidden lg:table-cell lg:min-w-[8.75rem] lg:w-[8%]",
+    "hidden overflow-hidden lg:table-cell lg:w-[9.5rem] lg:min-w-[9.5rem]",
   nextFollowUp:
-    "hidden overflow-hidden md:table-cell md:min-w-[6.25rem] md:w-[9%] lg:min-w-[6.25rem] lg:w-[8%]",
+    "hidden overflow-hidden md:table-cell md:w-[7.25rem] md:min-w-[7.25rem]",
   sla: "hidden min-w-0 overflow-hidden xl:table-cell xl:w-[5%]",
   actions: "min-w-0 w-[14%] overflow-hidden sm:w-[12%] lg:w-[10%]",
 };

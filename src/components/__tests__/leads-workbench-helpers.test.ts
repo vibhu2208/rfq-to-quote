@@ -57,22 +57,23 @@ describe("leads table column layout", () => {
     expect(COLUMN_LABELS.nextFollowUp).toBe("Follow-up");
   });
 
-  it("gives expected and follow-up columns explicit min widths (no min-w-0 squish)", () => {
-    expect(COLUMN_CELL_CLASS.expected).toContain("lg:min-w-[8.75rem]");
-    expect(COLUMN_CELL_CLASS.expected).not.toContain("min-w-0");
-    expect(COLUMN_CELL_CLASS.nextFollowUp).toContain("md:min-w-[6.25rem]");
-    expect(COLUMN_CELL_CLASS.nextFollowUp).not.toContain("min-w-0");
+  it("uses fixed rem widths for expected and follow-up (table-fixed ignores min-width alone)", () => {
+    expect(COLUMN_CELL_CLASS.expected).toBe(
+      "hidden overflow-hidden lg:table-cell lg:w-[9.5rem] lg:min-w-[9.5rem]"
+    );
+    expect(COLUMN_CELL_CLASS.expected).not.toContain("%");
+    expect(COLUMN_CELL_CLASS.nextFollowUp).toBe(
+      "hidden overflow-hidden md:table-cell md:w-[7.25rem] md:min-w-[7.25rem]"
+    );
+    expect(COLUMN_CELL_CLASS.nextFollowUp).not.toContain("%");
   });
 
   it("exports table min-width class in sync with LEADS_TABLE_MIN_WIDTH_REM", () => {
+    expect(LEADS_TABLE_MIN_WIDTH_REM).toBe(80);
     expect(leadsTableMinWidthClass).toBe(
       `min-w-[${LEADS_TABLE_MIN_WIDTH_REM}rem]`
     );
-    expect(LEADS_COLUMN_HEADER_MIN_WIDTH_REM.expected).toBeGreaterThanOrEqual(
-      8.5
-    );
-    expect(LEADS_COLUMN_HEADER_MIN_WIDTH_REM.nextFollowUp).toBeGreaterThanOrEqual(
-      6
-    );
+    expect(LEADS_COLUMN_HEADER_MIN_WIDTH_REM.expected).toBe(9.5);
+    expect(LEADS_COLUMN_HEADER_MIN_WIDTH_REM.nextFollowUp).toBe(7.25);
   });
 });
