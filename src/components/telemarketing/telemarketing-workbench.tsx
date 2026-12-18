@@ -504,12 +504,18 @@ export function TelemarketingWorkbench() {
   const refreshContactsOnly = useCallback(async () => {
     const params = new URLSearchParams(listQueryBase);
     params.set("skip", String(page * PAGE_SIZE));
-    const listRes = await fetch(`/api/telemarketing/contacts?${params}`);
+    const listRes = await fetch(`/api/telemarketing/contacts?${params}`, {
+      cache: "no-store",
+    });
+    if (!listRes.ok) {
+      toast("Could not refresh contacts", "error");
+      return;
+    }
     const list = await listRes.json();
     setItems(list.items || []);
     setStatusCounts(list.statusCounts || {});
     setTotal(list.total || 0);
-  }, [listQueryBase, page]);
+  }, [listQueryBase, page, toast]);
 
   const {
     district: districtTags,
@@ -1435,9 +1441,9 @@ export function TelemarketingWorkbench() {
           contactId={drawerId}
           users={users}
           onClose={closeDrawer}
-          onUpdated={({ id, updatedAt }) =>
+          onUpdated={(patch) =>
             setItems((rows) =>
-              rows.map((r) => (r.id === id ? { ...r, updatedAt } : r))
+              rows.map((r) => (r.id === patch.id ? { ...r, ...patch } : r))
             )
           }
           onChanged={() => refreshList()}
