@@ -32,14 +32,24 @@ import {
   type CommercialFieldBases,
 } from "@/lib/quote-save-patch";
 import { formatQuoteInstant } from "@/lib/quote-format";
-import { quoteValidityTermsPatchError } from "@/lib/quote-commercial";
+import {
+  MAX_BUYER_ADDRESS_LENGTH,
+  MAX_BUYER_COMPANY_LENGTH,
+  MAX_QUOTE_NAME_LENGTH,
+  quoteValidityTermsPatchError,
+} from "@/lib/quote-commercial";
 
 const moneyAmount = z.coerce.number().nonnegative().max(MAX_QUOTE_MONEY);
 
 /** Autosave PATCH may send null for cleared optional strings (see normalizeQuotePatchFieldValue). */
-export function optionalNullableString(map?: (value: string) => string) {
+export function optionalNullableString(
+  map?: (value: string) => string,
+  maxLength?: number
+) {
+  const stringSchema =
+    maxLength != null ? z.string().max(maxLength) : z.string();
   return z
-    .union([z.string(), z.null()])
+    .union([stringSchema, z.null()])
     .optional()
     .transform((value) => {
       if (value === undefined) return undefined;
@@ -71,11 +81,11 @@ export const quoteLineSchema = z.object({
 
 export const quoteUpdateSchema = z.object({
   buyerName: optionalNullableString(),
-  buyerCompany: optionalNullableString(),
+  buyerCompany: optionalNullableString(undefined, MAX_BUYER_COMPANY_LENGTH),
   buyerEmail: optionalNullableString(),
   buyerPhone: optionalNullableString(),
   buyerState: optionalNullableString(),
-  buyerAddress: optionalNullableString(),
+  buyerAddress: optionalNullableString(undefined, MAX_BUYER_ADDRESS_LENGTH),
   buyerGstin: optionalNullableString((value) => value.trim().toUpperCase()),
   withGst: z.boolean().optional(),
   showHsn: z.boolean().optional(),
@@ -89,7 +99,7 @@ export const quoteUpdateSchema = z.object({
   notes: z.string().optional(),
   quoteNumber: z.string().optional(),
   quoteName: z
-    .union([z.string(), z.null()])
+    .union([z.string().max(MAX_QUOTE_NAME_LENGTH), z.null()])
     .optional()
     .transform((value) => {
       if (value === undefined) return undefined;

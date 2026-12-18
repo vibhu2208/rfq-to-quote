@@ -43,6 +43,7 @@ type Props = {
   fieldId?: string;
   invalid?: boolean;
   required?: boolean;
+  maxLength?: number;
 };
 
 export function primaryClientContact(client: {
@@ -94,6 +95,7 @@ export function ClientCompanyField({
   inputClassName,
   fieldId,
   invalid,
+  maxLength,
 }: Props) {
   const listId = useId();
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -227,6 +229,7 @@ export function ClientCompanyField({
         onKeyDown={onKeyDown}
         data-buyer-field={fieldId}
         aria-invalid={invalid || undefined}
+        maxLength={maxLength}
         className={
           inputClassName ||
           "w-full rounded-lg border border-light-green/40 bg-background px-3 py-2 outline-none focus:border-mid-green"

@@ -114,6 +114,9 @@ const styles = StyleSheet.create({
   },
   toCol: {
     flex: 1,
+    flexShrink: 1,
+    minWidth: 0,
+    maxWidth: "42%",
     paddingRight: 8,
   },
   toLabel: {
@@ -121,6 +124,7 @@ const styles = StyleSheet.create({
     marginBottom: 2,
   },
   quoteTitle: {
+    flexShrink: 0,
     fontSize: 13,
     fontFamily: PDF_FONT_FAMILY,
     fontWeight: 700,
@@ -130,6 +134,8 @@ const styles = StyleSheet.create({
   },
   detailsCol: {
     flex: 1,
+    flexShrink: 0,
+    minWidth: 158,
     paddingLeft: 8,
     alignItems: "flex-end",
   },
