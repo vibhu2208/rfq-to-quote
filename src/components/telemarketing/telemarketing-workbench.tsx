@@ -53,7 +53,6 @@ import {
   telemarketingAddressBarSearch,
   telemarketingListUrlPath,
   telemarketingPageFromLocation,
-  telemarketingPageFromSearchParams,
 } from "@/lib/telemarketing/list-url";
 import { useListSearchParamsSync } from "@/lib/use-list-search-params-sync";
 import { oneBasedListPageSlice } from "@/lib/products-list-url";
