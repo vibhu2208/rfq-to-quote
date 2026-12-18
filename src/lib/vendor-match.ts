@@ -2,22 +2,13 @@ import {
   canonicalizeProductCategory,
   categoriesCompatible,
   dominantProductCategory,
-  inferProductCategoryFromText,
   isLooseVendorCategory,
   isUncategorizedCategory,
-  relatedProductCategories,
   resolveProductCategory,
 } from "@/lib/categories";
 import { extractKeywords, tokenize, tokensLooselyMatch } from "@/lib/product-match";
-import {
-  isSpecificProductKey,
-  normalizeProductKey,
-} from "@/lib/product-key";
-import {
-  extractRfqItems,
-  requirementSearchText,
-  type RfqRequirementItem,
-} from "@/lib/rfq-items";
+import { normalizeProductKey } from "@/lib/product-key";
+import { requirementSearchText, type RfqRequirementItem } from "@/lib/rfq-items";
 import { filterVendorKeywords } from "@/lib/vendor-keywords";
 import { normalizeKeywords } from "@/lib/vendor-schema";
 import { classifyVendorLedgerHead } from "@/lib/vendor-ledger-head";
@@ -258,7 +249,10 @@ function exactKeywordOverlap(
   return [...new Set(matched)];
 }
 
-export function itemKeywords(item: RfqRequirementItem, rfqCategory?: string | null): string[] {
+export function itemKeywords(
+  item: RfqRequirementItem,
+  _rfqCategory?: string | null
+): string[] {
   return extractKeywords({
     parsedSpecs: {
       description: item.description,
