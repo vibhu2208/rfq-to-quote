@@ -134,8 +134,6 @@ export function TelemarketingWorkbench() {
   const [sortBy, setSortBy] = useState<SortColumn>("createdAt");
   const [sortAsc, setSortAsc] = useState(false);
   const [addressBarSearch, setAddressBarSearch] = useState<string | null>(null);
-  const addressBarSearchRef = useRef<string | null>(null);
-  addressBarSearchRef.current = addressBarSearch;
 
   useEffect(() => {
     setAddressBarSearch(searchParams.toString());
@@ -361,8 +359,7 @@ export function TelemarketingWorkbench() {
   const writePageOneBasedToUrl = useCallback(
     (oneBased: number, navigation: "push" | "replace") => {
       const params = new URLSearchParams(
-        addressBarSearchRef.current ??
-          searchParamsForQRef.current.toString()
+        addressBarSearch ?? searchParamsForQRef.current.toString()
       );
       patchTelemarketingListUrlPage(params, oneBased);
       noteListUrlWrite(params);
@@ -371,7 +368,7 @@ export function TelemarketingWorkbench() {
       if (navigation === "push") router.push(path);
       else router.replace(path);
     },
-    [router, noteListUrlWrite]
+    [router, noteListUrlWrite, addressBarSearch]
   );
 
   const replacePageOneBased = useCallback(
@@ -461,7 +458,7 @@ export function TelemarketingWorkbench() {
     initialLoadedRef.current = false;
     setInitialLoaded(false);
     const params = new URLSearchParams(
-      addressBarSearchRef.current ?? searchParamsForQRef.current.toString()
+      addressBarSearch ?? searchParamsForQRef.current.toString()
     );
     if (params.has("page")) {
       params.delete("page");
@@ -469,7 +466,7 @@ export function TelemarketingWorkbench() {
       setAddressBarSearch(params.toString());
       router.replace(telemarketingListUrlPath(params));
     }
-  }, [listQueryBase, router, noteListUrlWrite]);
+  }, [listQueryBase, router, noteListUrlWrite, addressBarSearch]);
 
   useEffect(() => {
     const skip = Math.max(0, pageFromUrl - 1) * PAGE_SIZE;

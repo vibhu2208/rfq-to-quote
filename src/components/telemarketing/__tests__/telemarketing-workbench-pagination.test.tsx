@@ -14,7 +14,6 @@ import {
   useCallback,
   useEffect,
   useMemo,
-  useRef,
   useState,
 } from "react";
 import {
@@ -39,10 +38,12 @@ const TOTAL = 334;
 const PAGE_SIZE = 50;
 
 function PaginationUrlProbe() {
-  const searchParams = new URLSearchParams(searchParamsString);
+  const searchParamsStringMemo = searchParamsString;
+  const searchParams = useMemo(
+    () => new URLSearchParams(searchParamsStringMemo),
+    [searchParamsStringMemo]
+  );
   const [addressBarSearch, setAddressBarSearch] = useState<string | null>(null);
-  const addressBarSearchRef = useRef<string | null>(null);
-  addressBarSearchRef.current = addressBarSearch;
 
   const pageFromUrl = useMemo(
     () =>
@@ -62,7 +63,7 @@ function PaginationUrlProbe() {
   const writePageOneBasedToUrl = useCallback(
     (oneBased: number, navigation: "push" | "replace") => {
       const params = new URLSearchParams(
-        addressBarSearchRef.current ?? searchParamsString
+        addressBarSearch ?? searchParamsString
       );
       patchTelemarketingListUrlPage(params, oneBased);
       setAddressBarSearch(params.toString());
@@ -70,7 +71,7 @@ function PaginationUrlProbe() {
       if (navigation === "push") push(path);
       else replace(path);
     },
-    []
+    [addressBarSearch]
   );
 
   const replacePageOneBased = useCallback(
