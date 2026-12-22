@@ -303,7 +303,7 @@ export function QuotePreviewModal({
                   className="h-12 w-auto max-w-[7rem] object-contain"
                 />
               ) : null}
-              <div className="min-w-0 text-[12px] leading-relaxed text-black">
+              <div className="flex min-w-0 flex-wrap items-baseline gap-x-4 text-[12px] leading-relaxed text-black">
                 {seller.name ? (
                   <p className="text-[14px] font-bold text-dark-primary">{seller.name}</p>
                 ) : null}
@@ -583,7 +583,7 @@ export function QuotePreviewModal({
                 <tr>
                   <td
                     colSpan={tableCols}
-                    className="border border-black px-1.5 py-1.5 text-[13px] font-bold"
+                    className="border border-black px-1.5 py-1.5 text-[13px]"
                   >
                     {taxAnalysis}
                   </td>

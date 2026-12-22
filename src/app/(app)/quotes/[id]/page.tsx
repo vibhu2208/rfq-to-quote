@@ -71,6 +71,7 @@ export default async function EditQuotePage({ params }: Props) {
           customerPhone: true,
         },
       },
+      _count: { select: { attachments: true } },
     },
   });
   if (!quote) notFound();
@@ -221,6 +222,7 @@ export default async function EditQuotePage({ params }: Props) {
         lastReplyIntent={quote.lastReplyIntent}
         rfqId={quote.rfqId || undefined}
         requirementContext={requirementContext}
+        attachmentCount={quote._count.attachments}
         sendContext={{
           rfqChannel: quote.rfq?.channel ?? null,
           customerEmail: quote.rfq?.customerEmail,

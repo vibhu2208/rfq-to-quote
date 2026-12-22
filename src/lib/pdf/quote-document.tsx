@@ -97,6 +97,13 @@ const styles = StyleSheet.create({
     height: 40,
     objectFit: "contain",
   },
+  sellerIdentity: {
+    flex: 1,
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "flex-end",
+    columnGap: 12,
+  },
   sellerName: {
     fontSize: 11,
     fontFamily: PDF_FONT_FAMILY,
@@ -304,7 +311,6 @@ const styles = StyleSheet.create({
   taxAnalysis: {
     fontSize: 10,
     fontFamily: PDF_FONT_FAMILY,
-    fontWeight: 700,
     paddingVertical: 5,
     paddingHorizontal: 4,
   },
@@ -533,7 +539,7 @@ export function QuoteDocument({ data }: { data: QuotePdfData }) {
             ) : seller.logoSrc ? (
               <Image src={seller.logoSrc} style={styles.sellerLogo} />
             ) : null}
-            <View style={{ flex: 1 }}>
+            <View style={styles.sellerIdentity}>
               {seller.name ? <Text style={styles.sellerName}>{seller.name}</Text> : null}
               {seller.gstin ? (
                 <Text style={[styles.sellerText, pdfFontBold]}>

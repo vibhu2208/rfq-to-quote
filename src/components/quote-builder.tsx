@@ -441,6 +441,7 @@ type Props = {
   lastReplyIntent?: string | null;
   rfqId?: string;
   requirementContext?: QuoteRequirementContext | null;
+  attachmentCount?: number;
 };
 
 function newKey() {
@@ -890,6 +891,7 @@ export function QuoteBuilder({
   quoteStatus,
   rfqId,
   requirementContext,
+  attachmentCount = 0,
 }: Props) {
   const router = useRouter();
   const { toast } = useToast();
@@ -1012,6 +1014,7 @@ export function QuoteBuilder({
   const [buyerContacts, setBuyerContacts] = useState<ClientContactHit[]>([]);
   const [selectedContactId, setSelectedContactId] = useState("");
   const [attachOpen, setAttachOpen] = useState(false);
+  const [attached, setAttached] = useState(attachmentCount);
   const [showVendorCost, setShowVendorCost] = useState(false);
   const [showMarketplace, setShowMarketplace] = useState(false);
   const [marketplaceByQuery, setMarketplaceByQuery] = useState<
@@ -3905,11 +3908,20 @@ export function QuoteBuilder({
             <button
               type="button"
               onClick={() => setAttachOpen(true)}
-              className={iconBtn}
-              title="Attach note, screenshot, or file"
-              aria-label="Upload"
+              className={`${iconBtn} relative`}
+              title={
+                attached > 0
+                  ? `Attachments (${attached})`
+                  : "Attach note, screenshot, or file"
+              }
+              aria-label={attached > 0 ? `Upload (${attached} saved)` : "Upload"}
             >
               <Upload className="h-4 w-4" strokeWidth={1.5} />
+              {attached > 0 ? (
+                <span className="absolute -right-1.5 -top-1.5 min-w-4 rounded-full bg-mid-green px-1 text-center text-[10px] leading-4 text-background">
+                  {attached > 9 ? "9+" : attached}
+                </span>
+              ) : null}
             </button>
           ) : null}
         </div>
@@ -4016,6 +4028,7 @@ export function QuoteBuilder({
           quoteName={form.quoteName}
           open={attachOpen}
           onClose={() => setAttachOpen(false)}
+          onCountChange={setAttached}
         />
       ) : null}
 
