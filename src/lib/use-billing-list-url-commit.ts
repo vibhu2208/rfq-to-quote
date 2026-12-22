@@ -1,6 +1,6 @@
 "use client";
 
-import { startTransition, useCallback, useEffect } from "react";
+import { startTransition, useCallback, useEffect, useRef } from "react";
 import type { BillingListStatusFilter } from "@/lib/billing-list-filter";
 import {
   billingListUrlPath,
@@ -35,14 +35,21 @@ export function useBillingListUrlCommit({
   listUrlEchoGuard,
 }: Args) {
   const searchString = searchParams.toString();
+  const searchStringRef = useRef(searchString);
+  searchStringRef.current = searchString;
+  const queryRef = useRef(query);
+  const statusFilterRef = useRef(statusFilter);
+  queryRef.current = query;
+  statusFilterRef.current = statusFilter;
 
   const replaceListUrl = useCallback(
     (next: { q?: string; status?: BillingListStatusFilter }) => {
       const params = mergeBillingListUrlParams(
-        new URLSearchParams(searchString),
+        new URLSearchParams(searchStringRef.current),
         {
-          q: next.q !== undefined ? next.q : query,
-          status: next.status !== undefined ? next.status : statusFilter,
+          q: next.q !== undefined ? next.q : queryRef.current,
+          status:
+            next.status !== undefined ? next.status : statusFilterRef.current,
         }
       );
       noteListUrlWrite(params);
@@ -50,22 +57,18 @@ export function useBillingListUrlCommit({
         router.replace(billingListUrlPath(pathname, params), { scroll: false });
       });
     },
-    [
-      searchString,
-      query,
-      statusFilter,
-      noteListUrlWrite,
-      pathname,
-      router,
-    ]
+    [noteListUrlWrite, pathname, router]
   );
 
   useEffect(() => {
     if (listUrlEchoGuard?.() === "apply_external") return;
-    const params = mergeBillingListUrlParams(new URLSearchParams(searchString), {
-      q: query,
-      status: statusFilter,
-    });
+    const params = mergeBillingListUrlParams(
+      new URLSearchParams(searchStringRef.current),
+      {
+        q: queryRef.current,
+        status: statusFilterRef.current,
+      }
+    );
     const committed = canonicalListSearch(params.toString());
     const incoming = canonicalListSearch(searchString);
     if (committed === incoming) return;

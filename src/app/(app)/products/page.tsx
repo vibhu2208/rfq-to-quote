@@ -47,6 +47,7 @@ import {
 } from "@/lib/products/product-display-id";
 import {
   parseProductNonNegativeNumber,
+  parseProductGstRatePercent,
   productFormFieldErrors,
   productFormIsValid,
   type ProductFormFieldErrors,
@@ -105,7 +106,7 @@ const emptyForm = {
   basePrice: "",
   offerPrice: "",
   lastPrice: "",
-  taxRate: 18,
+  taxRate: "18",
   taxCategory: "GST18",
   active: true,
   openingQty: "",
@@ -340,7 +341,7 @@ export default function ProductsPage() {
       basePrice: productNumberFieldValue(p.basePrice),
       offerPrice: productNumberFieldValue(p.offerPrice),
       lastPrice: productNumberFieldValue(p.lastPrice),
-      taxRate: p.taxRate,
+      taxRate: productNumberFieldValue(p.taxRate),
       taxCategory: p.taxCategory,
       active: p.active,
       openingQty: "",
@@ -362,6 +363,7 @@ export default function ProductsPage() {
       lastPrice: parseProductNonNegativeNumber(form.lastPrice),
       openingQty: parseProductNonNegativeNumber(form.openingQty),
       openingUnitCost: parseProductNonNegativeNumber(form.openingUnitCost),
+      taxRate: parseProductGstRatePercent(form.taxRate),
     };
     const payload = editing
       ? {
@@ -846,7 +848,7 @@ export default function ProductsPage() {
                   ["hsnCode", "Code (HSN / comm)", "text"],
                   ["unit", "Unit", "text"],
                   ["taxCategory", "GST", "text"],
-                  ["taxRate", "GST rate %", "number"],
+                  ["taxRate", "GST rate %", "text"],
                   ["mrp", "MRP", "number"],
                   ["basePrice", "Cost", "number"],
                   ["offerPrice", "Offer price", "number"],
@@ -862,8 +864,14 @@ export default function ProductsPage() {
                   <span className="mb-1 block text-mid-green">{label}</span>
                   <input
                     type={type}
-                    min={isNonNegativeNumeric || isGstRatePercent ? 0 : undefined}
-                    max={isGstRatePercent ? 100 : undefined}
+                    inputMode={
+                      isGstRatePercent
+                        ? "decimal"
+                        : type === "number"
+                          ? "decimal"
+                          : undefined
+                    }
+                    min={isNonNegativeNumeric ? 0 : undefined}
                     step={type === "number" ? "0.01" : undefined}
                     placeholder={isNonNegativeNumeric ? "0" : undefined}
                     value={form[key] as string | number}
