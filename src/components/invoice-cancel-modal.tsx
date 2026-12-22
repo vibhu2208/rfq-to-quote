@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useState } from "react";
+import { useId, useState } from "react";
 import { X } from "lucide-react";
 import {
   dialogBackdropDismissProps,
@@ -35,10 +35,6 @@ export function InvoiceCancelModal({
   const descriptionId = useId();
 
   useDismissOnEscape(open && !busy, onClose);
-
-  useEffect(() => {
-    if (!open) setReason("");
-  }, [open]);
 
   if (!open) return null;
 

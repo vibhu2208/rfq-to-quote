@@ -236,19 +236,21 @@ export function InvoiceActions({
       </div>
       {error ? <p className="text-sm text-dark-primary">{error}</p> : null}
 
-      <InvoiceCancelModal
-        open={cancelOpen}
-        invoiceNumber={invoiceNumber}
-        busy={busy === "cancel"}
-        onClose={() => {
-          if (busy === "cancel") return;
-          setCancelOpen(false);
-        }}
-        onConfirm={(reason) => {
-          setCancelOpen(false);
-          void run("cancel", { action: "cancel", reason });
-        }}
-      />
+      {cancelOpen ? (
+        <InvoiceCancelModal
+          open
+          invoiceNumber={invoiceNumber}
+          busy={busy === "cancel"}
+          onClose={() => {
+            if (busy === "cancel") return;
+            setCancelOpen(false);
+          }}
+          onConfirm={(reason) => {
+            setCancelOpen(false);
+            void run("cancel", { action: "cancel", reason });
+          }}
+        />
+      ) : null}
     </div>
   );
 }
