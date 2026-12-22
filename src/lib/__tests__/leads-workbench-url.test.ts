@@ -6,6 +6,7 @@ import {
   defaultWorkbenchIntakeKind,
   normalizeLeadsWorkbenchPriorityParam,
   leadsWorkbenchSearchParamsNeedNormalize,
+  leadsWorkbenchSearchOutOfSync,
   normalizeLeadsWorkbenchStageParam,
   parseLeadsWorkbenchSearchParams,
   pushLeadsWorkbenchHistory,
@@ -100,6 +101,34 @@ describe("leads workbench URL state", () => {
       leadsWorkbenchSearchParamsNeedNormalize(
         new URLSearchParams("dateFrom=2026-11-01&stage=NEW_LEAD")
       )
+    ).toBe(false);
+  });
+
+  it("includes dir=asc on page 1 when sorting Date ascending (default sort column)", () => {
+    const base = {
+      intakeKind: "REQUIREMENT" as const,
+      q: "",
+      stage: "",
+      priority: "",
+      channel: "",
+      assignee: "",
+      category: "",
+      datePreset: "all",
+      dateFrom: "",
+      dateTo: "",
+      slaStatus: "",
+      page: 0,
+      leadId: null,
+      sort: "created",
+      dir: "asc" as const,
+    };
+    const params = buildLeadsWorkbenchSearchParams(base);
+    expect(params.get("sort")).toBeNull();
+    expect(params.get("dir")).toBe("asc");
+
+    expect(leadsWorkbenchSearchOutOfSync("", base)).toBe(true);
+    expect(
+      leadsWorkbenchSearchOutOfSync("dir=asc", base)
     ).toBe(false);
   });
 

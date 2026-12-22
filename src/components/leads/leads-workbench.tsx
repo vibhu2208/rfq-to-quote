@@ -103,7 +103,7 @@ import {
   LEADS_PAGE_SIZE,
   clampLeadsPageIndex,
   leadsListPageUrlNeedsNormalize,
-  leadsWorkbenchPageOutOfSyncWithUrl,
+  leadsWorkbenchSearchOutOfSync,
   leadsWorkbenchUrlPageClamp,
   leadsWorkbenchSearchParamsNeedNormalize,
   buildLeadsWorkbenchSearchParams,
@@ -800,26 +800,19 @@ function LeadsWorkbenchInner({
   useEffect(() => {
     if (countsPending || loading) return;
     const urlPageRaw = new URLSearchParams(leadsAddressBarSearch()).get("page");
+    const urlPageClamp =
+      leadsWorkbenchUrlPageClamp(urlPageRaw, total, LEADS_PAGE_SIZE) ?? page;
+    const committed = {
+      ...workbenchUrlSnapshot(),
+      q: debouncedQ,
+      page: clampLeadsPageIndex(urlPageClamp, total, LEADS_PAGE_SIZE),
+    };
     if (
-      !leadsWorkbenchPageOutOfSyncWithUrl(
-        page,
-        urlPageRaw,
-        total,
-        LEADS_PAGE_SIZE
-      )
+      !leadsWorkbenchSearchOutOfSync(leadsAddressBarSearch(), committed, presetQuery)
     ) {
       return;
     }
-    const urlPageClamp =
-      leadsWorkbenchUrlPageClamp(urlPageRaw, total, LEADS_PAGE_SIZE) ?? page;
-    const desired = buildLeadsWorkbenchSearchParams(
-      {
-        ...workbenchUrlSnapshot(),
-        q: debouncedQ,
-        page: clampLeadsPageIndex(urlPageClamp, total, LEADS_PAGE_SIZE),
-      },
-      presetQuery
-    ).toString();
+    const desired = buildLeadsWorkbenchSearchParams(committed, presetQuery).toString();
     syncWorkbenchHistory(desired);
   }, [
     countsPending,

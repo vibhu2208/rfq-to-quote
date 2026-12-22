@@ -232,11 +232,13 @@ import {
   quoteFooterNumericParsedValue,
   type QuoteFooterNumericDrafts,
 } from "@/lib/quote-footer-numeric";
+import { shouldQuoteEditorWarnBeforeUnload } from "@/lib/quote-before-unload-guard";
 import {
   deriveQuoteSaveStatus,
   quoteSaveStatusLabel,
   quoteSaveStatusShowsRetry,
   quoteSaveStatusToneClass,
+  type QuoteSaveStatus,
 } from "@/lib/quote-save-status";
 import { gstModeMismatchWarning } from "@/lib/quote-gst-guard";
 import {
@@ -2245,6 +2247,8 @@ export function QuoteBuilder({
     hasConflict: conflict,
     isNewQuote: !form.id,
   });
+  const quoteSaveStatusRef = useRef<QuoteSaveStatus>(quoteSaveStatus);
+  quoteSaveStatusRef.current = quoteSaveStatus;
   const saveLabel = quoteSaveStatusLabel(quoteSaveStatus);
   const saveTone = quoteSaveStatusToneClass(quoteSaveStatus);
   const showRetrySave =
@@ -2479,12 +2483,8 @@ export function QuoteBuilder({
       );
     };
 
-    const isDirty = () => {
-      if (!hydratedSaveRef.current || lastSavedJsonRef.current == null) return false;
-      const payload = livePayload();
-      if (!payload) return false;
-      return JSON.stringify(payload) !== lastSavedJsonRef.current;
-    };
+    const shouldBlockUnload = () =>
+      shouldQuoteEditorWarnBeforeUnload(quoteSaveStatusRef.current);
 
     const sendUnloadPatch = () => {
       const id = formRef.current.id;
@@ -2522,15 +2522,13 @@ export function QuoteBuilder({
 
     const onVisibility = () => {
       if (document.visibilityState !== "hidden") return;
-      if (isDirty()) sendUnloadPatch();
+      if (shouldBlockUnload()) sendUnloadPatch();
     };
     const onPageHide = () => {
-      if (isDirty()) sendUnloadPatch();
+      if (shouldBlockUnload()) sendUnloadPatch();
     };
     const onBeforeUnload = (e: BeforeUnloadEvent) => {
-      const dirty =
-        isDirty() || savingRef.current || patchInFlightRef.current;
-      if (!dirty) return;
+      if (!shouldBlockUnload()) return;
       if (formRef.current.id) {
         sendUnloadPatch();
       } else {
