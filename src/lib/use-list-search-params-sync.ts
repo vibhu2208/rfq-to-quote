@@ -39,6 +39,7 @@ export function useListSearchParamsSync<T>({
   const lastWrittenRef = useRef("");
   const pendingWrittenRef = useRef<string | null>(null);
   const awaitingStateCatchUpRef = useRef(false);
+  const preExternalCommittedRef = useRef("");
   const seededRef = useRef(false);
 
   const buildCommittedSearchRef = useRef(buildCommittedSearch);
@@ -53,14 +54,25 @@ export function useListSearchParamsSync<T>({
 
   if (listUrlEchoGuardRef) {
     listUrlEchoGuardRef.current = () => {
-      if (awaitingStateCatchUpRef.current) return "apply_external";
-      return resolveListSearchParamsEcho({
+      const incoming = canonicalListSearch(searchParamsRef.current.toString());
+      const committed = canonicalListSearch(buildCommittedSearchRef.current());
+      const echo = resolveListSearchParamsEcho({
         incomingSearch: searchParamsRef.current.toString(),
         lastWrittenSearch: lastWrittenRef.current,
         pendingWrittenSearch: pendingWrittenRef.current,
         committedSearch: buildCommittedSearchRef.current(),
         queryDebounceActive: isQueryDebounceActiveRef.current(),
       });
+      if (
+        awaitingStateCatchUpRef.current &&
+        committed === canonicalListSearch(preExternalCommittedRef.current)
+      ) {
+        return "apply_external";
+      }
+      if (echo === "apply_external" && committed !== incoming) {
+        return "idle";
+      }
+      return echo;
     };
   }
 
@@ -96,16 +108,21 @@ export function useListSearchParamsSync<T>({
 
     if (echo === "apply_external") {
       pendingWrittenRef.current = null;
+      preExternalCommittedRef.current = canonicalListSearch(
+        buildCommittedSearchRef.current()
+      );
       awaitingStateCatchUpRef.current = true;
       const parsed = parseFromUrlRef.current(new URLSearchParams(incoming));
       applyFromUrlRef.current(parsed);
-      lastWrittenRef.current = canonicalListSearch(incoming);
+      return;
     }
 
     if (awaitingStateCatchUpRef.current) {
       const committed = canonicalListSearch(buildCommittedSearchRef.current());
-      if (committed === canonicalListSearch(incoming)) {
+      const incomingCanon = canonicalListSearch(incoming);
+      if (committed === incomingCanon) {
         awaitingStateCatchUpRef.current = false;
+        lastWrittenRef.current = incomingCanon;
       }
     }
   }, [incomingSearch]);

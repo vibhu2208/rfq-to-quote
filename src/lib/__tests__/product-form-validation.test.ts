@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  parseProductGstRatePercent,
   parseProductNonNegativeNumber,
   productFormFieldErrors,
   productFormIsValid,
@@ -10,7 +11,7 @@ import {
 
 const baseForm = {
   hsnCode: "85072000",
-  taxRate: 18,
+  taxRate: "18",
   mrp: "100",
   basePrice: "80",
   offerPrice: "90",
@@ -37,15 +38,36 @@ describe("productHsnFieldError", () => {
 
 describe("productGstRateFieldError", () => {
   it("accepts Indian GST slabs", () => {
+    for (const slab of ["0", "0.25", "3", "5", "12", "18", "28"] as const) {
+      expect(productGstRateFieldError(slab)).toBeNull();
+    }
     expect(productGstRateFieldError(0)).toBeNull();
     expect(productGstRateFieldError(0.25)).toBeNull();
     expect(productGstRateFieldError(28)).toBeNull();
   });
 
-  it("rejects non-slab values", () => {
+  it("rejects non-slab and malformed values", () => {
+    expect(productGstRateFieldError("17")).toMatch(/0, 0.25/);
+    expect(productGstRateFieldError("-5")).toMatch(/0, 0.25/);
+    expect(productGstRateFieldError("1e3")).toMatch(/0, 0.25/);
+    expect(productGstRateFieldError("150")).toMatch(/0, 0.25/);
+    expect(productGstRateFieldError("abc")).toMatch(/0, 0.25/);
+    expect(productGstRateFieldError("")).toMatch(/valid GST rate/i);
     expect(productGstRateFieldError(17)).toMatch(/0, 0.25/);
     expect(productGstRateFieldError(-1)).toMatch(/0, 0.25/);
     expect(productGstRateFieldError(29)).toMatch(/0, 0.25/);
+  });
+});
+
+describe("parseProductGstRatePercent", () => {
+  it("parses valid slabs for API payloads", () => {
+    expect(parseProductGstRatePercent("18")).toBe(18);
+    expect(parseProductGstRatePercent("0.25")).toBe(0.25);
+  });
+
+  it("maps invalid input to zero", () => {
+    expect(parseProductGstRatePercent("-5")).toBe(0);
+    expect(parseProductGstRatePercent("1e3")).toBe(0);
   });
 });
 
@@ -85,7 +107,7 @@ describe("productFormFieldErrors", () => {
       {
         ...baseForm,
         hsnCode: "12",
-        taxRate: 17,
+        taxRate: "17",
         mrp: "-1",
       },
       { includeOpening: true }

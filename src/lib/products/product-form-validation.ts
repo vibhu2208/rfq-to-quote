@@ -2,7 +2,8 @@ export const INDIAN_GST_SLABS = [0, 0.25, 3, 5, 12, 18, 28] as const;
 
 export type ProductFormLike = {
   hsnCode: string;
-  taxRate: number;
+  /** Raw GST % input (kept as string so partial values like "-" or "1e" are not coerced). */
+  taxRate: string;
   mrp: string;
   basePrice: string;
   offerPrice: string;
@@ -35,13 +36,30 @@ export function productHsnFieldError(value: string): string | null {
   return null;
 }
 
-export function productGstRateFieldError(value: number): string | null {
-  if (!Number.isFinite(value)) return "Enter a valid GST rate";
-  const match = INDIAN_GST_SLABS.some((slab) => slab === value);
-  if (!match) {
-    return "GST rate must be 0, 0.25, 3, 5, 12, 18, or 28";
-  }
+const GST_SLAB_ERROR =
+  "GST rate must be 0, 0.25, 3, 5, 12, 18, or 28";
+
+export function productGstRateFieldError(value: string | number): string | null {
+  const raw =
+    typeof value === "number"
+      ? String(value)
+      : String(value ?? "").trim();
+  if (!raw) return "Enter a valid GST rate";
+  if (/e/i.test(raw)) return GST_SLAB_ERROR;
+  if (raw === "-" || raw === "+" || /^-/.test(raw)) return GST_SLAB_ERROR;
+  if (!/^\d+(\.\d+)?$/.test(raw)) return GST_SLAB_ERROR;
+  const n = Number(raw);
+  if (!Number.isFinite(n)) return "Enter a valid GST rate";
+  const match = INDIAN_GST_SLABS.some((slab) => slab === n);
+  if (!match) return GST_SLAB_ERROR;
   return null;
+}
+
+/** Parse a validated GST slab string for API payloads (invalid → 0). */
+export function parseProductGstRatePercent(value: string): number {
+  const err = productGstRateFieldError(value);
+  if (err) return 0;
+  return Number(String(value).trim());
 }
 
 export function productNonNegativeFieldError(

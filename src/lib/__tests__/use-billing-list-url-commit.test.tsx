@@ -1,8 +1,8 @@
 /**
  * @vitest-environment happy-dom
  */
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { useCallback, useRef, useState } from "react";
 import { useBillingListUrlCommit } from "@/lib/use-billing-list-url-commit";
 import {
@@ -11,6 +11,10 @@ import {
 } from "@/lib/billing-list-url";
 import { INVOICE_LIST_STATUS_FILTERS } from "@/lib/billing-list-filter";
 import { useListSearchParamsSync } from "@/lib/use-list-search-params-sync";
+import {
+  BILLING_LIST_QUERY_DEBOUNCE_MS,
+  useBillingListDebouncedQuery,
+} from "@/lib/use-billing-list-debounced-query";
 
 function Harness({
   initialStatus = "ALL" as string,
@@ -45,6 +49,11 @@ function Harness({
 describe("useBillingListUrlCommit", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.useRealTimers();
   });
 
   it("commits ?q= when search text diverges from the URL", async () => {
@@ -205,5 +214,136 @@ describe("useBillingListUrlCommit", () => {
     await waitFor(() => {
       expect(replace).not.toHaveBeenCalled();
     });
+  });
+
+  it("syncs ?q= on each debounced search without lag behind the echo guard", async () => {
+    const replace = vi.fn();
+
+    function IntegratedHarness({
+      searchParams,
+    }: {
+      searchParams: URLSearchParams;
+    }) {
+      const {
+        query,
+        debouncedQuery,
+        setQuery,
+        applyQueryFromUrl,
+        isQueryDebounceActive,
+      } = useBillingListDebouncedQuery(
+        parseBillingListUrlState(searchParams, INVOICE_LIST_STATUS_FILTERS).q
+      );
+      const [statusFilter, setStatusFilter] = useState(
+        () =>
+          parseBillingListUrlState(searchParams, INVOICE_LIST_STATUS_FILTERS)
+            .status
+      );
+      const debouncedQueryRef = useRef(debouncedQuery);
+      const statusFilterRef = useRef(statusFilter);
+      debouncedQueryRef.current = debouncedQuery;
+      statusFilterRef.current = statusFilter;
+      const listUrlEchoGuardRef = useRef<
+        (() => import("@/lib/list-search-params-sync").ListSearchParamsEcho) | null
+      >(null);
+
+      const noteListUrlWrite = useListSearchParamsSync({
+        searchParams,
+        parseFromUrl: useCallback(
+          (params) =>
+            parseBillingListUrlState(params, INVOICE_LIST_STATUS_FILTERS),
+          []
+        ),
+        applyFromUrl: useCallback(
+          (parsed) => {
+            applyQueryFromUrl(parsed.q);
+            setStatusFilter(parsed.status);
+          },
+          [applyQueryFromUrl]
+        ),
+        buildCommittedSearch: useCallback(
+          () =>
+            buildBillingListCommittedSearch({
+              q: debouncedQueryRef.current,
+              status: statusFilterRef.current,
+            }),
+          []
+        ),
+        isQueryDebounceActive,
+        listUrlEchoGuardRef,
+      });
+
+      const replaceListUrl = useBillingListUrlCommit({
+        pathname: "/invoices",
+        searchParams,
+        query: debouncedQuery,
+        statusFilter,
+        noteListUrlWrite,
+        router: { replace, push: vi.fn() },
+        listUrlEchoGuard: useCallback(
+          () => listUrlEchoGuardRef.current?.() ?? "idle",
+          []
+        ),
+      });
+
+      return (
+        <div>
+          <input
+            aria-label="Search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+          <button
+            type="button"
+            onClick={() => {
+              setStatusFilter("ISSUED");
+              replaceListUrl({ status: "ISSUED" });
+            }}
+          >
+            Issued
+          </button>
+        </div>
+      );
+    }
+
+    cleanup();
+    vi.useFakeTimers();
+    const { getByLabelText, getAllByRole, rerender } = render(
+      <IntegratedHarness searchParams={new URLSearchParams()} />
+    );
+
+    const typeAndSync = async (value: string, expectedHref: string) => {
+      replace.mockClear();
+      fireEvent.change(getByLabelText("Search"), { target: { value } });
+      await act(async () => {
+        vi.advanceTimersByTime(BILLING_LIST_QUERY_DEBOUNCE_MS);
+      });
+      await act(async () => Promise.resolve());
+      expect(replace).toHaveBeenLastCalledWith(expectedHref, {
+        scroll: false,
+      });
+      const qs = expectedHref.includes("?")
+        ? expectedHref.slice(expectedHref.indexOf("?") + 1)
+        : "";
+      rerender(
+        <IntegratedHarness searchParams={new URLSearchParams(qs)} />
+      );
+      await act(async () => Promise.resolve());
+    };
+
+    await typeAndSync("INV0001", "/invoices?q=INV0001");
+    await typeAndSync("zzzz", "/invoices?q=zzzz");
+    await typeAndSync("INV0003", "/invoices?q=INV0003");
+
+    replace.mockClear();
+    fireEvent.click(
+      getAllByRole("button", { name: "Issued" }).slice(-1)[0]!
+    );
+    await act(async () => Promise.resolve());
+    expect(replace).toHaveBeenLastCalledWith(
+      "/invoices?q=INV0003&status=ISSUED",
+      { scroll: false }
+    );
+
+    vi.useRealTimers();
   });
 });
