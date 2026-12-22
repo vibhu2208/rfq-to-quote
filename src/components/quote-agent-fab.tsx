@@ -60,7 +60,8 @@ export function QuoteAgentFab() {
       setPos(clampPos(stored, width, height));
       return;
     }
-    const bottomPad = telemarketingPage ? 88 : 24;
+    // Telemarketing: sit in the pagination footer so it never covers table columns.
+    const bottomPad = telemarketingPage ? 18 : 24;
     setPos(
       clampPos(
         {
@@ -149,7 +150,7 @@ export function QuoteAgentFab() {
       style={
         pos
           ? { left: pos.x, top: pos.y }
-          : { right: 20, bottom: telemarketingPage ? 88 : 20 }
+          : { right: 20, bottom: telemarketingPage ? 18 : 20 }
       }
       className="pointer-events-none fixed z-50"
     >
@@ -209,21 +210,23 @@ export function QuoteAgentFab() {
             if (dragMovedRef.current) return;
             setOpen((v) => !v);
           }}
-          className={`pointer-events-auto inline-flex cursor-grab items-center gap-2 rounded-full px-3.5 py-2.5 text-sm font-semibold shadow-[0_12px_32px_rgba(11,43,38,0.28)] transition active:cursor-grabbing ${
+          className={`pointer-events-auto inline-flex cursor-grab items-center gap-2 rounded-full text-sm font-semibold shadow-[0_12px_32px_rgba(11,43,38,0.28)] transition active:cursor-grabbing ${
+            telemarketingPage ? "h-11 w-11 justify-center" : "px-3.5 py-2.5"
+          } ${
             open
               ? "bg-dark-primary text-background hover:bg-dark-secondary"
               : "bg-mid-green text-background hover:bg-dark-secondary"
           }`}
           aria-expanded={open}
           aria-label={open ? "Close Quote Agent" : "Open Quote Agent"}
-          title="Drag to move anywhere on screen"
+          title={telemarketingPage ? "Quote Agent · drag to move" : "Drag to move anywhere on screen"}
         >
           {open ? (
             <X className="h-4 w-4" strokeWidth={1.8} />
           ) : (
             <Sparkles className="h-4 w-4" strokeWidth={1.6} />
           )}
-          <span>Quote Agent</span>
+          {telemarketingPage ? null : <span>Quote Agent</span>}
         </button>
       </div>
     </div>

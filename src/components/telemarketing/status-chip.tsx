@@ -1,5 +1,8 @@
 import type { TelemarketingCallStatus } from "@prisma/client";
+import { Clock } from "lucide-react";
 import { TELEMARKETING_CALL_STATUS_LABELS } from "@/lib/telemarketing/constants";
+import type { CallbackBadge } from "@/lib/telemarketing/callback-badge";
+import { formatTelemarketingInstant } from "@/lib/telemarketing/datetime";
 
 export const STATUS_CLASS: Record<TelemarketingCallStatus, string> = {
   NO_ACTION: "bg-dark-primary/[0.07] text-dark-primary",
@@ -18,6 +21,22 @@ export const STATUS_DOT_CLASS: Record<TelemarketingCallStatus, string> = {
   NOT_INTERESTED: "bg-rose-500",
   MOVE_TO_LEAD: "bg-dark-secondary",
 };
+
+export function CallbackDueBadge({ badge }: { badge: CallbackBadge }) {
+  const due = formatTelemarketingInstant(badge.dueAt, { withTime: true });
+  const overdue = badge.kind === "overdue";
+  return (
+    <span
+      title={`Callback ${overdue ? "was due" : "due"} ${due}`}
+      className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${
+        overdue ? "bg-rose-100 text-rose-800" : "bg-amber-100 text-amber-900"
+      }`}
+    >
+      <Clock className="h-3 w-3" aria-hidden />
+      {overdue ? "Overdue" : "Due today"}
+    </span>
+  );
+}
 
 export function CallStatusPill({
   status,

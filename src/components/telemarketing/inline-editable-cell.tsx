@@ -16,6 +16,7 @@ export function InlineEditableCell({
   className = "",
   requireNonEmptyTrim,
   emptyTrimError = "Contact name cannot be empty",
+  emptyDisplay = "action",
 }: {
   value: string;
   placeholder?: string;
@@ -33,6 +34,8 @@ export function InlineEditableCell({
   /** Reject saves when trimmed value is empty (inline name edits). */
   requireNonEmptyTrim?: boolean;
   emptyTrimError?: string;
+  /** "dash" shows a muted dash that reveals the add action on row hover/focus. */
+  emptyDisplay?: "action" | "dash";
 }) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(value);
@@ -120,6 +123,30 @@ export function InlineEditableCell({
         />
         {error ? <p className="mt-0.5 text-[10px] text-rose-600">{error}</p> : null}
       </div>
+    );
+  }
+
+  if (!shown && emptyActionLabel && emptyDisplay === "dash") {
+    return (
+      <button
+        type="button"
+        aria-label={emptyActionLabel}
+        className="group/cell text-[12px] text-dark-primary/25 hover:text-mid-green focus-visible:text-mid-green"
+        onClick={(e) => {
+          e.stopPropagation();
+          startEdit();
+        }}
+      >
+        <span className="group-hover:hidden group-focus-visible/cell:hidden" aria-hidden>
+          —
+        </span>
+        <span
+          className="hidden underline decoration-dark-primary/20 group-hover:inline group-focus-visible/cell:inline"
+          aria-hidden
+        >
+          {emptyActionLabel}
+        </span>
+      </button>
     );
   }
 

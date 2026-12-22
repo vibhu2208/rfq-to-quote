@@ -5,12 +5,13 @@ import {
   useCallback,
   useContext,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
-import { CheckCircle2, Info, X, XCircle } from "lucide-react";
+import { CheckCircle2, Info, Loader2, X, XCircle } from "lucide-react";
 
-type ToastTone = "success" | "error" | "info";
+type ToastTone = "success" | "error" | "info" | "saving";
 
 type ToastItem = {
   id: number;
@@ -18,8 +19,13 @@ type ToastItem = {
   tone: ToastTone;
 };
 
+export type ToastApi = ((message: string, tone?: Exclude<ToastTone, "saving">) => void) & {
+  saving: (message?: string) => number;
+  settle: (id: number, message: string, tone?: Exclude<ToastTone, "saving">) => void;
+};
+
 type ToastContextValue = {
-  toast: (message: string, tone?: ToastTone) => void;
+  toast: ToastApi;
 };
 
 const ToastContext = createContext<ToastContextValue | null>(null);
@@ -40,22 +46,76 @@ const TONE_STYLES: Record<
     wrap: "border-dark-primary/10 bg-white text-dark-primary",
     icon: Info,
   },
+  saving: {
+    wrap: "border-dark-primary/10 bg-white text-dark-primary",
+    icon: Loader2,
+  },
 };
+
+const TOAST_MS = 2000;
 
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [items, setItems] = useState<ToastItem[]>([]);
+  const timers = useRef(new Map<number, number>());
+  const nextId = useRef(1);
 
-  const dismiss = useCallback((id: number) => {
-    setItems((current) => current.filter((item) => item.id !== id));
+  const clearTimer = useCallback((id: number) => {
+    const timer = timers.current.get(id);
+    if (timer != null) {
+      window.clearTimeout(timer);
+      timers.current.delete(id);
+    }
   }, []);
 
-  const toast = useCallback((message: string, tone: ToastTone = "success") => {
-    const id = Date.now() + Math.floor(Math.random() * 1000);
-    setItems((current) => [...current.slice(-4), { id, message, tone }]);
-    window.setTimeout(() => {
+  const dismiss = useCallback(
+    (id: number) => {
+      clearTimer(id);
       setItems((current) => current.filter((item) => item.id !== id));
-    }, 2000);
-  }, []);
+    },
+    [clearTimer]
+  );
+
+  const scheduleDismiss = useCallback(
+    (id: number) => {
+      clearTimer(id);
+      const timer = window.setTimeout(() => {
+        timers.current.delete(id);
+        setItems((current) => current.filter((item) => item.id !== id));
+      }, TOAST_MS);
+      timers.current.set(id, timer);
+    },
+    [clearTimer]
+  );
+
+  const push = useCallback(
+    (message: string, tone: ToastTone, persist: boolean) => {
+      const id = nextId.current++;
+      setItems((current) => [...current.slice(-4), { id, message, tone }]);
+      if (!persist) scheduleDismiss(id);
+      return id;
+    },
+    [scheduleDismiss]
+  );
+
+  const toast = useMemo(() => {
+    const api = ((message: string, tone: Exclude<ToastTone, "saving"> = "success") => {
+      push(message, tone, false);
+    }) as ToastApi;
+
+    api.saving = (message = "Saving…") => push(message, "saving", true);
+
+    api.settle = (id, message, tone = "success") => {
+      setItems((current) => {
+        if (!current.some((item) => item.id === id)) {
+          return [...current.slice(-4), { id, message, tone }];
+        }
+        return current.map((item) => (item.id === id ? { ...item, message, tone } : item));
+      });
+      scheduleDismiss(id);
+    };
+
+    return api;
+  }, [push, scheduleDismiss]);
 
   const value = useMemo(() => ({ toast }), [toast]);
 
@@ -79,10 +139,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
                 className={`mt-0.5 h-4 w-4 shrink-0 ${
                   item.tone === "error"
                     ? "text-red-600"
-                    : item.tone === "success"
-                      ? "text-mid-green"
-                      : "text-mid-green"
-                }`}
+                    : "text-mid-green"
+                } ${item.tone === "saving" ? "animate-spin" : ""}`}
                 strokeWidth={1.7}
               />
               <p className="min-w-0 flex-1 text-sm leading-snug">{item.message}</p>

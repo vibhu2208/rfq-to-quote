@@ -7,6 +7,17 @@ export type BuildTelemarketingListWhereOptions = {
   omitCallStatus?: boolean;
 };
 
+const MAX_REMINDERS_LOOKAHEAD_MS = 2 * 24 * 60 * 60 * 1000;
+
+/** Client sends its local end-of-day; the server clock (UTC) can't know the user's "today". */
+export function parseRemindersDueBefore(raw: string | null, now: Date): Date {
+  if (!raw) return now;
+  const parsed = new Date(raw);
+  const ms = parsed.getTime();
+  if (!Number.isFinite(ms) || ms - now.getTime() > MAX_REMINDERS_LOOKAHEAD_MS) return now;
+  return parsed;
+}
+
 export function buildTelemarketingListWhere(
   params: URLSearchParams,
   options: BuildTelemarketingListWhereOptions = {}

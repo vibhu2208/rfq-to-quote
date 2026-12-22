@@ -1,37 +1,49 @@
 "use client";
 
 import Papa from "papaparse";
-import { format } from "date-fns";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Plus, Upload } from "lucide-react";
 import {
-  Archive,
-  ChevronDown,
-  ChevronRight,
-  Clock,
-  Phone,
-  Plus,
-  Search,
-  SlidersHorizontal,
-  Trash2,
-  Upload,
-  UserRound,
-  X,
-} from "lucide-react";
+  ModalField,
+  TelemarketingModal,
+  modalFieldClass,
+  modalPrimaryButtonClass,
+  modalSecondaryButtonClass,
+} from "@/components/telemarketing/telemarketing-modal";
+import {
+  EMPTY_NEW_CONTACT,
+  NewContactCard,
+  type NewContactDraft,
+} from "@/components/telemarketing/new-contact-card";
+import { mapImportRow, summarizeImportRows } from "@/lib/telemarketing/import-preview";
 import { TelemarketingContactDrawer } from "@/components/telemarketing/telemarketing-contact-drawer";
-import { CallStatusDropdown } from "@/components/telemarketing/call-status-dropdown";
 import { CallStatusProcessBar } from "@/components/telemarketing/call-status-process-bar";
-import { InlineEditableCell } from "@/components/telemarketing/inline-editable-cell";
 import { TelemarketingPagination } from "@/components/telemarketing/telemarketing-pagination";
+import {
+  TelemarketingToolbar,
+  type TelemarketingToolbarFilters,
+} from "@/components/telemarketing/telemarketing-toolbar";
+import {
+  TelemarketingContactRow,
+  contactDisplayLabel,
+  type TelemarketingContactRowData,
+  type TelemarketingContactRowHandlers,
+} from "@/components/telemarketing/telemarketing-contact-row";
+import { TelemarketingContactCard } from "@/components/telemarketing/telemarketing-contact-card";
+import {
+  AlternativeDraftRow,
+  type AlternativeDraft,
+} from "@/components/telemarketing/alternative-draft-row";
+import { callbackBadge, endOfLocalDay } from "@/lib/telemarketing/callback-badge";
+import {
+  telemarketingPatchSuccessMessage,
+  telemarketingStatusUpdatedMessage,
+} from "@/lib/telemarketing/constants";
 import type { TelemarketingCallStatus } from "@prisma/client";
 import { useToast } from "@/components/app-toast";
 import { CallbackDueModal } from "@/components/telemarketing/callback-due-modal";
 import { ConfirmModal } from "@/components/telemarketing/confirm-modal";
-import {
-  dialogBackdropDismissProps,
-  modalShellTitleId,
-  useDismissOnEscape,
-} from "@/lib/dialog-dismiss";
 import { useTelemarketingChrome } from "@/components/telemarketing/telemarketing-chrome";
 import { partitionTelemarketingTags } from "@/lib/telemarketing/tag-groups";
 import { telemarketingTagFacetSearchParams } from "@/lib/telemarketing/tag-facets";
@@ -41,10 +53,7 @@ import {
   validateContactNameInput,
   validatePhoneInput,
 } from "@/lib/telemarketing/validation";
-import {
-  telemarketingNewContactRowFieldErrors,
-  telemarketingNewContactsHaveInvalidFields,
-} from "@/lib/telemarketing/new-contact-validation";
+import { telemarketingNewContactsHaveInvalidFields } from "@/lib/telemarketing/new-contact-validation";
 import {
   buildTelemarketingListCommittedSearch,
   parseTelemarketingListUrlState,
@@ -58,15 +67,12 @@ import {
 import { useListSearchParamsSync } from "@/lib/use-list-search-params-sync";
 import { oneBasedListPageSlice } from "@/lib/products-list-url";
 import { useSyncOneBasedListPageUrl } from "@/lib/use-sync-list-page-url";
-import {
-  telemarketingListFiltersActive,
-  telemarketingMoreFiltersActive,
-} from "@/lib/telemarketing/list-empty";
+import { telemarketingListFiltersActive } from "@/lib/telemarketing/list-empty";
 
-const NEW_CONTACT_FIELD_LABELS: Record<string, string> = {
+const IMPORT_FIELD_LABELS: Record<"name" | "company" | "role" | "phone" | "email", string> = {
   name: "Name",
   company: "Company",
-  role: "Role",
+  role: "Role / board",
   phone: "Phone",
   email: "Email",
 };
@@ -75,27 +81,14 @@ type SortColumn = "createdAt" | "company" | "name" | "callStatus";
 
 type UserRef = { id: string; name: string; email: string };
 
-type ContactRow = {
-  id: string;
-  name: string;
-  company: string;
-  role: string;
-  phone: string;
-  email: string;
-  source: string;
-  tags: string[];
-  callStatus: TelemarketingCallStatus;
-  createdAt: string;
-  updatedAt: string;
-  assignedTo: UserRef | null;
-  reminders: Array<{ id: string; type: string; dueAt: string; notes: string }>;
-  _count?: { alternatives: number };
-};
+type ContactRow = TelemarketingContactRowData;
+
+function reminderClock() {
+  const now = new Date();
+  return { nowMs: now.getTime(), endOfDayMs: endOfLocalDay(now).getTime() };
+}
 
 type TagOption = { tag: string; count: number };
-
-const fieldClass =
-  "h-9 rounded-md border border-dark-primary/10 bg-white px-3 text-[13px] text-dark-primary outline-none focus:border-mid-green/50 focus:ring-1 focus:ring-mid-green/20";
 
 const PAGE_SIZE = 50;
 
@@ -204,7 +197,8 @@ export function TelemarketingWorkbench() {
   const [total, setTotal] = useState(0);
   const [drawerId, setDrawerId] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<Record<string, ContactRow[]>>({});
-  const [altDraft, setAltDraft] = useState<Record<string, { name: string; phone: string; email: string; role: string }>>({});
+  const [altDraft, setAltDraft] = useState<Record<string, AlternativeDraft>>({});
+  const [clock, setClock] = useState(reminderClock);
   const [newOpen, setNewOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [importStep, setImportStep] = useState<1 | 2 | 3>(1);
@@ -218,21 +212,17 @@ export function TelemarketingWorkbench() {
     email: "",
   });
   const [importAssignee, setImportAssignee] = useState("");
-  const [moreFiltersOpen, setMoreFiltersOpen] = useState(false);
-  const moreFiltersRef = useRef<HTMLDivElement>(null);
-  const [newContacts, setNewContacts] = useState([
-    { name: "", company: "", role: "", phone: "", email: "", assignedToUserId: "" },
-  ]);
+  const [importBusy, setImportBusy] = useState(false);
+  const [importDragOver, setImportDragOver] = useState(false);
+  const [importFileName, setImportFileName] = useState("");
+  const [newContacts, setNewContacts] = useState<NewContactDraft[]>([{ ...EMPTY_NEW_CONTACT }]);
   const newContactsInvalid = useMemo(
     () => telemarketingNewContactsHaveInvalidFields(newContacts),
     [newContacts]
   );
-
-  const moreFiltersActive = telemarketingMoreFiltersActive(
-    assignee,
-    districtTag,
-    boardTag,
-    otherTag
+  const importSummary = useMemo(
+    () => summarizeImportRows(importRows, importMapping),
+    [importRows, importMapping]
   );
 
   const listFiltersActive = useMemo(
@@ -267,22 +257,6 @@ export function TelemarketingWorkbench() {
     noteListUrlWrite(params);
     router.replace(telemarketingListUrlPath(params));
   }, [router, searchParams, noteListUrlWrite]);
-
-  useEffect(() => {
-    if (!moreFiltersOpen) return;
-    function onPointer(e: MouseEvent) {
-      if (!moreFiltersRef.current?.contains(e.target as Node)) setMoreFiltersOpen(false);
-    }
-    function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape") setMoreFiltersOpen(false);
-    }
-    document.addEventListener("mousedown", onPointer);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("mousedown", onPointer);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [moreFiltersOpen]);
 
   useEffect(() => {
     qDebouncedRef.current = qDebounced;
@@ -410,8 +384,10 @@ export function TelemarketingWorkbench() {
       else setListFetching(true);
 
       try {
+        const nextClock = reminderClock();
         const params = new URLSearchParams(listQueryBase);
         params.set("skip", String(skip));
+        params.set("remindersDueBefore", new Date(nextClock.endOfDayMs).toISOString());
         const [listRes, usersRes, tagsRes] = await Promise.all([
           fetch(`/api/telemarketing/contacts?${params}`, { signal: ac.signal }),
           fetch("/api/leads/users", { signal: ac.signal }),
@@ -426,6 +402,7 @@ export function TelemarketingWorkbench() {
         const nextTotal = list.total || 0;
 
         setItems(nextItems);
+        setClock(nextClock);
         setStatusCounts(list.statusCounts || {});
         setTotal(nextTotal);
         setUsers(usersData.items || []);
@@ -503,8 +480,10 @@ export function TelemarketingWorkbench() {
   }, [replacePageOneBased, loadContactsPage]);
 
   const refreshContactsOnly = useCallback(async () => {
+    const nextClock = reminderClock();
     const params = new URLSearchParams(listQueryBase);
     params.set("skip", String(page * PAGE_SIZE));
+    params.set("remindersDueBefore", new Date(nextClock.endOfDayMs).toISOString());
     const listRes = await fetch(`/api/telemarketing/contacts?${params}`, {
       cache: "no-store",
     });
@@ -514,6 +493,7 @@ export function TelemarketingWorkbench() {
     }
     const list = await listRes.json();
     setItems(list.items || []);
+    setClock(nextClock);
     setStatusCounts(list.statusCounts || {});
     setTotal(list.total || 0);
   }, [listQueryBase, page, toast]);
@@ -563,24 +543,34 @@ export function TelemarketingWorkbench() {
       }
       patchValue = v.value;
     }
-    const res = await fetch(`/api/telemarketing/contacts/${id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ [field]: patchValue }),
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      const msg = typeof data.error === "string" ? data.error : "Update failed";
-      toast(msg, "error");
-      throw new Error(msg);
+    const savingId = toast.saving();
+    let settled = false;
+    try {
+      const res = await fetch(`/api/telemarketing/contacts/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ [field]: patchValue }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        const msg = typeof data.error === "string" ? data.error : "Update failed";
+        toast.settle(savingId, msg, "error");
+        settled = true;
+        throw new Error(msg);
+      }
+      const stored =
+        field === "phone" || field === "email" || field === "name"
+          ? patchValue
+          : value.trim();
+      setItems((rows) =>
+        rows.map((r) => (r.id === id ? { ...r, [field]: stored } : r))
+      );
+      toast.settle(savingId, telemarketingPatchSuccessMessage({ [field]: stored }), "success");
+      settled = true;
+    } catch (error) {
+      if (!settled) toast.settle(savingId, "Update failed", "error");
+      throw error;
     }
-    const stored =
-      field === "phone" || field === "email" || field === "name"
-        ? patchValue
-        : value.trim();
-    setItems((rows) =>
-      rows.map((r) => (r.id === id ? { ...r, [field]: stored } : r))
-    );
   }
 
   async function patchStatus(
@@ -590,21 +580,28 @@ export function TelemarketingWorkbench() {
   ) {
     const body: Record<string, unknown> = { callStatus };
     if (callbackDueAt) body.callbackDueAt = callbackDueAt;
-    const res = await fetch(`/api/telemarketing/contacts/${id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      toast("Could not update status", "error");
-      return;
+    const savingId = toast.saving();
+    try {
+      const res = await fetch(`/api/telemarketing/contacts/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        toast.settle(savingId, "Could not update status", "error");
+        return;
+      }
+      if (data.leadNumber) {
+        toast.settle(savingId, `Lead ${data.leadNumber} created`, "success");
+      } else {
+        toast.settle(savingId, telemarketingStatusUpdatedMessage(callStatus), "success");
+      }
+      setItems((rows) => rows.map((r) => (r.id === id ? { ...r, callStatus } : r)));
+      refreshList();
+    } catch {
+      toast.settle(savingId, "Could not update status", "error");
     }
-    if (data.leadNumber) {
-      toast(`Lead ${data.leadNumber} created`, "success");
-    }
-    setItems((rows) => rows.map((r) => (r.id === id ? { ...r, callStatus } : r)));
-    refreshList();
   }
 
   function handleStatusPick(row: ContactRow, next: TelemarketingCallStatus) {
@@ -618,12 +615,27 @@ export function TelemarketingWorkbench() {
   }
 
   async function patchAssignee(contactId: string, assignedToUserId: string | null) {
-    await fetch(`/api/telemarketing/contacts/${contactId}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ assignedToUserId }),
-    });
-    refreshList();
+    const savingId = toast.saving();
+    try {
+      const res = await fetch(`/api/telemarketing/contacts/${contactId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ assignedToUserId }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast.settle(
+          savingId,
+          typeof data.error === "string" ? data.error : "Could not update assignee",
+          "error"
+        );
+        return;
+      }
+      toast.settle(savingId, "Assignee updated", "success");
+      refreshList();
+    } catch {
+      toast.settle(savingId, "Could not update assignee", "error");
+    }
   }
 
   function requestMoveToLead(row: ContactRow) {
@@ -653,6 +665,7 @@ export function TelemarketingWorkbench() {
   async function runConfirmedAction() {
     if (!confirmAction) return;
     setConfirmBusy(true);
+    const savingId = toast.saving();
     try {
       if (confirmAction.type === "lead") {
         const res = await fetch(`/api/telemarketing/contacts/${confirmAction.contactId}`, {
@@ -662,11 +675,18 @@ export function TelemarketingWorkbench() {
         });
         const data = await res.json();
         if (!res.ok) {
-          toast(typeof data.error === "string" ? data.error : "Could not move to lead", "error");
+          toast.settle(
+            savingId,
+            typeof data.error === "string" ? data.error : "Could not move to lead",
+            "error"
+          );
           return;
         }
-        if (data.leadNumber) toast(`Lead ${data.leadNumber} created`, "success");
-        else toast("Moved to lead", "success");
+        toast.settle(
+          savingId,
+          telemarketingPatchSuccessMessage({ moveToLead: true }, data.leadNumber),
+          "success"
+        );
       } else if (confirmAction.type === "archive") {
         const res = await fetch(`/api/telemarketing/contacts/${confirmAction.contactId}`, {
           method: "PATCH",
@@ -675,10 +695,14 @@ export function TelemarketingWorkbench() {
         });
         if (!res.ok) {
           const data = await res.json().catch(() => ({}));
-          toast(typeof data.error === "string" ? data.error : "Could not archive", "error");
+          toast.settle(
+            savingId,
+            typeof data.error === "string" ? data.error : "Could not archive",
+            "error"
+          );
           return;
         }
-        toast("Contact archived", "success");
+        toast.settle(savingId, "Contact archived", "success");
       } else {
         const res = await fetch(`/api/telemarketing/contacts/${confirmAction.contactId}`, {
           method: "PATCH",
@@ -687,13 +711,19 @@ export function TelemarketingWorkbench() {
         });
         if (!res.ok) {
           const data = await res.json().catch(() => ({}));
-          toast(typeof data.error === "string" ? data.error : "Could not restore", "error");
+          toast.settle(
+            savingId,
+            typeof data.error === "string" ? data.error : "Could not restore",
+            "error"
+          );
           return;
         }
-        toast("Contact restored", "success");
+        toast.settle(savingId, "Contact restored", "success");
       }
       setConfirmAction(null);
       refreshList();
+    } catch {
+      toast.settle(savingId, "Update failed", "error");
     } finally {
       setConfirmBusy(false);
     }
@@ -736,26 +766,35 @@ export function TelemarketingWorkbench() {
       delete next[primaryId];
       return next;
     });
-    const res = await fetch(`/api/telemarketing/contacts/${primaryId}/alternatives`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(draft),
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      toast(typeof data.error === "string" ? data.error : "Could not add contact", "error");
-      return;
+    const savingId = toast.saving();
+    try {
+      const res = await fetch(`/api/telemarketing/contacts/${primaryId}/alternatives`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(draft),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        toast.settle(
+          savingId,
+          typeof data.error === "string" ? data.error : "Could not add contact",
+          "error"
+        );
+        return;
+      }
+      setAltDraft((d) => {
+        const next = { ...d };
+        delete next[primaryId];
+        return next;
+      });
+      const listRes = await fetch(`/api/telemarketing/contacts?primaryContactId=${primaryId}`);
+      const listData = await listRes.json();
+      setExpanded((e) => ({ ...e, [primaryId]: listData.items || [] }));
+      refreshList();
+      toast.settle(savingId, "Alternative contact added", "success");
+    } catch {
+      toast.settle(savingId, "Could not add contact", "error");
     }
-    setAltDraft((d) => {
-      const next = { ...d };
-      delete next[primaryId];
-      return next;
-    });
-    const listRes = await fetch(`/api/telemarketing/contacts?primaryContactId=${primaryId}`);
-    const listData = await listRes.json();
-    setExpanded((e) => ({ ...e, [primaryId]: listData.items || [] }));
-    refreshList();
-    toast("Alternative contact added", "success");
   }
 
   async function submitNewContacts() {
@@ -783,6 +822,7 @@ export function TelemarketingWorkbench() {
     if (Object.keys(localErrors).length > 0) return;
 
     setNewSubmitting(true);
+    const savingId = toast.saving();
     try {
       const contacts = newContacts.map((c) => ({
         ...c,
@@ -795,7 +835,8 @@ export function TelemarketingWorkbench() {
       });
       const data = await res.json();
       if (!res.ok) {
-        toast(
+        toast.settle(
+          savingId,
           typeof data.error === "string" ? data.error : "Could not create contacts",
           "error"
         );
@@ -806,17 +847,18 @@ export function TelemarketingWorkbench() {
         const mapped: Record<number, string> = {};
         for (const err of apiErrors) mapped[err.index] = err.error;
         setNewFormErrors(mapped);
-        if (!data.createdIds?.length) return;
+        if (!data.createdIds?.length) {
+          toast.settle(savingId, apiErrors[0]?.error || "Could not create contacts", "error");
+          return;
+        }
       }
       if (!data.createdIds?.length) {
-        toast("No contacts were created", "error");
+        toast.settle(savingId, "No contacts were created", "error");
         return;
       }
       setNewOpen(false);
       setNewFormErrors({});
-      setNewContacts([
-        { name: "", company: "", role: "", phone: "", email: "", assignedToUserId: "" },
-      ]);
+      setNewContacts([{ ...EMPTY_NEW_CONTACT }]);
       const createdRows = (data.created || []) as ContactRow[];
       const canPrepend =
         view === "active" &&
@@ -843,7 +885,9 @@ export function TelemarketingWorkbench() {
       } else {
         await refreshContactsOnly();
       }
-      toast("Contact(s) added", "success");
+      toast.settle(savingId, "Contact(s) added", "success");
+    } catch {
+      toast.settle(savingId, "Could not create contacts", "error");
     } finally {
       setNewSubmitting(false);
     }
@@ -871,533 +915,322 @@ export function TelemarketingWorkbench() {
     });
   }
 
-  async function runImport() {
-    await fetch("/api/telemarketing/contacts/import", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        rows: importRows,
-        mapping: importMapping,
-        assignedToUserId: importAssignee || null,
-      }),
-    });
+  function acceptImportFile(file: File) {
+    if (!/\.csv$/i.test(file.name) && file.type !== "text/csv") {
+      toast("Please choose a .csv file", "error");
+      return;
+    }
+    setImportFileName(file.name);
+    onImportFile(file);
+  }
+
+  function closeImport() {
+    if (importBusy) return;
     setImportOpen(false);
     setImportStep(1);
     setImportRows([]);
+    setImportHeaders([]);
+    setImportFileName("");
+    setImportDragOver(false);
+  }
+
+  async function runImport() {
+    setImportBusy(true);
+    const savingId = toast.saving("Saving…");
+    try {
+      const res = await fetch("/api/telemarketing/contacts/import", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          rows: importRows,
+          mapping: importMapping,
+          assignedToUserId: importAssignee || null,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast.settle(
+          savingId,
+          typeof data.error === "string" ? data.error : "Import failed",
+          "error"
+        );
+        return;
+      }
+      const created = Array.isArray(data.created) ? data.created.length : 0;
+      const total = typeof data.total === "number" ? data.total : importRows.length;
+      const skipped = Array.isArray(data.errors) ? data.errors.length : 0;
+      toast.settle(
+        savingId,
+        `Imported ${created} of ${total} contacts${skipped ? ` · ${skipped} skipped` : ""}`,
+        created > 0 ? "success" : "error"
+      );
+    } catch {
+      toast.settle(savingId, "Import failed", "error");
+    } finally {
+      setImportBusy(false);
+    }
+    setImportOpen(false);
+    setImportStep(1);
+    setImportRows([]);
+    setImportHeaders([]);
+    setImportFileName("");
     refreshList();
   }
 
-  function renderRow(row: ContactRow, index: number, opts?: { child?: boolean }) {
-    const child = opts?.child;
-    const altCount = row._count?.alternatives ?? 0;
-    const rowContactLabel = row.name?.trim() || row.company?.trim() || "contact";
-    return (
-      <tr
-        key={row.id}
-        className={`group border-t border-dark-primary/6 text-[12px] hover:bg-background ${child ? "bg-dark-secondary/[0.04]" : "cursor-pointer"}`}
-        onClick={() => {
-          if (!child) openDrawer(row.id);
-        }}
-      >
-        <td className="whitespace-nowrap px-2 py-1.5 text-mid-green">
-          <div className="flex items-center gap-0.5">
-            {!child && altCount > 0 ? (
-              <button
-                type="button"
-                className="rounded p-0.5 hover:bg-dark-secondary/10"
-                title="View linked contacts"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  void toggleExpand(row);
-                }}
-              >
-                {expanded[row.id] ? (
-                  <ChevronDown className="h-3.5 w-3.5" />
-                ) : (
-                  <ChevronRight className="h-3.5 w-3.5" />
-                )}
-              </button>
-            ) : (
-              <span className="inline-block w-4" />
-            )}
-            {child ? <span className="text-mid-green">↳</span> : null}
-            {index + 1 + page * PAGE_SIZE}
-          </div>
-        </td>
-        <td className="min-w-[12rem] px-2 py-1.5" onClick={(e) => e.stopPropagation()}>
-          <div className="flex items-start gap-1">
-            <div className="min-w-0 flex-1">
-              <InlineEditableCell
-                value={row.company}
-                placeholder="No company"
-                fieldLabel="Company"
-                fullWidth
-                onSave={(v) => patchField(row.id, "company", v)}
-              />
-              {row.role?.trim() ? (
-                <p className="mt-0.5 text-[10px] font-medium uppercase tracking-wide text-mid-green">
-                  {row.role.trim()}
-                </p>
-              ) : null}
-            </div>
-            {!child ? (
-              <button
-                type="button"
-                title="Add alternative contact"
-                aria-label="Add alternative contact"
-                className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded border border-mid-green/25 bg-light-green/25 text-mid-green hover:bg-light-green/40"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setAltDraft((d) => ({
-                    ...d,
-                    [row.id]: d[row.id] || { name: "", phone: "", email: "", role: "" },
-                  }));
-                }}
-              >
-                <Plus className="h-3.5 w-3.5" />
-              </button>
-            ) : null}
-          </div>
-        </td>
-        <td className="max-w-[8rem] px-2 py-1.5" onClick={(e) => e.stopPropagation()}>
-          <InlineEditableCell
-            value={row.name}
-            placeholder="Unnamed contact"
-            fieldLabel={row.company?.trim() || row.name?.trim() || "contact"}
-            className="min-w-0 max-w-full"
-            title={row.name?.trim() || undefined}
-            requireNonEmptyTrim
-            onSave={(v) => patchField(row.id, "name", v)}
-          />
-        </td>
-        <td className="px-2 py-1.5" onClick={(e) => e.stopPropagation()}>
-          <InlineEditableCell
-            value={row.phone}
-            emptyActionLabel="Add phone"
-            fieldLabel="Phone"
-            monospace
-            onSave={(v) => patchField(row.id, "phone", v)}
-          />
-        </td>
-        <td className="px-2 py-1.5" onClick={(e) => e.stopPropagation()}>
-          <InlineEditableCell
-            value={row.email}
-            emptyActionLabel="Add email"
-            fieldLabel="Email"
-            onSave={(v) => patchField(row.id, "email", v)}
-          />
-        </td>
-        <td
-          className="relative z-0 px-2 py-1.5"
-          onClick={(e) => e.stopPropagation()}
-        >
-          <CallStatusDropdown
-            status={row.callStatus}
-            contactLabel={rowContactLabel}
-            onBeforeChange={(s) => handleStatusPick(row, s)}
-            onChange={(s) => patchStatus(row.id, s)}
-            onMoveToLead={() => requestMoveToLead(row)}
-          />
-        </td>
-        <td className="min-w-[8.5rem] px-2 py-1.5" onClick={(e) => e.stopPropagation()}>
-          <div className="relative w-full min-w-[7.5rem] max-w-[9.5rem]">
-            <select
-              className="h-8 w-full appearance-none rounded-lg border-0 bg-dark-primary/[0.06] py-1.5 pl-2.5 pr-7 text-[11px] font-medium text-dark-primary outline-none"
-              value={row.assignedTo?.id || ""}
-              aria-label={`Assignee for ${rowContactLabel}`}
-              onChange={(e) => patchAssignee(row.id, e.target.value ? e.target.value : null)}
-            >
-              <option value="">Unassigned</option>
-              {users.map((u) => (
-                <option key={u.id} value={u.id}>
-                  {u.name || u.email}
-                </option>
-              ))}
-            </select>
-            <ChevronDown className="pointer-events-none absolute right-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-dark-primary/55" />
-          </div>
-        </td>
-        <td className="whitespace-nowrap px-2 py-1.5 text-[11px] text-mid-green">
-          {format(new Date(row.createdAt), "d MMM yyyy")}
-        </td>
-        <td
-          className="sticky right-0 z-20 w-[6.75rem] border-l border-dark-primary/8 bg-white px-2 py-1.5 shadow-[-8px_0_12px_rgba(11,43,38,0.08)] group-hover:bg-background"
-          onClick={(e) => e.stopPropagation()}
-        >
-          <div className="flex items-center gap-1">
-            <IconAction
-              label="Open timeline"
-              onClick={() => openDrawer(row.id)}
-              tone="green"
-            >
-              <Clock className="h-4 w-4" />
-            </IconAction>
-            <IconAction label="Mark as lead" onClick={() => requestMoveToLead(row)} tone="green-fill">
-              <UserRound className="h-4 w-4" />
-            </IconAction>
-            {view === "archived" ? (
-              <IconAction label="Restore contact" onClick={() => requestArchive(row)} tone="green">
-                <Archive className="h-4 w-4" />
-              </IconAction>
-            ) : (
-              <IconAction label="Archive contact" onClick={() => requestArchive(row)} tone="danger">
-                <Archive className="h-4 w-4" />
-              </IconAction>
-            )}
-          </div>
-        </td>
-      </tr>
-    );
+  function closeNewContacts() {
+    if (newSubmitting) return;
+    setNewOpen(false);
+    setNewFormErrors({});
   }
 
-  const toolbarSelectClass =
-    "h-9 appearance-none rounded-lg border border-dark-primary/10 bg-white py-1.5 pl-3 pr-8 text-[13px] text-dark-primary outline-none focus:border-mid-green/40";
+  function updateNewContact(index: number, field: keyof NewContactDraft, value: string) {
+    setNewContacts((rows) => rows.map((row, i) => (i === index ? { ...row, [field]: value } : row)));
+    if (newFormErrors[index]) {
+      setNewFormErrors((errs) => {
+        const copy = { ...errs };
+        delete copy[index];
+        return copy;
+      });
+    }
+  }
+
+  function removeNewContact(index: number) {
+    setNewContacts((rows) => rows.filter((_, i) => i !== index));
+    setNewFormErrors({});
+  }
+
+  const rowHandlers: TelemarketingContactRowHandlers = {
+    onOpen: openDrawer,
+    onToggleExpand: (row) => void toggleExpand(row),
+    onAddAlternative: (row) =>
+      setAltDraft((d) => ({
+        ...d,
+        [row.id]: d[row.id] || { name: "", phone: "", email: "", role: "" },
+      })),
+    onPatchField: patchField,
+    onStatusBefore: handleStatusPick,
+    onStatusChange: patchStatus,
+    onMoveToLead: requestMoveToLead,
+    onArchive: requestArchive,
+    onAssign: (id, userId) => void patchAssignee(id, userId),
+  };
+
+  const toolbarFilters: TelemarketingToolbarFilters = {
+    view,
+    source,
+    assignee,
+    districtTag,
+    boardTag,
+    otherTag,
+  };
+
+  function setToolbarFilter(key: keyof TelemarketingToolbarFilters, value: string) {
+    switch (key) {
+      case "view":
+        setView(value as "active" | "archived");
+        break;
+      case "source":
+        setSource(value);
+        break;
+      case "assignee":
+        setAssignee(value);
+        break;
+      case "districtTag":
+        setDistrictTag(value);
+        if (value !== "ALL") {
+          setBoardTag("ALL");
+          setOtherTag("ALL");
+        }
+        break;
+      case "boardTag":
+        setBoardTag(value);
+        if (value !== "ALL") {
+          setDistrictTag("ALL");
+          setOtherTag("ALL");
+        }
+        break;
+      case "otherTag":
+        setOtherTag(value);
+        if (value !== "ALL") {
+          setDistrictTag("ALL");
+          setBoardTag("ALL");
+        }
+        break;
+    }
+  }
+
+  const badgeFor = (row: ContactRow) =>
+    callbackBadge(row.reminders ?? [], clock.nowMs, clock.endOfDayMs);
+
+  function discardAltDraft(id: string) {
+    setAltDraft((d) => {
+      const next = { ...d };
+      delete next[id];
+      return next;
+    });
+    setAltDraftErrors((e) => {
+      const next = { ...e };
+      delete next[id];
+      return next;
+    });
+  }
+
+  const showSkeleton = loading && items.length === 0;
+  const showEmpty = !showSkeleton && items.length === 0 && !listFetching;
+
+  const emptyState = (
+    <div className="px-3 py-12 text-center">
+      <p className="text-sm font-medium text-dark-primary">{emptyTableMessage()}</p>
+      {listFiltersActive ? (
+        <button
+          type="button"
+          className="mt-2 text-sm font-medium text-mid-green hover:underline"
+          onClick={clearListFilters}
+        >
+          Clear filters
+        </button>
+      ) : view === "active" && status === "ALL" ? (
+        <p className="mt-1 text-xs text-mid-green">Import a CSV or add contacts to start calling.</p>
+      ) : null}
+    </div>
+  );
 
   return (
-    <div className="flex h-full min-h-0 flex-1 flex-col gap-2 overflow-hidden">
-      <div className="max-h-[34dvh] shrink-0 overflow-y-auto rounded-xl border border-dark-primary/8 bg-gradient-to-b from-white to-[#f3f5f4] px-2.5 py-2 shadow-sm sm:max-h-none sm:overflow-visible sm:px-3 sm:py-2.5">
-        <div className="flex flex-wrap items-center gap-2.5">
-          <div className="mr-auto flex min-w-0 items-center gap-2.5">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-dark-secondary text-background">
-              <Phone className="h-4 w-4" strokeWidth={2} />
-            </div>
-            <h1 className="truncate text-[17px] font-semibold tracking-tight text-dark-primary">
-              Telemarketing
-            </h1>
-            {listFetching ? (
-              <span className="text-[11px] text-mid-green" aria-live="polite">
-                Updating…
-              </span>
-            ) : null}
-          </div>
+    <div className="flex h-full min-h-0 flex-1 flex-col gap-2.5 overflow-hidden">
+      <TelemarketingToolbar
+        qInput={qInput}
+        onQInput={setQInput}
+        listFetching={listFetching}
+        filters={toolbarFilters}
+        onFilterChange={setToolbarFilter}
+        onClearAll={clearListFilters}
+        users={users}
+        districtTags={districtTags}
+        boardTags={boardTags}
+        otherTags={otherTags}
+        onImport={() => {
+          setImportOpen(true);
+          setImportStep(1);
+        }}
+        onNew={() => setNewOpen(true)}
+      />
 
-          <div className="relative min-w-[14rem] w-full max-w-xs sm:w-auto">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-dark-primary/35" />
-            <input
-              className="h-9 w-full rounded-lg border border-dark-primary/10 bg-white py-1.5 pl-9 pr-3 text-[13px] text-dark-primary outline-none placeholder:text-dark-primary/40 focus:border-mid-green/40"
-              placeholder="Search contacts..."
-              value={qInput}
-              onChange={(e) => setQInput(e.target.value)}
-              aria-label="Search telemarketing contacts"
-              aria-busy={listFetching}
-            />
-          </div>
-
-          <div className="relative">
-            <select
-              className={toolbarSelectClass}
-              value={view}
-              aria-label="Contact view"
-              onChange={(e) => setView(e.target.value as "active" | "archived")}
-            >
-              <option value="active">View: Active</option>
-              <option value="archived">View: Archived</option>
-            </select>
-            <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-dark-primary/45" />
-          </div>
-
-          <div className="relative">
-            <select
-              className={toolbarSelectClass}
-              value={source}
-              aria-label="Contact source"
-              onChange={(e) => setSource(e.target.value)}
-            >
-              <option value="ALL">Source: All</option>
-              <option value="IMPORTED">Source: Imported</option>
-              <option value="MANUAL">Source: Manual</option>
-            </select>
-            <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-dark-primary/45" />
-          </div>
-
-          <div className="relative" ref={moreFiltersRef}>
-            <button
-              type="button"
-              onClick={() => setMoreFiltersOpen((o) => !o)}
-              className={`inline-flex h-9 items-center gap-1.5 rounded-lg border border-dark-primary/10 bg-white px-3 text-[13px] text-dark-primary ${
-                moreFiltersActive ? "border-mid-green/40 ring-1 ring-mid-green/15" : ""
-              }`}
-              aria-expanded={moreFiltersOpen}
-            >
-              <SlidersHorizontal className="h-3.5 w-3.5 text-mid-green" />
-              More Filters
-              {moreFiltersActive ? (
-                <span className="rounded-full bg-mid-green/15 px-1.5 text-[10px] font-semibold text-mid-green">
-                  On
-                </span>
-              ) : null}
-            </button>
-            {moreFiltersOpen ? (
-              <div className="absolute right-0 z-30 mt-1.5 w-72 space-y-2 rounded-lg border border-dark-primary/10 bg-white p-3 shadow-[0_12px_32px_rgba(11,43,38,0.16)]">
-                <label htmlFor="tm-more-filter-assignee" className="block space-y-1">
-                  <span className="text-[11px] font-medium text-mid-green">Assignee</span>
-                  <select
-                    id="tm-more-filter-assignee"
-                    className={`${fieldClass} w-full`}
-                    value={assignee}
-                    aria-label="Filter by assignee"
-                    onChange={(e) => setAssignee(e.target.value)}
-                  >
-                    <option value="ALL">All</option>
-                    <option value="UNASSIGNED">Unassigned</option>
-                    {users.map((u) => (
-                      <option key={u.id} value={u.id}>
-                        {u.name || u.email}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label htmlFor="tm-more-filter-district" className="block space-y-1">
-                  <span className="text-[11px] font-medium text-mid-green">District</span>
-                  <select
-                    id="tm-more-filter-district"
-                    className={`${fieldClass} w-full`}
-                    aria-label="Filter by district"
-                    value={districtTag}
-                    onChange={(e) => {
-                      setDistrictTag(e.target.value);
-                      if (e.target.value !== "ALL") {
-                        setBoardTag("ALL");
-                        setOtherTag("ALL");
-                      }
-                    }}
-                  >
-                    <option value="ALL">All</option>
-                    {districtTags.map((t) => (
-                      <option key={t.tag} value={t.tag}>
-                        {t.tag} ({t.count})
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label htmlFor="tm-more-filter-board" className="block space-y-1">
-                  <span className="text-[11px] font-medium text-mid-green">Board</span>
-                  <select
-                    id="tm-more-filter-board"
-                    className={`${fieldClass} w-full`}
-                    aria-label="Filter by board"
-                    value={boardTag}
-                    onChange={(e) => {
-                      setBoardTag(e.target.value);
-                      if (e.target.value !== "ALL") {
-                        setDistrictTag("ALL");
-                        setOtherTag("ALL");
-                      }
-                    }}
-                  >
-                    <option value="ALL">All</option>
-                    {boardTags.map((t) => (
-                      <option key={t.tag} value={t.tag}>
-                        {t.tag} ({t.count})
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                {otherTags.length > 0 ? (
-                  <label htmlFor="tm-more-filter-other-tag" className="block space-y-1">
-                    <span className="text-[11px] font-medium text-mid-green">Tag / Area</span>
-                    <select
-                      id="tm-more-filter-other-tag"
-                      className={`${fieldClass} w-full`}
-                      aria-label="Filter by tag or area"
-                      value={otherTag}
-                      onChange={(e) => {
-                        setOtherTag(e.target.value);
-                        if (e.target.value !== "ALL") {
-                          setDistrictTag("ALL");
-                          setBoardTag("ALL");
-                        }
-                      }}
-                    >
-                      <option value="ALL">All</option>
-                      {otherTags.map((t) => (
-                        <option key={t.tag} value={t.tag}>
-                          {t.tag} ({t.count})
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                ) : null}
-                {moreFiltersActive ? (
-                  <button
-                    type="button"
-                    className="text-[12px] font-medium text-mid-green hover:underline"
-                    onClick={() => {
-                      setAssignee("ALL");
-                      setDistrictTag("ALL");
-                      setBoardTag("ALL");
-                      setOtherTag("ALL");
-                    }}
-                  >
-                    Clear filters
-                  </button>
-                ) : null}
-              </div>
-            ) : null}
-          </div>
-
-          <button
-            type="button"
-            onClick={() => {
-              setImportOpen(true);
-              setImportStep(1);
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden md:rounded-xl md:border md:border-dark-primary/10 md:bg-white md:shadow-sm">
+        <div className="shrink-0 overflow-x-auto pb-2 md:border-b md:border-dark-primary/8 md:p-1">
+          <CallStatusProcessBar
+            activeStatus={status}
+            statusCounts={statusCounts}
+            onSelect={(next) => {
+              setStatus(next);
+              replacePageOneBased(1);
             }}
-            className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-dark-secondary px-3.5 text-[13px] font-medium text-background hover:bg-dark-primary"
-          >
-            <Upload className="h-4 w-4" /> Import Contacts
-          </button>
-          <button
-            type="button"
-            onClick={() => setNewOpen(true)}
-            className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-dark-primary/12 bg-white px-3 text-[13px] font-medium text-dark-primary hover:bg-background"
-          >
-            <Plus className="h-4 w-4" /> New
-          </button>
+            countsPending={!initialLoaded}
+          />
         </div>
-      </div>
-
-      <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-dark-primary/10 bg-white shadow-sm">
         <div className="min-h-0 flex-1 overflow-auto">
-          <div className="min-w-[1040px]">
-            <CallStatusProcessBar
-              activeStatus={status}
-              statusCounts={statusCounts}
-              onSelect={(next) => {
-                setStatus(next);
-                replacePageOneBased(1);
-              }}
-              countsPending={!initialLoaded}
-            />
-        <table className="w-full table-fixed text-left">
-          <thead className="sticky top-0 z-10 border-b border-dark-primary/10 bg-[#f7f8f7] text-[10px] font-semibold uppercase tracking-wide text-mid-green">
-            <tr>
-              <th className="w-12 px-2 py-2">S.No.</th>
-              <th className="w-[16rem] px-2 py-2">
-                <SortHeader label="Company" active={sortBy === "company"} asc={sortAsc} onClick={() => toggleSort("company")} />
-              </th>
-              <th className="w-[8rem] px-2 py-2">
-                <SortHeader label="Name" active={sortBy === "name"} asc={sortAsc} onClick={() => toggleSort("name")} />
-              </th>
-              <th className="w-[7.5rem] px-2 py-2">Phone Number</th>
-              <th className="w-[9rem] px-2 py-2">Email</th>
-              <th className="w-[10.5rem] px-2 py-2">
-                <SortHeader label="Call Status" active={sortBy === "callStatus"} asc={sortAsc} onClick={() => toggleSort("callStatus")} />
-              </th>
-              <th className="w-[8.5rem] px-2 py-2">Assigned to</th>
-              <th className="w-[5.5rem] px-2 py-2">
-                <SortHeader label="Added" active={sortBy === "createdAt"} asc={sortAsc} onClick={() => toggleSort("createdAt")} />
-              </th>
-              <th className="sticky right-0 z-20 w-[6.75rem] border-l border-dark-primary/8 bg-[#f7f8f7] px-2 py-2 shadow-[-8px_0_12px_rgba(11,43,38,0.08)]">
-                Actions
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {loading && items.length === 0 ? (
-              <TableSkeletonRows />
-            ) : items.length === 0 && !listFetching ? (
-              <tr>
-                <td colSpan={9} className="px-3 py-10 text-center text-sm text-mid-green">
-                  <p>{emptyTableMessage()}</p>
-                  {listFiltersActive ? (
-                    <button
-                      type="button"
-                      className="mt-2 text-sm font-medium text-mid-green hover:underline"
-                      onClick={clearListFilters}
-                    >
-                      Clear filters
-                    </button>
-                  ) : null}
-                </td>
-              </tr>
+          <div className="hidden min-w-[1080px] md:block">
+            <table className="w-full table-fixed text-left">
+              <thead className="sticky top-0 z-30 border-b border-dark-primary/10 bg-[#f7f8f7] text-[10px] font-semibold uppercase tracking-wide text-mid-green">
+                <tr>
+                  <th className="w-12 px-2 py-2.5">#</th>
+                  <th className="w-[13rem] px-2 py-2.5">
+                    <SortHeader label="Company" active={sortBy === "company"} asc={sortAsc} onClick={() => toggleSort("company")} />
+                  </th>
+                  <th className="w-[8.5rem] px-2 py-2.5">
+                    <SortHeader label="Name" active={sortBy === "name"} asc={sortAsc} onClick={() => toggleSort("name")} />
+                  </th>
+                  <th className="w-[9rem] px-2 py-2.5">Phone</th>
+                  <th className="w-[10rem] px-2 py-2.5">Email</th>
+                  <th className="sticky right-[6.75rem] z-30 w-[11.75rem] border-l border-dark-primary/8 bg-[#f7f8f7] px-2 py-2.5 shadow-[-8px_0_12px_rgba(11,43,38,0.08)]">
+                    <SortHeader label="Call status" active={sortBy === "callStatus"} asc={sortAsc} onClick={() => toggleSort("callStatus")} />
+                  </th>
+                  <th className="w-[8.5rem] px-2 py-2.5">Assigned to</th>
+                  <th className="w-[6rem] px-2 py-2.5">
+                    <SortHeader label="Added" active={sortBy === "createdAt"} asc={sortAsc} onClick={() => toggleSort("createdAt")} />
+                  </th>
+                  <th className="sticky right-0 z-30 w-[6.75rem] border-l border-dark-primary/8 bg-[#f7f8f7] px-2 py-2.5 shadow-[-8px_0_12px_rgba(11,43,38,0.08)]">
+                    Actions
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {showSkeleton ? (
+                  <TableSkeletonRows />
+                ) : showEmpty ? (
+                  <tr>
+                    <td colSpan={9}>{emptyState}</td>
+                  </tr>
+                ) : (
+                  items.flatMap((row, i) => {
+                    const rows = [
+                      <TelemarketingContactRow
+                        key={row.id}
+                        row={row}
+                        serial={i + 1 + page * PAGE_SIZE}
+                        expanded={Boolean(expanded[row.id])}
+                        archivedView={view === "archived"}
+                        users={users}
+                        badge={badgeFor(row)}
+                        handlers={rowHandlers}
+                      />,
+                    ];
+                    const draft = altDraft[row.id];
+                    if (draft) {
+                      rows.push(
+                        <AlternativeDraftRow
+                          key={`${row.id}-draft`}
+                          parentLabel={contactDisplayLabel(row)}
+                          draft={draft}
+                          error={altDraftErrors[row.id]}
+                          onChange={(next) => setAltDraft((d) => ({ ...d, [row.id]: next }))}
+                          onSave={() => void saveAlternative(row.id)}
+                          onDiscard={() => discardAltDraft(row.id)}
+                        />
+                      );
+                    }
+                    for (const child of expanded[row.id] ?? []) {
+                      rows.push(
+                        <TelemarketingContactRow
+                          key={child.id}
+                          row={child}
+                          serial={0}
+                          child
+                          expanded={false}
+                          archivedView={view === "archived"}
+                          users={users}
+                          badge={badgeFor(child)}
+                          handlers={rowHandlers}
+                        />
+                      );
+                    }
+                    return rows;
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+
+          <div className="md:hidden">
+            {showSkeleton ? (
+              <ul className="space-y-2">
+                {Array.from({ length: 5 }).map((_, i) => (
+                  <li key={i} className="h-32 animate-pulse rounded-xl bg-dark-secondary/10" />
+                ))}
+              </ul>
+            ) : showEmpty ? (
+              <div className="rounded-xl border border-dark-primary/8 bg-white">{emptyState}</div>
             ) : (
-              items.flatMap((row, i) => {
-                const rows = [renderRow(row, i)];
-                if (altDraft[row.id]) {
-                  const draft = altDraft[row.id];
-                  rows.push(
-                    <tr key={`${row.id}-draft`} className="border-t border-dark-primary/6 bg-rose-50/30">
-                      <td className="px-2 py-2 text-mid-green">↳</td>
-                      <td className="px-2 py-2 text-xs text-mid-green" colSpan={2}>
-                        Alternative draft
-                      </td>
-                      <td className="px-2 py-1.5" colSpan={6}>
-                        <div className="flex flex-col gap-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <input
-                            className={fieldClass}
-                            placeholder="Unnamed contact"
-                            value={draft.name}
-                            onChange={(e) =>
-                              setAltDraft((d) => ({
-                                ...d,
-                                [row.id]: { ...draft, name: e.target.value },
-                              }))
-                            }
-                          />
-                          <input
-                            className={fieldClass}
-                            placeholder="Add phone"
-                            value={draft.phone}
-                            onChange={(e) =>
-                              setAltDraft((d) => ({
-                                ...d,
-                                [row.id]: { ...draft, phone: e.target.value },
-                              }))
-                            }
-                          />
-                          <input
-                            className={fieldClass}
-                            placeholder="Add email"
-                            value={draft.email}
-                            onChange={(e) =>
-                              setAltDraft((d) => ({
-                                ...d,
-                                [row.id]: { ...draft, email: e.target.value },
-                              }))
-                            }
-                          />
-                          <button
-                            type="button"
-                            className="rounded-md bg-dark-secondary px-3 py-1.5 text-xs text-background"
-                            onClick={() => void saveAlternative(row.id)}
-                          >
-                            Save
-                          </button>
-                          <button
-                            type="button"
-                            title="Discard"
-                            aria-label="Discard alternative contact draft"
-                            className="rounded-md border border-rose-200 p-1.5 text-rose-700"
-                            onClick={() =>
-                              setAltDraft((d) => {
-                                const next = { ...d };
-                                delete next[row.id];
-                                return next;
-                              })
-                            }
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </button>
-                        </div>
-                        {altDraftErrors[row.id] ? (
-                          <p className="text-xs text-rose-600">{altDraftErrors[row.id]}</p>
-                        ) : null}
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                }
-                if (expanded[row.id]) {
-                  for (const child of expanded[row.id]) {
-                    rows.push(renderRow(child, i, { child: true }));
-                  }
-                }
-                return rows;
-              })
+              <ul className="space-y-2 pb-2">
+                {items.map((row) => (
+                  <TelemarketingContactCard
+                    key={row.id}
+                    row={row}
+                    badge={badgeFor(row)}
+                    handlers={rowHandlers}
+                  />
+                ))}
+              </ul>
             )}
-          </tbody>
-        </table>
           </div>
         </div>
         <TelemarketingPagination
@@ -1468,194 +1301,262 @@ export function TelemarketingWorkbench() {
       ) : null}
 
       {newOpen ? (
-        <ModalShell
-          onClose={() => setNewOpen(false)}
-          title="New contact(s)"
+        <TelemarketingModal
+          title={newContacts.length > 1 ? `New contacts (${newContacts.length})` : "New contact"}
+          description="Phone or email is required for each contact."
+          onClose={closeNewContacts}
           dismissDisabled={newSubmitting}
+          size="lg"
+          footer={
+            <>
+              <button
+                type="button"
+                onClick={closeNewContacts}
+                disabled={newSubmitting}
+                className={modalSecondaryButtonClass}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={newSubmitting || newContactsInvalid}
+                onClick={() => void submitNewContacts()}
+                className={modalPrimaryButtonClass}
+              >
+                {newSubmitting
+                  ? "Adding…"
+                  : newContacts.length > 1
+                    ? `Add ${newContacts.length} contacts`
+                    : "Add contact"}
+              </button>
+            </>
+          }
         >
-          <p className="text-sm text-mid-green">Phone or email is required for each contact.</p>
-          {newContacts.map((c, i) => (
-            <div key={i} className="mt-3 space-y-2 rounded-lg border border-dark-primary/8 p-3">
-              <p className="text-xs font-medium text-mid-green">Contact {i + 1}</p>
-              {newFormErrors[i] ? (
-                <p className="text-sm text-rose-600">{newFormErrors[i]}</p>
-              ) : null}
-              <div className="grid gap-2 sm:grid-cols-2">
-                {(() => {
-                  const rowFieldErrors = telemarketingNewContactRowFieldErrors(c);
-                  return (
-                    <>
-                      {(["name", "company", "role"] as const).map((field) => (
-                        <label
-                          key={field}
-                          className="flex flex-col gap-1 text-xs text-mid-green"
-                        >
-                          {NEW_CONTACT_FIELD_LABELS[field]}
-                          <input
-                            className={fieldClass}
-                            value={c[field]}
-                            onChange={(e) => {
-                              const next = [...newContacts];
-                              next[i] = { ...next[i], [field]: e.target.value };
-                              setNewContacts(next);
-                              if (newFormErrors[i]) {
-                                setNewFormErrors((errs) => {
-                                  const copy = { ...errs };
-                                  delete copy[i];
-                                  return copy;
-                                });
-                              }
-                            }}
-                          />
-                        </label>
-                      ))}
-                      {(["phone", "email"] as const).map((field) => {
-                        const error = rowFieldErrors[field];
-                        return (
-                          <label
-                            key={field}
-                            className="flex flex-col gap-1 text-xs text-mid-green"
-                          >
-                            {NEW_CONTACT_FIELD_LABELS[field]}
-                            <input
-                              value={c[field]}
-                              aria-invalid={error ? true : undefined}
-                              onChange={(e) => {
-                                const next = [...newContacts];
-                                next[i] = { ...next[i], [field]: e.target.value };
-                                setNewContacts(next);
-                                if (newFormErrors[i]) {
-                                  setNewFormErrors((errs) => {
-                                    const copy = { ...errs };
-                                    delete copy[i];
-                                    return copy;
-                                  });
-                                }
-                              }}
-                              className={`${fieldClass} ${
-                                error ? "border-red-400 focus:border-red-400 focus:ring-red-200" : ""
-                              }`}
-                            />
-                            {error ? (
-                              <span className="text-[11px] text-red-600">{error}</span>
-                            ) : null}
-                          </label>
-                        );
-                      })}
-                    </>
-                  );
-                })()}
-                <select
-                  className={fieldClass}
-                  value={c.assignedToUserId}
-                  aria-label="Assignee"
-                  onChange={(e) => {
-                    const next = [...newContacts];
-                    next[i] = { ...next[i], assignedToUserId: e.target.value };
-                    setNewContacts(next);
-                  }}
-                >
-                  <option value="">Unassigned</option>
-                  {users.map((u) => (
-                    <option key={u.id} value={u.id}>
-                      {u.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-          ))}
-          <button
-            type="button"
-            className="mt-2 text-sm text-mid-green underline"
-            onClick={() =>
-              setNewContacts([
-                ...newContacts,
-                { name: "", company: "", role: "", phone: "", email: "", assignedToUserId: "" },
-              ])
-            }
-          >
-            + Contact
-          </button>
-          <div className="mt-4 flex justify-end gap-2">
-            <button type="button" onClick={() => setNewOpen(false)} className="px-4 py-2 text-sm">
-              Cancel
-            </button>
+          <div className="space-y-3">
+            {newContacts.map((c, i) => (
+              <NewContactCard
+                key={i}
+                index={i}
+                total={newContacts.length}
+                value={c}
+                users={users}
+                error={newFormErrors[i]}
+                onChange={(field, value) => updateNewContact(i, field, value)}
+                onRemove={newContacts.length > 1 ? () => removeNewContact(i) : undefined}
+              />
+            ))}
             <button
               type="button"
-              disabled={newSubmitting || newContactsInvalid}
-              onClick={() => void submitNewContacts()}
-              className="rounded-md bg-dark-secondary px-4 py-2 text-sm font-medium text-background disabled:opacity-50"
+              onClick={() => setNewContacts((rows) => [...rows, { ...EMPTY_NEW_CONTACT }])}
+              className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-dark-primary/20 py-2.5 font-medium text-mid-green hover:border-mid-green/40 hover:bg-light-green/10"
             >
-              {newSubmitting ? "Adding…" : "Add contact(s)"}
+              <Plus className="h-4 w-4" />
+              <span className="text-[13px]">Add another contact</span>
             </button>
           </div>
-        </ModalShell>
+        </TelemarketingModal>
       ) : null}
 
       {importOpen ? (
-        <ModalShell onClose={() => setImportOpen(false)} title="Bulk import contacts">
+        <TelemarketingModal
+          title="Import contacts"
+          description={importFileName ? `From ${importFileName}` : "Upload a CSV with one contact per row."}
+          steps={["Upload", "Map columns", "Review"]}
+          currentStep={importStep - 1}
+          onClose={closeImport}
+          dismissDisabled={importBusy}
+          size="lg"
+          footer={
+            importStep === 1 ? (
+              <button type="button" onClick={closeImport} className={modalSecondaryButtonClass}>
+                Cancel
+              </button>
+            ) : importStep === 2 ? (
+              <>
+                <button type="button" onClick={() => setImportStep(1)} className={modalSecondaryButtonClass}>
+                  Back
+                </button>
+                <button
+                  type="button"
+                  disabled={!importMapping.phone && !importMapping.email}
+                  onClick={() => setImportStep(3)}
+                  className={modalPrimaryButtonClass}
+                >
+                  Review
+                </button>
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  disabled={importBusy}
+                  onClick={() => setImportStep(2)}
+                  className={modalSecondaryButtonClass}
+                >
+                  Back
+                </button>
+                <button
+                  type="button"
+                  disabled={importBusy || importSummary.importable === 0}
+                  onClick={() => void runImport()}
+                  className={modalPrimaryButtonClass}
+                >
+                  {importBusy
+                    ? "Importing…"
+                    : `Import ${importSummary.importable} contact${importSummary.importable === 1 ? "" : "s"}`}
+                </button>
+              </>
+            )
+          }
+        >
           {importStep === 1 ? (
-            <>
-              <label className="text-xs text-mid-green">
-                Assign all to
+            <div className="space-y-4">
+              <ModalField label="Assign all imported contacts to">
                 <select
-                  className={`${fieldClass} mt-1 w-full`}
+                  className={modalFieldClass}
                   value={importAssignee}
                   onChange={(e) => setImportAssignee(e.target.value)}
                 >
                   <option value="">Unassigned</option>
                   {users.map((u) => (
                     <option key={u.id} value={u.id}>
-                      {u.name}
+                      {u.name || u.email}
                     </option>
                   ))}
                 </select>
-              </label>
-              <label className="mt-4 flex cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed border-dark-primary/20 bg-dark-secondary/[0.03] px-4 py-10 text-sm text-mid-green">
-                Drop CSV here or click to upload (.csv)
+              </ModalField>
+              <label
+                onDragOver={(e) => {
+                  e.preventDefault();
+                  setImportDragOver(true);
+                }}
+                onDragLeave={() => setImportDragOver(false)}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  setImportDragOver(false);
+                  const f = e.dataTransfer.files?.[0];
+                  if (f) acceptImportFile(f);
+                }}
+                className={`flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed px-4 py-10 text-center transition ${
+                  importDragOver
+                    ? "border-mid-green bg-light-green/20"
+                    : "border-dark-primary/15 bg-white hover:border-mid-green/40 hover:bg-light-green/10"
+                }`}
+              >
+                <span className="flex h-11 w-11 items-center justify-center rounded-full bg-light-green/30 text-dark-secondary">
+                  <Upload className="h-5 w-5" />
+                </span>
+                <span className="text-sm font-medium text-dark-primary">
+                  {importDragOver ? "Drop to upload" : "Drag a CSV here, or click to browse"}
+                </span>
+                <span className="text-xs text-mid-green">
+                  Columns like Name, Company, Phone, Email are detected automatically.
+                </span>
                 <input
                   type="file"
                   accept=".csv,text/csv"
                   className="hidden"
                   onChange={(e) => {
                     const f = e.target.files?.[0];
-                    if (f) onImportFile(f);
+                    if (f) acceptImportFile(f);
+                    e.target.value = "";
                   }}
                 />
               </label>
-            </>
+            </div>
           ) : null}
+
           {importStep === 2 ? (
-            <div className="space-y-2 text-sm">
-              <p className="text-mid-green">Map columns</p>
-              {(["name", "company", "role", "phone", "email"] as const).map((field) => (
-                <label key={field} className="flex items-center justify-between gap-2 text-xs">
-                  {field}
-                  <select
-                    className={fieldClass}
-                    value={importMapping[field]}
-                    onChange={(e) => setImportMapping({ ...importMapping, [field]: e.target.value })}
-                  >
-                    <option value="">—</option>
-                    {importHeaders.map((h) => (
-                      <option key={h} value={h}>
-                        {h}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              ))}
-              <ModalNav onBack={() => setImportStep(1)} onNext={() => setImportStep(3)} nextLabel="Review" />
+            <div className="space-y-3">
+              <p className="text-[13px] text-mid-green">
+                Match each contact field to a column from your file ({importRows.length} rows found).
+              </p>
+              <div className="divide-y divide-dark-primary/6 rounded-xl border border-dark-primary/8 bg-white">
+                {(["name", "company", "role", "phone", "email"] as const).map((field) => (
+                  <label key={field} className="flex items-center justify-between gap-3 px-3.5 py-2.5">
+                    <span className="flex min-w-0 flex-col text-[13px] font-medium text-dark-primary">
+                      {IMPORT_FIELD_LABELS[field]}
+                      {field === "phone" || field === "email" ? (
+                        <span className="text-[11px] font-normal text-mid-green">phone or email</span>
+                      ) : null}
+                    </span>
+                    <span className="w-[58%] max-w-[14rem] shrink-0">
+                      <select
+                        className={modalFieldClass}
+                        value={importMapping[field]}
+                        onChange={(e) => setImportMapping({ ...importMapping, [field]: e.target.value })}
+                      >
+                        <option value="">Don&apos;t import</option>
+                        {importHeaders.map((h) => (
+                          <option key={h} value={h}>
+                            {h}
+                          </option>
+                        ))}
+                      </select>
+                    </span>
+                  </label>
+                ))}
+              </div>
+              {!importMapping.phone && !importMapping.email ? (
+                <p className="text-[12px] text-rose-600">Map a phone or email column to continue.</p>
+              ) : null}
             </div>
           ) : null}
+
           {importStep === 3 ? (
-            <div className="text-sm">
-              <p className="text-mid-green">{importRows.length} rows ready to import.</p>
-              <ModalNav onBack={() => setImportStep(2)} onNext={() => void runImport()} nextLabel="Import" />
+            <div className="space-y-3">
+              <div className="grid grid-cols-3 gap-2 text-center">
+                <SummaryStat label="Rows in file" value={importSummary.total} />
+                <SummaryStat label="Will import" value={importSummary.importable} tone="good" />
+                <SummaryStat label="Skipped" value={importSummary.skipped} tone={importSummary.skipped ? "warn" : undefined} />
+              </div>
+              {importSummary.skipped > 0 ? (
+                <p className="text-[12px] text-mid-green">
+                  Rows without a phone number or email are skipped.
+                </p>
+              ) : null}
+              <div className="overflow-x-auto rounded-xl border border-dark-primary/8 bg-white">
+                <table className="w-full text-left text-[12px]">
+                  <thead className="bg-[#f7f8f7] text-[10px] font-semibold uppercase tracking-wide text-mid-green">
+                    <tr>
+                      <th className="px-3 py-2">Name</th>
+                      <th className="px-3 py-2">Company</th>
+                      <th className="px-3 py-2">Phone</th>
+                      <th className="px-3 py-2">Email</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {importRows.slice(0, 5).map((raw, i) => {
+                      const row = mapImportRow(raw, importMapping);
+                      const skipped = !row.phone && !row.email;
+                      return (
+                        <tr key={i} className={`border-t border-dark-primary/6 ${skipped ? "bg-rose-50/50 text-dark-primary/50" : ""}`}>
+                          <td className="px-3 py-2">{row.name || "—"}</td>
+                          <td className="px-3 py-2">{row.company || "—"}</td>
+                          <td className="px-3 py-2 font-mono">{row.phone || "—"}</td>
+                          <td className="px-3 py-2">
+                            {skipped ? (
+                              <span className="rounded bg-rose-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-rose-800">
+                                Skipped
+                              </span>
+                            ) : (
+                              row.email || "—"
+                            )}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+                {importRows.length > 5 ? (
+                  <p className="border-t border-dark-primary/6 px-3 py-2 text-[11px] text-mid-green">
+                    Showing first 5 of {importRows.length} rows
+                  </p>
+                ) : null}
+              </div>
             </div>
           ) : null}
-        </ModalShell>
+        </TelemarketingModal>
       ) : null}
     </div>
   );
@@ -1675,12 +1576,39 @@ function SortHeader({
   return (
     <button
       type="button"
-      className={`inline-flex items-center gap-0.5 hover:text-dark-primary ${active ? "text-dark-primary" : ""}`}
+      className={`inline-flex items-center gap-1 uppercase tracking-wide hover:text-dark-primary ${active ? "text-dark-primary" : ""}`}
       onClick={onClick}
     >
       {label}
-      {active ? (asc ? "↑" : "↓") : ""}
+      <span className="inline-block w-2 text-center" aria-hidden>
+        {active ? (asc ? "↑" : "↓") : ""}
+      </span>
     </button>
+  );
+}
+
+function SummaryStat({
+  label,
+  value,
+  tone,
+}: {
+  label: string;
+  value: number;
+  tone?: "good" | "warn";
+}) {
+  return (
+    <div
+      className={`rounded-xl border px-3 py-2.5 ${
+        tone === "good"
+          ? "border-mid-green/25 bg-light-green/15"
+          : tone === "warn"
+            ? "border-amber-200 bg-amber-50"
+            : "border-dark-primary/8 bg-white"
+      }`}
+    >
+      <p className="text-xl font-semibold tabular-nums text-dark-primary">{value}</p>
+      <p className="text-[11px] text-mid-green">{label}</p>
+    </div>
   );
 }
 
@@ -1695,106 +1623,5 @@ function TableSkeletonRows() {
         </tr>
       ))}
     </>
-  );
-}
-
-function IconAction({
-  children,
-  label,
-  onClick,
-  tone,
-}: {
-  children: ReactNode;
-  label: string;
-  onClick: () => void;
-  tone: "green" | "green-fill" | "danger";
-}) {
-  const cls =
-    tone === "green-fill"
-      ? "bg-dark-secondary text-background hover:bg-dark-primary"
-      : tone === "danger"
-        ? "border border-rose-200 bg-white text-rose-700 hover:bg-rose-50"
-        : "border border-mid-green/25 bg-light-green/25 text-mid-green hover:bg-light-green/40";
-  return (
-    <button
-      type="button"
-      title={label}
-      aria-label={label}
-      onClick={onClick}
-      className={`inline-flex h-8 w-8 items-center justify-center rounded-md ${cls}`}
-    >
-      {children}
-    </button>
-  );
-}
-
-function ModalShell({
-  title,
-  children,
-  onClose,
-  dismissDisabled = false,
-}: {
-  title: string;
-  children: ReactNode;
-  onClose: () => void;
-  dismissDisabled?: boolean;
-}) {
-  const titleId = modalShellTitleId(title);
-  const dismiss = dismissDisabled ? () => {} : onClose;
-  useDismissOnEscape(!dismissDisabled, onClose);
-
-  return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-dark-primary/40 p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby={titleId}
-      {...dialogBackdropDismissProps(dismiss)}
-    >
-      <div
-        className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-background p-5 shadow-xl"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="mb-3 flex items-center justify-between">
-          <h2 id={titleId} className="text-lg font-semibold text-dark-primary">
-            {title}
-          </h2>
-          <button
-            type="button"
-            onClick={dismiss}
-            disabled={dismissDisabled}
-            aria-label="Close"
-          >
-            <X className="h-5 w-5 text-mid-green" />
-          </button>
-        </div>
-        {children}
-      </div>
-    </div>
-  );
-}
-
-function ModalNav({
-  onBack,
-  onNext,
-  nextLabel,
-}: {
-  onBack: () => void;
-  onNext: () => void;
-  nextLabel: string;
-}) {
-  return (
-    <div className="mt-4 flex justify-between">
-      <button type="button" onClick={onBack} className="text-sm text-mid-green">
-        Back
-      </button>
-      <button
-        type="button"
-        onClick={onNext}
-        className="rounded-md bg-dark-secondary px-4 py-2 text-sm font-medium text-background"
-      >
-        {nextLabel}
-      </button>
-    </div>
   );
 }

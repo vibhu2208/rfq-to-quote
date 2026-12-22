@@ -15,6 +15,7 @@ import {
 import {
   applyTelemarketingTextSearch,
   buildTelemarketingListWhere,
+  parseRemindersDueBefore,
 } from "@/lib/telemarketing/list-query";
 
 const listSelect = {
@@ -79,7 +80,9 @@ export async function GET(req: NextRequest) {
         reminders: {
           where: {
             status: "PENDING",
-            dueAt: { lte: new Date() },
+            dueAt: {
+              lte: parseRemindersDueBefore(searchParams.get("remindersDueBefore"), new Date()),
+            },
           },
           take: 3,
           orderBy: { dueAt: "asc" },

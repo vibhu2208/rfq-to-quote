@@ -60,4 +60,25 @@ describe("InlineEditableCell", () => {
     expect(onSave).toHaveBeenCalledTimes(1);
     expect(onSave).toHaveBeenCalledWith("12ab");
   });
+
+  it("shows a dash for empty values with an accessible add action when emptyDisplay is dash", async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn().mockResolvedValue(undefined);
+
+    render(
+      <InlineEditableCell
+        value=""
+        emptyActionLabel="Add email"
+        emptyDisplay="dash"
+        fieldLabel="Email"
+        onSave={onSave}
+      />
+    );
+
+    const trigger = screen.getByRole("button", { name: "Add email" });
+    expect(trigger.textContent).toContain("—");
+
+    await user.click(trigger);
+    expect(screen.getByRole("textbox")).toBeTruthy();
+  });
 });

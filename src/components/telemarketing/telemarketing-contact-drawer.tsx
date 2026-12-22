@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
+  BellPlus,
+  BellRing,
   Building2,
   ChevronDown,
   Copy,
@@ -11,13 +13,25 @@ import {
   Mail,
   Pencil,
   Phone,
+  PhoneCall,
   Plus,
   User,
   UserCircle,
+  UserRoundCheck,
   X,
 } from "lucide-react";
 import { CallStatusDropdown } from "@/components/telemarketing/call-status-dropdown";
-import { CallStatusPill } from "@/components/telemarketing/status-chip";
+import { CallStatusPill, STATUS_DOT_CLASS } from "@/components/telemarketing/status-chip";
+import { telHref } from "@/components/telemarketing/telemarketing-contact-row";
+import {
+  ModalField,
+  TelemarketingModal,
+  modalFieldClass,
+  modalPrimaryButtonClass,
+  modalSecondaryButtonClass,
+} from "@/components/telemarketing/telemarketing-modal";
+import { callbackBadge, endOfLocalDay } from "@/lib/telemarketing/callback-badge";
+import { FOLLOW_UP_PRESETS, followUpPresetDate } from "@/lib/telemarketing/follow-up-presets";
 import { TelemarketingTimelineList } from "@/components/telemarketing/timeline-ui";
 import {
   DateTimePicker,
@@ -28,6 +42,7 @@ import {
   LOG_CALL_STATUSES,
   REMINDER_TYPES,
   TELEMARKETING_CALL_STATUS_LABELS,
+  telemarketingPatchSuccessMessage,
 } from "@/lib/telemarketing/constants";
 import { useToast } from "@/components/app-toast";
 import type { TelemarketingCallStatus } from "@prisma/client";
@@ -290,30 +305,39 @@ export function TelemarketingContactDrawer({
   ]);
 
   async function patch(body: Record<string, unknown>) {
-    const res = await fetch(`/api/telemarketing/contacts/${contactId}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      const msg = typeof data.error === "string" ? data.error : "Update failed";
-      toast(msg, "error");
-      throw new Error(msg);
+    const savingId = toast.saving();
+    let settled = false;
+    try {
+      const res = await fetch(`/api/telemarketing/contacts/${contactId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        const msg = typeof data.error === "string" ? data.error : "Update failed";
+        toast.settle(savingId, msg, "error");
+        settled = true;
+        throw new Error(msg);
+      }
+      toast.settle(
+        savingId,
+        telemarketingPatchSuccessMessage(body, data.leadNumber),
+        "success"
+      );
+      settled = true;
+      setContact((c) =>
+        c ? mergeTelemarketingDrawerContactAfterPatch(c, data) : c
+      );
+      const rowUpdate = buildTelemarketingDrawerRowUpdate(contactId, data);
+      if (rowUpdate) onUpdated?.(rowUpdate);
+      void load();
+      void onChanged?.();
+      return data;
+    } catch (error) {
+      if (!settled) toast.settle(savingId, "Update failed", "error");
+      throw error;
     }
-    if (data.leadNumber) {
-      toast(`Lead ${data.leadNumber} created`, "success");
-    } else if (!body.note) {
-      toast("Saved", "success");
-    }
-    setContact((c) =>
-      c ? mergeTelemarketingDrawerContactAfterPatch(c, data) : c
-    );
-    const rowUpdate = buildTelemarketingDrawerRowUpdate(contactId, data);
-    if (rowUpdate) onUpdated?.(rowUpdate);
-    void load();
-    void onChanged?.();
-    return data;
   }
 
   async function patchAssignee(userId: string | null) {
@@ -422,6 +446,7 @@ export function TelemarketingContactDrawer({
     }
     setLogError("");
     setSaving(true);
+    const savingId = toast.saving();
     try {
       const res = await fetch(`/api/telemarketing/contacts/${contactId}/calls`, {
         method: "POST",
@@ -436,14 +461,17 @@ export function TelemarketingContactDrawer({
       if (!res.ok) {
         const msg = typeof data.error === "string" ? data.error : "Could not log call";
         setLogError(msg);
-        toast(msg, "error");
+        toast.settle(savingId, msg, "error");
         return;
       }
+      toast.settle(savingId, "Call logged", "success");
       setLogOpen(false);
       setLogNote("");
       setLogFollowUp("");
       await load();
       onChanged?.();
+    } catch {
+      toast.settle(savingId, "Could not log call", "error");
     } finally {
       setSaving(false);
     }
@@ -464,6 +492,7 @@ export function TelemarketingContactDrawer({
     const due = parseLocalDateTimeValue(reminderDue);
     if (!due) return;
     setSaving(true);
+    const savingId = toast.saving();
     try {
       const res = await fetch(`/api/telemarketing/contacts/${contactId}/reminders`, {
         method: "POST",
@@ -477,7 +506,7 @@ export function TelemarketingContactDrawer({
       const data = await res.json();
       if (!res.ok) {
         const msg = typeof data.error === "string" ? data.error : "Could not add reminder";
-        toast(msg, "error");
+        toast.settle(savingId, msg, "error");
         return;
       }
       const raw = data.reminder as {
@@ -503,9 +532,11 @@ export function TelemarketingContactDrawer({
       );
       setReminderOpen(false);
       setReminderNotes("");
-      toast("Reminder added", "success");
+      toast.settle(savingId, "Reminder added", "success");
       void load();
       void onChanged?.();
+    } catch {
+      toast.settle(savingId, "Could not add reminder", "error");
     } finally {
       setSaving(false);
     }
@@ -514,6 +545,7 @@ export function TelemarketingContactDrawer({
   async function completeReminder(id: string) {
     if (completingReminderId) return;
     setCompletingReminderId(id);
+    const savingId = toast.saving();
     try {
       const res = await fetch(`/api/telemarketing/reminders/${id}`, {
         method: "PATCH",
@@ -523,15 +555,17 @@ export function TelemarketingContactDrawer({
       const data = await res.json();
       if (!res.ok) {
         const msg = typeof data.error === "string" ? data.error : "Could not complete reminder";
-        toast(msg, "error");
+        toast.settle(savingId, msg, "error");
         return;
       }
       setContact((c) =>
         c ? { ...c, reminders: removeTelemarketingReminderById(c.reminders, id) } : c
       );
-      toast("Reminder completed", "success");
+      toast.settle(savingId, "Reminder completed", "success");
       void load();
       void onChanged?.();
+    } catch {
+      toast.settle(savingId, "Could not complete reminder", "error");
     } finally {
       setCompletingReminderId(null);
     }
@@ -544,6 +578,7 @@ export function TelemarketingContactDrawer({
       return;
     }
     setLinkSaving(true);
+    const savingId = toast.saving();
     try {
       const res = await fetch(`/api/telemarketing/contacts/${contactId}/alternatives`, {
         method: "POST",
@@ -554,14 +589,16 @@ export function TelemarketingContactDrawer({
       if (!res.ok) {
         const msg = typeof data.error === "string" ? data.error : "Could not link contact";
         setLinkError(msg);
-        toast(msg, "error");
+        toast.settle(savingId, msg, "error");
         return;
       }
       setLinkDraft({ name: "", phone: "", email: "", role: "" });
       setLinkFormOpen(false);
-      toast("Linked contact added", "success");
+      toast.settle(savingId, "Linked contact added", "success");
       await load();
       onChanged?.();
+    } catch {
+      toast.settle(savingId, "Could not link contact", "error");
     } finally {
       setLinkSaving(false);
     }
@@ -584,15 +621,31 @@ export function TelemarketingContactDrawer({
     }
   }
 
-  const tabs: { id: Tab; label: string }[] = [
-    { id: "calls", label: "Calls" },
-    { id: "reminders", label: "Reminders" },
+  const tabs: { id: Tab; label: string; count?: number }[] = [
+    { id: "calls", label: "Calls", count: contact?.calls.length },
+    {
+      id: "reminders",
+      label: "Reminders",
+      count: contact?.reminders.filter((r) => r.status === "PENDING").length,
+    },
     { id: "timeline", label: "Timeline" },
-    { id: "linked", label: "Linked" },
+    { id: "linked", label: "Linked", count: contact?.alternatives.length },
   ];
 
   const title =
     contact?.name?.trim() || contact?.company?.trim() || (loading ? "Loading…" : "Contact");
+  const subtitle = contact
+    ? [contact.name?.trim() ? contact.company?.trim() : "", contact.role?.trim()]
+        .filter(Boolean)
+        .join(" · ")
+    : "";
+
+  const dueBadge = contact
+    ? callbackBadge(contact.reminders, nowMs, endOfLocalDay(new Date(nowMs)).getTime())
+    : null;
+  const dueReminder = dueBadge
+    ? contact?.reminders.find((r) => r.dueAt === dueBadge.dueAt && r.status === "PENDING")
+    : undefined;
 
   const dismissBlocked = saving || noteSaving || leadConfirmBusy || linkSaving;
   const hasActiveInnerEscapeLayer = hasTelemarketingDrawerInnerEscapeLayer({
@@ -623,47 +676,86 @@ export function TelemarketingContactDrawer({
         className="relative flex h-dvh min-h-0 w-full max-w-[40rem] flex-col border-l border-dark-primary/10 bg-white shadow-[-16px_0_48px_rgba(11,43,38,0.2)] sm:max-w-[44rem]"
       >
         {/* Header */}
-        <div className="shrink-0 px-4 pt-3 pb-2 sm:px-5">
-          <div className="flex items-start gap-2.5">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-light-green/35 text-dark-secondary sm:h-10 sm:w-10">
-              <Phone className="h-4 w-4 sm:h-5 sm:w-5" strokeWidth={1.8} />
+        <div className="shrink-0 border-b border-dark-primary/8 px-4 pb-3 pt-3 sm:px-5">
+          <div className="flex items-start gap-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-dark-secondary text-[15px] font-semibold text-background">
+              {contact ? initials(title) : null}
             </div>
             <div className="min-w-0 flex-1">
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2">
-                    <h2
-                      id="telemarketing-contact-title"
-                      className="text-[17px] font-semibold tracking-tight text-dark-primary"
-                    >
-                      {title}
-                    </h2>
-                    {refreshing ? (
-                      <Loader2 className="h-4 w-4 shrink-0 animate-spin text-mid-green" aria-label="Refreshing" />
-                    ) : null}
-                  </div>
-                  <p className="mt-0.5 text-[11px] text-mid-green">
-                    Added {contact ? formatTelemarketingInstant(contact.createdAt) : "…"}
-                    {contact ? (
-                      <>
-                        {" · Updated "}
-                        {formatTelemarketingInstant(contact.updatedAt, { withTime: true })}
-                      </>
-                    ) : null}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={dismiss}
-                  disabled={dismissBlocked}
-                  className="rounded-lg p-1.5 text-mid-green hover:bg-dark-secondary/8 hover:text-dark-primary"
-                  aria-label="Close"
+              <div className="flex items-center gap-2">
+                <h2
+                  id="telemarketing-contact-title"
+                  className="truncate text-[17px] font-semibold tracking-tight text-dark-primary"
                 >
-                  <X className="h-5 w-5" />
-                </button>
+                  {title}
+                </h2>
+                {refreshing ? (
+                  <Loader2 className="h-4 w-4 shrink-0 animate-spin text-mid-green" aria-label="Refreshing" />
+                ) : null}
               </div>
+              {subtitle ? (
+                <p className="truncate text-[13px] text-dark-primary/70">{subtitle}</p>
+              ) : null}
+              <p className="mt-0.5 text-[11px] text-mid-green">
+                Added {contact ? formatTelemarketingInstant(contact.createdAt) : "…"}
+                {contact ? (
+                  <>
+                    {" · Updated "}
+                    {formatTelemarketingInstant(contact.updatedAt, { withTime: true })}
+                  </>
+                ) : null}
+              </p>
             </div>
+            <button
+              type="button"
+              onClick={dismiss}
+              disabled={dismissBlocked}
+              className="rounded-lg p-1.5 text-mid-green hover:bg-dark-secondary/8 hover:text-dark-primary"
+              aria-label="Close"
+            >
+              <X className="h-5 w-5" />
+            </button>
           </div>
+          {contact ? (
+            <div className="mt-3 grid grid-cols-4 gap-2 text-[12px]">
+              {contact.phone?.trim() ? (
+                <a
+                  href={telHref(contact.phone)}
+                  className={`${quickActionClass} bg-dark-secondary text-background hover:bg-dark-primary`}
+                >
+                  <Phone className="h-4 w-4" />
+                  Call
+                </a>
+              ) : (
+                <span
+                  className={`${quickActionClass} cursor-not-allowed border border-dark-primary/10 text-dark-primary/35`}
+                  title="Add a phone number to call"
+                  aria-disabled="true"
+                >
+                  <Phone className="h-4 w-4" />
+                  Call
+                </span>
+              )}
+              <button type="button" onClick={openLogCallModal} className={`${quickActionClass} ${quickActionOutline}`}>
+                <PhoneCall className="h-4 w-4 text-mid-green" />
+                Log call
+              </button>
+              <button type="button" onClick={() => setReminderOpen(true)} className={`${quickActionClass} ${quickActionOutline}`}>
+                <BellPlus className="h-4 w-4 text-mid-green" />
+                Reminder
+              </button>
+              <button
+                type="button"
+                onClick={moveToLead}
+                disabled={Boolean(contact.convertedLead)}
+                title={contact.convertedLead ? `Already lead ${contact.convertedLead.leadNumber}` : undefined}
+                className={`${quickActionClass} ${quickActionOutline} disabled:cursor-not-allowed disabled:opacity-50`}
+              >
+                <UserRoundCheck className="h-4 w-4 text-mid-green" />
+                {contact.convertedLead ? "Lead" : "To lead"}
+              </button>
+            </div>
+          ) : null}
         </div>
 
         {loading && !contact ? (
@@ -672,113 +764,149 @@ export function TelemarketingContactDrawer({
           <div className="px-5 py-10 text-sm text-mid-green">Contact not found.</div>
         ) : (
           <div className="flex min-h-0 flex-1 flex-col">
-            {/* Meta strip */}
-            <div className="mx-4 grid grid-cols-2 gap-y-3 border-y border-dark-primary/8 py-2.5 sm:mx-5 sm:grid-cols-4 sm:divide-x sm:divide-dark-primary/8 sm:py-3">
-              <MetaCell label="Source">
-                <span className="font-semibold capitalize text-dark-primary">
-                  {contact.source.toLowerCase()}
-                </span>
-              </MetaCell>
-              <MetaCell label="Status">
-                <CallStatusDropdown
-                  status={contact.callStatus}
-                  fullLabel
-                  onBeforeChange={handleDrawerStatusPick}
-                  onChange={patchStatus}
-                  onMoveToLead={moveToLead}
+            {dueBadge && dueReminder ? (
+              <div
+                className={`mx-4 mt-3 flex items-start gap-2.5 rounded-xl border px-3 py-2.5 sm:mx-5 ${
+                  dueBadge.kind === "overdue"
+                    ? "border-rose-200 bg-rose-50"
+                    : "border-amber-200 bg-amber-50"
+                }`}
+                role="status"
+              >
+                <BellRing
+                  className={`mt-0.5 h-4 w-4 shrink-0 ${
+                    dueBadge.kind === "overdue" ? "text-rose-700" : "text-amber-700"
+                  }`}
                 />
-              </MetaCell>
-              <MetaCell label="Assigned To">
-                <div className="relative">
-                  <select
-                    className="w-full appearance-none bg-transparent pr-5 text-sm font-semibold text-dark-primary outline-none"
-                    value={contact.assignedTo?.id || ""}
-                    onChange={(e) => patchAssignee(e.target.value || null)}
-                  >
-                    <option value="">Unassigned</option>
-                    {users.map((u) => (
-                      <option key={u.id} value={u.id}>
-                        {u.name || u.email}
-                      </option>
-                    ))}
-                  </select>
-                  <ChevronDown className="pointer-events-none absolute right-0 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-mid-green" />
+                <div className="min-w-0 flex-1 text-[12px]">
+                  <p className="font-semibold text-dark-primary">
+                    {dueBadge.kind === "overdue" ? "Overdue" : "Due today"} ·{" "}
+                    {reminderTypeLabel(dueReminder.type)}{" "}
+                    <span className="font-normal text-dark-primary/70">
+                      {formatTelemarketingInstant(dueReminder.dueAt, { withTime: true })}
+                    </span>
+                  </p>
+                  {dueReminder.notes ? (
+                    <p className="mt-0.5 line-clamp-2 break-words text-dark-primary/70">{dueReminder.notes}</p>
+                  ) : null}
                 </div>
-              </MetaCell>
-              <MetaCell label="Tags">
-                <div className="space-y-1.5">
-                  <div className="flex flex-wrap items-center gap-1">
-                    {contact.tags.length ? (
-                      contact.tags.map((t) => (
+                <button
+                  type="button"
+                  disabled={completingReminderId === dueReminder.id}
+                  onClick={() => void completeReminder(dueReminder.id)}
+                  className="shrink-0 rounded-md border border-dark-primary/15 bg-white px-2.5 py-1 font-medium text-dark-primary hover:bg-background disabled:opacity-50"
+                >
+                  <span className="text-[12px]">
+                    {completingReminderId === dueReminder.id ? "Saving…" : "Done"}
+                  </span>
+                </button>
+              </div>
+            ) : null}
+
+            {/* Details */}
+            <div className="mx-4 mt-3 overflow-hidden rounded-xl border border-dark-primary/8 bg-background/60 sm:mx-5">
+              <div className="grid grid-cols-2 gap-y-3 px-3 py-2.5 sm:grid-cols-4 sm:divide-x sm:divide-dark-primary/8">
+                <MetaCell label="Status">
+                  <CallStatusDropdown
+                    status={contact.callStatus}
+                    fullLabel
+                    onBeforeChange={handleDrawerStatusPick}
+                    onChange={patchStatus}
+                    onMoveToLead={moveToLead}
+                  />
+                </MetaCell>
+                <MetaCell label="Assigned to">
+                  <div className="relative">
+                    <select
+                      className="w-full appearance-none bg-transparent pr-5 text-sm font-semibold text-dark-primary outline-none"
+                      value={contact.assignedTo?.id || ""}
+                      aria-label="Assigned to"
+                      onChange={(e) => patchAssignee(e.target.value || null)}
+                    >
+                      <option value="">Unassigned</option>
+                      {users.map((u) => (
+                        <option key={u.id} value={u.id}>
+                          {u.name || u.email}
+                        </option>
+                      ))}
+                    </select>
+                    <ChevronDown className="pointer-events-none absolute right-0 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-mid-green" />
+                  </div>
+                </MetaCell>
+                <MetaCell label="Source">
+                  <span className="font-semibold capitalize text-dark-primary">
+                    {contact.source.toLowerCase()}
+                  </span>
+                </MetaCell>
+                <MetaCell label="Tags">
+                  <div className="space-y-1.5 text-[10px]">
+                    <div className="flex flex-wrap items-center gap-1">
+                      {contact.tags.map((t) => (
                         <button
                           key={t}
                           type="button"
-                          className="rounded-md bg-light-green/30 px-1.5 py-0.5 text-[10px] font-medium text-dark-secondary hover:bg-rose-100 hover:text-rose-800"
+                          className="rounded-md bg-light-green/30 px-1.5 py-0.5 font-medium text-dark-secondary hover:bg-rose-100 hover:text-rose-800"
                           onClick={() => removeTag(t)}
                           title="Remove tag"
                         >
                           {t} ×
                         </button>
-                      ))
-                    ) : (
-                      <span className="text-sm text-mid-green">No tags</span>
-                    )}
-                    {!tagAdding ? (
-                      <button
-                        type="button"
-                        onClick={() => setTagAdding(true)}
-                        className="inline-flex items-center gap-0.5 rounded-md bg-light-green/35 px-1.5 py-0.5 text-[10px] font-semibold text-dark-secondary hover:bg-light-green/50"
-                      >
-                        <Plus className="h-3 w-3" /> Add
-                      </button>
+                      ))}
+                      {!tagAdding ? (
+                        <button
+                          type="button"
+                          onClick={() => setTagAdding(true)}
+                          className="inline-flex items-center gap-0.5 rounded-md border border-dashed border-mid-green/40 px-1.5 py-0.5 font-semibold text-mid-green hover:bg-light-green/20"
+                        >
+                          <Plus className="h-3 w-3" /> Add
+                        </button>
+                      ) : null}
+                    </div>
+                    {tagAdding ? (
+                      <div className="flex gap-1">
+                        <input
+                          autoFocus
+                          className="min-w-0 flex-1 rounded-md border border-dark-primary/10 bg-white px-1.5 py-0.5 text-[11px] outline-none focus:border-mid-green/40"
+                          placeholder="Tag"
+                          value={tagInput}
+                          onChange={(e) => setTagInput(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") {
+                              e.preventDefault();
+                              void addTag().then(() => setTagAdding(false));
+                            }
+                            if (e.key === "Escape") {
+                              e.preventDefault();
+                              e.stopPropagation();
+                              setTagAdding(false);
+                              setTagInput("");
+                            }
+                          }}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => void addTag().then(() => setTagAdding(false))}
+                          className="rounded-md bg-dark-secondary px-2 font-medium text-background"
+                        >
+                          Save
+                        </button>
+                      </div>
                     ) : null}
                   </div>
-                  {tagAdding ? (
-                    <div className="flex gap-1">
-                      <input
-                        autoFocus
-                        className="min-w-0 flex-1 rounded-md border border-dark-primary/10 px-1.5 py-0.5 text-[11px] outline-none focus:border-mid-green/40"
-                        placeholder="Tag"
-                        value={tagInput}
-                        onChange={(e) => setTagInput(e.target.value)}
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter") {
-                            e.preventDefault();
-                            void addTag().then(() => setTagAdding(false));
-                          }
-                          if (e.key === "Escape") {
-                            e.preventDefault();
-                            e.stopPropagation();
-                            setTagAdding(false);
-                            setTagInput("");
-                          }
-                        }}
-                      />
-                      <button
-                        type="button"
-                        onClick={() => void addTag().then(() => setTagAdding(false))}
-                        className="rounded-md bg-dark-secondary px-2 text-[10px] font-medium text-background"
-                      >
-                        Save
-                      </button>
-                    </div>
-                  ) : null}
-                </div>
-              </MetaCell>
-            </div>
+                </MetaCell>
+              </div>
 
-            {/* Contact details accordion */}
-            <div className="mx-5 mt-3 overflow-hidden rounded-xl bg-background">
-              <div className="flex items-center gap-2 px-3 py-2.5">
+              <div className="flex items-center gap-2 border-t border-dark-primary/6 px-3 py-1.5">
                 <button
                   type="button"
-                  className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                  className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
+                  aria-expanded={detailsOpen}
                   onClick={() => setDetailsOpen((v) => !v)}
                 >
                   <ChevronDown
                     className={`h-4 w-4 text-mid-green transition ${detailsOpen ? "" : "-rotate-90"}`}
                   />
-                  <span className="text-sm font-semibold text-dark-primary">Contact Details</span>
+                  <span className="text-[12px] font-semibold text-dark-primary">Contact details</span>
                 </button>
                 <button
                   type="button"
@@ -791,7 +919,7 @@ export function TelemarketingContactDrawer({
                 </button>
               </div>
               {detailsOpen ? (
-                <div className="grid gap-0 border-t border-dark-primary/6 px-2 py-2 sm:grid-cols-3 sm:divide-x sm:divide-dark-primary/8">
+                <div className="grid gap-0 border-t border-dark-primary/6 bg-white px-2 py-1.5 sm:grid-cols-3 sm:divide-x sm:divide-dark-primary/8">
                   <CompactDetail
                     editLabel="name"
                     icon={<User className="h-3.5 w-3.5" />}
@@ -827,6 +955,22 @@ export function TelemarketingContactDrawer({
                     onDraft={setFieldDraft}
                     saving={fieldSaving === "company"}
                     onSave={() => void saveField("company", fieldDraft)}
+                    onCancel={() => setEditField(null)}
+                  />
+                  <CompactDetail
+                    editLabel="role"
+                    icon={<UserCircle className="h-3.5 w-3.5" />}
+                    value={contact.role}
+                    placeholder="No board / role"
+                    editing={editField === "role"}
+                    draft={fieldDraft}
+                    onStart={() => {
+                      setEditField("role");
+                      setFieldDraft(contact.role);
+                    }}
+                    onDraft={setFieldDraft}
+                    saving={fieldSaving === "role"}
+                    onSave={() => void saveField("role", fieldDraft)}
                     onCancel={() => setEditField(null)}
                   />
                   <CompactDetail
@@ -873,40 +1017,35 @@ export function TelemarketingContactDrawer({
                       setFieldError("");
                     }}
                   />
-                  <CompactDetail
-                    editLabel="role"
-                    icon={<UserCircle className="h-3.5 w-3.5" />}
-                    value={contact.role}
-                    placeholder="No board / role"
-                    editing={editField === "role"}
-                    draft={fieldDraft}
-                    onStart={() => {
-                      setEditField("role");
-                      setFieldDraft(contact.role);
-                    }}
-                    onDraft={setFieldDraft}
-                    saving={fieldSaving === "role"}
-                    onSave={() => void saveField("role", fieldDraft)}
-                    onCancel={() => setEditField(null)}
-                  />
                 </div>
               ) : null}
             </div>
 
             {/* Tabs */}
-            <div className="mt-2 flex shrink-0 gap-1 px-3">
+            <div className="mt-2 flex shrink-0 gap-1 border-b border-dark-primary/8 px-3 text-sm" role="tablist">
               {tabs.map((t) => (
                 <button
                   key={t.id}
                   type="button"
+                  role="tab"
+                  aria-selected={tab === t.id}
                   onClick={() => setTab(t.id)}
-                  className={`relative flex-1 px-2 py-2.5 text-sm transition ${
+                  className={`relative inline-flex flex-1 items-center justify-center gap-1.5 px-2 py-2.5 transition ${
                     tab === t.id
                       ? "font-semibold text-dark-primary"
                       : "text-mid-green hover:text-dark-primary"
                   }`}
                 >
                   {t.label}
+                  {t.count ? (
+                    <span
+                      className={`inline-flex min-w-[1.25rem] items-center justify-center rounded-full px-1.5 text-[10px] font-semibold tabular-nums ${
+                        tab === t.id ? "bg-dark-secondary text-background" : "bg-dark-primary/8 text-dark-primary/70"
+                      }`}
+                    >
+                      {t.count}
+                    </span>
+                  ) : null}
                   {tab === t.id ? (
                     <span className="absolute inset-x-3 bottom-0 h-[3px] rounded-full bg-dark-secondary" />
                   ) : null}
@@ -1167,9 +1306,8 @@ export function TelemarketingContactDrawer({
                   {contact.alternatives.length > 0 ? (
                     <div className="overflow-hidden rounded-lg border border-dark-primary/10 bg-white">
                       <table className="w-full text-left text-xs">
-                        <thead className="bg-white text-mid-green">
+                        <thead className="bg-[#f7f8f7] text-[10px] font-semibold uppercase tracking-wide text-mid-green">
                           <tr>
-                            <th className="px-3 py-2">Relation</th>
                             <th className="px-3 py-2">Name</th>
                             <th className="px-3 py-2">Phone</th>
                             <th className="px-3 py-2">Email</th>
@@ -1178,10 +1316,35 @@ export function TelemarketingContactDrawer({
                         <tbody>
                           {contact.alternatives.map((a) => (
                             <tr key={a.id} className="border-t border-dark-primary/6">
-                              <td className="px-3 py-2">Alternative</td>
-                              <td className="px-3 py-2">{a.name || "—"}</td>
-                              <td className="px-3 py-2">{a.phone || "—"}</td>
-                              <td className="px-3 py-2">{a.email || "—"}</td>
+                              <td className="px-3 py-2">
+                                <p className="font-medium text-dark-primary">{a.name || "—"}</p>
+                                {a.role?.trim() ? (
+                                  <p className="text-[10px] uppercase tracking-wide text-mid-green">{a.role}</p>
+                                ) : null}
+                              </td>
+                              <td className="px-3 py-2">
+                                {a.phone ? (
+                                  <a
+                                    href={telHref(a.phone)}
+                                    className="inline-flex items-center gap-1 font-mono text-dark-secondary hover:underline"
+                                    aria-label={`Call ${a.name || a.phone}`}
+                                  >
+                                    <Phone className="h-3 w-3" />
+                                    {a.phone}
+                                  </a>
+                                ) : (
+                                  "—"
+                                )}
+                              </td>
+                              <td className="px-3 py-2">
+                                {a.email ? (
+                                  <a href={`mailto:${a.email}`} className="text-dark-secondary hover:underline">
+                                    {a.email}
+                                  </a>
+                                ) : (
+                                  "—"
+                                )}
+                              </td>
                             </tr>
                           ))}
                         </tbody>
@@ -1192,75 +1355,113 @@ export function TelemarketingContactDrawer({
               ) : null}
             </div>
 
-            <div className="shrink-0 border-t border-dark-primary/8 bg-white px-5 py-3 pb-4">
-              <button
-                type="button"
-                onClick={() => setReminderOpen(true)}
-                className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-dark-primary/15 bg-white px-3 py-2.5 text-sm font-medium text-dark-primary hover:bg-background"
-              >
-                <Plus className="h-4 w-4" />
-                Reminder
-              </button>
-            </div>
           </div>
         )}
 
         {logOpen ? (
-          <Modal onClose={() => setLogOpen(false)} title="Log a call">
-            <p className="text-sm text-mid-green">Outcome for {contact?.name || "contact"}</p>
-            <div className="mt-4 space-y-3">
-              <label className="block text-xs text-mid-green">
-                Call status
-                <select
-                  className="mt-1 w-full rounded-lg border border-dark-primary/10 px-3 py-2 text-sm"
-                  value={logStatus}
-                  onChange={(e) =>
-                    setLogStatus(e.target.value as (typeof LOG_CALL_STATUSES)[number])
-                  }
-                >
-                  {LOG_CALL_STATUSES.map((s) => (
-                    <option key={s} value={s}>
-                      {TELEMARKETING_CALL_STATUS_LABELS[s]}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="block text-xs text-mid-green">
-                Call update *
-                <textarea
-                  className="mt-1 w-full rounded-lg border border-dark-primary/10 px-3 py-2 text-sm"
-                  rows={3}
-                  value={logNote}
-                  onChange={(e) => setLogNote(e.target.value)}
-                />
-              </label>
-              <label className="block text-xs text-mid-green">
-                Next follow-up
-                <div className="mt-1">
-                  <DateTimePicker value={logFollowUp} onChange={setLogFollowUp} />
-                </div>
-              </label>
-            </div>
-            <div className="mt-4 flex flex-col items-end gap-1">
-              <div className="flex justify-end gap-2">
-                <button type="button" onClick={() => setLogOpen(false)} className="rounded-full px-4 py-2 text-sm">
+          <TelemarketingModal
+            variant="inset"
+            title="Log a call"
+            description={`Outcome for ${contact?.name?.trim() || contact?.company?.trim() || "contact"}`}
+            onClose={() => setLogOpen(false)}
+            dismissDisabled={saving}
+            footer={
+              <>
+                <button type="button" onClick={() => setLogOpen(false)} disabled={saving} className={modalSecondaryButtonClass}>
                   Cancel
                 </button>
                 <button
                   type="button"
                   disabled={logSubmitDisabled}
                   onClick={() => void submitLogCall()}
-                  className="rounded-md bg-dark-secondary px-4 py-2 text-sm font-medium text-background disabled:opacity-50"
+                  className={modalPrimaryButtonClass}
                 >
                   {saving ? "Logging…" : "Log call"}
                 </button>
+              </>
+            }
+            footerNote={
+              logError ? (
+                <span className="text-rose-600">{logError}</span>
+              ) : (
+                logDisabledReason || null
+              )
+            }
+          >
+            <div className="space-y-4">
+              <div>
+                <p className="mb-1.5 text-[11px] font-medium text-mid-green">Outcome</p>
+                <div role="radiogroup" aria-label="Call outcome" className="flex flex-wrap gap-1.5 text-[12px]">
+                  {LOG_CALL_STATUSES.map((s) => {
+                    const selected = logStatus === s;
+                    return (
+                      <button
+                        key={s}
+                        type="button"
+                        role="radio"
+                        aria-checked={selected}
+                        onClick={() => setLogStatus(s as (typeof LOG_CALL_STATUSES)[number])}
+                        className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 font-medium transition ${
+                          selected
+                            ? "border-dark-secondary bg-dark-secondary text-background"
+                            : "border-dark-primary/10 bg-white text-dark-primary hover:border-mid-green/40"
+                        }`}
+                      >
+                        <span
+                          className={`h-2 w-2 rounded-full ${STATUS_DOT_CLASS[s]} ${selected ? "ring-2 ring-background/80" : ""}`}
+                          aria-hidden
+                        />
+                        {TELEMARKETING_CALL_STATUS_LABELS[s]}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
-              {logDisabledReason ? (
-                <p className="text-xs text-mid-green">{logDisabledReason}</p>
-              ) : null}
-              {logError ? <p className="text-sm text-rose-600">{logError}</p> : null}
+              <ModalField label="What happened? *">
+                <textarea
+                  className={`${modalFieldClass} h-auto py-2`}
+                  rows={3}
+                  value={logNote}
+                  placeholder="e.g. Spoke to purchase head, wants a quote for 200 units"
+                  onChange={(e) => setLogNote(e.target.value)}
+                />
+              </ModalField>
+              <div>
+                <p className="mb-1.5 text-[11px] font-medium text-mid-green">Next follow-up</p>
+                <div className="mb-2 flex flex-wrap gap-1.5 text-[12px]">
+                  {FOLLOW_UP_PRESETS.map((p) => {
+                    const value = toLocalDateTimeValue(followUpPresetDate(p.id, new Date()));
+                    const selected = logFollowUp === value;
+                    return (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onClick={() => setLogFollowUp(selected ? "" : value)}
+                        aria-pressed={selected}
+                        className={`rounded-full border px-3 py-1 font-medium ${
+                          selected
+                            ? "border-mid-green bg-light-green/30 text-dark-secondary"
+                            : "border-dark-primary/10 bg-white text-dark-primary hover:border-mid-green/40"
+                        }`}
+                      >
+                        {p.label}
+                      </button>
+                    );
+                  })}
+                  {logFollowUp ? (
+                    <button
+                      type="button"
+                      onClick={() => setLogFollowUp("")}
+                      className="px-1 text-mid-green hover:underline"
+                    >
+                      Clear
+                    </button>
+                  ) : null}
+                </div>
+                <DateTimePicker value={logFollowUp} onChange={setLogFollowUp} />
+              </div>
             </div>
-          </Modal>
+          </TelemarketingModal>
         ) : null}
 
         {callbackOpen ? (
@@ -1288,59 +1489,89 @@ export function TelemarketingContactDrawer({
         />
 
         {reminderOpen ? (
-          <Modal onClose={() => setReminderOpen(false)} title="Add reminder">
-            <div className="mt-4 space-y-3">
-              <label className="block text-xs text-mid-green">
-                Type
-                <select
-                  className="mt-1 w-full rounded-lg border border-dark-primary/10 px-3 py-2 text-sm"
-                  value={reminderType}
-                  onChange={(e) =>
-                    setReminderType(e.target.value as (typeof REMINDER_TYPES)[number]["value"])
-                  }
-                >
-                  {REMINDER_TYPES.map((t) => (
-                    <option key={t.value} value={t.value}>
-                      {t.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="block text-xs text-mid-green">
-                Due date *
-                <div className="mt-1">
-                  <DateTimePicker value={reminderDue} onChange={setReminderDue} />
-                </div>
-              </label>
-              <label className="block text-xs text-mid-green">
-                Reminder *
-                <textarea
-                  className="mt-1 w-full rounded-lg border border-dark-primary/10 px-3 py-2 text-sm"
-                  rows={3}
-                  value={reminderNotes}
-                  onChange={(e) => setReminderNotes(e.target.value)}
-                />
-              </label>
-            </div>
-            <div className="mt-4 flex flex-col items-end gap-1">
-              <div className="flex justify-end gap-2">
-                <button type="button" onClick={() => setReminderOpen(false)} className="rounded-full px-4 py-2 text-sm">
+          <TelemarketingModal
+            variant="inset"
+            title="Add reminder"
+            description={`For ${contact?.name?.trim() || contact?.company?.trim() || "contact"}`}
+            onClose={() => setReminderOpen(false)}
+            dismissDisabled={saving}
+            footer={
+              <>
+                <button type="button" onClick={() => setReminderOpen(false)} disabled={saving} className={modalSecondaryButtonClass}>
                   Cancel
                 </button>
                 <button
                   type="button"
                   disabled={reminderSubmitDisabled}
                   onClick={() => void submitReminder()}
-                  className="rounded-md bg-dark-secondary px-4 py-2 text-sm font-medium text-background disabled:opacity-50"
+                  className={modalPrimaryButtonClass}
                 >
-                  Create reminder
+                  {saving ? "Saving…" : "Create reminder"}
                 </button>
+              </>
+            }
+            footerNote={reminderDisabledReason || null}
+          >
+            <div className="space-y-4">
+              <div>
+                <p className="mb-1.5 text-[11px] font-medium text-mid-green">Type</p>
+                <div role="radiogroup" aria-label="Reminder type" className="flex flex-wrap gap-1.5 text-[12px]">
+                  {REMINDER_TYPES.map((t) => {
+                    const selected = reminderType === t.value;
+                    return (
+                      <button
+                        key={t.value}
+                        type="button"
+                        role="radio"
+                        aria-checked={selected}
+                        onClick={() => setReminderType(t.value)}
+                        className={`rounded-full border px-3 py-1.5 font-medium ${
+                          selected
+                            ? "border-dark-secondary bg-dark-secondary text-background"
+                            : "border-dark-primary/10 bg-white text-dark-primary hover:border-mid-green/40"
+                        }`}
+                      >
+                        {t.label}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
-              {reminderDisabledReason ? (
-                <p className="text-xs text-mid-green">{reminderDisabledReason}</p>
-              ) : null}
+              <div>
+                <p className="mb-1.5 text-[11px] font-medium text-mid-green">Due *</p>
+                <div className="mb-2 flex flex-wrap gap-1.5 text-[12px]">
+                  {FOLLOW_UP_PRESETS.map((p) => {
+                    const value = toLocalDateTimeValue(followUpPresetDate(p.id, new Date()));
+                    return (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onClick={() => setReminderDue(value)}
+                        aria-pressed={reminderDue === value}
+                        className={`rounded-full border px-3 py-1 font-medium ${
+                          reminderDue === value
+                            ? "border-mid-green bg-light-green/30 text-dark-secondary"
+                            : "border-dark-primary/10 bg-white text-dark-primary hover:border-mid-green/40"
+                        }`}
+                      >
+                        {p.label}
+                      </button>
+                    );
+                  })}
+                </div>
+                <DateTimePicker value={reminderDue} onChange={setReminderDue} />
+              </div>
+              <ModalField label="Note *">
+                <textarea
+                  className={`${modalFieldClass} h-auto py-2`}
+                  rows={3}
+                  value={reminderNotes}
+                  placeholder="What should happen on this follow-up?"
+                  onChange={(e) => setReminderNotes(e.target.value)}
+                />
+              </ModalField>
             </div>
-          </Modal>
+          </TelemarketingModal>
         ) : null}
       </aside>
     </div>
@@ -1456,37 +1687,17 @@ function EmptyBlock({ title, hint }: { title: string; hint: string }) {
   );
 }
 
-function Modal({
-  title,
-  children,
-  onClose,
-}: {
-  title: string;
-  children: ReactNode;
-  onClose: () => void;
-}) {
-  useEffect(() => {
-    function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape") {
-        e.stopPropagation();
-        onClose();
-      }
-    }
-    window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
-  }, [onClose]);
+const quickActionClass =
+  "inline-flex h-9 min-w-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-1.5 font-medium transition [&_svg]:shrink-0";
+const quickActionOutline =
+  "border border-dark-primary/12 bg-white text-dark-primary hover:bg-background";
 
-  return (
-    <div className="absolute inset-0 z-10 flex items-end justify-center bg-dark-primary/40 p-4 sm:items-center">
-      <div className="w-full max-w-md rounded-xl bg-background p-5 shadow-xl">
-        <div className="mb-1 flex items-center justify-between">
-          <h3 className="text-lg font-semibold text-dark-primary">{title}</h3>
-          <button type="button" onClick={onClose} aria-label="Close" className="rounded p-1 text-mid-green hover:bg-dark-secondary/8">
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-        {children}
-      </div>
-    </div>
-  );
+function initials(label: string) {
+  const parts = label.trim().split(/\s+/).filter(Boolean);
+  if (!parts.length) return "?";
+  return (parts[0][0] + (parts[1]?.[0] ?? "")).toUpperCase();
+}
+
+function reminderTypeLabel(type: string) {
+  return REMINDER_TYPES.find((t) => t.value === type)?.label ?? type;
 }

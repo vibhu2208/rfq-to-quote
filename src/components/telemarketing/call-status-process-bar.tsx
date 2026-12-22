@@ -1,8 +1,11 @@
 "use client";
 
+import type { TelemarketingCallStatus } from "@prisma/client";
+import { STATUS_DOT_CLASS } from "@/components/telemarketing/status-chip";
 import {
   TELEMARKETING_CALL_STATUSES,
   TELEMARKETING_CALL_STATUS_LABELS,
+  TELEMARKETING_CALL_STATUS_SHORT_LABELS,
 } from "@/lib/telemarketing/constants";
 
 type Props = {
@@ -12,6 +15,16 @@ type Props = {
   countsPending?: boolean;
 };
 
+type Step = {
+  key: string;
+  label: string;
+  shortLabel: string;
+  status: TelemarketingCallStatus | null;
+  count: number | null;
+  selected: boolean;
+  next: string;
+};
+
 export function CallStatusProcessBar({
   activeStatus,
   statusCounts,
@@ -19,92 +32,136 @@ export function CallStatusProcessBar({
   countsPending = false,
 }: Props) {
   const allSelected = !activeStatus || activeStatus === "ALL";
+  const steps: Step[] = [
+    {
+      key: "ALL",
+      label: "All",
+      shortLabel: "All",
+      status: null,
+      count: countsPending ? null : statusCounts.ALL ?? 0,
+      selected: allSelected,
+      next: "ALL",
+    },
+    ...TELEMARKETING_CALL_STATUSES.map((status) => {
+      const selected = activeStatus === status;
+      return {
+        key: status,
+        label: TELEMARKETING_CALL_STATUS_LABELS[status],
+        shortLabel: TELEMARKETING_CALL_STATUS_SHORT_LABELS[status],
+        status,
+        count: countsPending ? null : statusCounts[status] || 0,
+        selected,
+        next: selected ? "ALL" : status,
+      };
+    }),
+  ];
 
   return (
-    <div className="pb-0.5">
+    <>
       <div
-        className="flex w-max min-w-full flex-wrap items-stretch gap-y-1"
+        className="hidden w-full min-w-max items-stretch text-xs md:flex xl:text-[13px]"
         role="tablist"
         aria-label="Call status process"
       >
-        <ChevronStep
-          first
-          selected={allSelected}
-          label="All"
-          count={countsPending ? null : statusCounts.ALL ?? 0}
-          title="All contacts"
-          onClick={() => onSelect("ALL")}
-        />
-        {TELEMARKETING_CALL_STATUSES.map((status, index) => {
-          const selected = activeStatus === status;
-          return (
-            <ChevronStep
-              key={status}
-              last={index === TELEMARKETING_CALL_STATUSES.length - 1}
-              selected={selected}
-              label={TELEMARKETING_CALL_STATUS_LABELS[status]}
-              count={countsPending ? null : statusCounts[status] || 0}
-              title={TELEMARKETING_CALL_STATUS_LABELS[status]}
-              onClick={() => onSelect(selected ? "ALL" : status)}
-            />
-          );
-        })}
+        {steps.map((step, index) => (
+          <ChevronStep
+            key={step.key}
+            step={step}
+            first={index === 0}
+            last={index === steps.length - 1}
+            onClick={() => onSelect(step.next)}
+          />
+        ))}
       </div>
-    </div>
+      <div
+        className="flex snap-x snap-mandatory gap-1.5 overflow-x-auto px-1 py-0.5 text-xs md:hidden"
+        role="tablist"
+        aria-label="Call status filter"
+      >
+        {steps.map((step) => (
+          <button
+            key={step.key}
+            type="button"
+            role="tab"
+            aria-selected={step.selected}
+            title={step.label}
+            onClick={() => onSelect(step.next)}
+            className={`inline-flex shrink-0 snap-start items-center gap-1.5 rounded-full border px-3 py-1.5 font-medium ${
+              step.selected
+                ? "border-dark-secondary bg-dark-secondary text-background"
+                : "border-dark-primary/10 bg-white text-dark-primary"
+            }`}
+          >
+            {step.status ? (
+              <span className={`h-1.5 w-1.5 rounded-full ${STATUS_DOT_CLASS[step.status]}`} aria-hidden />
+            ) : null}
+            {step.shortLabel}
+            <CountBadge count={step.count} selected={step.selected} />
+          </button>
+        ))}
+      </div>
+    </>
   );
 }
 
 function ChevronStep({
-  label,
-  count,
-  selected,
+  step,
   first,
   last,
-  title,
   onClick,
 }: {
-  label: string;
-  count: number | null;
-  selected: boolean;
-  first?: boolean;
-  last?: boolean;
-  title?: string;
+  step: Step;
+  first: boolean;
+  last: boolean;
   onClick: () => void;
 }) {
   const clip = first
-    ? "polygon(0 0, calc(100% - 14px) 0, 100% 50%, calc(100% - 14px) 100%, 0 100%)"
+    ? "polygon(0 0, calc(100% - 12px) 0, 100% 50%, calc(100% - 12px) 100%, 0 100%)"
     : last
-      ? "polygon(0 0, 100% 0, 100% 100%, 0 100%, 14px 50%)"
-      : "polygon(0 0, calc(100% - 14px) 0, 100% 50%, calc(100% - 14px) 100%, 0 100%, 14px 50%)";
+      ? "polygon(0 0, 100% 0, 100% 100%, 0 100%, 12px 50%)"
+      : "polygon(0 0, calc(100% - 12px) 0, 100% 50%, calc(100% - 12px) 100%, 0 100%, 12px 50%)";
 
   return (
     <button
       type="button"
       role="tab"
-      aria-selected={selected}
-      title={title}
+      aria-selected={step.selected}
+      title={step.label}
       onClick={onClick}
       style={{ clipPath: clip }}
-      className={`relative -ml-px flex min-h-[2.75rem] min-w-[8.5rem] shrink-0 items-center justify-center gap-2 px-3 py-2 text-sm font-medium transition first:ml-0 sm:min-w-[7.25rem] sm:flex-1 ${
-        selected
+      className={`relative -ml-px flex min-h-[2.5rem] flex-1 shrink-0 items-center justify-center gap-1.5 py-2 font-medium transition first:ml-0 ${
+        first ? "pl-3 pr-5" : last ? "pl-5 pr-3" : "px-5"
+      } ${
+        step.selected
           ? "z-[1] bg-dark-secondary text-background"
           : "bg-white text-dark-primary ring-1 ring-inset ring-dark-primary/10 hover:bg-dark-secondary/[0.04]"
       } ${first ? "rounded-l-md" : ""} ${last ? "rounded-r-md" : ""}`}
     >
-      <span className="min-w-0 max-w-[7.5rem] text-center text-xs leading-snug sm:max-w-none sm:text-sm sm:leading-tight">
-        <span className="line-clamp-2 sm:line-clamp-none sm:whitespace-nowrap">
-          {label}
-        </span>
+      {step.status ? (
+        <span
+          className={`h-2 w-2 shrink-0 rounded-full ${STATUS_DOT_CLASS[step.status]} ${
+            step.selected ? "ring-2 ring-background/30" : ""
+          }`}
+          aria-hidden
+        />
+      ) : null}
+      <span className="whitespace-nowrap">
+        <span className="xl:hidden">{step.shortLabel}</span>
+        <span className="hidden xl:inline">{step.label}</span>
       </span>
-      <span
-        className={`inline-flex min-w-[1.5rem] items-center justify-center rounded px-1.5 py-0.5 text-xs font-semibold tabular-nums ${
-          selected
-            ? "bg-white/20 text-background"
-            : "bg-background text-dark-primary"
-        }`}
-      >
-        {count == null ? "–" : count}
-      </span>
+      <CountBadge count={step.count} selected={step.selected} />
     </button>
+  );
+}
+
+function CountBadge({ count, selected }: { count: number | null; selected: boolean }) {
+  return (
+    <span
+      className={`inline-flex min-w-[1.375rem] items-center justify-center rounded px-1.5 py-0.5 text-[11px] font-semibold tabular-nums ${
+        selected ? "bg-white/20 text-background" : "bg-background text-dark-primary"
+      }`}
+    >
+      {count == null ? "–" : count}
+    </span>
   );
 }

@@ -11,7 +11,9 @@ import {
 } from "@/components/telemarketing/telemarketing-contact-drawer";
 
 vi.mock("@/components/app-toast", () => ({
-  useToast: () => ({ toast: vi.fn() }),
+  useToast: () => ({
+    toast: Object.assign(vi.fn(), { saving: vi.fn(() => 1), settle: vi.fn() }),
+  }),
 }));
 
 vi.mock("next/link", () => ({
