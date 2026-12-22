@@ -207,6 +207,30 @@ export function parseLeadsWorkbenchSearchParams(
   };
 }
 
+/** Canonical query string for the workbench’s committed React state (shareable / reload-safe). */
+export function leadsWorkbenchDesiredSearch(
+  state: LeadsWorkbenchUrlState & { debouncedQ?: string },
+  presetQuery?: Record<string, string>
+): string {
+  return buildLeadsWorkbenchSearchParams(
+    { ...state, q: state.debouncedQ ?? state.q },
+    presetQuery
+  ).toString();
+}
+
+/** True when the address bar does not reflect committed list state (sort, filters, page, …). */
+export function leadsWorkbenchSearchOutOfSync(
+  addressBarSearch: string,
+  state: LeadsWorkbenchUrlState & { debouncedQ?: string },
+  presetQuery?: Record<string, string>
+): boolean {
+  const current = canonicalSearch(
+    addressBarSearch.startsWith("?") ? addressBarSearch.slice(1) : addressBarSearch
+  );
+  const desired = canonicalSearch(leadsWorkbenchDesiredSearch(state, presetQuery));
+  return current !== desired;
+}
+
 export function buildLeadsWorkbenchSearchParams(
   state: LeadsWorkbenchUrlState,
   presetQuery?: Record<string, string>
