@@ -63,6 +63,7 @@ export default async function InvoiceDetailPage({ params }: Props) {
 
       <InvoiceActions
         invoiceId={invoice.id}
+        invoiceNumber={invoice.number}
         status={invoice.status}
         partyId={invoice.partyId}
         partyName={clientName}

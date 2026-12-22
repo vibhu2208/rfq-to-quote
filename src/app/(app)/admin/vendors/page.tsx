@@ -27,10 +27,14 @@ import {
   countUniqueMappedPocs,
   countVendorMappingCategories,
   countVendorMappingSubcategories,
-  filterCompanyLevelContacts,
+  filterRealCompanyLevelContacts,
   summarizeTaxonomyCoverage,
   vendorMappingGroupLabel,
 } from "@/lib/vendor-mapping-counts";
+import {
+  dialogBackdropDismissProps,
+  useDismissOnEscape,
+} from "@/lib/dialog-dismiss";
 import {
   COVERAGE_TOTALS_TITLE,
   PRIMARY_POC_TITLE,
@@ -370,6 +374,10 @@ function AdminVendorsPageInner() {
     useState(false);
   const [assignOpen, setAssignOpen] = useState(false);
   const [companyPocsOpen, setCompanyPocsOpen] = useState(false);
+
+  useDismissOnEscape(companyPocsOpen, () => setCompanyPocsOpen(false));
+  useDismissOnEscape(assignOpen, () => setAssignOpen(false));
+  useDismissOnEscape(mapOpen, () => setMapOpen(false));
   const [assignForm, setAssignForm] = useState<CategoryAssignForm>(
     emptyCategoryAssignForm()
   );
@@ -2446,8 +2454,9 @@ function AdminVendorsPageInner() {
                 aria-busy={selectedVendorLoading}
               >
                 {(() => {
-                  const companyPocs = filterCompanyLevelContacts(
-                    selectedVendor.contacts
+                  const companyPocs = filterRealCompanyLevelContacts(
+                    selectedVendor.contacts,
+                    selectedVendor.name
                   );
                   const mappedPocCount = countUniqueMappedPocs(
                     selectedVendor.contacts
@@ -2795,12 +2804,16 @@ function AdminVendorsPageInner() {
       )}
 
       {companyPocsOpen && selectedVendor ? (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-dark-primary/45 p-4 backdrop-blur-[2px]">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-dark-primary/45 p-4 backdrop-blur-[2px]"
+          {...dialogBackdropDismissProps(() => setCompanyPocsOpen(false))}
+        >
           <div
             className="flex w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-light-green/25 bg-background shadow-[0_24px_64px_rgba(11,43,38,0.22)] animate-[login-fade-up_0.3s_ease-out]"
             role="dialog"
             aria-modal="true"
             aria-labelledby="company-pocs-title"
+            onClick={(event) => event.stopPropagation()}
           >
             <div className="flex items-center justify-between gap-4 border-b border-light-green/20 bg-white/70 px-5 py-3.5">
               <div className="min-w-0">
@@ -2836,8 +2849,9 @@ function AdminVendorsPageInner() {
                     </tr>
                   </thead>
                   <tbody>
-                    {selectedVendor.contacts.filter(
-                      (contact) => !contact.vendorCategoryId
+                    {filterRealCompanyLevelContacts(
+                      selectedVendor.contacts,
+                      selectedVendor.name
                     ).length === 0 ? (
                       <tr>
                         <td
@@ -2848,9 +2862,10 @@ function AdminVendorsPageInner() {
                         </td>
                       </tr>
                     ) : (
-                      selectedVendor.contacts
-                        .filter((contact) => !contact.vendorCategoryId)
-                        .map((contact) => (
+                      filterRealCompanyLevelContacts(
+                        selectedVendor.contacts,
+                        selectedVendor.name
+                      ).map((contact) => (
                           <tr
                             key={
                               contact.id ||
@@ -2885,13 +2900,17 @@ function AdminVendorsPageInner() {
       ) : null}
 
       {mapOpen && selectedSubcategory != null ? (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-dark-primary/45 p-3 backdrop-blur-[2px]">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-dark-primary/45 p-3 backdrop-blur-[2px]"
+          {...dialogBackdropDismissProps(() => setMapOpen(false))}
+        >
           <form
             onSubmit={submitMap}
             className="flex max-h-[88vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-light-green/25 bg-background shadow-[0_24px_64px_rgba(11,43,38,0.22)] animate-[login-fade-up_0.3s_ease-out]"
             role="dialog"
             aria-modal="true"
             aria-labelledby="map-vendor-title"
+            onClick={(event) => event.stopPropagation()}
           >
             <div className="shrink-0 border-b border-light-green/20 bg-white/70 px-5 py-3.5">
               <div className="flex items-center justify-between gap-3">
@@ -3388,13 +3407,17 @@ function AdminVendorsPageInner() {
       ) : null}
 
       {assignOpen && selectedVendor ? (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-dark-primary/45 p-4 backdrop-blur-[2px]">
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-dark-primary/45 p-4 backdrop-blur-[2px]"
+          {...dialogBackdropDismissProps(() => setAssignOpen(false))}
+        >
           <form
             onSubmit={submitCategoryAssign}
             className="flex h-[min(88vh,52rem)] w-full max-w-7xl flex-col overflow-hidden rounded-2xl border border-light-green/25 bg-background shadow-[0_24px_64px_rgba(11,43,38,0.22)] animate-[login-fade-up_0.3s_ease-out]"
             role="dialog"
             aria-modal="true"
             aria-labelledby="assign-category-title"
+            onClick={(event) => event.stopPropagation()}
           >
             <div className="flex shrink-0 items-center justify-between gap-4 border-b border-light-green/20 bg-white/70 px-5 py-3.5">
               <div className="min-w-0">
