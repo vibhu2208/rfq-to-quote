@@ -7,6 +7,7 @@ import {
   filterCompanyLevelContacts,
   filterRealCompanyLevelContacts,
   isPlaceholderCompanyPoc,
+  canRemoveSubcategoryBucket,
   isCategoryOnlyMapping,
   summarizeTaxonomyCoverage,
   vendorMappingGroupLabel,
@@ -24,6 +25,12 @@ describe("vendor mapping counts", () => {
     expect(isCategoryOnlyMapping({ subcategory: "" })).toBe(true);
     expect(isCategoryOnlyMapping({ subcategory: "   " })).toBe(true);
     expect(isCategoryOnlyMapping({ subcategory: "DLINK" })).toBe(false);
+  });
+
+  it("disallows removing category-level buckets only", () => {
+    expect(canRemoveSubcategoryBucket("")).toBe(false);
+    expect(canRemoveSubcategoryBucket("   ")).toBe(false);
+    expect(canRemoveSubcategoryBucket("DLINK")).toBe(true);
   });
 
   it("counts unique categories, not mapping rows", () => {

@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 import { formatCategoryDisplayLabel, PRODUCT_CATEGORIES } from "@/lib/categories";
 import {
+  canRemoveSubcategoryBucket,
   countNamedSubcategoryRows,
   countUniqueMappedPocs,
   countVendorMappingCategories,
@@ -31,6 +32,11 @@ import {
   summarizeTaxonomyCoverage,
   vendorMappingGroupLabel,
 } from "@/lib/vendor-mapping-counts";
+import {
+  NEW_VENDOR_MAP_SAVE_DISABLED_TITLE,
+  hasNewVendorMapRequiredFields,
+  validateNewVendorMapForm,
+} from "@/lib/vendor-mapping-form";
 import {
   dialogBackdropDismissProps,
   useDismissOnEscape,
@@ -366,6 +372,9 @@ function AdminVendorsPageInner() {
     []
   );
   const [mapVendorLoading, setMapVendorLoading] = useState(false);
+  const [mapNewVendorValidation, setMapNewVendorValidation] = useState<
+    ReturnType<typeof validateNewVendorMapForm> | null
+  >(null);
 
   const [subcategoryVendors, setSubcategoryVendors] = useState<
     TaxonomyVendor[]
@@ -377,7 +386,9 @@ function AdminVendorsPageInner() {
 
   useDismissOnEscape(companyPocsOpen, () => setCompanyPocsOpen(false));
   useDismissOnEscape(assignOpen, () => setAssignOpen(false));
-  useDismissOnEscape(mapOpen, () => setMapOpen(false));
+  useDismissOnEscape(mapOpen && selectedSubcategory != null && !mapSaving, () =>
+    setMapOpen(false)
+  );
   const [assignForm, setAssignForm] = useState<CategoryAssignForm>(
     emptyCategoryAssignForm()
   );
@@ -927,9 +938,14 @@ function AdminVendorsPageInner() {
 
   const mapVendorMatches = mapSearchResults;
 
+  const newVendorMapHasRequiredFields = hasNewVendorMapRequiredFields({
+    name: mapForm.name,
+  });
+
   function openMapModal(subcategory: string) {
     setSelectedSubcategory(subcategory);
     setMapForm(emptyMapForm());
+    setMapNewVendorValidation(null);
     setMapVendorSearch("");
     setMapSearchOpen(true);
     setMapSelectedVendors([]);
@@ -1381,6 +1397,17 @@ function AdminVendorsPageInner() {
       toast("Search and select at least one vendor", "error");
       return;
     }
+    if (mapForm.mode === "new") {
+      const validation = validateNewVendorMapForm({
+        name: mapForm.name,
+        email: mapForm.email,
+      });
+      if (!validation.valid) {
+        setMapNewVendorValidation(validation);
+        return;
+      }
+      setMapNewVendorValidation(null);
+    }
 
     setMapSaving(true);
     const keywords = parseKeywordInput(mapForm.keywords);
@@ -1535,7 +1562,8 @@ function AdminVendorsPageInner() {
   }
 
   async function removeSubcategory(subcategory: string) {
-    const label = subcategory || "(category-level)";
+    if (!canRemoveSubcategoryBucket(subcategory)) return;
+    const label = subcategory;
     if (
       !confirm(
         `Remove subcategory "${label}" under ${selectedCategory}? This unmaps all vendors from it.`
@@ -2113,16 +2141,18 @@ function AdminVendorsPageInner() {
                       <UserPlus className="h-3.5 w-3.5" strokeWidth={1.6} />
                       Add vendors
                     </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        void removeSubcategory(selectedSubRow.subcategory)
-                      }
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-red-200/80 bg-white px-3.5 py-2 text-sm font-medium text-red-800 transition hover:bg-red-50"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" strokeWidth={1.6} />
-                      Remove subcategory
-                    </button>
+                    {canRemoveSubcategoryBucket(selectedSubRow.subcategory) ? (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void removeSubcategory(selectedSubRow.subcategory)
+                        }
+                        className="inline-flex items-center gap-1.5 rounded-xl border border-red-200/80 bg-white px-3.5 py-2 text-sm font-medium text-red-800 transition hover:bg-red-50"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" strokeWidth={1.6} />
+                        Remove subcategory
+                      </button>
+                    ) : null}
                   </div>
                 </div>
 
@@ -2941,6 +2971,7 @@ function AdminVendorsPageInner() {
                 <button
                   type="button"
                   onClick={() => {
+                    setMapNewVendorValidation(null);
                     setMapForm((current) => ({
                       ...emptyMapForm(),
                       mode: "existing",
@@ -2961,6 +2992,7 @@ function AdminVendorsPageInner() {
                 <button
                   type="button"
                   onClick={() => {
+                    setMapNewVendorValidation(null);
                     setMapForm((current) => ({
                       ...emptyMapForm(),
                       mode: "new",
@@ -3225,18 +3257,35 @@ function AdminVendorsPageInner() {
                 </section>
               ) : (
                 <section className="grid gap-2 sm:grid-cols-3">
+                  {mapNewVendorValidation && !mapNewVendorValidation.valid ? (
+                    <div
+                      role="alert"
+                      className="sm:col-span-3 rounded-lg border border-red-200/80 bg-red-50 px-3 py-2 text-xs text-red-800"
+                    >
+                      {mapNewVendorValidation.messages.join(" ")}
+                    </div>
+                  ) : null}
                   <label className="block text-xs sm:col-span-3">
                     <span className="text-mid-green">Vendor name</span>
                     <input
-                      required
                       value={mapForm.name}
-                      onChange={(event) =>
+                      onChange={(event) => {
+                        setMapNewVendorValidation(null);
                         setMapForm((current) => ({
                           ...current,
                           name: event.target.value,
-                        }))
+                        }));
+                      }}
+                      aria-invalid={
+                        mapNewVendorValidation?.valid === false &&
+                        mapNewVendorValidation.fields.includes("name")
                       }
-                      className="mt-1 w-full rounded-lg border border-dark-primary/10 bg-white px-2.5 py-1.5 text-sm outline-none focus:border-mid-green"
+                      className={`mt-1 w-full rounded-lg border bg-white px-2.5 py-1.5 text-sm outline-none focus:border-mid-green ${
+                        mapNewVendorValidation?.valid === false &&
+                        mapNewVendorValidation.fields.includes("name")
+                          ? "border-red-300"
+                          : "border-dark-primary/10"
+                      }`}
                     />
                   </label>
                   <label className="block text-xs">
@@ -3257,13 +3306,23 @@ function AdminVendorsPageInner() {
                     <input
                       type="email"
                       value={mapForm.email}
-                      onChange={(event) =>
+                      onChange={(event) => {
+                        setMapNewVendorValidation(null);
                         setMapForm((current) => ({
                           ...current,
                           email: event.target.value,
-                        }))
+                        }));
+                      }}
+                      aria-invalid={
+                        mapNewVendorValidation?.valid === false &&
+                        mapNewVendorValidation.fields.includes("email")
                       }
-                      className="mt-1 w-full rounded-lg border border-dark-primary/10 bg-white px-2.5 py-1.5 text-sm outline-none focus:border-mid-green"
+                      className={`mt-1 w-full rounded-lg border bg-white px-2.5 py-1.5 text-sm outline-none focus:border-mid-green ${
+                        mapNewVendorValidation?.valid === false &&
+                        mapNewVendorValidation.fields.includes("email")
+                          ? "border-red-300"
+                          : "border-dark-primary/10"
+                      }`}
                     />
                   </label>
                 </section>
@@ -3390,7 +3449,13 @@ function AdminVendorsPageInner() {
                   mapSaving ||
                   mapVendorLoading ||
                   (mapForm.mode === "existing" &&
-                    mapForm.vendorIds.length === 0)
+                    mapForm.vendorIds.length === 0) ||
+                  (mapForm.mode === "new" && !newVendorMapHasRequiredFields)
+                }
+                title={
+                  mapForm.mode === "new" && !newVendorMapHasRequiredFields
+                    ? NEW_VENDOR_MAP_SAVE_DISABLED_TITLE
+                    : undefined
                 }
                 className="rounded-xl bg-mid-green px-3.5 py-2 text-sm font-medium text-background transition hover:bg-dark-secondary disabled:opacity-60"
               >

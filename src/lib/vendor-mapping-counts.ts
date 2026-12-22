@@ -109,6 +109,13 @@ export function isCategoryOnlyMapping(
   return !String(mapping.subcategory || "").trim();
 }
 
+/** Named subcategory buckets can be removed; category-level (pseudo) buckets cannot. */
+export function canRemoveSubcategoryBucket(
+  subcategory: string | null | undefined
+): boolean {
+  return !isCategoryOnlyMapping({ subcategory });
+}
+
 /** Unique non-empty categories (not mapping-row count). */
 export function countVendorMappingCategories(
   mappings: VendorMappingRef[] | null | undefined
