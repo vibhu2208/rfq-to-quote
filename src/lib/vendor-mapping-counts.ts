@@ -2,10 +2,55 @@ import { normalizeVendorCategory } from "@/lib/vendor-schema";
 
 export type VendorMappingContactRef = {
   id?: string | null;
+  name?: string | null;
+  role?: string | null;
   email?: string | null;
   phone?: string | null;
   vendorCategoryId?: string | null;
 };
+
+function normalizeCompanyPocNameKey(name: string): string {
+  return name.trim().toLowerCase().replace(/\s+/g, " ");
+}
+
+/**
+ * Company-level row with only the vendor/company name and empty role, email, and phone.
+ * Matches live directory placeholders (e.g. "107 Regiment" with no contact fields).
+ */
+export function isPlaceholderCompanyPoc(
+  contact: VendorMappingContactRef,
+  vendorName: string
+): boolean {
+  const role = String(contact.role || "").trim();
+  const email = String(contact.email || "").trim();
+  const phone = String(contact.phone || "").trim();
+  if (role || email || phone) return false;
+
+  const name = String(contact.name || "").trim();
+  if (!name) return true;
+
+  return (
+    normalizeCompanyPocNameKey(name) ===
+    normalizeCompanyPocNameKey(String(vendorName || ""))
+  );
+}
+
+/** Company-level contacts that carry real person or reachability data. */
+export function filterRealCompanyLevelContacts<T extends VendorMappingContactRef>(
+  contacts: T[] | null | undefined,
+  vendorName: string
+): T[] {
+  return filterCompanyLevelContacts(contacts).filter(
+    (contact) => !isPlaceholderCompanyPoc(contact, vendorName)
+  );
+}
+
+export function countRealCompanyLevelContacts(
+  contacts: VendorMappingContactRef[] | null | undefined,
+  vendorName: string
+): number {
+  return filterRealCompanyLevelContacts(contacts, vendorName).length;
+}
 
 function normalizeContactEmail(email: string | null | undefined): string {
   return String(email || "")

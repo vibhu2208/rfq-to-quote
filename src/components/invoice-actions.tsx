@@ -6,11 +6,18 @@ import { useState } from "react";
 import { errorMessageFromJson, readJsonResponse } from "@/lib/http";
 import { ClientGstinGate } from "@/components/client-gstin-gate";
 import { ISSUED_TAX_INVOICE_STATUSES } from "@/lib/accounting/proforma-detail";
+import {
+  invoiceIssueBlockTitle,
+  invoiceIssueBlocked,
+  invoiceIsDuplicateDraft,
+} from "@/lib/invoice-issue-guard";
+import { InvoiceCancelModal } from "@/components/invoice-cancel-modal";
 
 const ISSUED_TAX_STATUS_SET = new Set<string>(ISSUED_TAX_INVOICE_STATUSES);
 
 export function InvoiceActions({
   invoiceId,
+  invoiceNumber,
   status,
   partyId,
   partyName,
@@ -19,6 +26,7 @@ export function InvoiceActions({
   proformaNumber,
 }: {
   invoiceId: string;
+  invoiceNumber: string;
   status: string;
   partyId: string;
   partyName: string;
@@ -29,14 +37,22 @@ export function InvoiceActions({
   const router = useRouter();
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState("");
+  const [cancelOpen, setCancelOpen] = useState(false);
   const hasGstin = Boolean((partyGstin || "").trim());
-  const duplicateDraft =
-    status === "DRAFT" && Boolean(issuedSiblingInvoice?.id);
+  const duplicateDraft = invoiceIsDuplicateDraft(status, issuedSiblingInvoice);
   const duplicateIssued =
     ISSUED_TAX_STATUS_SET.has(status) && Boolean(issuedSiblingInvoice?.id);
   const needsGstinGate =
     status === "DRAFT" && !hasGstin && !duplicateDraft;
-  const blockIssue = status === "DRAFT" && (!hasGstin || duplicateDraft);
+  const blockIssue = invoiceIssueBlocked({
+    status,
+    hasGstin,
+    duplicateDraft,
+  });
+  const issueDisabledTitle = invoiceIssueBlockTitle({
+    duplicateDraft,
+    hasGstin,
+  });
 
   async function run(action: string, body?: Record<string, unknown>) {
     if (action === "issue" && duplicateDraft) {
@@ -182,6 +198,7 @@ export function InvoiceActions({
           <button
             type="button"
             disabled={!!busy || blockIssue}
+            title={issueDisabledTitle}
             onClick={() => run("issue", { action: "issue" })}
             className="rounded-lg bg-mid-green px-3 py-1.5 text-sm text-background hover:bg-dark-secondary disabled:opacity-50"
           >
@@ -192,10 +209,7 @@ export function InvoiceActions({
           <button
             type="button"
             disabled={!!busy}
-            onClick={() => {
-              const reason = window.prompt("Cancellation reason");
-              if (reason) run("cancel", { action: "cancel", reason });
-            }}
+            onClick={() => setCancelOpen(true)}
             className="rounded-lg border border-dark-primary/20 px-3 py-1.5 text-sm hover:bg-dark-primary/10 disabled:opacity-50"
           >
             Cancel
@@ -221,6 +235,20 @@ export function InvoiceActions({
         ) : null}
       </div>
       {error ? <p className="text-sm text-dark-primary">{error}</p> : null}
+
+      <InvoiceCancelModal
+        open={cancelOpen}
+        invoiceNumber={invoiceNumber}
+        busy={busy === "cancel"}
+        onClose={() => {
+          if (busy === "cancel") return;
+          setCancelOpen(false);
+        }}
+        onConfirm={(reason) => {
+          setCancelOpen(false);
+          void run("cancel", { action: "cancel", reason });
+        }}
+      />
     </div>
   );
 }

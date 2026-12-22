@@ -5,6 +5,8 @@ import {
   countVendorMappingCategories,
   countVendorMappingSubcategories,
   filterCompanyLevelContacts,
+  filterRealCompanyLevelContacts,
+  isPlaceholderCompanyPoc,
   isCategoryOnlyMapping,
   summarizeTaxonomyCoverage,
   vendorMappingGroupLabel,
@@ -48,6 +50,50 @@ describe("vendor mapping counts", () => {
     expect(vendorMappingGroupLabel(astekMaps.filter((row) => row.category === "NETWORKING"))).toBe(
       "3 subcategories"
     );
+  });
+
+  it("ignores vendor-name-only company placeholder POCs in counts", () => {
+    const regimentPlaceholder = {
+      id: "poc-reg",
+      name: "107 Regiment",
+      role: "",
+      email: "",
+      phone: "",
+      vendorCategoryId: null,
+    };
+    const realCompany = {
+      id: "poc-hq",
+      name: "HQ desk",
+      role: "",
+      email: "hq@regiment.in",
+      phone: "",
+      vendorCategoryId: null,
+    };
+    expect(
+      isPlaceholderCompanyPoc(regimentPlaceholder, "107 Regiment")
+    ).toBe(true);
+    expect(isPlaceholderCompanyPoc(realCompany, "107 Regiment")).toBe(false);
+    expect(
+      filterRealCompanyLevelContacts(
+        [regimentPlaceholder, realCompany],
+        "107 Regiment"
+      )
+    ).toHaveLength(1);
+  });
+
+  it("counts distinct person names without contact fields as real company POCs", () => {
+    const namedOnly = {
+      id: "poc-1",
+      name: "Ravi Kumar",
+      role: "",
+      email: "",
+      phone: "",
+      vendorCategoryId: null,
+    };
+    expect(isPlaceholderCompanyPoc(namedOnly, "ADEPT INFOWAYS")).toBe(false);
+    expect(
+      filterRealCompanyLevelContacts([namedOnly], "ADEPT INFOWAYS")
+    ).toHaveLength(1);
   });
 
   it("dedupes mapped POCs across category rows", () => {
