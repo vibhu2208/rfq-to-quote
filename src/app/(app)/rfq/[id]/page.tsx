@@ -115,6 +115,7 @@ import {
   resolveGlobalCatalogPickTargetLine,
   rfqLineHasPricedCatalogPick,
 } from "@/lib/rfq-workspace-catalog-pick";
+import { filterPersistedLineExtras, pruneManualExtrasAfterLineUnselect } from "@/lib/rfq-extra-matches";
 import {
   clearRecoreDraft,
   clearRecoreDraftsForRfq,
@@ -2856,9 +2857,20 @@ export default function RfqDetailPage() {
       if (Number.isFinite(n) && v) vendorSel[n] = v;
     }
 
+    const suggestedIdsByLine: Record<number, Set<string>> = {};
+    for (const item of perItem) {
+      suggestedIdsByLine[item.lineNumber] = new Set(
+        item.matches.map((match) => match.product.id)
+      );
+    }
+
     const extrasByLine: Record<number, ProductMatch[]> = {};
     const pickedMatches: ProductMatch[] = [];
-    for (const extra of saved!.extras || []) {
+    for (const extra of filterPersistedLineExtras({
+      extras: saved!.extras || [],
+      lineSelection: saved!.lineSelection,
+      suggestedIdsByLine,
+    })) {
       const match: ProductMatch = {
         score: 0,
         matchedTokens: ["saved"],
@@ -4407,6 +4419,18 @@ export default function RfqDetailPage() {
           next.delete(productId);
           return next;
         });
+        const item = itemMatchesRef.current.find((row) => row.lineNumber === lineNumber);
+        const suggestedProductIds = new Set(
+          (item?.matches || []).map((match) => match.product.id)
+        );
+        setExtraMatchesByLine((extras) =>
+          pruneManualExtrasAfterLineUnselect({
+            lineNumber,
+            productId,
+            extrasByLine: extras,
+            suggestedProductIds,
+          })
+        );
         const rest = { ...prev };
         delete rest[lineNumber];
         setSelectionSource((src) => {

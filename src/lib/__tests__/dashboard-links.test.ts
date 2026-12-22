@@ -3,6 +3,7 @@ import {
   dashboardActiveDealsViewAllLabel,
   dashboardDirectoryTileHrefs,
   dashboardDrilldowns,
+  dashboardQuotePipelineStageHref,
 } from "@/lib/dashboard-links";
 import { formatQuoteListUpdated } from "@/lib/quote-format";
 import { buildLeadWhere } from "@/lib/leads/filters";
@@ -49,6 +50,25 @@ describe("dashboardDrilldowns", () => {
     const formatted = formatQuoteListUpdated(new Date("2025-06-15T10:30:00.000Z"));
     expect(formatted).toMatch(/^\d{2} \w{3} \d{4}, \d{2}:\d{2}$/);
     expect(formatted).toContain("2025");
+  });
+
+  it("links quote pipeline stages to matching /quotes status filters", () => {
+    expect(dashboardQuotePipelineStageHref("DRAFT")).toBe("/quotes?status=DRAFT");
+    const sent = new URLSearchParams(
+      dashboardQuotePipelineStageHref("SENT").split("?")[1]
+    );
+    expect(sent.get("status")?.split(",")).toEqual(["SENT", "VIEWED"]);
+    const negotiating = new URLSearchParams(
+      dashboardQuotePipelineStageHref("UNDER_NEGOTIATION").split("?")[1]
+    );
+    expect(negotiating.get("status")?.split(",")).toEqual([
+      "UNDER_NEGOTIATION",
+      "REVISED",
+    ]);
+    expect(links.contactedLeads).toBe(
+      "/leads?intakeKind=REQUIREMENT&stage=CONTACTED"
+    );
+    expect(links.activeQuoteLeadStages).toBe("/leads/pipeline");
   });
 
   it("opens lead cards on the same population the dashboard counts", () => {

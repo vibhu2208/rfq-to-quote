@@ -15,6 +15,8 @@ import {
   DASHBOARD_LEADS_ACTIVE_QUOTE_STAGES_LABEL,
   wonThisMonthKpiHint,
 } from "@/lib/dashboard/summary";
+import { dashboardPipelineBarWidthPercent } from "@/lib/dashboard/pipeline-bar-scale";
+import { dashboardQuotePipelineStageHref } from "@/lib/dashboard-links";
 import {
   loadDashboardPageData,
   WON_STATUSES,
@@ -318,21 +320,30 @@ export default async function DashboardPage() {
               Also in pipeline
             </p>
             <div className="grid grid-cols-2 gap-2">
-              <div className="rounded-xl border border-dark-primary/8 px-3 py-2.5">
+              <Link
+                href={links.contactedLeads}
+                title="Requirements in the Contacted stage"
+                className="rounded-xl border border-dark-primary/8 px-3 py-2.5 hover:bg-dark-primary/[0.04]"
+              >
                 <p className="text-[11px] text-mid-green">Contacted</p>
                 <p className="mt-0.5 text-lg font-semibold tabular-nums">
                   {leadKpis.contacted}
                 </p>
-              </div>
-              <div className="rounded-xl border border-dark-primary/8 px-3 py-2.5">
+              </Link>
+              <Link
+                href={links.qualifiedLeads}
+                title="Requirements in the Qualified stage"
+                className="rounded-xl border border-dark-primary/8 px-3 py-2.5 hover:bg-dark-primary/[0.04]"
+              >
                 <p className="text-[11px] text-mid-green">Qualified</p>
                 <p className="mt-0.5 text-lg font-semibold tabular-nums">
                   {leadKpis.qualified}
                 </p>
-              </div>
-              <div
-                className="rounded-xl border border-dark-primary/8 px-3 py-2.5"
+              </Link>
+              <Link
+                href={links.activeQuoteLeadStages}
                 title="Requirements in Quote sent or Negotiation (stage distribution shows each separately)"
+                className="rounded-xl border border-dark-primary/8 px-3 py-2.5 hover:bg-dark-primary/[0.04]"
               >
                 <p className="text-[11px] text-mid-green">
                   {DASHBOARD_LEADS_ACTIVE_QUOTE_STAGES_LABEL}
@@ -340,7 +351,7 @@ export default async function DashboardPage() {
                 <p className="mt-0.5 text-lg font-semibold tabular-nums">
                   {leadKpis.quotationsSent}
                 </p>
-              </div>
+              </Link>
               <Link
                 href={links.lostLeads}
                 title="Lost and disqualified requirements"
@@ -369,16 +380,23 @@ export default async function DashboardPage() {
           </div>
           <div className="space-y-3">
             {pipelineSteps.map((step) => (
-              <div key={step.key} className="grid grid-cols-[6.5rem_1fr_2.5rem] items-center gap-3">
+              <Link
+                key={step.key}
+                href={dashboardQuotePipelineStageHref(step.key)}
+                title={`Open quotes in ${step.label}`}
+                className="grid grid-cols-[6.5rem_1fr_2.5rem] items-center gap-3 rounded-md hover:bg-dark-primary/[0.04]"
+              >
                 <span className="text-sm text-mid-green">{step.label}</span>
                 <div className="h-2 overflow-hidden rounded-full bg-dark-primary/8">
                   <div
                     className="h-full rounded-full bg-mid-green transition-all"
-                    style={{ width: `${Math.max((step.count / pipelineMax) * 100, step.count ? 6 : 0)}%` }}
+                    style={{
+                      width: `${dashboardPipelineBarWidthPercent(step.count, pipelineMax)}%`,
+                    }}
                   />
                 </div>
                 <span className="text-right text-sm font-semibold tabular-nums">{step.count}</span>
-              </div>
+              </Link>
             ))}
           </div>
 
