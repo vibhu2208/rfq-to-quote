@@ -1,3 +1,7 @@
+import type { Prisma } from "@prisma/client";
+
+const LEAD_LIST_OPEN_FOLLOW_UP_STATUSES = ["PENDING", "OVERDUE"] as const;
+
 /** Slim list projection — table cells only, no parse/marketplace blobs. */
 export const leadListSelect = {
   id: true,
@@ -11,7 +15,6 @@ export const leadListSelect = {
   customerPhone: true,
   category: true,
   parsedCategory: true,
-  parsedSpecs: true,
   parseConfidence: true,
   leadStage: true,
   priority: true,
@@ -26,6 +29,12 @@ export const leadListSelect = {
   createdAt: true,
   updatedAt: true,
   assignedTo: { select: { id: true, name: true, email: true } },
+  followUps: {
+    where: {
+      status: { in: [...LEAD_LIST_OPEN_FOLLOW_UP_STATUSES] },
+    },
+    select: { status: true, dueAt: true },
+  },
   quotes: {
     select: {
       id: true,
@@ -43,4 +52,4 @@ export const leadListSelect = {
   _count: {
     select: { quotes: true, messages: true, followUps: true, attachments: true },
   },
-} as const;
+} satisfies Prisma.RfqSelect;

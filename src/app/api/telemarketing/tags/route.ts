@@ -2,8 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireSession } from "@/lib/api";
 import { prisma } from "@/lib/prisma";
 import {
-  applyTelemarketingTextSearch,
   buildTelemarketingListWhere,
+  mergeTelemarketingTextSearch,
 } from "@/lib/telemarketing/list-query";
 import {
   aggregateTelemarketingTagFacets,
@@ -18,7 +18,7 @@ export async function GET(req: NextRequest) {
   let where = buildTelemarketingListWhere(facetParams);
   const q = facetParams.get("q")?.trim();
   if (q) {
-    where = await applyTelemarketingTextSearch(prisma, where, q);
+    where = mergeTelemarketingTextSearch(where, q);
   }
 
   const rows = await prisma.telemarketingContact.findMany({

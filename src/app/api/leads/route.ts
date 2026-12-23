@@ -1,9 +1,7 @@
 import { after, NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import type { LeadStage } from "@prisma/client";
 import { requireSession } from "@/lib/api";
 import { prisma } from "@/lib/prisma";
-import { LEAD_STAGES } from "@/lib/leads/constants";
 import { findDuplicateLeads } from "@/lib/leads/duplicates";
 import { nextLeadNumber } from "@/lib/leads/numbers";
 import {
@@ -19,29 +17,15 @@ import {
 } from "@/lib/rfq";
 import { withServerTiming } from "@/lib/server-timing";
 import { leadCreateResponseSelect } from "@/lib/leads/create-response-select";
-import { leadListSelect } from "@/lib/leads/list-select";
 import {
-  leadListOrderBy,
   parseLeadListSort,
   parseLeadListSortDir,
 } from "@/lib/leads/sort";
-import { resolveLeadNextFollowUpAt } from "@/lib/leads/primary-open-follow-up";
-import { leadExtractedRfqLineCount } from "@/lib/leads/extracted-rfq-display";
 import { leadExpectedValueCreateZod } from "@/lib/leads/expected-value";
-import { collectLeadCategoryOptions } from "@/lib/leads/category-options";
-
-function truncate(text: string, max: number) {
-  if (!text || text.length <= max) return text || "";
-  return `${text.slice(0, max).trimEnd()}…`;
-}
-
-function slimListItem<T extends { rawText: string }>(row: T) {
-  return {
-    ...row,
-    rawText: truncate(row.rawText, 160),
-    activities: [] as const,
-  };
-}
+import {
+  fetchLeadsListGetPage,
+  slimLeadListRow,
+} from "@/lib/leads/list-page-query";
 
 export async function GET(req: NextRequest) {
   const { session, error } = await requireSession();
@@ -85,157 +69,34 @@ export async function GET(req: NextRequest) {
     category: undefined,
   });
 
-  const [items, total, stageGroups, intakeGroups, categoryFacetRows] =
-    await Promise.all([
-    countsOnly
-      ? Promise.resolve([])
-      : prisma.rfq.findMany({
-          where,
-          orderBy: leadListOrderBy(sort, sortDir),
-          take,
-          skip,
-          select: leadListSelect,
-        }),
-    countsOnly ? Promise.resolve(0) : prisma.rfq.count({ where }),
-    includeCounts || countsOnly
-      ? prisma.rfq.groupBy({
-          by: ["leadStage"],
-          where: stageWhere,
-          _count: { _all: true },
-        })
-      : Promise.resolve([]),
-    includeCounts || countsOnly
-      ? prisma.rfq.groupBy({
-          by: ["intakeKind"],
-          where: intakeBase,
-          _count: { _all: true },
-        })
-      : Promise.resolve([]),
-    countsOnly
-      ? Promise.resolve([])
-      : prisma.rfq.findMany({
-          where: categoryFacetWhere,
-          select: { category: true, parsedCategory: true },
-          distinct: ["category", "parsedCategory"],
-        }),
-  ]);
-
-  const categoryOptions = countsOnly
-    ? []
-    : collectLeadCategoryOptions(categoryFacetRows);
-
-  const stageCounts = Object.fromEntries(
-    LEAD_STAGES.map((s) => [s, 0])
-  ) as Record<LeadStage, number>;
-  for (const row of stageGroups) {
-    stageCounts[row.leadStage] = row._count._all;
-  }
-
-  const intakeKindCounts = {
-    REQUIREMENT: 0,
-    JUNK: 0,
-    SKIPPED: 0,
-  };
-  for (const row of intakeGroups) {
-    intakeKindCounts[row.intakeKind] = row._count._all;
-  }
+  const {
+    items,
+    total,
+    stageCounts,
+    intakeKindCounts,
+    categoryOptions,
+  } = await fetchLeadsListGetPage({
+    prisma,
+    where,
+    stageWhere,
+    intakeBase,
+    categoryFacetWhere,
+    take,
+    skip,
+    sort,
+    sortDir,
+    activeStage: filters.stage,
+    includeCounts,
+    countsOnly,
+    categoryExtra: filters.category,
+  });
 
   if (countsOnly) {
     return NextResponse.json({ stageCounts, intakeKindCounts });
   }
 
-  const leadIds = items.map((row) => row.id);
-  const [openFollowUpRows, drafts] = await Promise.all([
-    leadIds.length
-      ? prisma.leadFollowUp.findMany({
-          where: {
-            rfqId: { in: leadIds },
-            status: { in: ["PENDING", "OVERDUE"] },
-          },
-          select: { rfqId: true, status: true, dueAt: true },
-        })
-      : Promise.resolve([]),
-    leadIds.length
-      ? prisma.quote.findMany({
-        where: { rfqId: { in: leadIds }, status: "DRAFT" },
-        orderBy: { createdAt: "desc" },
-        select: {
-          id: true,
-          rfqId: true,
-          quoteNumber: true,
-          status: true,
-          grandTotal: true,
-          version: true,
-          createdAt: true,
-          sentAt: true,
-        },
-      })
-      : Promise.resolve([]),
-  ]);
-  const openFollowUpsByLead = new Map<
-    string,
-    Array<{ status: string; dueAt: string }>
-  >();
-  for (const row of openFollowUpRows) {
-    const list = openFollowUpsByLead.get(row.rfqId) ?? [];
-    list.push({
-      status: row.status,
-      dueAt: row.dueAt.toISOString(),
-    });
-    openFollowUpsByLead.set(row.rfqId, list);
-  }
-  const newestDraft = new Map<string, (typeof drafts)[number]>();
-  for (const draft of drafts) {
-    const rfqId = draft.rfqId;
-    // Quotes with no lead are never attached to a list row.
-    if (!rfqId || newestDraft.has(rfqId)) continue;
-    newestDraft.set(rfqId, draft);
-  }
-
   return NextResponse.json({
-    items: items.map((row) => {
-      const extractedRfqLineCount = leadExtractedRfqLineCount({
-        parsedSpecs: row.parsedSpecs,
-        rawText: row.rawText,
-      });
-      const {
-        parsedSpecs: _parsedSpecs,
-        parseConfidence,
-        ...listRow
-      } = row;
-      const slim = slimListItem(listRow);
-      const followUps = openFollowUpsByLead.get(row.id);
-      const nextFollowUpAt = resolveLeadNextFollowUpAt({
-        nextFollowUpAt: row.nextFollowUpAt,
-        followUps,
-      });
-      const withFollowUp = {
-        ...slim,
-        nextFollowUpAt,
-        extractedRfqLineCount,
-        parseConfidence,
-      };
-      const draft = newestDraft.get(row.id);
-      if (!draft || withFollowUp.quotes.some((quote) => quote.id === draft.id)) {
-        return withFollowUp;
-      }
-      // The five newest quotes can hide an older draft. Keep that draft so Continue quote opens it.
-      return {
-        ...withFollowUp,
-        quotes: [
-          ...withFollowUp.quotes,
-          {
-            id: draft.id,
-            quoteNumber: draft.quoteNumber,
-            status: draft.status,
-            grandTotal: draft.grandTotal,
-            version: draft.version,
-            createdAt: draft.createdAt,
-            sentAt: draft.sentAt,
-          },
-        ],
-      };
-    }),
+    items,
     total,
     stageCounts: includeCounts ? stageCounts : {},
     intakeKindCounts: includeCounts ? intakeKindCounts : {},
@@ -445,7 +306,7 @@ export async function POST(req: NextRequest) {
   timings.totalMs = performance.now() - t0;
 
   return withServerTiming(
-    slimListItem({ ...created, quotes: [], activities: [] }),
+    slimLeadListRow({ ...created, quotes: [], activities: [] }),
     {
     auth: timings.authMs,
     body: timings.parseBodyMs,
