@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import type { CampaignStatus, Prisma } from "@prisma/client";
 import { requireSession } from "@/lib/api";
+import { resolveWriteScheduledAt } from "@/lib/campaigns/campaign-scheduled-at";
 import { prisma } from "@/lib/prisma";
 
 function buildWhere(params: URLSearchParams): Prisma.CampaignWhereInput {
@@ -76,15 +77,13 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
   }
 
-  if (
-    (parsed.data.launchMode === "SCHEDULED" || parsed.data.saveAsScheduled) &&
-    parsed.data.scheduledAt &&
-    new Date(parsed.data.scheduledAt).getTime() <= Date.now()
-  ) {
-    return NextResponse.json(
-      { error: "Scheduled time must be in the future" },
-      { status: 400 }
-    );
+  const scheduled = resolveWriteScheduledAt({
+    launchMode: parsed.data.launchMode,
+    scheduledAt: parsed.data.scheduledAt,
+    saveAsScheduled: parsed.data.saveAsScheduled,
+  });
+  if (scheduled.error) {
+    return NextResponse.json({ error: scheduled.error }, { status: 400 });
   }
 
   const status =
@@ -97,9 +96,7 @@ export async function POST(req: NextRequest) {
       name: parsed.data.name,
       messageBody: parsed.data.messageBody,
       launchMode: parsed.data.launchMode,
-      scheduledAt: parsed.data.scheduledAt
-        ? new Date(parsed.data.scheduledAt)
-        : null,
+      scheduledAt: scheduled.scheduledAt,
       recipientMode: parsed.data.recipientMode,
       recipientFilter: (parsed.data.recipientFilter ?? {}) as Prisma.InputJsonValue,
       status,

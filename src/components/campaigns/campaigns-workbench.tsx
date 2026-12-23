@@ -33,9 +33,11 @@ import {
   downloadCampaignSampleCsv,
 } from "@/lib/campaigns/campaign-csv-sample";
 import {
+  mergeCampaignDetailAfterSave,
   normalizeCampaignDetailFromApi,
   type CampaignDetailRecord,
 } from "@/lib/campaigns/campaign-detail";
+import { newCampaignPostScheduledAt } from "@/lib/campaigns/campaign-scheduled-at";
 import {
   canDeleteCampaign,
   canEditCampaignRecipients,
@@ -121,6 +123,12 @@ export function CampaignsWorkbench() {
   qRef.current = q;
   statusRef.current = status;
 
+  const [drawerId, setDrawerId] = useState<string | null>(
+    () => (searchParams.get("id") ?? "").trim() || null
+  );
+  const drawerIdRef = useRef(drawerId);
+  drawerIdRef.current = drawerId;
+
   const searchString = searchParams.toString();
   const listUrlEchoGuardRef = useRef<ListUrlEchoGuardRef["current"]>(null);
 
@@ -132,12 +140,14 @@ export function CampaignsWorkbench() {
     applyFromUrl: useCallback((parsed) => {
       setQ(parsed.q);
       setStatus(parsed.status);
+      setDrawerId(parsed.campaignId);
     }, []),
     buildCommittedSearch: useCallback(
       () =>
         buildCampaignListCommittedSearch({
           q: qRef.current,
           status: statusRef.current,
+          campaignId: drawerIdRef.current,
         }),
       []
     ),
@@ -150,6 +160,7 @@ export function CampaignsWorkbench() {
     const params = mergeCampaignListUrlParams(new URLSearchParams(searchString), {
       q,
       status,
+      campaignId: drawerId,
     });
     const committed = canonicalListSearch(params.toString());
     const incoming = canonicalListSearch(searchString);
@@ -158,10 +169,9 @@ export function CampaignsWorkbench() {
     startTransition(() => {
       router.replace(campaignsListUrlPath(params));
     });
-  }, [q, status, searchString, noteListUrlWrite, router]);
+  }, [q, status, drawerId, searchString, noteListUrlWrite, router]);
 
   const [loading, setLoading] = useState(true);
-  const [drawerId, setDrawerId] = useState<string | null>(null);
   const [detail, setDetail] = useState<CampaignDetailRecord | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState<string | null>(null);
@@ -222,38 +232,72 @@ export function CampaignsWorkbench() {
     router.replace(campaignsListUrlPath(params));
   }, [router, searchParams, noteListUrlWrite]);
 
-  const openCampaignDrawer = useCallback(async (id: string) => {
-    setDrawerId(id);
-    setDetail(null);
-    setDetailError(null);
-    setDetailLoading(true);
-    try {
-      const res = await fetch(`/api/campaigns/${id}`);
-      const data = (await res.json()) as { campaign?: Record<string, unknown>; error?: string };
-      if (!res.ok) {
-        setDetailError(
-          typeof data.error === "string" ? data.error : "Could not load campaign"
-        );
-        return;
-      }
-      if (!data.campaign) {
-        setDetailError("Campaign not found");
-        return;
-      }
-      setDetail(normalizeCampaignDetailFromApi(data.campaign));
-    } catch {
-      setDetailError("Could not load campaign");
-    } finally {
-      setDetailLoading(false);
-    }
-  }, []);
+  const replaceCampaignListUrl = useCallback(
+    (params: URLSearchParams) => {
+      noteListUrlWrite(params);
+      startTransition(() => {
+        router.replace(campaignsListUrlPath(params), { scroll: false });
+      });
+    },
+    [noteListUrlWrite, router]
+  );
+
+  const openCampaignDrawer = useCallback(
+    (id: string) => {
+      setDrawerId(id);
+      const params = mergeCampaignListUrlParams(
+        new URLSearchParams(searchParams.toString()),
+        { q: qRef.current, status: statusRef.current, campaignId: id }
+      );
+      replaceCampaignListUrl(params);
+    },
+    [replaceCampaignListUrl, searchParams]
+  );
 
   const closeCampaignDrawer = useCallback(() => {
     setDrawerId(null);
+    const params = mergeCampaignListUrlParams(
+      new URLSearchParams(searchParams.toString()),
+      { q: qRef.current, status: statusRef.current, campaignId: null }
+    );
+    replaceCampaignListUrl(params);
+  }, [replaceCampaignListUrl, searchParams]);
+
+  useEffect(() => {
+    if (!drawerId) return;
+    let cancelled = false;
     setDetail(null);
     setDetailError(null);
-    setDetailLoading(false);
-  }, []);
+    setDetailLoading(true);
+    void (async () => {
+      try {
+        const res = await fetch(`/api/campaigns/${drawerId}`);
+        const data = (await res.json()) as {
+          campaign?: Record<string, unknown>;
+          error?: string;
+        };
+        if (cancelled) return;
+        if (!res.ok) {
+          setDetailError(
+            typeof data.error === "string" ? data.error : "Could not load campaign"
+          );
+          return;
+        }
+        if (!data.campaign) {
+          setDetailError("Campaign not found");
+          return;
+        }
+        setDetail(normalizeCampaignDetailFromApi(data.campaign));
+      } catch {
+        if (!cancelled) setDetailError("Could not load campaign");
+      } finally {
+        if (!cancelled) setDetailLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [drawerId]);
 
   const saveCampaignEdits = useCallback(
     async (patch: { name: string; messageBody: string }) => {
@@ -270,7 +314,12 @@ export function CampaignsWorkbench() {
         );
         return false;
       }
-      setDetail(normalizeCampaignDetailFromApi(data.campaign));
+      setDetail((prev) =>
+        mergeCampaignDetailAfterSave(
+          prev,
+          normalizeCampaignDetailFromApi(data.campaign!)
+        )
+      );
       setDetailError(null);
       void refresh();
       return true;
@@ -289,10 +338,15 @@ export function CampaignsWorkbench() {
       );
       return false;
     }
-    closeCampaignDrawer();
+    setDrawerId(null);
+    const params = mergeCampaignListUrlParams(
+      new URLSearchParams(searchParams.toString()),
+      { q: qRef.current, status: statusRef.current, campaignId: null }
+    );
+    replaceCampaignListUrl(params);
     void refresh();
     return true;
-  }, [closeCampaignDrawer, detail?.id, detail?.status, refresh]);
+  }, [detail, refresh, replaceCampaignListUrl, searchParams]);
 
   const updateCampaignRecipients = useCallback(
     async (body: Record<string, unknown>) => {
@@ -325,7 +379,7 @@ export function CampaignsWorkbench() {
       void refresh();
       return normalized;
     },
-  [detail?.id, detail?.status, refresh]
+  [detail, refresh]
   );
 
   async function saveCampaign(andLaunch: boolean) {
@@ -338,7 +392,7 @@ export function CampaignsWorkbench() {
         name: draft.name,
         messageBody: draft.messageBody,
         launchMode: draft.launchMode,
-        scheduledAt: draft.scheduledAt ? new Date(draft.scheduledAt).toISOString() : null,
+        scheduledAt: newCampaignPostScheduledAt(draft.launchMode, draft.scheduledAt),
         recipientMode: draft.recipientMode,
         saveAsScheduled: draft.launchMode === "SCHEDULED" && !andLaunch,
       }),
@@ -516,13 +570,13 @@ export function CampaignsWorkbench() {
                   className="cursor-pointer border-t border-dark-primary/6 hover:bg-dark-secondary/[0.03] focus-visible:outline focus-visible:outline-2 focus-visible:outline-mid-green/60"
                   onClick={(e) => {
                     if (shouldIgnoreCampaignRowActivation(e.target)) return;
-                    void openCampaignDrawer(row.id);
+                    openCampaignDrawer(row.id);
                   }}
                   onKeyDown={(e) => {
                     if (!isCampaignRowActivationKey(e.key)) return;
                     e.preventDefault();
                     if (shouldIgnoreCampaignRowActivation(e.target)) return;
-                    void openCampaignDrawer(row.id);
+                    openCampaignDrawer(row.id);
                   }}
                 >
                   <td className="px-3 py-2 font-medium text-dark-primary">{row.name}</td>
@@ -783,6 +837,7 @@ function CampaignDrawer({
   const [editName, setEditName] = useState(campaign?.name ?? "");
   const [editMessage, setEditMessage] = useState(campaign?.messageBody ?? "");
   const [saving, setSaving] = useState(false);
+  const [saveNotice, setSaveNotice] = useState<string | null>(null);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [deleteBusy, setDeleteBusy] = useState(false);
   const [recipientsBusy, setRecipientsBusy] = useState(false);
@@ -794,6 +849,7 @@ function CampaignDrawer({
 
   useEffect(() => {
     if (!campaign) return;
+    setSaveNotice(null);
     setEditName(campaign.name);
     setEditMessage(campaign.messageBody);
     const mode = campaign.recipientMode as CampaignRecipientMode;
@@ -910,9 +966,14 @@ function CampaignDrawer({
 
   async function handleSave() {
     if (!canEdit || !campaign) return;
+    setSaveNotice(null);
     setSaving(true);
     try {
-      await onSave({ name: editName.trim(), messageBody: editMessage.trim() });
+      const ok = await onSave({
+        name: editName.trim(),
+        messageBody: editMessage.trim(),
+      });
+      if (ok) setSaveNotice("Changes saved.");
     } finally {
       setSaving(false);
     }
@@ -954,7 +1015,10 @@ function CampaignDrawer({
                   <input
                     className={`${fieldClass} w-full text-lg font-semibold`}
                     value={editName}
-                    onChange={(e) => setEditName(e.target.value)}
+                    onChange={(e) => {
+                      setSaveNotice(null);
+                      setEditName(e.target.value);
+                    }}
                     aria-label="Campaign name"
                   />
                 ) : (
@@ -1007,14 +1071,25 @@ function CampaignDrawer({
             {canLaunch ? (
               <div className="flex flex-col gap-2 border-b border-dark-primary/8 px-5 py-3">
                 {canEdit ? (
-                  <button
-                    type="button"
-                    disabled={saving || !editName.trim() || !editMessage.trim()}
-                    onClick={() => void handleSave()}
-                    className="w-full rounded-full border border-dark-primary/15 py-2 text-sm font-medium disabled:opacity-50"
-                  >
-                    {saving ? "Saving…" : "Save changes"}
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      disabled={saving || !editName.trim() || !editMessage.trim()}
+                      onClick={() => void handleSave()}
+                      className="w-full rounded-full border border-dark-primary/15 py-2 text-sm font-medium disabled:opacity-50"
+                    >
+                      {saving ? "Saving…" : "Save changes"}
+                    </button>
+                    {saveNotice ? (
+                      <p
+                        className="text-center text-xs text-emerald-800"
+                        role="status"
+                        aria-live="polite"
+                      >
+                        {saveNotice}
+                      </p>
+                    ) : null}
+                  </>
                 ) : null}
                 <button
                   type="button"
@@ -1089,7 +1164,10 @@ function CampaignDrawer({
                   className="mt-1 w-full rounded-xl border border-dark-primary/10 p-3 text-sm"
                   rows={4}
                   value={editMessage}
-                  onChange={(e) => setEditMessage(e.target.value)}
+                  onChange={(e) => {
+                    setSaveNotice(null);
+                    setEditMessage(e.target.value);
+                  }}
                   aria-label="Campaign message"
                 />
               ) : null}
@@ -1300,7 +1378,13 @@ function CreateCampaignDrawer({
         <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-5 py-4 text-sm">
           <LaunchModeToggle
             mode={draft.launchMode}
-            onChange={(m) => setDraft((d) => ({ ...d, launchMode: m }))}
+            onChange={(m) =>
+              setDraft((d) => ({
+                ...d,
+                launchMode: m,
+                scheduledAt: m === "INSTANT" ? "" : d.scheduledAt,
+              }))
+            }
           />
           <label className="block text-xs text-mid-green">
             Campaign name

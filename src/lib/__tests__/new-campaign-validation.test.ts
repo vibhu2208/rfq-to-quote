@@ -188,4 +188,19 @@ describe("newCampaign action guards", () => {
   it("allows launch when draft is valid for instant", () => {
     expect(newCampaignCanLaunch(baseDraft)).toBe(true);
   });
+
+  it("ignores stale scheduledAt in validation draft when mode is Instant (KAN-285)", () => {
+    const errors = newCampaignFieldErrors(
+      {
+        ...baseDraft,
+        launchMode: "INSTANT",
+        scheduledAt: "2020-01-01T10:00",
+      },
+      { touched: {}, submitAttempted: false, now: fixedNow }
+    );
+    expect(errors.scheduledAt).toBeUndefined();
+    expect(newCampaignCanSaveDraft({ ...baseDraft, scheduledAt: "2020-01-01T10:00" })).toBe(
+      true
+    );
+  });
 });

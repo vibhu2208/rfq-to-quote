@@ -53,6 +53,16 @@ function normalizeRecipient(raw: Record<string, unknown>): CampaignRecipientDeta
 }
 
 /** Maps GET /api/campaigns/[id] JSON into a stable client shape (dates as ISO strings). */
+/** Preserve recipients when PATCH omits them (detail payload is campaign-only). */
+export function mergeCampaignDetailAfterSave(
+  previous: CampaignDetailRecord | null,
+  fromApi: CampaignDetailRecord
+): CampaignDetailRecord {
+  if (!previous || previous.id !== fromApi.id) return fromApi;
+  if (fromApi.recipients.length > 0) return fromApi;
+  return { ...fromApi, recipients: previous.recipients };
+}
+
 export function normalizeCampaignDetailFromApi(
   raw: Record<string, unknown>
 ): CampaignDetailRecord {

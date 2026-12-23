@@ -2,9 +2,18 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import type { Prisma } from "@prisma/client";
 import { requireSession } from "@/lib/api";
+import { resolvePatchScheduledAt } from "@/lib/campaigns/campaign-scheduled-at";
 import { prisma } from "@/lib/prisma";
 
 type Params = { params: Promise<{ id: string }> };
+
+const campaignDetailInclude = {
+  createdBy: { select: { id: true, name: true, email: true } },
+  recipients: {
+    orderBy: { createdAt: "asc" as const },
+    take: 500,
+  },
+};
 
 export async function GET(_req: NextRequest, { params }: Params) {
   const { error } = await requireSession();
@@ -13,13 +22,7 @@ export async function GET(_req: NextRequest, { params }: Params) {
 
   const campaign = await prisma.campaign.findUnique({
     where: { id },
-    include: {
-      createdBy: { select: { id: true, name: true, email: true } },
-      recipients: {
-        orderBy: { createdAt: "asc" },
-        take: 500,
-      },
-    },
+    include: campaignDetailInclude,
   });
 
   if (!campaign) {
@@ -61,14 +64,15 @@ export async function PATCH(req: NextRequest, { params }: Params) {
     return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
   }
 
-  if (
-    typeof parsed.data.scheduledAt === "string" &&
-    new Date(parsed.data.scheduledAt).getTime() <= Date.now()
-  ) {
-    return NextResponse.json(
-      { error: "Scheduled time must be in the future" },
-      { status: 400 }
-    );
+  const existingLaunchMode =
+    existing.launchMode === "SCHEDULED" ? "SCHEDULED" : "INSTANT";
+  const scheduled = resolvePatchScheduledAt({
+    existingLaunchMode,
+    patchLaunchMode: parsed.data.launchMode,
+    patchScheduledAt: parsed.data.scheduledAt,
+  });
+  if (scheduled.error) {
+    return NextResponse.json({ error: scheduled.error }, { status: 400 });
   }
 
   const campaign = await prisma.campaign.update({
@@ -77,16 +81,14 @@ export async function PATCH(req: NextRequest, { params }: Params) {
       name: parsed.data.name,
       messageBody: parsed.data.messageBody,
       launchMode: parsed.data.launchMode,
-      scheduledAt:
-        parsed.data.scheduledAt === null
-          ? null
-          : parsed.data.scheduledAt
-            ? new Date(parsed.data.scheduledAt)
-            : undefined,
+      ...(scheduled.scheduledAt !== undefined
+        ? { scheduledAt: scheduled.scheduledAt }
+        : {}),
       recipientMode: parsed.data.recipientMode,
       recipientFilter: parsed.data.recipientFilter as Prisma.InputJsonValue | undefined,
       status: parsed.data.status,
     },
+    include: campaignDetailInclude,
   });
 
   return NextResponse.json({ campaign });
