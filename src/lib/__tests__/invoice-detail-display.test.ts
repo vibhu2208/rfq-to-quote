@@ -8,8 +8,41 @@ import {
   invoiceTaxTotalRows,
   quoteCreateProformaBlocked,
   resolveInvoiceBuyerDisplay,
+  showInvoiceClientGstinInActions,
   sumInvoiceLineGstTotals,
 } from "@/lib/invoice-detail-display";
+
+describe("showInvoiceClientGstinInActions", () => {
+  it("hides duplicate Client GSTIN when header already shows the same buyer GSTIN", () => {
+    expect(
+      showInvoiceClientGstinInActions({
+        headerBuyerGstin: "29AABCU9603R1ZX",
+        needsGstinGate: false,
+        partyGstin: "29AABCU9603R1ZX",
+      })
+    ).toBe(false);
+  });
+
+  it("shows Client GSTIN when header has no buyer GSTIN", () => {
+    expect(
+      showInvoiceClientGstinInActions({
+        headerBuyerGstin: null,
+        needsGstinGate: false,
+        partyGstin: "29AABCU9603R1ZX",
+      })
+    ).toBe(true);
+  });
+
+  it("hides both gate and client line when GSTIN gate is active", () => {
+    expect(
+      showInvoiceClientGstinInActions({
+        headerBuyerGstin: null,
+        needsGstinGate: true,
+        partyGstin: "29AABCU9603R1ZX",
+      })
+    ).toBe(false);
+  });
+});
 
 describe("sumInvoiceLineGstTotals", () => {
   it("sums CGST, SGST, and IGST from lines", () => {

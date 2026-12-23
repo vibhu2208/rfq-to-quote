@@ -24,6 +24,14 @@ export function isLeadFollowUpRowBusy(
   return busy?.id === followUpId;
 }
 
+export function isLeadFollowUpActionBusy(
+  busy: LeadFollowUpBusyState,
+  followUpId: string,
+  action: LeadFollowUpAction
+): boolean {
+  return busy?.id === followUpId && busy.action === action;
+}
+
 export function leadFollowUpActionButtonLabel(
   action: LeadFollowUpAction,
   busy: LeadFollowUpBusyState,

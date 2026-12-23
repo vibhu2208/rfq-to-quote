@@ -91,6 +91,7 @@ export default async function InvoiceDetailPage({ params }: Props) {
         partyId={invoice.partyId}
         partyName={clientName}
         partyGstin={invoice.party.gstin}
+        headerBuyerGstin={buyer.gstin}
         issuedSiblingInvoice={issuedSiblingInvoice}
         proformaNumber={invoice.proformaInvoice?.number ?? null}
       />

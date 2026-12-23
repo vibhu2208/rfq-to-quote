@@ -687,7 +687,7 @@ export default function LeadDetailPage() {
           ) : continueQuoteTarget(lead.quotes) ? null : (
             <button
               type="button"
-              disabled={saving || creatingQuote}
+              disabled={creatingQuote}
               onClick={() => void createQuote()}
               className="rounded-full bg-mid-green px-3 py-1.5 text-sm font-medium text-white disabled:opacity-60"
             >

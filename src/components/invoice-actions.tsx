@@ -17,6 +17,7 @@ import {
   invoiceCancelActionBlocked,
   invoiceEinvoiceActionBlockTitle,
   invoiceEinvoiceActionBlocked,
+  showInvoiceClientGstinInActions,
 } from "@/lib/invoice-detail-display";
 
 const ISSUED_TAX_STATUS_SET = new Set<string>(ISSUED_TAX_INVOICE_STATUSES);
@@ -29,6 +30,7 @@ export function InvoiceActions({
   partyId,
   partyName,
   partyGstin,
+  headerBuyerGstin,
   issuedSiblingInvoice,
   proformaNumber,
 }: {
@@ -40,6 +42,8 @@ export function InvoiceActions({
   partyId: string;
   partyName: string;
   partyGstin: string | null;
+  /** When set, suppress duplicate Client GSTIN under actions if it matches the header. */
+  headerBuyerGstin?: string | null;
   issuedSiblingInvoice?: { id: string; number: string } | null;
   proformaNumber?: string | null;
 }) {
@@ -53,6 +57,11 @@ export function InvoiceActions({
     ISSUED_TAX_STATUS_SET.has(status) && Boolean(issuedSiblingInvoice?.id);
   const needsGstinGate =
     status === "DRAFT" && !hasGstin && !duplicateDraft;
+  const showClientGstinLine = showInvoiceClientGstinInActions({
+    headerBuyerGstin: headerBuyerGstin ?? null,
+    needsGstinGate,
+    partyGstin,
+  });
   const blockIssue = invoiceIssueBlocked({
     status,
     hasGstin,
@@ -143,7 +152,7 @@ export function InvoiceActions({
             router.refresh();
           }}
         />
-      ) : hasGstin ? (
+      ) : showClientGstinLine ? (
         <p className="text-xs text-mid-green">
           Client GSTIN: <span className="font-mono">{partyGstin}</span>
         </p>

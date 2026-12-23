@@ -56,7 +56,13 @@ import {
 import { leadContactBlurSaveIntent } from "@/lib/lead-contact-field-blur";
 import { leadEmailFieldError } from "@/lib/lead-email";
 import { leadPhoneFieldError } from "@/lib/lead-phone";
-import { leadCreateQuoteButtonLabel } from "@/lib/leads/follow-up-action-ui";
+import {
+  isLeadFollowUpActionBusy,
+  isLeadFollowUpRowBusy,
+  leadCreateQuoteButtonLabel,
+  leadFollowUpActionButtonLabel,
+  type LeadFollowUpBusyState,
+} from "@/lib/leads/follow-up-action-ui";
 
 function DrawerCollapse({
   title,
@@ -306,7 +312,7 @@ export function LeadDetailDrawer({
   const [saving, setSaving] = useState(false);
   const [creatingQuote, setCreatingQuote] = useState(false);
   const [schedulingFollowUp, setSchedulingFollowUp] = useState(false);
-  const [followBusy, setFollowBusy] = useState<string | null>(null);
+  const [followBusy, setFollowBusy] = useState<LeadFollowUpBusyState>(null);
   const [persistingFollowUpIds, setPersistingFollowUpIds] = useState<
     Set<string>
   >(() => new Set());
@@ -893,7 +899,7 @@ export function LeadDetailDrawer({
     if (!target || (target.status !== "PENDING" && target.status !== "OVERDUE")) {
       return;
     }
-    setFollowBusy(followUpId);
+    setFollowBusy({ id: followUpId, action: "complete" });
     let optimisticNextFollowUpAt: string | null = null;
     setLead((prev) => {
       if (!prev) return prev;
@@ -1132,7 +1138,7 @@ export function LeadDetailDrawer({
               ) : (
                 <button
                   type="button"
-                  disabled={saving || creatingQuote}
+                  disabled={creatingQuote}
                   onClick={() => void createQuote()}
                   className="rounded-md bg-mid-green px-2.5 py-1.5 text-sm font-semibold text-background hover:bg-dark-secondary disabled:opacity-60"
                 >
@@ -1265,10 +1271,10 @@ export function LeadDetailDrawer({
             <div className="mt-3 space-y-2 border-t border-dark-primary/8 pt-3">
               {lead.followUps.slice(0, 5).map((f) => {
                 const open = f.status === "PENDING" || f.status === "OVERDUE";
-                const busy = followBusy === f.id;
+                const rowBusy = isLeadFollowUpRowBusy(followBusy, f.id);
                 const persisting =
                   persistingFollowUpIds.has(f.id) || queuedCompleteIds.has(f.id);
-                const completeDisabled = busy || persisting;
+                const completeDisabled = rowBusy || persisting;
                 return (
                   <div
                     key={f.id}
@@ -1291,11 +1297,13 @@ export function LeadDetailDrawer({
                           onClick={() => void completeFollowUp(f.id)}
                           className="text-xs font-medium text-mid-green hover:underline disabled:opacity-50"
                         >
-                          {persisting
+                          {persisting && !isLeadFollowUpActionBusy(followBusy, f.id, "complete")
                             ? "Saving…"
-                            : busy
-                              ? "Completing…"
-                              : "Complete"}
+                            : leadFollowUpActionButtonLabel(
+                                "complete",
+                                followBusy,
+                                f.id
+                              )}
                         </button>
                       ) : null}
                     </div>
