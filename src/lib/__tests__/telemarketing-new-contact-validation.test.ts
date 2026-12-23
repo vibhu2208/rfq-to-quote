@@ -5,12 +5,20 @@ import {
 } from "@/lib/telemarketing/new-contact-validation";
 
 describe("telemarketingNewContactRowFieldErrors", () => {
-  it("returns no errors when phone and email are empty", () => {
-    expect(telemarketingNewContactRowFieldErrors({ phone: "", email: "" })).toEqual({});
+  it("requires a non-empty trimmed name", () => {
+    expect(telemarketingNewContactRowFieldErrors({ name: "", phone: "", email: "" })).toEqual({
+      name: "Contact name cannot be empty",
+      phone: "Phone or email is required",
+    });
+    expect(telemarketingNewContactRowFieldErrors({ name: "   ", phone: "9876543210", email: "" }))
+      .toMatchObject({
+      name: "Contact name cannot be empty",
+    });
   });
 
   it("flags invalid non-empty phone and email", () => {
     const errors = telemarketingNewContactRowFieldErrors({
+      name: "Jane",
       phone: "12ab",
       email: "not-an-email",
     });
@@ -18,9 +26,10 @@ describe("telemarketingNewContactRowFieldErrors", () => {
     expect(errors.email).toBe("Enter a valid email address");
   });
 
-  it("accepts valid phone and email", () => {
+  it("accepts valid name, phone and email", () => {
     expect(
       telemarketingNewContactRowFieldErrors({
+        name: "Jane",
         phone: "9876543210",
         email: "a@b.co",
       })
@@ -29,25 +38,25 @@ describe("telemarketingNewContactRowFieldErrors", () => {
 });
 
 describe("telemarketingNewContactsHaveInvalidFields", () => {
-  it("is true when any row has invalid phone or email", () => {
+  it("is true when any row has invalid fields", () => {
     expect(
       telemarketingNewContactsHaveInvalidFields([
-        { phone: "", email: "" },
-        { phone: "12ab", email: "" },
+        { name: "", phone: "", email: "" },
+        { name: "Jane", phone: "12ab", email: "" },
       ])
     ).toBe(true);
     expect(
       telemarketingNewContactsHaveInvalidFields([
-        { phone: "9876543210", email: "bad" },
+        { name: "Jane", phone: "9876543210", email: "bad" },
       ])
     ).toBe(true);
   });
 
-  it("is false when all rows are empty or valid", () => {
+  it("is false when all rows have valid name plus phone or email", () => {
     expect(
       telemarketingNewContactsHaveInvalidFields([
-        { phone: "", email: "" },
-        { phone: "9876543210", email: "ok@x.com" },
+        { name: "Jane", phone: "9876543210", email: "" },
+        { name: "Bob", phone: "", email: "ok@x.com" },
       ])
     ).toBe(false);
   });

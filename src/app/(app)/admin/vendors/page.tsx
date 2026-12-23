@@ -2935,6 +2935,7 @@ function AdminVendorsPageInner() {
           {...dialogBackdropDismissProps(() => setMapOpen(false))}
         >
           <form
+            noValidate
             onSubmit={submitMap}
             className="flex max-h-[88vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-light-green/25 bg-background shadow-[0_24px_64px_rgba(11,43,38,0.22)] animate-[login-fade-up_0.3s_ease-out]"
             role="dialog"

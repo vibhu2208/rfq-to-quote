@@ -55,6 +55,10 @@ import {
 } from "@/lib/telemarketing/validation";
 import { telemarketingNewContactsHaveInvalidFields } from "@/lib/telemarketing/new-contact-validation";
 import {
+  downloadTelemarketingSampleCsv,
+  telemarketingCsvColumnSpecLines,
+} from "@/lib/telemarketing/telemarketing-csv-sample";
+import {
   buildTelemarketingListCommittedSearch,
   parseTelemarketingListUrlState,
   patchTelemarketingListUrlPage,
@@ -800,6 +804,11 @@ export function TelemarketingWorkbench() {
   async function submitNewContacts() {
     const localErrors: Record<number, string> = {};
     newContacts.forEach((c, i) => {
+      const nameCheck = validateContactNameInput(c.name);
+      if (!nameCheck.ok) {
+        localErrors[i] = nameCheck.error;
+        return;
+      }
       if (!contactRequiresPhoneOrEmail(c.phone, c.email)) {
         localErrors[i] = "Phone or email is required";
         return;
@@ -835,11 +844,13 @@ export function TelemarketingWorkbench() {
       });
       const data = await res.json();
       if (!res.ok) {
-        toast.settle(
-          savingId,
-          typeof data.error === "string" ? data.error : "Could not create contacts",
-          "error"
-        );
+        const apiMessage =
+          typeof data.error === "string" ? data.error : "Could not create contacts";
+        if (res.status === 409) {
+          const idx = typeof data.index === "number" ? data.index : 0;
+          setNewFormErrors({ [idx]: apiMessage });
+        }
+        toast.settle(savingId, apiMessage, "error");
         return;
       }
       const apiErrors = (data.errors || []) as { index: number; error: string }[];
@@ -1411,6 +1422,18 @@ export function TelemarketingWorkbench() {
         >
           {importStep === 1 ? (
             <div className="space-y-4">
+              <div className="rounded-lg bg-dark-secondary/[0.04] px-3 py-2 text-[11px] text-mid-green">
+                {telemarketingCsvColumnSpecLines().map((line) => (
+                  <p key={line}>{line}</p>
+                ))}
+                <button
+                  type="button"
+                  className="mt-2 font-medium text-dark-primary underline underline-offset-2"
+                  onClick={() => downloadTelemarketingSampleCsv()}
+                >
+                  Download sample CSV
+                </button>
+              </div>
               <ModalField label="Assign all imported contacts to">
                 <select
                   className={modalFieldClass}
