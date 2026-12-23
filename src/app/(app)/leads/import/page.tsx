@@ -14,6 +14,8 @@ export default function LeadImportPage() {
             CSV import with duplicate detection, or export the current lead set
           </p>
         </div>
+        {/* API route returns a file download; not a client-side page navigation. */}
+        {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
         <a
           href="/api/leads/export"
           className="rounded-full bg-dark-secondary/8 px-3 py-1.5 text-sm"
