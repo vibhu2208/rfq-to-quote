@@ -129,6 +129,7 @@ export function TelemarketingWorkbench() {
   const districtTagRef = useRef(districtTag);
   const boardTagRef = useRef(boardTag);
   const otherTagRef = useRef(otherTag);
+  const ignoreFilterUrlSyncRef = useRef(false);
   const [altDraftErrors, setAltDraftErrors] = useState<Record<string, string>>({});
   const [sortBy, setSortBy] = useState<SortColumn>("createdAt");
   const [sortAsc, setSortAsc] = useState(false);
@@ -154,6 +155,7 @@ export function TelemarketingWorkbench() {
   useEffect(() => {
     function onPop() {
       const bar = telemarketingAddressBarSearch();
+      ignoreFilterUrlSyncRef.current = true;
       setAddressBarSearch(bar);
       const parsed = parseTelemarketingListUrlState(new URLSearchParams(bar));
       setQInput(parsed.q);
@@ -189,6 +191,7 @@ export function TelemarketingWorkbench() {
     searchParams,
     parseFromUrl: parseTelemarketingListUrlState,
     applyFromUrl: useCallback((parsed) => {
+      ignoreFilterUrlSyncRef.current = true;
       setQInput(parsed.q);
       const trimmed = parsed.q.trim();
       setQDebounced(trimmed);
@@ -244,6 +247,10 @@ export function TelemarketingWorkbench() {
   useEffect(() => {
     if (skipFilterUrlSyncRef.current) {
       skipFilterUrlSyncRef.current = false;
+      return;
+    }
+    if (ignoreFilterUrlSyncRef.current) {
+      ignoreFilterUrlSyncRef.current = false;
       return;
     }
     commitTelemarketingListUrl(1);

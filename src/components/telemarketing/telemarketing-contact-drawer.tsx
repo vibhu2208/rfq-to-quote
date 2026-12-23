@@ -334,10 +334,10 @@ export function TelemarketingContactDrawer({
       );
       const rowUpdate = buildTelemarketingDrawerRowUpdate(contactId, data);
       if (rowUpdate) onUpdated?.(rowUpdate);
-      if (!data.contact && typeof data.updatedAt !== "string") {
-        void load();
-      }
-      if (data.leadNumber) {
+      if (
+        data.leadNumber ||
+        (!data.contact && typeof data.updatedAt !== "string")
+      ) {
         void load();
       }
       void onChanged?.();
