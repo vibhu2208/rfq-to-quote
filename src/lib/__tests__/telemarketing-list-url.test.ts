@@ -4,8 +4,10 @@
 import { describe, expect, it } from "vitest";
 import {
   buildTelemarketingListCommittedSearch,
+  parseTelemarketingListUrlState,
   patchTelemarketingListUrlPage,
   shouldResetTelemarketingPageOnListQueryChange,
+  telemarketingListUrlParamsFromFilters,
   telemarketingPageFromLocation,
   telemarketingPageFromSearchParams,
 } from "@/lib/telemarketing/list-url";
@@ -41,13 +43,22 @@ describe("telemarketing list url page", () => {
     expect(telemarketingPageFromSearchParams(new URLSearchParams())).toBe(1);
   });
 
+  const defaultFilters = {
+    view: "active" as const,
+    source: "ALL",
+    assignee: "ALL",
+    districtTag: "ALL",
+    boardTag: "ALL",
+    otherTag: "ALL",
+  };
+
   it("buildCommittedSearch omits page=1 and keeps q", () => {
     expect(
-      buildTelemarketingListCommittedSearch({ q: " acme ", page: 1 })
+      buildTelemarketingListCommittedSearch({ q: " acme ", page: 1, ...defaultFilters })
     ).toBe("q=acme");
-    expect(buildTelemarketingListCommittedSearch({ q: "", page: 3 })).toBe(
-      "page=3"
-    );
+    expect(
+      buildTelemarketingListCommittedSearch({ q: "", page: 3, ...defaultFilters })
+    ).toBe("page=3");
   });
 
   it("keeps q when patching page for pagination", () => {
@@ -72,5 +83,46 @@ describe("shouldResetTelemarketingPageOnListQueryChange", () => {
     expect(
       shouldResetTelemarketingPageOnListQueryChange(before, afterStatus)
     ).toBe(true);
+  });
+});
+
+describe("telemarketing list url filter round-trip", () => {
+  it("parse and serialize preserves active filters", () => {
+    const params = telemarketingListUrlParamsFromFilters({
+      q: "wire",
+      view: "archived",
+      source: "IMPORTED",
+      assignee: "UNASSIGNED",
+      districtTag: "north",
+      boardTag: "ALL",
+      otherTag: "ALL",
+      page: 4,
+    });
+    const parsed = parseTelemarketingListUrlState(params);
+    expect(parsed).toMatchObject({
+      q: "wire",
+      view: "archived",
+      source: "IMPORTED",
+      assignee: "UNASSIGNED",
+      districtTag: "north",
+      boardTag: "ALL",
+      otherTag: "ALL",
+      page: 4,
+    });
+    expect(buildTelemarketingListCommittedSearch(parsed)).toBe(params.toString());
+  });
+
+  it("omits default filter values from the URL", () => {
+    const params = telemarketingListUrlParamsFromFilters({
+      q: "",
+      view: "active",
+      source: "ALL",
+      assignee: "ALL",
+      districtTag: "ALL",
+      boardTag: "ALL",
+      otherTag: "ALL",
+      page: 1,
+    });
+    expect(params.toString()).toBe("");
   });
 });

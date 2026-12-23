@@ -61,11 +61,11 @@ import {
 import {
   buildTelemarketingListCommittedSearch,
   parseTelemarketingListUrlState,
-  patchTelemarketingListUrlPage,
   shouldResetTelemarketingPageOnListQueryChange,
   shouldResetTelemarketingPageOnSearch,
   telemarketingAddressBarSearch,
   telemarketingListUrlPath,
+  telemarketingListUrlParamsFromFilters,
   telemarketingPageFromSearchParams,
 } from "@/lib/telemarketing/list-url";
 import { useListSearchParamsSync } from "@/lib/use-list-search-params-sync";
@@ -108,26 +108,37 @@ export function TelemarketingWorkbench() {
   const [loading, setLoading] = useState(true);
   const [listFetching, setListFetching] = useState(false);
   const [initialLoaded, setInitialLoaded] = useState(false);
-  const [qInput, setQInput] = useState(() => searchParams.get("q") || "");
-  const [qDebounced, setQDebounced] = useState(() =>
-    (searchParams.get("q") || "").trim()
-  );
+  const initialUrlFilters = parseTelemarketingListUrlState(searchParams);
+  const [qInput, setQInput] = useState(() => initialUrlFilters.q);
+  const [qDebounced, setQDebounced] = useState(() => initialUrlFilters.q.trim());
   const searchParamsForQRef = useRef(searchParams);
   searchParamsForQRef.current = searchParams;
   const qDebouncedRef = useRef(qDebounced);
   const qInputRef = useRef(qInput);
   const qDebouncedForSyncRef = useRef(qDebounced);
-  const pageFromUrlForSyncRef = useRef(1);
+  const pageFromUrlForSyncRef = useRef(initialUrlFilters.page);
 
   qInputRef.current = qInput;
   qDebouncedForSyncRef.current = qDebounced;
   const [status, setStatus] = useState<string>("ALL");
-  const [source, setSource] = useState<string>("ALL");
-  const [view, setView] = useState<"active" | "archived">("active");
-  const [assignee, setAssignee] = useState("ALL");
-  const [districtTag, setDistrictTag] = useState("ALL");
-  const [boardTag, setBoardTag] = useState("ALL");
-  const [otherTag, setOtherTag] = useState("ALL");
+  const [source, setSource] = useState(() => initialUrlFilters.source);
+  const [view, setView] = useState<"active" | "archived">(() => initialUrlFilters.view);
+  const [assignee, setAssignee] = useState(() => initialUrlFilters.assignee);
+  const [districtTag, setDistrictTag] = useState(() => initialUrlFilters.districtTag);
+  const [boardTag, setBoardTag] = useState(() => initialUrlFilters.boardTag);
+  const [otherTag, setOtherTag] = useState(() => initialUrlFilters.otherTag);
+  const viewRef = useRef(view);
+  const sourceRef = useRef(source);
+  const assigneeRef = useRef(assignee);
+  const districtTagRef = useRef(districtTag);
+  const boardTagRef = useRef(boardTag);
+  const otherTagRef = useRef(otherTag);
+  viewRef.current = view;
+  sourceRef.current = source;
+  assigneeRef.current = assignee;
+  districtTagRef.current = districtTag;
+  boardTagRef.current = boardTag;
+  otherTagRef.current = otherTag;
   const [altDraftErrors, setAltDraftErrors] = useState<Record<string, string>>({});
   const [sortBy, setSortBy] = useState<SortColumn>("createdAt");
   const [sortAsc, setSortAsc] = useState(false);
@@ -146,6 +157,12 @@ export function TelemarketingWorkbench() {
       const trimmed = parsed.q.trim();
       setQDebounced(trimmed);
       qDebouncedRef.current = trimmed;
+      setView(parsed.view);
+      setSource(parsed.source);
+      setAssignee(parsed.assignee);
+      setDistrictTag(parsed.districtTag);
+      setBoardTag(parsed.boardTag);
+      setOtherTag(parsed.otherTag);
     }
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
@@ -170,12 +187,24 @@ export function TelemarketingWorkbench() {
       const trimmed = parsed.q.trim();
       setQDebounced(trimmed);
       qDebouncedRef.current = trimmed;
+      setView(parsed.view);
+      setSource(parsed.source);
+      setAssignee(parsed.assignee);
+      setDistrictTag(parsed.districtTag);
+      setBoardTag(parsed.boardTag);
+      setOtherTag(parsed.otherTag);
     }, []),
     buildCommittedSearch: useCallback(
       () =>
         buildTelemarketingListCommittedSearch({
           q: qDebouncedForSyncRef.current,
           page: pageFromUrlForSyncRef.current,
+          view: viewRef.current,
+          source: sourceRef.current,
+          assignee: assigneeRef.current,
+          districtTag: districtTagRef.current,
+          boardTag: boardTagRef.current,
+          otherTag: otherTagRef.current,
         }),
       []
     ),
@@ -184,6 +213,35 @@ export function TelemarketingWorkbench() {
       []
     ),
   });
+
+  const commitTelemarketingListUrl = useCallback(
+    (pageOneBased: number) => {
+      const params = telemarketingListUrlParamsFromFilters({
+        q: qDebouncedRef.current,
+        view: viewRef.current,
+        source: sourceRef.current,
+        assignee: assigneeRef.current,
+        districtTag: districtTagRef.current,
+        boardTag: boardTagRef.current,
+        otherTag: otherTagRef.current,
+        page: pageOneBased,
+      });
+      noteListUrlWrite(params);
+      setAddressBarSearch(params.toString());
+      router.replace(telemarketingListUrlPath(params), { scroll: false });
+    },
+    [router, noteListUrlWrite]
+  );
+
+  const skipFilterUrlSyncRef = useRef(true);
+  const filterUrlSyncKey = `${view}|${source}|${assignee}|${districtTag}|${boardTag}|${otherTag}`;
+  useEffect(() => {
+    if (skipFilterUrlSyncRef.current) {
+      skipFilterUrlSyncRef.current = false;
+      return;
+    }
+    commitTelemarketingListUrl(1);
+  }, [filterUrlSyncKey, commitTelemarketingListUrl]);
 
   const fetchGenRef = useRef(0);
   const abortRef = useRef<AbortController | null>(null);
@@ -255,12 +313,8 @@ export function TelemarketingWorkbench() {
     setDistrictTag("ALL");
     setBoardTag("ALL");
     setOtherTag("ALL");
-    const params = new URLSearchParams(searchParams.toString());
-    params.delete("q");
-    params.delete("page");
-    noteListUrlWrite(params);
-    router.replace(telemarketingListUrlPath(params));
-  }, [router, searchParams, noteListUrlWrite]);
+    commitTelemarketingListUrl(1);
+  }, [commitTelemarketingListUrl]);
 
   useEffect(() => {
     qDebouncedRef.current = qDebounced;
@@ -273,15 +327,11 @@ export function TelemarketingWorkbench() {
       setQDebounced(next);
       qDebouncedRef.current = next;
       if (shouldResetTelemarketingPageOnSearch(previous, next)) {
-        const params = new URLSearchParams(searchParamsForQRef.current.toString());
-        if (next) params.set("q", next);
-        else params.delete("q");
-        noteListUrlWrite(params);
-        router.replace(telemarketingListUrlPath(params));
+        commitTelemarketingListUrl(1);
       }
     }, 300);
     return () => window.clearTimeout(handle);
-  }, [qInput, router, noteListUrlWrite]);
+  }, [qInput, commitTelemarketingListUrl]);
 
   const listQueryBase = useMemo(() => {
     const p = new URLSearchParams();
@@ -337,17 +387,23 @@ export function TelemarketingWorkbench() {
 
   const writePageOneBasedToUrl = useCallback(
     (oneBased: number, navigation: "push" | "replace") => {
-      const params = new URLSearchParams(
-        addressBarSearch ?? searchParamsForQRef.current.toString()
-      );
-      patchTelemarketingListUrlPage(params, oneBased);
+      const params = telemarketingListUrlParamsFromFilters({
+        q: qDebouncedRef.current,
+        view: viewRef.current,
+        source: sourceRef.current,
+        assignee: assigneeRef.current,
+        districtTag: districtTagRef.current,
+        boardTag: boardTagRef.current,
+        otherTag: otherTagRef.current,
+        page: oneBased,
+      });
       noteListUrlWrite(params);
       setAddressBarSearch(params.toString());
       const path = telemarketingListUrlPath(params);
-      if (navigation === "push") router.push(path);
-      else router.replace(path);
+      if (navigation === "push") router.push(path, { scroll: false });
+      else router.replace(path, { scroll: false });
     },
-    [router, noteListUrlWrite, addressBarSearch]
+    [router, noteListUrlWrite]
   );
 
   const replacePageOneBased = useCallback(
@@ -439,16 +495,20 @@ export function TelemarketingWorkbench() {
     prevListQueryBaseRef.current = listQueryBase;
     initialLoadedRef.current = false;
     setInitialLoaded(false);
-    const params = new URLSearchParams(
-      addressBarSearch ?? searchParamsForQRef.current.toString()
-    );
+    const params = telemarketingListUrlParamsFromFilters({
+      q: qDebouncedRef.current,
+      view: viewRef.current,
+      source: sourceRef.current,
+      assignee: assigneeRef.current,
+      districtTag: districtTagRef.current,
+      boardTag: boardTagRef.current,
+      otherTag: otherTagRef.current,
+      page: pageFromUrlForSyncRef.current,
+    });
     if (params.has("page")) {
-      params.delete("page");
-      noteListUrlWrite(params);
-      setAddressBarSearch(params.toString());
-      router.replace(telemarketingListUrlPath(params));
+      commitTelemarketingListUrl(1);
     }
-  }, [listQueryBase, router, noteListUrlWrite, addressBarSearch]);
+  }, [listQueryBase, commitTelemarketingListUrl]);
 
   useEffect(() => {
     const skip = Math.max(0, pageFromUrl - 1) * PAGE_SIZE;
@@ -1307,7 +1367,7 @@ export function TelemarketingWorkbench() {
               rows.map((r) => (r.id === patch.id ? { ...r, ...patch } : r))
             )
           }
-          onChanged={() => refreshList()}
+          onChanged={() => void refreshContactsOnly()}
         />
       ) : null}
 

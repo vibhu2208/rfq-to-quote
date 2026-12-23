@@ -2,8 +2,10 @@ import type { TelemarketingCallStatus } from "@prisma/client";
 import { describe, expect, it } from "vitest";
 import {
   buildTelemarketingDrawerRowUpdate,
+  buildTelemarketingDrawerRowUpdateAfterCallLog,
   type DrawerContactPatchFields,
   insertTelemarketingReminderSorted,
+  mergeTelemarketingDrawerAfterCallLog,
   mergeTelemarketingDrawerContactAfterPatch,
   removeTelemarketingReminderById,
   sortTelemarketingRemindersByDueAt,
@@ -101,5 +103,55 @@ describe("reminder list helpers", () => {
     );
     expect(list).toHaveLength(1);
     expect(list[0].id).toBe("b");
+  });
+});
+
+describe("mergeTelemarketingDrawerAfterCallLog", () => {
+  const contact = {
+    name: "A",
+    company: "",
+    role: "",
+    phone: "1",
+    email: "",
+    tags: [],
+    callStatus: "NO_ACTION" as TelemarketingCallStatus,
+    updatedAt: "2024-01-01T00:00:00.000Z",
+    assignedTo: null,
+    calls: [
+      {
+        id: "old",
+        status: "CONNECTED",
+        note: "prior",
+        followUpAt: null,
+        createdAt: "2024-01-01T00:00:00.000Z",
+        actor: null,
+      },
+    ],
+  };
+
+  it("prepends the logged call and updates status", () => {
+    const next = mergeTelemarketingDrawerAfterCallLog(contact, {
+      id: "new",
+      status: "CONNECTED",
+      note: "Spoke",
+      followUpAt: null,
+      createdAt: "2024-06-01T12:00:00.000Z",
+    });
+    expect(next.calls.map((c) => c.id)).toEqual(["new", "old"]);
+    expect(next.callStatus).toBe("CONNECTED");
+    expect(next.updatedAt).toBe("2024-06-01T12:00:00.000Z");
+  });
+
+  it("builds list row patch after call log", () => {
+    expect(
+      buildTelemarketingDrawerRowUpdateAfterCallLog("id1", {
+        status: "NOT_INTERESTED",
+        createdAt: "2024-06-01T12:00:00.000Z",
+      })
+    ).toMatchObject({
+      id: "id1",
+      callStatus: "NOT_INTERESTED",
+      updatedAt: "2024-06-01T12:00:00.000Z",
+    });
   });
 });

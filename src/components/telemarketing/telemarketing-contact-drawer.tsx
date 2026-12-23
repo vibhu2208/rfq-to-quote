@@ -63,11 +63,14 @@ import {
 } from "@/lib/dialog-dismiss";
 import {
   buildTelemarketingDrawerRowUpdate,
+  buildTelemarketingDrawerRowUpdateAfterCallLog,
   insertTelemarketingReminderSorted,
+  mergeTelemarketingDrawerAfterCallLog,
   mergeTelemarketingDrawerContactAfterPatch,
   removeTelemarketingReminderById,
   type TelemarketingDrawerRowUpdate,
 } from "@/lib/telemarketing/drawer-optimistic";
+import { telemarketingDrawerNameFieldValidation } from "@/lib/telemarketing/drawer-field-validation";
 
 type UserRef = { id: string; name: string; email: string };
 
@@ -331,7 +334,12 @@ export function TelemarketingContactDrawer({
       );
       const rowUpdate = buildTelemarketingDrawerRowUpdate(contactId, data);
       if (rowUpdate) onUpdated?.(rowUpdate);
-      void load();
+      if (!data.contact && typeof data.updatedAt !== "string") {
+        void load();
+      }
+      if (data.leadNumber) {
+        void load();
+      }
       void onChanged?.();
       return data;
     } catch (error) {
@@ -372,12 +380,22 @@ export function TelemarketingContactDrawer({
   }
 
   async function saveField(field: string, value: string) {
+    let patchValue = value;
+    if (field === "name") {
+      const v = telemarketingDrawerNameFieldValidation(value);
+      if (!v.ok) {
+        setFieldError(v.error);
+        throw new Error(v.error);
+      }
+      patchValue = v.value;
+    }
     if (field === "phone") {
       const v = validatePhoneInput(value);
       if (!v.ok) {
         setFieldError(v.error);
         throw new Error(v.error);
       }
+      patchValue = v.value;
     }
     if (field === "email") {
       const v = validateEmailInput(value);
@@ -385,12 +403,20 @@ export function TelemarketingContactDrawer({
         setFieldError(v.error);
         throw new Error(v.error);
       }
+      patchValue = v.value;
     }
     setFieldError("");
     setFieldSaving(field);
     try {
-      await patch({ [field]: value });
+      await patch({ [field]: patchValue });
       setEditField(null);
+      setFieldError("");
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : "Update failed";
+      if (field === "name" || field === "phone" || field === "email") {
+        setFieldError(msg);
+      }
+      throw error;
     } finally {
       setFieldSaving(null);
     }
@@ -468,7 +494,30 @@ export function TelemarketingContactDrawer({
       setLogOpen(false);
       setLogNote("");
       setLogFollowUp("");
-      await load();
+      const loggedCall = data.call as {
+        id: string;
+        status: string;
+        note: string;
+        followUpAt?: string | null;
+        createdAt: string;
+      };
+      setContact((c) =>
+        c
+          ? mergeTelemarketingDrawerAfterCallLog(c, {
+              ...loggedCall,
+              status: loggedCall.status,
+            })
+          : c
+      );
+      onUpdated?.(
+        buildTelemarketingDrawerRowUpdateAfterCallLog(contactId, {
+          status: loggedCall.status,
+          createdAt: loggedCall.createdAt,
+        })
+      );
+      if (data.lead) {
+        void load();
+      }
       onChanged?.();
     } catch {
       toast.settle(savingId, "Could not log call", "error");
@@ -935,7 +984,8 @@ export function TelemarketingContactDrawer({
                     onDraft={setFieldDraft}
                     error={editField === "name" ? fieldError : ""}
                     saving={fieldSaving === "name"}
-                    onSave={() => void saveField("name", fieldDraft)}
+                    onSave={() => void saveField("name", fieldDraft).catch(() => undefined)}
+                    onDraftChangeClearError={() => setFieldError("")}
                     onCancel={() => {
                       setEditField(null);
                       setFieldError("");
@@ -1633,7 +1683,10 @@ function CompactDetail({
         <input
           autoFocus
           disabled={saving}
-          className="min-w-0 flex-1 rounded border border-mid-green/30 bg-white px-1.5 py-0.5 text-xs outline-none disabled:opacity-60"
+          aria-invalid={error ? true : undefined}
+          className={`min-w-0 flex-1 rounded border bg-white px-1.5 py-0.5 text-xs outline-none disabled:opacity-60 ${
+            error ? "border-rose-500 ring-1 ring-rose-500/30" : "border-mid-green/30"
+          }`}
           value={draft}
           onChange={(e) => {
             onDraft(e.target.value);
