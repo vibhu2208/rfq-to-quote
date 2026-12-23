@@ -60,7 +60,6 @@ import {
   resolveEffectiveVendorMappingCategory,
   shouldShowVendorMappingCategoryDetail,
   vendorMappingCategoryPanelEmptyState,
-  type VendorMappingCategoryListFilter,
 } from "@/lib/vendor-mapping-category-filter";
 import { useToast } from "@/components/app-toast";
 import { AppPageSkeleton } from "@/components/page-skeleton";
