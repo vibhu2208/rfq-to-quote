@@ -5,6 +5,10 @@ import { useState } from "react";
 import { StatusBadge } from "@/components/ui";
 import { formatGstWorkflowPaymentRule } from "@/lib/accounting/gst-workflow-labels";
 import { isValidGstReturnPeriod } from "@/lib/accounting/gst-return-period";
+import {
+  sellerGstinStateMismatch,
+  sellerGstinStateMismatchMessage,
+} from "@/lib/gst-seller-state-mismatch";
 
 function cfgCreds(config: { hasCredentials: boolean }) {
   return config.hasCredentials ? "configured" : "missing";
@@ -62,6 +66,10 @@ export function GstWorkspace({
   config: GstConfig;
 }) {
   const router = useRouter();
+  const sellerStateMismatch = sellerGstinStateMismatch(
+    config.companyGstin,
+    config.sellerState
+  );
   const [period, setPeriod] = useState(() => {
     const d = new Date();
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
@@ -154,6 +162,17 @@ export function GstWorkspace({
     <div className="space-y-8">
       <section className="rounded-xl bg-white/40 p-4 text-sm space-y-2">
         <h2 className="text-lg font-medium">GST configuration</h2>
+        {sellerStateMismatch ? (
+          <div
+            role="alert"
+            className="rounded-lg border border-amber-500/60 bg-amber-50 px-3 py-2.5 text-sm text-amber-950"
+          >
+            <p className="font-medium text-amber-900">Seller GSTIN vs state mismatch</p>
+            <p className="mt-1 leading-snug">
+              {sellerGstinStateMismatchMessage(sellerStateMismatch)}
+            </p>
+          </div>
+        ) : null}
         <p className="text-mid-green">
           Seller GSTIN: <strong>{config.companyGstin || "—"}</strong> · State:{" "}
           {config.sellerState || "—"}

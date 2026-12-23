@@ -56,11 +56,14 @@ export function publicRfqFormFieldErrors(
   if (show("productNeeded") && !draft.productNeeded.trim()) {
     errors.productNeeded = "Product / service needed is required";
   }
-  if (show("email") && draft.email.trim()) {
+  const showEmailFormat =
+    show("email") || Boolean(draft.email.trim());
+  if (showEmailFormat && draft.email.trim()) {
     const emailErr = leadEmailFieldError(draft.email);
     if (emailErr) errors.email = emailErr;
   }
-  if (show("phone") && draft.phone.trim()) {
+  const showPhoneFormat = show("phone") || Boolean(draft.phone.trim());
+  if (showPhoneFormat && draft.phone.trim()) {
     const phoneErr = phoneFieldError(draft.phone);
     if (phoneErr) errors.phone = phoneErr;
   }

@@ -10,6 +10,10 @@ const INDIAN_PINCODE_PATTERN = /^\d{6}$/;
 /** Indian PAN: 10 characters (trimmed & uppercased before test). */
 const INDIAN_PAN_PATTERN = /^[A-Z]{5}[0-9]{4}[A-Z]{1}$/;
 
+const INDIAN_IFSC_PATTERN = /^[A-Z]{4}0[A-Z0-9]{6}$/;
+
+const OPENING_BALANCE_PATTERN = /^-?\d+(\.\d+)?$/;
+
 export function clientGstinFieldError(value: string): string | null {
   const gstin = String(value ?? "").trim().toUpperCase();
   if (!gstin) return null;
@@ -68,6 +72,24 @@ export function clientPhoneFieldError(value: string): string | null {
   return phoneFieldError(value);
 }
 
+export function clientOpeningBalanceFieldError(value: string): string | null {
+  const trimmed = String(value ?? "").trim();
+  if (!trimmed) return null;
+  if (!OPENING_BALANCE_PATTERN.test(trimmed)) {
+    return "Enter a valid numeric opening balance";
+  }
+  return null;
+}
+
+export function clientIfscFieldError(value: string): string | null {
+  const ifsc = String(value ?? "").trim().toUpperCase();
+  if (!ifsc) return null;
+  if (!INDIAN_IFSC_PATTERN.test(ifsc)) {
+    return "Enter a valid 11-character IFSC code";
+  }
+  return null;
+}
+
 export type ClientOnboardContactLike = {
   email: string;
   phone: string;
@@ -87,6 +109,12 @@ export function clientOnboardFieldErrors(
 
   const pin = clientPincodeFieldError(fields.ClientPinCode ?? "");
   if (pin) errors.ClientPinCode = pin;
+
+  const openingBalance = clientOpeningBalanceFieldError(fields.OpBal ?? "");
+  if (openingBalance) errors.OpBal = openingBalance;
+
+  const ifsc = clientIfscFieldError(fields.ClientIFSCCode ?? "");
+  if (ifsc) errors.ClientIFSCCode = ifsc;
 
   for (const key of CLIENT_EMAIL_KEYS) {
     const err = clientEmailFieldError(fields[key] ?? "");

@@ -65,6 +65,19 @@ describe("publicRfqFormFieldErrors", () => {
     expect(errors.phone).toBeTruthy();
     expect(errors.quantity).toBeTruthy();
   });
+
+  it("shows inline email/phone format errors while typing without blur", () => {
+    const errors = publicRfqFormFieldErrors(
+      {
+        ...validDraft,
+        email: "bad@",
+        phone: "12ab",
+      },
+      { touched: {}, submitAttempted: false }
+    );
+    expect(errors.email).toBeTruthy();
+    expect(errors.phone).toBeTruthy();
+  });
 });
 
 describe("publicRfqFormCanSubmit", () => {
@@ -74,5 +87,22 @@ describe("publicRfqFormCanSubmit", () => {
       false
     );
     expect(publicRfqFormCanSubmit({ ...validDraft, quantity: "0" })).toBe(false);
+  });
+
+  it("allows phone-only and email-only contact when valid", () => {
+    expect(
+      publicRfqFormCanSubmit({
+        ...validDraft,
+        email: "",
+        phone: "9876543210",
+      })
+    ).toBe(true);
+    expect(
+      publicRfqFormCanSubmit({
+        ...validDraft,
+        email: "buyer@example.com",
+        phone: "",
+      })
+    ).toBe(true);
   });
 });

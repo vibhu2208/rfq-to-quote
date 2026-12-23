@@ -351,7 +351,7 @@ export function ClientOnboardDialog({
                           onChange={(e) =>
                             setField(
                               key,
-                              key === "ClientPAN"
+                              key === "ClientPAN" || key === "ClientIFSCCode"
                                 ? e.target.value.toUpperCase()
                                 : e.target.value
                             )
@@ -361,7 +361,9 @@ export function ClientOnboardDialog({
                               ? 10
                               : key === "ClientPinCode"
                                 ? 6
-                                : undefined
+                                : key === "ClientIFSCCode"
+                                  ? 11
+                                  : undefined
                           }
                           inputMode={key === "ClientPinCode" ? "numeric" : undefined}
                           aria-invalid={inlineError ? true : undefined}

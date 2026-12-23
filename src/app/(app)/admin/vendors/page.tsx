@@ -38,6 +38,10 @@ import {
   validateNewVendorMapForm,
 } from "@/lib/vendor-mapping-form";
 import {
+  assignCategoryModalEscapeActive,
+  vendorMappingListLoadSettles,
+} from "@/lib/admin-vendor-list-fetch";
+import {
   dialogBackdropDismissProps,
   useDismissOnEscape,
 } from "@/lib/dialog-dismiss";
@@ -343,6 +347,8 @@ function AdminVendorsPageInner() {
   const [selectedVendorId, setSelectedVendorId] = useState(initialVendorId);
   const selectedVendorIdRef = useRef(selectedVendorId);
   selectedVendorIdRef.current = selectedVendorId;
+  const vendorListRequestIdRef = useRef(0);
+  const vendorListAbortRef = useRef<AbortController | null>(null);
   const syncVendorMappingUrl = useCallback(
     (next: { tab: "category" | "vendor"; vendorId?: string }) => {
       const href = vendorMappingHref(pathname, searchParams, {
@@ -384,7 +390,6 @@ function AdminVendorsPageInner() {
   const [companyPocsOpen, setCompanyPocsOpen] = useState(false);
 
   useDismissOnEscape(companyPocsOpen, () => setCompanyPocsOpen(false));
-  useDismissOnEscape(assignOpen, () => setAssignOpen(false));
   useDismissOnEscape(mapOpen && selectedSubcategory != null && !mapSaving, () =>
     setMapOpen(false)
   );
@@ -392,6 +397,16 @@ function AdminVendorsPageInner() {
     emptyCategoryAssignForm()
   );
   const [assignSaving, setAssignSaving] = useState(false);
+
+  const closeAssignCategoryModal = useCallback(() => {
+    if (assignSaving) return;
+    setAssignOpen(false);
+  }, [assignSaving]);
+
+  useDismissOnEscape(
+    assignCategoryModalEscapeActive(assignOpen, assignSaving),
+    closeAssignCategoryModal
+  );
   const [assignCustomSubcategory, setAssignCustomSubcategory] = useState("");
   const [assignCustomKeywords, setAssignCustomKeywords] = useState("");
   const [assignAddingSubcategory, setAssignAddingSubcategory] = useState(false);
@@ -659,6 +674,10 @@ function AdminVendorsPageInner() {
     if (tab !== "vendor") return;
     const q = vendorQuery.trim();
     const handle = window.setTimeout(() => {
+      const requestId = ++vendorListRequestIdRef.current;
+      vendorListAbortRef.current?.abort();
+      const ac = new AbortController();
+      vendorListAbortRef.current = ac;
       void (async () => {
         setVendorSearching(true);
         try {
@@ -673,8 +692,12 @@ function AdminVendorsPageInner() {
           if (vendorMapFilter === "no-poc") params.set("poc", "no");
           const response = await fetch(`/api/vendors?${params}`, {
             cache: "no-store",
+            signal: ac.signal,
           });
           const data = await response.json();
+          if (!vendorMappingListLoadSettles(requestId, vendorListRequestIdRef.current)) {
+            return;
+          }
           const lightRows = Array.isArray(data)
             ? (data as VendorListItem[])
             : Array.isArray(data?.items)
@@ -706,14 +729,25 @@ function AdminVendorsPageInner() {
               };
             });
           });
-        } catch {
+        } catch (error) {
+          if (error instanceof DOMException && error.name === "AbortError") {
+            return;
+          }
+          if (!vendorMappingListLoadSettles(requestId, vendorListRequestIdRef.current)) {
+            return;
+          }
           toast("Vendor search failed", "error");
         } finally {
-          setVendorSearching(false);
+          if (vendorMappingListLoadSettles(requestId, vendorListRequestIdRef.current)) {
+            setVendorSearching(false);
+          }
         }
       })();
     }, q ? 250 : 0);
-    return () => window.clearTimeout(handle);
+    return () => {
+      window.clearTimeout(handle);
+      vendorListAbortRef.current?.abort();
+    };
   }, [tab, vendorQuery, vendorPage, vendorMapFilter, toast]);
 
   useEffect(() => {

@@ -126,7 +126,7 @@ export default function PublicRequestPage() {
                 aria-invalid={Boolean(fieldErrors.contactName)}
               />
               {fieldErrors.contactName ? (
-                <span className="mt-1 block text-[11px] text-red-600">
+                <span className="mt-1 block text-[11px] text-red-600" role="alert">
                   {fieldErrors.contactName}
                 </span>
               ) : null}
@@ -149,7 +149,7 @@ export default function PublicRequestPage() {
                   aria-invalid={Boolean(fieldErrors.email)}
                 />
                 {fieldErrors.email ? (
-                  <span className="mt-1 block text-[11px] text-red-600">
+                  <span className="mt-1 block text-[11px] text-red-600" role="alert">
                     {fieldErrors.email}
                   </span>
                 ) : null}
@@ -167,7 +167,7 @@ export default function PublicRequestPage() {
                   aria-invalid={Boolean(fieldErrors.phone)}
                 />
                 {fieldErrors.phone ? (
-                  <span className="mt-1 block text-[11px] text-red-600">
+                  <span className="mt-1 block text-[11px] text-red-600" role="alert">
                     {fieldErrors.phone}
                   </span>
                 ) : null}
@@ -191,7 +191,7 @@ export default function PublicRequestPage() {
                 aria-invalid={Boolean(fieldErrors.productNeeded)}
               />
               {fieldErrors.productNeeded ? (
-                <span className="mt-1 block text-[11px] text-red-600">
+                <span className="mt-1 block text-[11px] text-red-600" role="alert">
                   {fieldErrors.productNeeded}
                 </span>
               ) : null}
@@ -213,7 +213,7 @@ export default function PublicRequestPage() {
                 aria-invalid={Boolean(fieldErrors.quantity)}
               />
               {fieldErrors.quantity ? (
-                <span className="mt-1 block text-[11px] text-red-600">
+                <span className="mt-1 block text-[11px] text-red-600" role="alert">
                   {fieldErrors.quantity}
                 </span>
               ) : null}
