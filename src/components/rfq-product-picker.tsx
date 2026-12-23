@@ -18,6 +18,12 @@ import {
 import { createPortal } from "react-dom";
 import { ChevronDown, Package, Plus, Search, X } from "lucide-react";
 import { Money } from "@/components/ui";
+import {
+  RFQ_CATALOG_SEARCH_DEBOUNCE_MS,
+  rfqCatalogSearchOutcomeFromResponse,
+  rfqCatalogSearchRequestSettles,
+  rfqCatalogSearchShouldClearLoading,
+} from "@/lib/rfq-catalog-product-search";
 
 export type PickableProduct = {
   id: string;
@@ -193,6 +199,9 @@ export function RfqProductSearch({
   const [open, setOpen] = useState(false);
   const [hits, setHits] = useState<PickableProduct[]>([]);
   const [loading, setLoading] = useState(false);
+  const [searchError, setSearchError] = useState("");
+  const searchRequestIdRef = useRef(0);
+  const searchAbortRef = useRef<AbortController | null>(null);
   const [rect, setRect] = useState<DropdownRect | null>(null);
   const mounted = useSyncExternalStore(
     subscribeNever,
@@ -244,35 +253,77 @@ export function RfqProductSearch({
 
   useEffect(() => {
     if (!canSearch) return;
-    let cancelled = false;
-    const t = setTimeout(async () => {
+    const t = setTimeout(() => {
+      const requestId = ++searchRequestIdRef.current;
+      searchAbortRef.current?.abort();
+      const ac = new AbortController();
+      searchAbortRef.current = ac;
       setLoading(true);
-      try {
-        const res = await fetch(
-          `/api/products?q=${encodeURIComponent(q)}&active=true&take=10`
-        );
-        const data = await res.json();
-        if (!cancelled) {
-          const rows = Array.isArray(data) ? data : [];
-          setHits(
-            rows.map((p: PickableProduct & { sellPrice?: number; mrp?: number | null }) => ({
-              ...p,
-              offerPrice:
-                (p.sellPrice && p.sellPrice > 0
-                  ? p.sellPrice
-                  : p.lastPrice && p.lastPrice > 0
-                    ? p.lastPrice
-                    : p.offerPrice) || 0,
-            }))
+      setSearchError("");
+      void (async () => {
+        try {
+          const res = await fetch(
+            `/api/products?q=${encodeURIComponent(q)}&active=true&take=10`,
+            { signal: ac.signal }
           );
+          const data = await res.json();
+          const outcome = rfqCatalogSearchOutcomeFromResponse({
+            requestId,
+            currentId: searchRequestIdRef.current,
+            aborted: ac.signal.aborted,
+            ok: res.ok,
+            rows: data,
+            fallbackMessage:
+              typeof data?.error === "string"
+                ? data.error
+                : "Could not search catalog",
+          });
+          if (!rfqCatalogSearchShouldClearLoading(outcome)) return;
           setLoading(false);
+          if (outcome.kind === "http_error" || outcome.kind === "network_error") {
+            setSearchError(outcome.message);
+            if (rfqCatalogSearchRequestSettles(requestId, searchRequestIdRef.current)) {
+              setHits([]);
+            }
+            return;
+          }
+          if (outcome.kind !== "settled") return;
+          const rows = outcome.products as Array<
+            PickableProduct & { sellPrice?: number; mrp?: number | null }
+          >;
+          setHits(
+            rows.map((p) => ({
+                ...p,
+                offerPrice:
+                  (p.sellPrice && p.sellPrice > 0
+                    ? p.sellPrice
+                    : p.lastPrice && p.lastPrice > 0
+                      ? p.lastPrice
+                      : p.offerPrice) || 0,
+              })
+            )
+          );
+        } catch (err) {
+          if (err instanceof DOMException && err.name === "AbortError") return;
+          const outcome = rfqCatalogSearchOutcomeFromResponse({
+            requestId,
+            currentId: searchRequestIdRef.current,
+            aborted: ac.signal.aborted,
+            ok: false,
+            rows: null,
+            fallbackMessage: "Could not search catalog",
+          });
+          if (outcome.kind === "network_error" || outcome.kind === "http_error") {
+            if (rfqCatalogSearchShouldClearLoading(outcome)) {
+              setLoading(false);
+              setSearchError(outcome.message);
+              setHits([]);
+            }
+          }
         }
-      } catch {
-        if (!cancelled) setLoading(false);
-      }
-    }, 200);
+      })();
+    }, RFQ_CATALOG_SEARCH_DEBOUNCE_MS);
     return () => {
-      cancelled = true;
       clearTimeout(t);
     };
   }, [q, open, canSearch]);
@@ -309,6 +360,8 @@ export function RfqProductSearch({
         <div className="max-h-64 overflow-y-auto">
           {!canSearch ? (
             <p className="px-3 py-4 text-sm text-mid-green">Start typing to search</p>
+          ) : searchError ? (
+            <p className="px-3 py-4 text-sm text-rose-700">{searchError}</p>
           ) : loading ? (
             <p className="px-3 py-4 text-sm text-mid-green">Searching…</p>
           ) : hits.length === 0 ? (
@@ -360,7 +413,13 @@ export function RfqProductSearch({
             id={inputId}
             value={q}
             onChange={(e) => {
-              setQ(e.target.value);
+              const next = e.target.value;
+              setQ(next);
+              if (!next.trim()) {
+                setHits([]);
+                setSearchError("");
+                setLoading(false);
+              }
               setOpen(true);
               updateRect();
             }}

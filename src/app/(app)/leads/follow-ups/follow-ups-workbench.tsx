@@ -17,6 +17,10 @@ import {
   type FollowUpScope,
   type FollowUpScopeItemCache,
 } from "@/lib/leads/follow-up-scope-cache";
+import {
+  followUpScopeFetchUsesSilentRevalidate,
+  followUpScopeShowsUpdatingLabel,
+} from "@/lib/leads/follow-up-scope-fetch";
 
 export type FollowUpScopeCounts = {
   pending: number;
@@ -106,11 +110,12 @@ export function FollowUpsWorkbench({
   const fetchScope = useCallback(
     async (
       targetScope: FollowUpScope,
-      opts?: { signal?: AbortSignal; includeCounts?: boolean }
+      opts?: { signal?: AbortSignal; includeCounts?: boolean; silent?: boolean }
     ) => {
       const includeCounts = opts?.includeCounts ?? !hasCountsRef.current;
+      const silent = Boolean(opts?.silent);
       const gen = ++fetchGenRef.current;
-      setScopeFetching(true);
+      if (!silent) setScopeFetching(true);
 
       try {
         const countsParam = includeCounts ? "" : "&counts=0";
@@ -141,8 +146,14 @@ export function FollowUpsWorkbench({
         if (err instanceof DOMException && err.name === "AbortError") return;
         throw err;
       } finally {
-        if (gen === fetchGenRef.current && !opts?.signal?.aborted) {
+        if (
+          gen === fetchGenRef.current &&
+          !opts?.signal?.aborted &&
+          !silent
+        ) {
           setScopeFetching(false);
+          setInitialLoad(false);
+        } else if (gen === fetchGenRef.current && !opts?.signal?.aborted) {
           setInitialLoad(false);
         }
       }
@@ -156,7 +167,19 @@ export function FollowUpsWorkbench({
       scopeCacheRef.current,
       parsed
     );
-    if (applyScope(parsed, cached)) return;
+    const silent = followUpScopeFetchUsesSilentRevalidate(
+      scopeCacheRef.current,
+      parsed
+    );
+    if (applyScope(parsed, cached)) {
+      const ac = new AbortController();
+      void fetchScope(parsed, {
+        signal: ac.signal,
+        includeCounts: !hasCountsRef.current,
+        silent,
+      });
+      return () => ac.abort();
+    }
 
     const ac = new AbortController();
     void fetchScope(parsed, {
@@ -167,6 +190,15 @@ export function FollowUpsWorkbench({
   }, [scope, applyScope, fetchScope]);
 
   const selectScope = useCallback((value: FollowUpScope) => {
+    const cached = resolveCachedFollowUpScopeItems(
+      scopeCacheRef.current,
+      value
+    );
+    if (cached) {
+      setItems(cached);
+      setScopeFetching(false);
+      setInitialLoad(false);
+    }
     setScope(value);
     replaceFollowUpScopeHistory(value);
   }, []);
@@ -208,7 +240,8 @@ export function FollowUpsWorkbench({
           </h1>
           <p className="text-sm text-mid-green">
             Today&apos;s pending work and overdue reminders
-            {scopeFetching && !showFullTableLoading ? (
+            {followUpScopeShowsUpdatingLabel(scopeFetching, items.length) &&
+            !showFullTableLoading ? (
               <span className="ml-2 text-xs text-mid-green/80">Updating…</span>
             ) : null}
           </p>
@@ -235,7 +268,14 @@ export function FollowUpsWorkbench({
         </div>
       </div>
 
-      <div className="overflow-hidden rounded-xl border border-dark-primary/8 bg-white">
+      <div
+        className={`overflow-hidden rounded-xl border border-dark-primary/8 bg-white ${
+          followUpScopeShowsUpdatingLabel(scopeFetching, items.length)
+            ? "opacity-60"
+            : ""
+        }`}
+        aria-busy={scopeFetching || undefined}
+      >
         <table className="min-w-full text-sm">
           <thead className="bg-dark-secondary/[0.04] text-xs uppercase text-mid-green">
             <tr>

@@ -254,13 +254,14 @@ export async function GET(req: NextRequest) {
   if (autocomplete) {
     const organisationId = await getDefaultOrganisationId();
     const phoneDigits = extractNormalizedPhoneSearchDigits(q);
-    const phoneMatchIds =
+    const [phoneMatchIds, linkedBuyerIds] = await Promise.all([
       q && phoneDigits
-        ? await findPartyIdsByNormalizedPhoneDigits(organisationId, phoneDigits)
-        : [];
-    const linkedBuyerIds = q
-      ? await findPartyIdsByLinkedBuyerSearch(organisationId, q)
-      : [];
+        ? findPartyIdsByNormalizedPhoneDigits(organisationId, phoneDigits)
+        : Promise.resolve([] as string[]),
+      q
+        ? findPartyIdsByLinkedBuyerSearch(organisationId, q)
+        : Promise.resolve([] as string[]),
+    ]);
     const parties = await prisma.party.findMany({
       where: {
         organisationId,
@@ -335,18 +336,29 @@ export async function GET(req: NextRequest) {
 
   const organisationId = await getDefaultOrganisationId();
   const phoneDigits = extractNormalizedPhoneSearchDigits(q);
-  const phoneMatchIds =
-    q && phoneDigits
-      ? await findPartyIdsByNormalizedPhoneDigits(organisationId, phoneDigits)
-      : [];
-  const linkedBuyerIds = q
-    ? await findPartyIdsByLinkedBuyerSearch(organisationId, q)
-    : [];
   const pageParam = url.searchParams.get("page");
   const pageSizeParam = url.searchParams.get("pageSize");
   const typeParam = url.searchParams.get("type")?.trim() || "";
   const gstParam = url.searchParams.get("gst")?.trim() || "";
   const vendorParam = url.searchParams.get("vendor")?.trim() || "";
+  const [phoneMatchIds, linkedBuyerIds, typeRow] = await Promise.all([
+    q && phoneDigits
+      ? findPartyIdsByNormalizedPhoneDigits(organisationId, phoneDigits)
+      : Promise.resolve([] as string[]),
+    q
+      ? findPartyIdsByLinkedBuyerSearch(organisationId, q)
+      : Promise.resolve([] as string[]),
+    typeParam
+      ? prisma.party.findFirst({
+          where: {
+            organisationId,
+            type: { not: "OTHER" as const },
+            clientTypeName: typeParam,
+          },
+          select: { id: true },
+        })
+      : Promise.resolve(null),
+  ]);
   const paginated = Boolean(pageParam) || Boolean(pageSizeParam);
   const pageSize = paginated
     ? Math.min(Math.max(Number(pageSizeParam) || 50, 1), 100)
@@ -411,18 +423,7 @@ export async function GET(req: NextRequest) {
 
   const extraFilters: Prisma.PartyWhereInput[] = [];
   if (q && "OR" in listFilter) extraFilters.push({ OR: listFilter.OR });
-  let appliedTypeParam = "";
-  if (typeParam) {
-    const typeRow = await prisma.party.findFirst({
-      where: {
-        organisationId,
-        type: { not: "OTHER" as const },
-        clientTypeName: typeParam,
-      },
-      select: { id: true },
-    });
-    if (typeRow) appliedTypeParam = typeParam;
-  }
+  const appliedTypeParam = typeRow && typeParam ? typeParam : "";
   if (appliedTypeParam) extraFilters.push({ clientTypeName: appliedTypeParam });
   if (gstParam === "yes") {
     extraFilters.push({ gstin: { not: null } }, { NOT: { gstin: "" } });
@@ -481,35 +482,36 @@ export async function GET(req: NextRequest) {
   let page = requestedPage;
   let skip = 0;
   let total = 0;
+  let typeRows: Array<{ clientTypeName: string | null }> = [];
   if (paginated) {
-    total = await prisma.party.count({ where });
+    const [totalCount, groupedTypes] = await Promise.all([
+      prisma.party.count({ where }),
+      prisma.party.groupBy({
+        by: ["clientTypeName"],
+        where: {
+          organisationId,
+          type: { not: "OTHER" as const },
+          clientTypeName: { not: null },
+        },
+        orderBy: { clientTypeName: "asc" },
+      }),
+    ]);
+    total = totalCount;
+    typeRows = groupedTypes;
     page = clampOneBasedListPage(requestedPage, total, pageSize);
     skip = (page - 1) * pageSize;
   }
 
-  const [parties, typeRows] = await Promise.all([
-    prisma.party.findMany({
-      where,
-      select: listSelect,
-      orderBy:
-        activeParam === "true" || activeParam === "false"
-          ? [{ legalName: "asc" }]
-          : [{ active: "desc" }, { legalName: "asc" }],
-      skip: paginated ? skip : 0,
-      take: pageSize,
-    }),
-    paginated
-      ? prisma.party.groupBy({
-          by: ["clientTypeName"],
-          where: {
-            organisationId,
-            type: { not: "OTHER" as const },
-            clientTypeName: { not: null },
-          },
-          orderBy: { clientTypeName: "asc" },
-        })
-      : Promise.resolve([]),
-  ]);
+  const parties = await prisma.party.findMany({
+    where,
+    select: listSelect,
+    orderBy:
+      activeParam === "true" || activeParam === "false"
+        ? [{ legalName: "asc" }]
+        : [{ active: "desc" }, { legalName: "asc" }],
+    skip: paginated ? skip : 0,
+    take: pageSize,
+  });
 
   const buyerAliases = await loadPartyBuyerAliases(organisationId, parties);
   const items = parties.map((party) =>

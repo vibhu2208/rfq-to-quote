@@ -505,12 +505,50 @@ export async function rescheduleFollowUp(input: {
   return followUp;
 }
 
+const OVERDUE_REFRESH_MIN_INTERVAL_MS = 15_000;
+let overdueRefreshPromise: Promise<void> | null = null;
+let lastOverdueRefreshAt = 0;
+
 export async function refreshOverdueFollowUps() {
   const now = new Date();
   await prisma.leadFollowUp.updateMany({
     where: { status: "PENDING", dueAt: { lt: now } },
     data: { status: "OVERDUE" },
   });
+}
+
+/**
+ * Throttles overdue status writes on hot paths (follow-up scope tabs).
+ * SSR / cron should pass `force: true` when freshness is required.
+ */
+export async function ensureOverdueFollowUpsFresh(opts?: {
+  force?: boolean;
+}): Promise<void> {
+  const force = Boolean(opts?.force);
+  const now = Date.now();
+  if (!force && now - lastOverdueRefreshAt < OVERDUE_REFRESH_MIN_INTERVAL_MS) {
+    return;
+  }
+  if (overdueRefreshPromise) {
+    await overdueRefreshPromise;
+    if (!force && Date.now() - lastOverdueRefreshAt < OVERDUE_REFRESH_MIN_INTERVAL_MS) {
+      return;
+    }
+  }
+  overdueRefreshPromise = refreshOverdueFollowUps()
+    .then(() => {
+      lastOverdueRefreshAt = Date.now();
+    })
+    .finally(() => {
+      overdueRefreshPromise = null;
+    });
+  await overdueRefreshPromise;
+}
+
+/** @internal test helper */
+export function resetOverdueFollowUpRefreshThrottleForTest() {
+  overdueRefreshPromise = null;
+  lastOverdueRefreshAt = 0;
 }
 
 export async function listFollowUps(input: {
