@@ -58,4 +58,51 @@ describe("QuoteReadinessModal", () => {
       screen.getByTestId("readiness-gap-validity-invalid")
     ).toBeTruthy();
   });
+
+  it("offers Continue & Download PDF after waiving optional gaps", () => {
+    cleanup();
+    const gaps = collectReadinessGaps({
+      buyerCompany: "Cafe",
+      buyerAddress: "1 Road",
+      buyerState: "Maharashtra",
+      lines: [{ name: "Switch", unitPrice: 100, hsnCode: "" }],
+    });
+    const onContinue = vi.fn();
+    const onClose = vi.fn();
+    render(
+      <QuoteReadinessModal
+        open
+        onClose={onClose}
+        readyToSend={false}
+        readinessGaps={gaps}
+        readinessWaived={false}
+        onWaivedChange={() => {}}
+        onFixGap={() => {}}
+        continueAction={{
+          label: "Continue & Download PDF",
+          onContinue,
+        }}
+      />
+    );
+    expect(screen.queryByTestId("quote-readiness-continue-export")).toBeNull();
+    cleanup();
+    render(
+      <QuoteReadinessModal
+        open
+        onClose={onClose}
+        readyToSend={false}
+        readinessGaps={gaps}
+        readinessWaived
+        onWaivedChange={() => {}}
+        onFixGap={() => {}}
+        continueAction={{
+          label: "Continue & Download PDF",
+          onContinue,
+        }}
+      />
+    );
+    fireEvent.click(screen.getByTestId("quote-readiness-continue-export"));
+    expect(onClose).toHaveBeenCalled();
+    expect(onContinue).toHaveBeenCalled();
+  });
 });

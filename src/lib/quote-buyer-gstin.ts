@@ -1,5 +1,53 @@
+import { isValidGstinFormat } from "@/lib/accounting/gsp";
+import {
+  getStateCode,
+  getStateNameFromGstin,
+  normalizeState,
+} from "@/lib/accounting/states";
+
 function normalizeGstin(value: string | null | undefined): string {
   return (value ?? "").trim().replace(/\s+/g, "").toUpperCase();
+}
+
+/** Non-empty GSTIN must match the standard 15-character format. */
+export function buyerGstinFormatError(
+  gstin: string | null | undefined
+): string | null {
+  const raw = normalizeGstin(gstin);
+  if (!raw) return null;
+  return isValidGstinFormat(raw)
+    ? null
+    : "Enter a valid 15-character GSTIN (state code + PAN + entity + check digit)";
+}
+
+export type BuyerGstinStateMismatch = {
+  gstinState: string;
+  buyerState: string;
+};
+
+/** When GSTIN's state code does not match the selected buyer state. */
+export function buyerGstinStateMismatch(
+  buyerGstin: string | null | undefined,
+  buyerState: string | null | undefined
+): BuyerGstinStateMismatch | null {
+  const gstin = normalizeGstin(buyerGstin);
+  if (!isValidGstinFormat(gstin)) return null;
+  const gstinState = getStateNameFromGstin(gstin);
+  if (!gstinState) return null;
+  const selected = (buyerState ?? "").trim();
+  if (!selected) return null;
+  const gstinCode = gstin.slice(0, 2);
+  const selectedCode = getStateCode(selected);
+  if (selectedCode && selectedCode === gstinCode) return null;
+  if (normalizeState(selected) === normalizeState(gstinState)) return null;
+  return { gstinState, buyerState: selected };
+}
+
+/** Buyer state name implied by a valid GSTIN prefix, when known. */
+export function buyerStateFromGstin(
+  buyerGstin: string | null | undefined
+): string | null {
+  return getStateNameFromGstin(normalizeGstin(buyerGstin));
 }
 
 /** True when both GSTINs are non-empty and match (trimmed, case-insensitive). */

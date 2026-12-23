@@ -1,12 +1,15 @@
+import { buyerGstinFormatError } from "@/lib/quote-buyer-gstin";
+
 export type BuyerDetailInput = {
   buyerCompany?: string | null;
   buyerState?: string | null;
   buyerAddress?: string | null;
   buyerEmail?: string | null;
   buyerPhone?: string | null;
+  buyerGstin?: string | null;
 };
 
-export type BuyerFieldKey = keyof BuyerDetailInput;
+export type BuyerFieldKey = keyof BuyerDetailInput & string;
 
 export type BuyerFieldErrors = Partial<Record<BuyerFieldKey, string>>;
 
@@ -51,10 +54,13 @@ export function validateBuyerDetails(input: BuyerDetailInput): BuyerFieldErrors 
   }
   const phoneError = phoneFieldError(input.buyerPhone || "");
   if (phoneError) errors.buyerPhone = phoneError;
+  const gstinError = buyerGstinFormatError(input.buyerGstin);
+  if (gstinError) errors.buyerGstin = gstinError;
   return errors;
 }
 
 export const BUYER_FIELD_FOCUS_ORDER: BuyerFieldKey[] = [
+  "buyerGstin",
   "buyerCompany",
   "buyerState",
   "buyerAddress",

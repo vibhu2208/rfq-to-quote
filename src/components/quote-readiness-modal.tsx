@@ -19,6 +19,11 @@ export type QuoteReadinessModalProps = {
   readinessWaived: boolean;
   onWaivedChange: (waived: boolean) => void;
   onFixGap: (gap: ReadinessGap) => void;
+  /** When set, shows a primary action after optional gaps are waived (e.g. PDF export). */
+  continueAction?: {
+    label: string;
+    onContinue: () => void;
+  };
 };
 
 export function QuoteReadinessModal({
@@ -29,6 +34,7 @@ export function QuoteReadinessModal({
   readinessWaived,
   onWaivedChange,
   onFixGap,
+  continueAction,
 }: QuoteReadinessModalProps) {
   useDismissOnEscape(open, onClose);
 
@@ -143,18 +149,42 @@ export function QuoteReadinessModal({
           </p>
         )}
 
-        <div className="mt-5 flex justify-end">
-          <button
-            type="button"
-            onClick={onClose}
-            className={`rounded-lg px-4 py-2 text-sm font-medium text-background ${
-              readyToSend
-                ? "bg-emerald-700 hover:bg-emerald-800"
-                : "bg-dark-secondary hover:bg-dark-primary"
-            }`}
-          >
-            {readyToSend ? "Done" : "Close"}
-          </button>
+        <div className="mt-5 flex flex-wrap justify-end gap-2">
+          {!readyToSend && continueAction ? (
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-lg border border-light-green/50 px-4 py-2 text-sm font-medium text-dark-primary hover:bg-light-green/15"
+            >
+              Close
+            </button>
+          ) : null}
+          {!readyToSend && continueAction && readinessWaived ? (
+            <button
+              type="button"
+              onClick={() => {
+                onClose();
+                continueAction.onContinue();
+              }}
+              className="rounded-lg bg-mid-green px-4 py-2 text-sm font-medium text-background hover:bg-dark-secondary"
+              data-testid="quote-readiness-continue-export"
+            >
+              {continueAction.label}
+            </button>
+          ) : null}
+          {readyToSend || !continueAction ? (
+            <button
+              type="button"
+              onClick={onClose}
+              className={`rounded-lg px-4 py-2 text-sm font-medium text-background ${
+                readyToSend
+                  ? "bg-emerald-700 hover:bg-emerald-800"
+                  : "bg-dark-secondary hover:bg-dark-primary"
+              }`}
+            >
+              {readyToSend ? "Done" : "Close"}
+            </button>
+          ) : null}
         </div>
       </div>
     </div>
