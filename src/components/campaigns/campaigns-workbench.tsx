@@ -126,8 +126,37 @@ export function CampaignsWorkbench() {
   const [drawerId, setDrawerId] = useState<string | null>(
     () => (searchParams.get("id") ?? "").trim() || null
   );
-  const drawerIdRef = useRef(drawerId);
-  drawerIdRef.current = drawerId;
+  const [detail, setDetail] = useState<CampaignDetailRecord | null>(null);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [detailError, setDetailError] = useState<string | null>(null);
+
+  const fetchCampaignDetail = useCallback(async (id: string) => {
+    setDetail(null);
+    setDetailError(null);
+    setDetailLoading(true);
+    try {
+      const res = await fetch(`/api/campaigns/${id}`);
+      const data = (await res.json()) as {
+        campaign?: Record<string, unknown>;
+        error?: string;
+      };
+      if (!res.ok) {
+        setDetailError(
+          typeof data.error === "string" ? data.error : "Could not load campaign"
+        );
+        return;
+      }
+      if (!data.campaign) {
+        setDetailError("Campaign not found");
+        return;
+      }
+      setDetail(normalizeCampaignDetailFromApi(data.campaign));
+    } catch {
+      setDetailError("Could not load campaign");
+    } finally {
+      setDetailLoading(false);
+    }
+  }, []);
 
   const searchString = searchParams.toString();
   const listUrlEchoGuardRef = useRef<ListUrlEchoGuardRef["current"]>(null);
@@ -137,19 +166,29 @@ export function CampaignsWorkbench() {
   >({
     searchParams,
     parseFromUrl: parseCampaignListUrlState,
-    applyFromUrl: useCallback((parsed) => {
-      setQ(parsed.q);
-      setStatus(parsed.status);
-      setDrawerId(parsed.campaignId);
-    }, []),
+    applyFromUrl: useCallback(
+      (parsed) => {
+        setQ(parsed.q);
+        setStatus(parsed.status);
+        setDrawerId(parsed.campaignId);
+        if (parsed.campaignId) {
+          void fetchCampaignDetail(parsed.campaignId);
+        } else {
+          setDetail(null);
+          setDetailError(null);
+          setDetailLoading(false);
+        }
+      },
+      [fetchCampaignDetail]
+    ),
     buildCommittedSearch: useCallback(
       () =>
         buildCampaignListCommittedSearch({
           q: qRef.current,
           status: statusRef.current,
-          campaignId: drawerIdRef.current,
+          campaignId: drawerId,
         }),
-      []
+      [drawerId]
     ),
     isQueryDebounceActive: useCallback(() => false, []),
     listUrlEchoGuardRef,
@@ -172,9 +211,6 @@ export function CampaignsWorkbench() {
   }, [q, status, drawerId, searchString, noteListUrlWrite, router]);
 
   const [loading, setLoading] = useState(true);
-  const [detail, setDetail] = useState<CampaignDetailRecord | null>(null);
-  const [detailLoading, setDetailLoading] = useState(false);
-  const [detailError, setDetailError] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [createSaving, setCreateSaving] = useState(false);
   const [launchConfirm, setLaunchConfirm] = useState<string | null>(null);
@@ -250,8 +286,9 @@ export function CampaignsWorkbench() {
         { q: qRef.current, status: statusRef.current, campaignId: id }
       );
       replaceCampaignListUrl(params);
+      void fetchCampaignDetail(id);
     },
-    [replaceCampaignListUrl, searchParams]
+    [fetchCampaignDetail, replaceCampaignListUrl, searchParams]
   );
 
   const closeCampaignDrawer = useCallback(() => {
@@ -262,42 +299,6 @@ export function CampaignsWorkbench() {
     );
     replaceCampaignListUrl(params);
   }, [replaceCampaignListUrl, searchParams]);
-
-  useEffect(() => {
-    if (!drawerId) return;
-    let cancelled = false;
-    setDetail(null);
-    setDetailError(null);
-    setDetailLoading(true);
-    void (async () => {
-      try {
-        const res = await fetch(`/api/campaigns/${drawerId}`);
-        const data = (await res.json()) as {
-          campaign?: Record<string, unknown>;
-          error?: string;
-        };
-        if (cancelled) return;
-        if (!res.ok) {
-          setDetailError(
-            typeof data.error === "string" ? data.error : "Could not load campaign"
-          );
-          return;
-        }
-        if (!data.campaign) {
-          setDetailError("Campaign not found");
-          return;
-        }
-        setDetail(normalizeCampaignDetailFromApi(data.campaign));
-      } catch {
-        if (!cancelled) setDetailError("Could not load campaign");
-      } finally {
-        if (!cancelled) setDetailLoading(false);
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [drawerId]);
 
   const saveCampaignEdits = useCallback(
     async (patch: { name: string; messageBody: string }) => {
@@ -346,7 +347,7 @@ export function CampaignsWorkbench() {
     replaceCampaignListUrl(params);
     void refresh();
     return true;
-  }, [detail, refresh, replaceCampaignListUrl, searchParams]);
+  }, [detail?.id, detail?.status, refresh, replaceCampaignListUrl, searchParams]);
 
   const updateCampaignRecipients = useCallback(
     async (body: Record<string, unknown>) => {
@@ -379,7 +380,7 @@ export function CampaignsWorkbench() {
       void refresh();
       return normalized;
     },
-  [detail, refresh]
+  [detail?.id, detail?.status, refresh]
   );
 
   async function saveCampaign(andLaunch: boolean) {
