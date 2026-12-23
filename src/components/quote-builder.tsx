@@ -176,6 +176,7 @@ import {
 import { QuoteReadinessModal } from "@/components/quote-readiness-modal";
 import {
   BUYER_GSTIN_MATCHES_SELLER_MESSAGE,
+  buyerGstinFetchLengthHintVisible,
   buyerGstinFormatError,
   buyerGstinStateMismatch,
   buyerStateFromGstin,
@@ -3449,11 +3450,15 @@ export function QuoteBuilder({
             >
               {gstinMsg}
             </p>
-          ) : (
+          ) : buyerGstinFetchLengthHintVisible({
+              trimmedLength: buyerValues.buyerGstin.trim().length,
+              hasGstinMessage: false,
+              hasFormatError: Boolean(gstinFormatError),
+            }) ? (
             <p className="mt-1 text-[11px] text-mid-green/80">
               Fetch stays off until the GSTIN is 15 characters.
             </p>
-          )}
+          ) : null}
         </label>
         <label className="block text-xs">
           <span className="mb-0.5 block text-mid-green">

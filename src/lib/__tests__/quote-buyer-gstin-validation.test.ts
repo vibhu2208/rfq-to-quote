@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { validateBuyerDetails } from "@/lib/quote-buyer-fields";
 import {
+  buyerGstinFetchLengthHintVisible,
   buyerGstinFormatError,
   buyerGstinStateMismatch,
   buyerStateFromGstin,
@@ -23,6 +24,30 @@ describe("KAN-303 buyer GSTIN validation", () => {
       buyerGstin: "INVALID123",
     });
     expect(errors.buyerGstin).toMatch(/15-character/i);
+  });
+
+  it("hides the fetch-length hint once GSTIN has 15 characters", () => {
+    expect(
+      buyerGstinFetchLengthHintVisible({
+        trimmedLength: 14,
+        hasGstinMessage: false,
+        hasFormatError: false,
+      })
+    ).toBe(true);
+    expect(
+      buyerGstinFetchLengthHintVisible({
+        trimmedLength: 15,
+        hasGstinMessage: false,
+        hasFormatError: false,
+      })
+    ).toBe(false);
+    expect(
+      buyerGstinFetchLengthHintVisible({
+        trimmedLength: 10,
+        hasGstinMessage: true,
+        hasFormatError: false,
+      })
+    ).toBe(false);
   });
 
   it("flags GSTIN state vs buyer state mismatch and resolves align target", () => {
