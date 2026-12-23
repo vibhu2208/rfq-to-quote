@@ -176,6 +176,9 @@ import {
 import { QuoteReadinessModal } from "@/components/quote-readiness-modal";
 import {
   BUYER_GSTIN_MATCHES_SELLER_MESSAGE,
+  buyerGstinFormatError,
+  buyerGstinStateMismatch,
+  buyerStateFromGstin,
   isBuyerGstinSameAsSeller,
 } from "@/lib/quote-buyer-gstin";
 import {
@@ -572,12 +575,14 @@ function quoteAutosaveBlockedByInvalidInputs(
   lineItems: QuoteFormState["lineItems"],
   showHsn: boolean,
   footerDrafts: QuoteFooterNumericDrafts,
-  commercial: CommercialTerms
+  commercial: CommercialTerms,
+  buyerGstin: string
 ): boolean {
   return (
     quoteLineTableHasInvalidInputs(lineItems, showHsn) ||
     quoteFooterNumericBlocksAutosave(footerDrafts) ||
-    validateQuoteValidity(commercial.validity) != null
+    validateQuoteValidity(commercial.validity) != null ||
+    buyerGstinFormatError(buyerGstin) != null
   );
 }
 
@@ -957,6 +962,9 @@ export function QuoteBuilder({
   const [buyerFieldErrors, setBuyerFieldErrors] = useState<BuyerFieldErrors>({});
   const [waivedForKey, setWaivedForKey] = useState<string | null>(null);
   const [readinessPopupOpen, setReadinessPopupOpen] = useState(false);
+  const [readinessExportAction, setReadinessExportAction] = useState<
+    "pdf" | null
+  >(null);
   const [canUndo, setCanUndo] = useState(false);
   const undoStack = useRef<LineItem[][]>([]);
   const catalogMismatchToastKeysRef = useRef<Set<string>>(new Set());
@@ -1146,7 +1154,7 @@ export function QuoteBuilder({
   }
 
   function requestPdf() {
-    if (exportBlockedByReadiness()) return;
+    if (exportBlockedByReadiness("pdf")) return;
     void (async () => {
       const ok = await saveQuote();
       if (!ok || !formRef.current.id) {
@@ -1201,8 +1209,11 @@ export function QuoteBuilder({
   async function confirmBuyer() {
     const draft =
       buyerDraft ?? snapshotBuyerDialogDraftFromForm(formRef.current);
-    const errors = validateBuyerDetails(draft);
-    const first = BUYER_FIELD_FOCUS_ORDER.find((key) => errors[key]);
+    const errors = validateBuyerDetails({
+      ...draft,
+      buyerGstin: draft.buyerGstin,
+    });
+    const first = BUYER_FIELD_FOCUS_ORDER.find((key) => errors[key as keyof typeof errors]);
     if (first) {
       setBuyerFieldErrors(errors);
       setBuyerError("Fill the highlighted fields before continuing.");
@@ -1871,9 +1882,36 @@ export function QuoteBuilder({
         return false;
       }
 
-      lastAcknowledgedPayloadRef.current = current;
-      lastSavedJsonRef.current = currentJson;
-      setLastSavedJson(currentJson);
+      const nextAck = result.nextAck;
+      lastAcknowledgedPayloadRef.current = nextAck;
+      const nextSavedJson = JSON.stringify(nextAck);
+      lastSavedJsonRef.current = nextSavedJson;
+      setLastSavedJson(nextSavedJson);
+      const saved = lastPatchResponseRef.current ?? {};
+      if (typeof saved.version === "number") {
+        versionRef.current = saved.version;
+      }
+      if (typeof saved.updatedAt === "string") {
+        updatedAtRef.current = saved.updatedAt;
+      }
+      if (typeof saved.version === "number") {
+        const serverUpdatedAt =
+          typeof saved.updatedAt === "string"
+            ? saved.updatedAt
+            : formRef.current.serverUpdatedAt;
+        if (
+          saved.version !== formRef.current.version ||
+          serverUpdatedAt !== formRef.current.serverUpdatedAt
+        ) {
+          const nextForm: QuoteFormState = {
+            ...formRef.current,
+            version: saved.version,
+            serverUpdatedAt,
+          };
+          formRef.current = nextForm;
+          setForm(nextForm);
+        }
+      }
       setSaveError("");
       setMsg("");
       setNotice("");
@@ -2164,7 +2202,8 @@ export function QuoteBuilder({
         formRef.current.lineItems,
         formRef.current.showHsn,
         footerNumericDraftsRef.current,
-        commercialForPayload
+        commercialForPayload,
+        formRef.current.buyerGstin
       )
     ) {
       return;
@@ -2290,7 +2329,8 @@ export function QuoteBuilder({
         form.lineItems,
         form.showHsn,
         footerNumericDrafts,
-        commercial
+        commercial,
+        form.buyerGstin
       )
     ) {
       return;
@@ -3214,17 +3254,21 @@ export function QuoteBuilder({
   const readinessKey = waiveableGaps.map((gap) => gap.id).join("|");
   const readinessWaived = waivedForKey === readinessKey && readinessKey.length > 0;
 
-  function exportBlockedByReadiness() {
+  function exportBlockedByReadiness(exportIntent?: "pdf") {
     const blocking = readinessGaps.filter(
       (gap) => gap.fix !== "buyer" || gap.id === "buyer-gstin-matches-seller"
     );
-    if (blocking.length === 0) return false;
+    if (blocking.length === 0) {
+      setReadinessExportAction(null);
+      return false;
+    }
     const missingBuyerGaps = buyerGaps(formRef.current);
     const blockedNotice = formatExportReadinessBlockedNotice({
       blockingGaps: blocking,
       missingBuyerGaps,
     });
     const showBlockedNotice = () => {
+      setReadinessExportAction(exportIntent ?? null);
       setReadinessPopupOpen(true);
       document.getElementById("quote-readiness")?.scrollIntoView({ block: "center" });
       setNotice(blockedNotice);
@@ -3239,7 +3283,10 @@ export function QuoteBuilder({
       showBlockedNotice();
       return true;
     }
-    if (readinessWaived) return false;
+    if (readinessWaived) {
+      setReadinessExportAction(null);
+      return false;
+    }
     showBlockedNotice();
     return true;
   }
@@ -3301,6 +3348,13 @@ export function QuoteBuilder({
   function renderBuyerFields(source?: BuyerDialogFieldsSource) {
     const buyerValues =
       source?.values ?? snapshotBuyerDialogDraftFromForm(form);
+    const gstinFormatError =
+      buyerFieldErrors.buyerGstin ??
+      buyerGstinFormatError(buyerValues.buyerGstin);
+    const gstinStateConflict = buyerGstinStateMismatch(
+      buyerValues.buyerGstin,
+      buyerValues.buyerState
+    );
     const border = (invalid?: string) =>
       `w-full rounded-lg border bg-background px-2.5 py-1.5 text-sm outline-none focus:border-mid-green ${
         invalid ? "border-[1.5px] border-red-600" : "border-light-green/40"
@@ -3311,10 +3365,16 @@ export function QuoteBuilder({
           <span className="mb-0.5 block text-mid-green">GSTIN</span>
           <div className="flex gap-1.5">
             <input
+              data-buyer-field="buyerGstin"
               value={buyerValues.buyerGstin}
+              aria-invalid={Boolean(gstinFormatError) || undefined}
               onChange={(e) => {
                 setGstinTone("");
                 setGstinMsg("");
+                setBuyerFieldErrors((prev) => ({
+                  ...prev,
+                  buyerGstin: undefined,
+                }));
                 patchBuyerFields(
                   { buyerGstin: e.target.value.toUpperCase() },
                   source
@@ -3322,7 +3382,11 @@ export function QuoteBuilder({
               }}
               maxLength={15}
               placeholder="15-character GSTIN"
-              className="min-w-0 flex-1 rounded-lg border border-light-green/40 bg-background px-2.5 py-1.5 font-mono text-sm outline-none focus:border-mid-green"
+              className={`min-w-0 flex-1 rounded-lg border bg-background px-2.5 py-1.5 font-mono text-sm outline-none focus:border-mid-green ${
+                gstinFormatError
+                  ? "border-[1.5px] border-red-600"
+                  : "border-light-green/40"
+              }`}
             />
             <button
               type="button"
@@ -3335,6 +3399,39 @@ export function QuoteBuilder({
               {gstinFetching ? "Fetching…" : "Fetch"}
             </button>
           </div>
+          {gstinFormatError ? (
+            <p className="mt-1 text-xs text-red-700" role="alert">
+              {gstinFormatError}
+            </p>
+          ) : null}
+          {gstinStateConflict ? (
+            <div
+              className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-950"
+              role="status"
+              data-testid="buyer-gstin-state-mismatch"
+            >
+              <p>
+                GSTIN points to <strong>{gstinStateConflict.gstinState}</strong>{" "}
+                but buyer state is <strong>{gstinStateConflict.buyerState}</strong>.
+                Tax may use CGST+SGST vs IGST incorrectly until these match.
+              </p>
+              <button
+                type="button"
+                className="mt-2 rounded-md bg-amber-800 px-2.5 py-1 text-[11px] font-medium text-white hover:bg-amber-900"
+                onClick={() => {
+                  const aligned = buyerStateFromGstin(buyerValues.buyerGstin);
+                  if (!aligned) return;
+                  setBuyerFieldErrors((prev) => ({
+                    ...prev,
+                    buyerState: undefined,
+                  }));
+                  patchBuyerFields({ buyerState: aligned }, source);
+                }}
+              >
+                Use {gstinStateConflict.gstinState} from GSTIN
+              </button>
+            </div>
+          ) : null}
           {isBuyerGstinSameAsSeller(buyerValues.buyerGstin, company.gstin) ? (
             <p className="mt-1 text-xs font-medium text-amber-700" role="status">
               {BUYER_GSTIN_MATCHES_SELLER_MESSAGE}
@@ -3977,7 +4074,10 @@ export function QuoteBuilder({
 
       <QuoteReadinessModal
         open={readinessPopupOpen}
-        onClose={() => setReadinessPopupOpen(false)}
+        onClose={() => {
+          setReadinessPopupOpen(false);
+          setReadinessExportAction(null);
+        }}
         readyToSend={readyToSend}
         readinessGaps={readinessGaps}
         readinessWaived={readinessWaived}
@@ -3985,6 +4085,29 @@ export function QuoteBuilder({
           setWaivedForKey(waived ? readinessKey : null)
         }
         onFixGap={fixReadinessGap}
+        continueAction={
+          readinessExportAction === "pdf"
+            ? {
+                label: "Continue & Download PDF",
+                onContinue: () => {
+                  setReadinessExportAction(null);
+                  void (async () => {
+                    const ok = await saveQuote();
+                    if (!ok || !formRef.current.id) {
+                      setMsg("Could not save quote before PDF");
+                      return;
+                    }
+                    if (buyerGaps(formRef.current).length > 0) {
+                      openBuyerPanel("pdf");
+                      return;
+                    }
+                    if (!allowZeroPricedExport()) return;
+                    await downloadPdf();
+                  })();
+                },
+              }
+            : undefined
+        }
       />
 
       {renderCatalogSearchPortal()}
@@ -4249,7 +4372,11 @@ export function QuoteBuilder({
               <button
                 type="button"
                 onClick={() => void confirmBuyer()}
-                className="rounded-lg bg-mid-green px-4 py-2 text-sm font-medium text-background hover:bg-dark-secondary"
+                disabled={
+                  buyerDraft != null &&
+                  buyerGstinFormatError(buyerDraft.buyerGstin) != null
+                }
+                className="rounded-lg bg-mid-green px-4 py-2 text-sm font-medium text-background hover:bg-dark-secondary disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {buyerIntent === "print"
                   ? "Continue to print"
