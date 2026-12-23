@@ -12,6 +12,12 @@ import {
   invoiceIsDuplicateDraft,
 } from "@/lib/invoice-issue-guard";
 import { InvoiceCancelModal } from "@/components/invoice-cancel-modal";
+import {
+  invoiceCancelActionBlockTitle,
+  invoiceCancelActionBlocked,
+  invoiceEinvoiceActionBlockTitle,
+  invoiceEinvoiceActionBlocked,
+} from "@/lib/invoice-detail-display";
 
 const ISSUED_TAX_STATUS_SET = new Set<string>(ISSUED_TAX_INVOICE_STATUSES);
 
@@ -19,6 +25,7 @@ export function InvoiceActions({
   invoiceId,
   invoiceNumber,
   status,
+  ledgerStatus,
   partyId,
   partyName,
   partyGstin,
@@ -28,6 +35,8 @@ export function InvoiceActions({
   invoiceId: string;
   invoiceNumber: string;
   status: string;
+  /** Ledger-resolved status (may show PAID when proforma credit zeroed balance). */
+  ledgerStatus: string;
   partyId: string;
   partyName: string;
   partyGstin: string | null;
@@ -53,6 +62,10 @@ export function InvoiceActions({
     duplicateDraft,
     hasGstin,
   });
+  const cancelBlocked = invoiceCancelActionBlocked(ledgerStatus);
+  const cancelBlockTitle = invoiceCancelActionBlockTitle(ledgerStatus);
+  const einvoiceBlocked = invoiceEinvoiceActionBlocked(ledgerStatus);
+  const einvoiceBlockTitle = invoiceEinvoiceActionBlockTitle(ledgerStatus);
 
   async function run(action: string, body?: Record<string, unknown>) {
     if (action === "issue" && duplicateDraft) {
@@ -208,7 +221,8 @@ export function InvoiceActions({
         {status !== "CANCELLED" && status !== "VOID" ? (
           <button
             type="button"
-            disabled={!!busy}
+            disabled={!!busy || cancelBlocked}
+            title={cancelBlockTitle}
             onClick={() => setCancelOpen(true)}
             className="rounded-lg border border-dark-primary/20 px-3 py-1.5 text-sm hover:bg-dark-primary/10 disabled:opacity-50"
           >
@@ -226,9 +240,10 @@ export function InvoiceActions({
         {status !== "DRAFT" ? (
           <button
             type="button"
-            disabled={!!busy}
+            disabled={!!busy || einvoiceBlocked}
+            title={einvoiceBlockTitle}
             onClick={() => run("einvoice")}
-            className="rounded-lg border border-mid-green/40 px-3 py-1.5 text-sm hover:bg-mid-green/10"
+            className="rounded-lg border border-mid-green/40 px-3 py-1.5 text-sm hover:bg-mid-green/10 disabled:opacity-50"
           >
             Approve e-invoice
           </button>

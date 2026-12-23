@@ -949,10 +949,22 @@ export async function cancelInvoice(invoiceId: string, userIdOrReason: string, r
 
   const invoice = await prisma.invoice.findUniqueOrThrow({ where: { id: invoiceId } });
   if (invoice.status === "CANCELLED" || invoice.status === "VOID") {
-    throw new Error("Invoice already cancelled");
+    throw new AccountingError("Invoice already cancelled", "INVOICE_CANCELLED", 409);
   }
-  if (toNumber(invoice.balanceDue) < toNumber(invoice.total) - 0.01) {
-    throw new Error("Cannot cancel a partially paid invoice; issue a credit note instead");
+  if (invoice.status === "PAID") {
+    throw new AccountingError("Cannot cancel a paid invoice", "INVOICE_PAID", 409);
+  }
+  const total = toNumber(invoice.total);
+  const balanceDue = toNumber(invoice.balanceDue);
+  if (balanceDue <= 0.009 && total > 0.009) {
+    throw new AccountingError("Cannot cancel a paid invoice", "INVOICE_PAID", 409);
+  }
+  if (balanceDue < total - 0.01) {
+    throw new AccountingError(
+      "Cannot cancel a partially paid invoice; issue a credit note instead",
+      "INVOICE_PARTIALLY_PAID",
+      409
+    );
   }
 
   const updated = await prisma.invoice.update({
