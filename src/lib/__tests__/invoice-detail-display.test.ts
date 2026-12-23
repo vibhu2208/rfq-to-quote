@@ -1,0 +1,141 @@
+import { describe, expect, it } from "vitest";
+import {
+  invoiceCancelActionBlocked,
+  invoiceCancelActionBlockTitle,
+  invoiceEinvoiceActionBlocked,
+  invoiceEinvoiceActionBlockTitle,
+  invoiceGrandTotalInWords,
+  invoiceTaxTotalRows,
+  quoteCreateProformaBlocked,
+  resolveInvoiceBuyerDisplay,
+  sumInvoiceLineGstTotals,
+} from "@/lib/invoice-detail-display";
+
+describe("sumInvoiceLineGstTotals", () => {
+  it("sums CGST, SGST, and IGST from lines", () => {
+    expect(
+      sumInvoiceLineGstTotals([
+        { cgstAmount: 90, sgstAmount: 90, igstAmount: 0 },
+        { cgstAmount: 45, sgstAmount: 45, igstAmount: 0 },
+      ])
+    ).toEqual({ cgstAmount: 135, sgstAmount: 135, igstAmount: 0 });
+  });
+});
+
+describe("invoiceTaxTotalRows", () => {
+  it("shows CGST and SGST for intra-state", () => {
+    const rows = invoiceTaxTotalRows({
+      cgstAmount: 100,
+      sgstAmount: 100,
+      igstAmount: 0,
+    });
+    expect(rows).toEqual([
+      { label: "CGST", amount: 100 },
+      { label: "SGST", amount: 100 },
+    ]);
+  });
+
+  it("shows IGST for inter-state", () => {
+    const rows = invoiceTaxTotalRows({
+      cgstAmount: 0,
+      sgstAmount: 0,
+      igstAmount: 180,
+    });
+    expect(rows).toEqual([{ label: "IGST", amount: 180 }]);
+  });
+
+  it("falls back to generic Tax when line split is missing", () => {
+    expect(
+      invoiceTaxTotalRows({ cgstAmount: 0, sgstAmount: 0, igstAmount: 0 }, 118)
+    ).toEqual([{ label: "Tax", amount: 118 }]);
+  });
+});
+
+describe("resolveInvoiceBuyerDisplay", () => {
+  it("derives state name from place of supply code and buyer GSTIN from party", () => {
+    const buyer = resolveInvoiceBuyerDisplay({
+      placeOfSupplyCode: "27",
+      party: { gstin: "27AABCU9603R1ZM", legalName: "Acme" },
+      billingSnapshot: null,
+      immutableSnapshot: null,
+    });
+    expect(buyer.stateName).toBe("Maharashtra");
+    expect(buyer.placeOfSupplyCode).toBe("27");
+    expect(buyer.gstin).toBe("27AABCU9603R1ZM");
+  });
+
+  it("prefers snapshot buyer GSTIN and state", () => {
+    const buyer = resolveInvoiceBuyerDisplay({
+      placeOfSupplyCode: "27",
+      party: { gstin: null, legalName: "Acme" },
+      immutableSnapshot: {
+        buyer: { gstin: "29AABCU9603R1ZX", state: "Karnataka", placeOfSupplyCode: "29" },
+      },
+    });
+    expect(buyer.gstin).toBe("29AABCU9603R1ZX");
+    expect(buyer.stateName).toBe("Karnataka");
+    expect(buyer.placeOfSupplyCode).toBe("29");
+  });
+});
+
+describe("invoiceGrandTotalInWords", () => {
+  it("formats INR grand total", () => {
+    expect(invoiceGrandTotalInWords(12_345)).toBe(
+      "Rupees Twelve Thousand Three Hundred Forty Five Only"
+    );
+  });
+});
+
+describe("paid-invoice action guards", () => {
+  it("blocks cancel and e-invoice on PAID ledger status", () => {
+    expect(invoiceCancelActionBlocked("PAID")).toBe(true);
+    expect(invoiceEinvoiceActionBlocked("PAID")).toBe(true);
+    expect(invoiceCancelActionBlockTitle("PAID")).toMatch(/paid/i);
+    expect(invoiceEinvoiceActionBlockTitle("PAID")).toMatch(/paid/i);
+  });
+
+  it("allows cancel and e-invoice on issued unpaid status", () => {
+    expect(invoiceCancelActionBlocked("ISSUED")).toBe(false);
+    expect(invoiceEinvoiceActionBlocked("ISSUED")).toBe(false);
+  });
+
+  it("blocks cancel on partially paid", () => {
+    expect(invoiceCancelActionBlocked("PARTIALLY_PAID")).toBe(true);
+    expect(invoiceEinvoiceActionBlocked("PARTIALLY_PAID")).toBe(false);
+  });
+});
+
+describe("quoteCreateProformaBlocked", () => {
+  it("blocks when a paid tax invoice exists for the quote", () => {
+    const result = quoteCreateProformaBlocked({
+      proformaInvoices: [
+        {
+          amountPaid: 11_800,
+          invoices: [
+            {
+              status: "ISSUED",
+              total: 11_800,
+              balanceDue: 0,
+              proformaInvoiceId: "pf-1",
+            },
+          ],
+        },
+      ],
+    });
+    expect(result.blocked).toBe(true);
+    expect(result.title).toMatch(/paid tax invoice/i);
+  });
+
+  it("allows when invoice remains unpaid", () => {
+    expect(
+      quoteCreateProformaBlocked({
+        proformaInvoices: [
+          {
+            amountPaid: 0,
+            invoices: [{ status: "ISSUED", total: 11_800, balanceDue: 11_800 }],
+          },
+        ],
+      }).blocked
+    ).toBe(false);
+  });
+});

@@ -15,6 +15,7 @@ import {
   hydrateQuoteEditorLineCatalogFromStored,
   hydrateQuoteEditorLineDescriptionFromStored,
 } from "@/lib/quote-editor-initial-hydration";
+import { quoteCreateProformaBlocked } from "@/lib/invoice-detail-display";
 
 type Props = { params: Promise<{ id: string }> };
 
@@ -72,6 +73,18 @@ export default async function EditQuotePage({ params }: Props) {
         },
       },
       _count: { select: { attachments: true } },
+      proformaInvoices: {
+        select: {
+          amountPaid: true,
+          invoices: {
+            select: {
+              status: true,
+              total: true,
+              balanceDue: true,
+            },
+          },
+        },
+      },
     },
   });
   if (!quote) notFound();
@@ -211,6 +224,9 @@ export default async function EditQuotePage({ params }: Props) {
   const showAccounting = ["ACCEPTED", "SENT", "INVOICE_GENERATED", "UNDER_NEGOTIATION"].includes(
     quote.status
   );
+  const proformaGuard = quoteCreateProformaBlocked({
+    proformaInvoices: quote.proformaInvoices,
+  });
 
   return (
     <div className="space-y-4">
@@ -230,7 +246,12 @@ export default async function EditQuotePage({ params }: Props) {
         }}
       />
       {showAccounting ? (
-        <QuoteAccountingActions quoteId={quote.id} status={quote.status} />
+        <QuoteAccountingActions
+          quoteId={quote.id}
+          status={quote.status}
+          createProformaBlocked={proformaGuard.blocked}
+          createProformaBlockTitle={proformaGuard.title}
+        />
       ) : null}
       {showLifecycle ? <QuoteLifecyclePanel quoteId={quote.id} /> : null}
     </div>

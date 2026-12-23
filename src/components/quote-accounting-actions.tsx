@@ -7,9 +7,13 @@ import { errorMessageFromJson, readJsonResponse } from "@/lib/http";
 export function QuoteAccountingActions({
   quoteId,
   status,
+  createProformaBlocked,
+  createProformaBlockTitle,
 }: {
   quoteId: string;
   status: string;
+  createProformaBlocked?: boolean;
+  createProformaBlockTitle?: string;
 }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
@@ -51,7 +55,8 @@ export function QuoteAccountingActions({
       <div className="mt-3 flex flex-wrap gap-2">
         <button
           type="button"
-          disabled={busy}
+          disabled={busy || createProformaBlocked}
+          title={createProformaBlockTitle}
           onClick={createProforma}
           className="rounded-lg bg-mid-green px-3 py-1.5 text-sm text-background hover:bg-dark-secondary disabled:opacity-50"
         >
