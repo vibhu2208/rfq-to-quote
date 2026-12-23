@@ -1,4 +1,8 @@
 import { z } from "zod";
+import {
+  normalizeProductGstForSave,
+  parseStandardGstCategoryCode,
+} from "@/lib/products/product-gst-sync";
 
 const GST_RATE_BOUNDS_MESSAGE =
   "GST rate must be a number between 0 and 100 inclusive";
@@ -54,7 +58,9 @@ export const productPatchBodySchema = z.object({
   brand: z.string().optional(),
   hsnCode: z.string().optional(),
   mrp: z.coerce.number().nonnegative().optional(),
-  basePrice: z.coerce.number().nonnegative().optional(),
+  basePrice: z
+    .union([z.null(), z.coerce.number().nonnegative()])
+    .optional(),
   offerPrice: z.coerce.number().nonnegative().optional(),
   lastPrice: z.coerce.number().nonnegative().optional(),
   taxRate: productTaxRateSchema.optional(),
@@ -83,12 +89,34 @@ export function productPatchPrismaData(
   parsed: z.infer<typeof productPatchBodySchema>,
   now: Date = new Date()
 ): Record<string, unknown> {
-  const { lastPrice, mrp, ...rest } = parsed;
+  const { lastPrice, mrp, taxRate, taxCategory, basePrice, ...rest } = parsed;
+  const gst =
+    taxRate !== undefined || taxCategory !== undefined
+      ? normalizeProductGstForSave(
+          taxRate ??
+            parseStandardGstCategoryCode(taxCategory ?? "") ??
+            0,
+          taxCategory ?? ""
+        )
+      : null;
   return {
     ...rest,
     ...(mrp !== undefined ? { mrp: productMrpForStorage(mrp) } : {}),
+    ...(basePrice !== undefined
+      ? { basePrice: basePrice == null ? 0 : basePrice }
+      : {}),
+    ...(gst
+      ? { taxRate: gst.taxRate, taxCategory: gst.taxCategory }
+      : {}),
     ...(lastPrice != null && lastPrice > 0
       ? { lastPrice, lastPricedAt: now, offerPrice: lastPrice }
       : {}),
   };
+}
+
+export function productCreateGstFields(parsed: {
+  taxRate?: number;
+  taxCategory?: string;
+}): { taxRate: number; taxCategory: string } {
+  return normalizeProductGstForSave(parsed.taxRate ?? 18, parsed.taxCategory ?? "GST18");
 }

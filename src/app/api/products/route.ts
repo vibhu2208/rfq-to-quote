@@ -14,6 +14,7 @@ import {
 } from "@/lib/product-search";
 import {
   productCreateBodySchema,
+  productCreateGstFields,
   productMrpForStorage,
 } from "@/lib/product-write-fields";
 import { productCatalogListSelect } from "@/lib/products-list-api";
@@ -253,9 +254,13 @@ export async function POST(req: NextRequest) {
       ...data
     } = parsed.data;
 
+    const gst = productCreateGstFields(parsed.data);
+
     const product = await prisma.product.create({
       data: {
         ...data,
+        taxRate: gst.taxRate,
+        taxCategory: gst.taxCategory,
         mrp: productMrpForStorage(mrp),
         brand: emptyToNull(brand),
         hsnCode: emptyToNull(hsnCode),

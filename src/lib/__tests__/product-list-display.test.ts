@@ -24,6 +24,12 @@ describe("formatProductGstDisplay", () => {
     expect(formatProductGstDisplay({ gstTaxName: "GST28" })).toBe("28%");
   });
 
+  it("prefers numeric tax rate when GST code disagrees", () => {
+    expect(
+      formatProductGstDisplay({ taxCategory: "GST18", taxRate: 5 })
+    ).toBe("5%");
+  });
+
   it("returns an em dash when no GST data exists", () => {
     expect(formatProductGstDisplay({})).toBe("—");
   });
