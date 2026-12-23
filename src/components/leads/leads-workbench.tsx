@@ -126,6 +126,11 @@ import {
 import { leadListRowToDrawerDetail } from "@/lib/leads/drawer-seed";
 import { leadListSortNext, type LeadListSort } from "@/lib/leads/sort";
 import {
+  leadsPipelineViewPathFromSearchParams,
+  leadsTableViewPathFromSearchParams,
+  leadsWorkbenchPatchForSavedView,
+} from "@/lib/leads/leads-view-url";
+import {
   persistLeadsWorkbenchFilterState,
   resolveLeadsWorkbenchMountState,
   recordLeadsListBootstrap,
@@ -1918,22 +1923,22 @@ function LeadsWorkbenchInner({
     if (Array.isArray(view.columns) && view.columns.length) {
       setColumns(normalizeLeadColumns(view.columns));
     }
-    const f = view.filters || {};
-    setQ(String(f.q || ""));
-    setStage(String(f.stage || ""));
-    setPriority(String(f.priority || ""));
-    setChannel(String(f.channel || ""));
-    setAssignee(String(f.assignee || ""));
-    setCategory(String(f.category || ""));
-    setDatePreset(String(f.datePreset || "all"));
-    const nextFrom = String(f.dateFrom || "");
-    const nextTo = String(f.dateTo || "");
-    setDateFrom(nextFrom);
-    setDateTo(nextTo);
-    setDraftDateFrom(nextFrom);
-    setDraftDateTo(nextTo);
+    const patch = leadsWorkbenchPatchForSavedView(view.filters || {});
+    setPage(patch.page);
+    setQ(patch.q);
+    setDebouncedQ(patch.q);
+    setStage(patch.stage);
+    setPriority(patch.priority);
+    setChannel(patch.channel);
+    setAssignee(patch.assignee);
+    setCategory(patch.category);
+    setDatePreset(patch.datePreset);
+    setDateFrom(patch.dateFrom);
+    setDateTo(patch.dateTo);
+    setDraftDateFrom(patch.dateFrom);
+    setDraftDateTo(patch.dateTo);
     setShowCustomRange(false);
-    setSlaStatus(String(f.slaStatus || ""));
+    setSlaStatus(patch.slaStatus);
   }
 
   function openHeaderFilter(col: HeaderFilterCol, anchor: HTMLElement) {
@@ -2211,6 +2216,64 @@ function LeadsWorkbenchInner({
     [stageCounts]
   );
 
+  const pipelineViewHref = useMemo(
+    () =>
+      leadsPipelineViewPathFromSearchParams(
+        buildLeadsWorkbenchSearchParams(
+          { ...workbenchUrlSnapshot(), q: debouncedQ },
+          presetQuery
+        )
+      ),
+    [
+      presetQuery,
+      debouncedQ,
+      intakeKind,
+      stage,
+      priority,
+      channel,
+      assignee,
+      category,
+      datePreset,
+      dateFrom,
+      dateTo,
+      slaStatus,
+      openRfq,
+      sortCol,
+      sortDir,
+      page,
+      drawerLeadId,
+    ]
+  );
+
+  const tableViewHref = useMemo(
+    () =>
+      leadsTableViewPathFromSearchParams(
+        buildLeadsWorkbenchSearchParams(
+          { ...workbenchUrlSnapshot(), q: debouncedQ },
+          presetQuery
+        )
+      ),
+    [
+      presetQuery,
+      debouncedQ,
+      intakeKind,
+      stage,
+      priority,
+      channel,
+      assignee,
+      category,
+      datePreset,
+      dateFrom,
+      dateTo,
+      slaStatus,
+      openRfq,
+      sortCol,
+      sortDir,
+      page,
+      drawerLeadId,
+    ]
+  );
+
   const selectedView = savedViews.find((v) => v.id === selectedViewId) || null;
   const viewModified = selectedView
     ? !savedViewFiltersMatch(selectedView.filters || {}, {
@@ -2277,7 +2340,7 @@ function LeadsWorkbenchInner({
           aria-label="View mode"
         >
           <Link
-            href="/leads"
+            href={tableViewHref}
             title="Table view"
             aria-label="Table view"
             aria-current={tableViewActive ? "page" : undefined}
@@ -2290,7 +2353,7 @@ function LeadsWorkbenchInner({
             <Table2 className="h-3.5 w-3.5" strokeWidth={1.75} />
           </Link>
           <Link
-            href="/leads/pipeline"
+            href={pipelineViewHref}
             title="Pipeline view"
             aria-label="Pipeline view"
             className="inline-flex h-8 w-8 items-center justify-center rounded-[0.625rem] text-mid-green transition hover:bg-dark-secondary/8 hover:text-dark-primary"

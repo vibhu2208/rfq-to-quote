@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Search } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { LeadRow } from "@/components/leads/types";
@@ -23,6 +24,12 @@ import {
   pipelineStageCounts,
   type PipelineFilterState,
 } from "@/lib/leads/pipeline-filter";
+import {
+  buildPipelineFiltersSearchParams,
+  leadsTableViewPathFromSearchParams,
+  parsePipelineFiltersFromSearchParams,
+} from "@/lib/leads/leads-view-url";
+import { canonicalSearch } from "@/lib/leads/query";
 
 const fieldClass =
   "h-9 rounded-full border-0 bg-dark-secondary/[0.05] px-3 text-[13px] text-dark-primary outline-none focus:bg-white focus:ring-1 focus:ring-mid-green/30";
@@ -137,14 +144,58 @@ function StageColumn({
 }
 
 export default function PipelinePage() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
   const [rows, setRows] = useState<LeadRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [filters, setFilters] = useState<PipelineFilterState>({
-    query: "",
-    priority: "",
-  });
+  const [filters, setFilters] = useState<PipelineFilterState>(() =>
+    parsePipelineFiltersFromSearchParams(
+      new URLSearchParams(searchParams.toString())
+    )
+  );
+  const [debouncedQuery, setDebouncedQuery] = useState(filters.query);
+
+  const tableViewHref = useMemo(
+    () =>
+      leadsTableViewPathFromSearchParams(
+        new URLSearchParams(searchParams.toString())
+      ),
+    [searchParams]
+  );
+
+  useEffect(() => {
+    const handle = setTimeout(() => setDebouncedQuery(filters.query), 220);
+    return () => clearTimeout(handle);
+  }, [filters.query]);
+
+  const committedFilters = useMemo(
+    () => ({ query: debouncedQuery, priority: filters.priority }),
+    [debouncedQuery, filters.priority]
+  );
+
+  useEffect(() => {
+    function onPop() {
+      const parsed = parsePipelineFiltersFromSearchParams(
+        new URLSearchParams(window.location.search)
+      );
+      setFilters(parsed);
+      setDebouncedQuery(parsed.query);
+    }
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
+
+  useEffect(() => {
+    const desired = buildPipelineFiltersSearchParams(committedFilters).toString();
+    const current = searchParams.toString();
+    if (canonicalSearch(current) === canonicalSearch(desired)) return;
+    router.replace(
+      desired ? `/leads/pipeline?${desired}` : "/leads/pipeline",
+      { scroll: false }
+    );
+  }, [committedFilters, router, searchParams]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -166,11 +217,11 @@ export default function PipelinePage() {
       rows.filter((row) => {
         const fields = pipelineLeadFilterFields(row);
         return (
-          pipelineLeadMatchesSearch(fields, filters.query) &&
-          pipelineLeadMatchesPriority(row.priority, filters.priority)
+          pipelineLeadMatchesSearch(fields, committedFilters.query) &&
+          pipelineLeadMatchesPriority(row.priority, committedFilters.priority)
         );
       }),
-    [rows, filters]
+    [rows, committedFilters]
   );
 
   const byStage = useMemo(
@@ -178,7 +229,7 @@ export default function PipelinePage() {
     [visibleRows]
   );
 
-  const filtersActive = pipelineFiltersActive(filters);
+  const filtersActive = pipelineFiltersActive(committedFilters);
   const totalCount = rows.length;
   const visibleCount = visibleRows.length;
   const processCount = useMemo(
@@ -256,7 +307,7 @@ export default function PipelinePage() {
             </p>
           </div>
           <Link
-            href="/leads"
+            href={tableViewHref}
             className="rounded-full bg-dark-secondary/8 px-3 py-1.5 text-sm"
           >
             Table view
