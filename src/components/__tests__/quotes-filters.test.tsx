@@ -169,6 +169,26 @@ describe("QuotesFilters search", () => {
     expect(last).not.toContain("page=9");
   });
 
+  it("offers all three creation flows from the single New button", () => {
+    render(
+      <QuotesFilters filters={baseFilters()} total={0} needsHelpCount={0} />
+    );
+    expect(screen.queryByText("Generate")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "New" }));
+
+    expect(screen.getAllByRole("menuitem")).toHaveLength(3);
+    expect(
+      screen.getByRole("menuitem", { name: /Blank quote/ }).getAttribute("href")
+    ).toBe("/quotes/new");
+    expect(
+      screen.getByRole("menuitem", { name: /Generate/ }).getAttribute("href")
+    ).toBe("/quotes/generate");
+
+    fireEvent.click(screen.getByRole("menuitem", { name: /Import CSV \/ Excel/ }));
+    expect(screen.getByRole("dialog")).toBeTruthy();
+  });
+
   it("does not use a fixed narrow width on the GST filter select", () => {
     render(
       <QuotesFilters filters={baseFilters()} total={0} needsHelpCount={0} />

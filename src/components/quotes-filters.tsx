@@ -11,7 +11,16 @@ import {
 import { createPortal } from "react-dom";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ChevronDown, Plus, Search, Sparkles, Upload, X } from "lucide-react";
+import {
+  ChevronDown,
+  FileText,
+  Plus,
+  Search,
+  Sparkles,
+  Upload,
+  X,
+  type LucideIcon,
+} from "lucide-react";
 import {
   parseQuoteListFilters,
   quoteListHasFilters,
@@ -41,6 +50,30 @@ function statusLabel(status: string) {
 
 const SPREADSHEET_ACCEPT =
   ".csv,.xlsx,.xls,text/csv,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+
+const MENU_WIDTH = 272;
+const menuItemClass =
+  "flex w-full items-start gap-2.5 px-3 py-2 text-left hover:bg-light-green/15";
+
+function MenuItemContent({
+  icon: Icon,
+  label,
+  hint,
+}: {
+  icon: LucideIcon;
+  label: string;
+  hint: string;
+}) {
+  return (
+    <>
+      <Icon className="mt-0.5 h-4 w-4 shrink-0 text-mid-green" strokeWidth={1.5} />
+      <span>
+        <span className="block text-sm text-dark-primary">{label}</span>
+        <span className="block text-xs text-mid-green">{hint}</span>
+      </span>
+    </>
+  );
+}
 
 function QuotesNewButton() {
   const router = useRouter();
@@ -72,7 +105,7 @@ function QuotesNewButton() {
 
   function toggleMenu() {
     const box = rootRef.current?.getBoundingClientRect();
-    if (box) setMenuRect({ top: box.bottom + 6, left: box.right - 208 });
+    if (box) setMenuRect({ top: box.bottom + 6, left: box.right - MENU_WIDTH });
     setMenuOpen((v) => !v);
   }
 
@@ -110,16 +143,20 @@ function QuotesNewButton() {
           <div
             ref={menuRef}
             role="menu"
-            style={{ position: "fixed", top: menuRect.top, left: menuRect.left, width: 208 }}
-            className="z-[80] overflow-hidden rounded-xl border border-light-green/40 bg-background shadow-xl"
+            style={{ position: "fixed", top: menuRect.top, left: menuRect.left, width: MENU_WIDTH }}
+            className="z-[80] overflow-hidden rounded-xl border border-light-green/40 bg-background py-1 shadow-xl"
           >
             <Link
               href="/quotes/new"
               role="menuitem"
               onClick={() => setMenuOpen(false)}
-              className="block px-3 py-2 text-sm text-dark-primary hover:bg-light-green/15"
+              className={menuItemClass}
             >
-              Blank quote
+              <MenuItemContent
+                icon={FileText}
+                label="Blank quote"
+                hint="Start a quote from scratch"
+              />
             </Link>
             <button
               type="button"
@@ -129,11 +166,26 @@ function QuotesNewButton() {
                 setError("");
                 setPickerOpen(true);
               }}
-              className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm text-dark-primary hover:bg-light-green/15"
+              className={menuItemClass}
             >
-              <Upload className="h-3.5 w-3.5 text-mid-green" strokeWidth={1.5} />
-              Import CSV / Excel
+              <MenuItemContent
+                icon={Upload}
+                label="Import CSV / Excel"
+                hint="Upload line items from a spreadsheet"
+              />
             </button>
+            <Link
+              href="/quotes/generate"
+              role="menuitem"
+              onClick={() => setMenuOpen(false)}
+              className={menuItemClass}
+            >
+              <MenuItemContent
+                icon={Sparkles}
+                label="Generate"
+                hint="AI-assisted quote generation"
+              />
+            </Link>
           </div>,
           document.body
         )
@@ -222,26 +274,18 @@ function QuotesNewButton() {
 
   return (
     <div ref={rootRef} className="relative">
-      <div className="flex">
-        <Link
-          href="/quotes/new"
-          className="inline-flex h-9 items-center gap-1.5 rounded-l-full border border-r-0 border-light-green/35 bg-white pl-3.5 pr-2.5 text-sm font-medium text-dark-secondary hover:bg-light-green/15"
-        >
-          <Plus className="h-3.5 w-3.5" strokeWidth={1.5} />
-          {uploading ? "Importing…" : "New"}
-        </Link>
-        <button
-          type="button"
-          disabled={uploading}
-          onClick={toggleMenu}
-          aria-haspopup="menu"
-          aria-expanded={menuOpen}
-          aria-label="More new quote options"
-          className="inline-flex h-9 items-center rounded-r-full border border-light-green/35 bg-white px-2 text-dark-secondary hover:bg-light-green/15 disabled:opacity-60"
-        >
-          <ChevronDown className="h-3.5 w-3.5" strokeWidth={1.5} />
-        </button>
-      </div>
+      <button
+        type="button"
+        disabled={uploading}
+        onClick={toggleMenu}
+        aria-haspopup="menu"
+        aria-expanded={menuOpen}
+        className="inline-flex h-9 items-center gap-1.5 rounded-full bg-mid-green px-3.5 text-sm font-medium text-background hover:bg-dark-secondary disabled:opacity-60"
+      >
+        <Plus className="h-3.5 w-3.5" strokeWidth={1.5} />
+        {uploading ? "Importing…" : "New"}
+        <ChevronDown className="h-3.5 w-3.5" strokeWidth={1.5} />
+      </button>
       {menu}
       {picker}
     </div>
@@ -579,15 +623,8 @@ export function QuotesFilters({
           </Link>
         ) : null}
 
-        <div className="ml-auto flex shrink-0 items-center gap-1.5">
+        <div className="ml-auto flex shrink-0 items-center">
           <QuotesNewButton />
-          <Link
-            href="/quotes/generate"
-            className="inline-flex h-9 items-center gap-1.5 rounded-full bg-mid-green px-3.5 text-sm font-medium text-background hover:bg-dark-secondary"
-          >
-            <Sparkles className="h-3.5 w-3.5" strokeWidth={1.5} />
-            Generate
-          </Link>
         </div>
       </div>
     </form>
