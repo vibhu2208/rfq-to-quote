@@ -54,17 +54,71 @@ export function shouldResetTelemarketingPageOnListQueryChange(
   return previousListQueryBase !== nextListQueryBase;
 }
 
-export function buildTelemarketingListCommittedSearch(input: {
+export type TelemarketingListUrlFilters = {
   q: string;
+  view: "active" | "archived";
+  source: string;
+  assignee: string;
+  districtTag: string;
+  boardTag: string;
+  otherTag: string;
   page: number;
-}): string {
+};
+
+function parseTelemarketingViewParam(raw: string | null): "active" | "archived" {
+  return raw === "archived" ? "archived" : "active";
+}
+
+function parseTelemarketingSourceParam(raw: string | null): string {
+  if (raw === "MANUAL" || raw === "IMPORTED") return raw;
+  return "ALL";
+}
+
+function parseTelemarketingAssigneeParam(raw: string | null): string {
+  if (!raw) return "ALL";
+  if (raw === "unassigned") return "UNASSIGNED";
+  return raw;
+}
+
+export function parseTelemarketingListUrlState(
+  params: URLSearchParams
+): TelemarketingListUrlFilters {
+  const district = params.get("district")?.trim();
+  const board = params.get("board")?.trim();
+  const tag = params.get("tag")?.trim();
+  return {
+    q: params.get("q") || "",
+    view: parseTelemarketingViewParam(params.get("view")),
+    source: parseTelemarketingSourceParam(params.get("source")),
+    assignee: parseTelemarketingAssigneeParam(params.get("assignee")),
+    districtTag: district || "ALL",
+    boardTag: board || "ALL",
+    otherTag: tag || "ALL",
+    page: telemarketingPageFromSearchParams(params),
+  };
+}
+
+export function telemarketingListUrlParamsFromFilters(
+  input: Omit<TelemarketingListUrlFilters, "page"> & { page: number }
+): URLSearchParams {
   const params = new URLSearchParams();
   const trimmedQ = input.q.trim();
   if (trimmedQ) params.set("q", trimmedQ);
-  if (input.page > 1) params.set("page", String(input.page));
-  return params.toString();
+  if (input.view === "archived") params.set("view", "archived");
+  if (input.source === "MANUAL" || input.source === "IMPORTED") {
+    params.set("source", input.source);
+  }
+  if (input.assignee === "UNASSIGNED") params.set("assignee", "unassigned");
+  else if (input.assignee !== "ALL") params.set("assignee", input.assignee);
+  if (input.districtTag !== "ALL") params.set("district", input.districtTag);
+  if (input.boardTag !== "ALL") params.set("board", input.boardTag);
+  if (input.otherTag !== "ALL") params.set("tag", input.otherTag);
+  patchTelemarketingListUrlPage(params, input.page);
+  return params;
 }
 
-export function parseTelemarketingListUrlState(params: URLSearchParams): { q: string } {
-  return { q: params.get("q") || "" };
+export function buildTelemarketingListCommittedSearch(
+  input: TelemarketingListUrlFilters
+): string {
+  return telemarketingListUrlParamsFromFilters(input).toString();
 }

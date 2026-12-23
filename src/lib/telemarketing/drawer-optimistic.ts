@@ -139,3 +139,67 @@ export function removeTelemarketingReminderById<T extends { id: string }>(
 ): T[] {
   return reminders.filter((r) => r.id !== id);
 }
+
+type DrawerCallActor = { id: string; name: string; email: string } | null;
+
+export type TelemarketingLoggedCallPayload = {
+  id: string;
+  status: string;
+  note: string;
+  followUpAt?: string | Date | null;
+  createdAt: string | Date;
+  actor?: DrawerCallActor;
+};
+
+export type DrawerContactWithCalls = DrawerContactPatchFields & {
+  calls: Array<{
+    id: string;
+    status: string;
+    note: string;
+    followUpAt: string | null;
+    createdAt: string;
+    actor: DrawerCallActor;
+  }>;
+};
+
+function toIsoOptional(value: string | Date | null | undefined): string | null {
+  if (value == null) return null;
+  return typeof value === "string" ? value : value.toISOString();
+}
+
+/** Merge drawer contact + list row fields after POST /calls succeeds. */
+export function mergeTelemarketingDrawerAfterCallLog<T extends DrawerContactWithCalls>(
+  contact: T,
+  logged: TelemarketingLoggedCallPayload
+): T {
+  const createdAt = toIso(logged.createdAt);
+  const callStatus = parseTelemarketingCallStatus(logged.status) ?? contact.callStatus;
+  const entry = {
+    id: logged.id,
+    status: logged.status,
+    note: logged.note,
+    followUpAt: toIsoOptional(logged.followUpAt),
+    createdAt,
+    actor: logged.actor ?? null,
+  };
+  const withoutDup = contact.calls.filter((c) => c.id !== logged.id);
+  return {
+    ...contact,
+    callStatus,
+    updatedAt: createdAt,
+    calls: [entry, ...withoutDup],
+  };
+}
+
+export function buildTelemarketingDrawerRowUpdateAfterCallLog(
+  contactId: string,
+  logged: Pick<TelemarketingLoggedCallPayload, "status" | "createdAt">
+): TelemarketingDrawerRowUpdate {
+  const updatedAt = toIso(logged.createdAt);
+  const callStatus = parseTelemarketingCallStatus(logged.status);
+  return {
+    id: contactId,
+    updatedAt,
+    ...(callStatus !== undefined ? { callStatus } : {}),
+  };
+}
