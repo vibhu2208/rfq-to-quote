@@ -1,6 +1,7 @@
-import { startOfDay, startOfMonth, subDays } from "date-fns";
-import type { Quote } from "@prisma/client";
+import { format, startOfDay, startOfMonth, subDays } from "date-fns";
+import { unstable_cache } from "next/cache";
 import { ensureRequestDbTarget } from "@/lib/auth-session";
+import type { DashboardPageData } from "@/lib/dashboard/types";
 import { prisma } from "@/lib/prisma";
 import { decimalToNumber } from "@/lib/quotes";
 import { getDefaultOrganisationId } from "@/lib/accounting/context";
@@ -8,7 +9,11 @@ import {
   PIPELINE_QUOTE_STATUSES,
   WON_QUOTE_STATUSES,
 } from "@/lib/quote-list";
-import { getDashboardLeadKpis } from "@/lib/dashboard/stats-cache";
+import {
+  DASHBOARD_STATS_TAG,
+  getDashboardLeadKpis,
+} from "@/lib/dashboard/stats-cache";
+import { getDbTarget, runWithDbTarget } from "@/lib/db-context";
 import { vendorDirectoryWhereClause } from "@/lib/vendor-ledger-head";
 import { countOpenInvoices } from "@/lib/accounting/invoice-ledger-balance";
 
@@ -34,60 +39,7 @@ const assistQuoteSelect = {
   lastAnalysisSummary: true,
 } as const;
 
-export type DashboardPageData = {
-  now: Date;
-  monthStart: Date;
-  productCount: number;
-  quoteCount: number;
-  rfqCount: number;
-  assistCount: number;
-  draftCount: number;
-  pipelineCount: number;
-  wonThisMonth: number;
-  quotesThisMonth: number;
-  clientCount: number;
-  vendorCount: number;
-  invoiceOpenCount: number;
-  recentQuotes: Array<{
-    id: string;
-    quoteNumber: string;
-    buyerCompany: string | null;
-    buyerName: string | null;
-    status: Quote["status"];
-    updatedAt: Date;
-    grandTotal: unknown;
-    needsAssistance: boolean;
-  }>;
-  assistQuotes: Array<{
-    id: string;
-    quoteNumber: string;
-    buyerCompany: string | null;
-    buyerName: string | null;
-    status: Quote["status"];
-    updatedAt: Date;
-    grandTotal: unknown;
-    needsAssistance: boolean;
-    lastBuyerReplyAt: Date | null;
-    lastReplyIntent: string | null;
-    assistanceReason: string | null;
-    lastAnalysisSummary: string | null;
-  }>;
-  pipelineQuotes: Array<{
-    id: string;
-    quoteNumber: string;
-    buyerCompany: string | null;
-    buyerName: string | null;
-    status: Quote["status"];
-    updatedAt: Date;
-    grandTotal: unknown;
-    needsAssistance: boolean;
-  }>;
-  statusCount: Record<string, number>;
-  pipelineValue: number;
-  wonValue: number;
-  newThisWeek: number;
-  leadKpis: Awaited<ReturnType<typeof getDashboardLeadKpis>>;
-};
+export type { DashboardPageData } from "@/lib/dashboard/types";
 
 function sumStatusCounts(
   statusCount: Record<string, number>,
@@ -101,12 +53,11 @@ export function dashboardNewQuotesWeekStart(now: Date): Date {
   return startOfDay(subDays(now, 6));
 }
 
-export async function loadDashboardPageData(now = new Date()): Promise<DashboardPageData> {
-  await ensureRequestDbTarget();
+async function loadDashboardPageDataUncached(
+  now: Date
+): Promise<DashboardPageData> {
   const monthStart = startOfMonth(now);
   const weekStart = dashboardNewQuotesWeekStart(now);
-
-  const organisationIdPromise = getDefaultOrganisationId();
 
   const [
     productCount,
@@ -168,10 +119,12 @@ export async function loadDashboardPageData(now = new Date()): Promise<Dashboard
       })
       .then(countOpenInvoices),
     prisma.vendor.count({ where: vendorDirectoryWhereClause() }),
-    organisationIdPromise.then((organisationId) =>
-      prisma.party.count({
-        where: { organisationId, active: true, type: { not: "OTHER" } },
-      })
+    getDefaultOrganisationId().then((organisationId) =>
+      organisationId
+        ? prisma.party.count({
+            where: { organisationId, active: true, type: { not: "OTHER" } },
+          })
+        : 0
     ),
     prisma.quote.findMany({
       orderBy: { updatedAt: "desc" },
@@ -227,6 +180,19 @@ export async function loadDashboardPageData(now = new Date()): Promise<Dashboard
     newThisWeek,
     leadKpis,
   };
+}
+
+export async function loadDashboardPageData(
+  now = new Date()
+): Promise<DashboardPageData> {
+  await ensureRequestDbTarget();
+  const target = getDbTarget();
+  const minuteBucket = format(now, "yyyy-MM-dd'T'HH:mm");
+  return unstable_cache(
+    () => runWithDbTarget(target, () => loadDashboardPageDataUncached(now)),
+    ["dashboard-page-data-v1", target, minuteBucket],
+    { revalidate: 45, tags: [DASHBOARD_STATS_TAG] }
+  )();
 }
 
 export { sumStatusCounts, PIPELINE_STATUSES, WON_STATUSES };

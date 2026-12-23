@@ -10,6 +10,16 @@ function normalizeGstin(value: string | null | undefined): string {
 }
 
 /** Non-empty GSTIN must match the standard 15-character format. */
+/** Hide “Fetch stays off…” once GSTIN is 15 chars or another GSTIN line is shown. */
+export function buyerGstinFetchLengthHintVisible(options: {
+  trimmedLength: number;
+  hasGstinMessage: boolean;
+  hasFormatError: boolean;
+}): boolean {
+  if (options.hasGstinMessage || options.hasFormatError) return false;
+  return options.trimmedLength !== 15;
+}
+
 export function buyerGstinFormatError(
   gstin: string | null | undefined
 ): string | null {
