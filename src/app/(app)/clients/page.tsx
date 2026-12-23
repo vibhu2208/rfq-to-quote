@@ -67,6 +67,7 @@ type Client = {
   active: boolean;
   billingAddress: BillingAddress | null;
   contacts?: ClientContact[];
+  buyerDisplayAlias?: string | null;
 };
 
 function clientMasterFallback(c: Client): Record<string, unknown> {
@@ -517,7 +518,11 @@ export default function ClientsPage() {
                     </td>
                     <td className="px-3 py-2 align-middle">
                       <span className="block truncate">{display.primary}</span>
-                      {display.secondary ? (
+                      {c.buyerDisplayAlias ? (
+                        <span className="mt-0.5 block truncate text-xs text-mid-green">
+                          Billed as {c.buyerDisplayAlias}
+                        </span>
+                      ) : display.secondary ? (
                         <span className="mt-0.5 block truncate text-xs text-mid-green">
                           {display.secondary}
                         </span>

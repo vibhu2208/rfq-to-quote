@@ -339,6 +339,17 @@ describe("extractRfqItems", () => {
     expect(items[5].quantity).toBe(4);
   });
 
+  it("KAN-292: parses leading qty × product lines and comma-separated RFQs", () => {
+    const items = extractRfqItems(
+      { items: [{ description: "", quantity: 1, unit: "pcs" }] },
+      "2 x Dell 24 inch monitor, 1 x HP LaserJet printer"
+    );
+    expect(items).toHaveLength(2);
+    expect(items[0].description).toMatch(/Dell/i);
+    expect(items[0].quantity).toBe(2);
+    expect(items[1].description).toMatch(/LaserJet/i);
+  });
+
   it("drops stale Qty-only rows from stored parsedSpecs items", () => {
     const items = extractRfqItems(
       {

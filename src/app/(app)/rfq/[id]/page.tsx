@@ -6528,11 +6528,7 @@ export default function RfqDetailPage() {
         <VendorRecoreLinePickerModal
           match={recoreVendor}
           rfqId={id}
-          items={
-            requirements.length > 0
-              ? requirements
-              : extractRfqItems(rfq.parsedSpecs, rfq.rawText)
-          }
+          items={parsedRequirements}
           busy={recoreBusy === recoreVendor.vendor.id}
           onClose={() => setRecoreVendor(null)}
           onSend={async (payload) => {

@@ -87,9 +87,9 @@ export async function POST(req: NextRequest, { params }: Params) {
 
   await prisma.$transaction(async (tx) => {
     await tx.campaignRecipient.deleteMany({ where: { campaignId } });
-    if (built.length) {
+    if (built.recipients.length) {
       await tx.campaignRecipient.createMany({
-        data: built.map((row) => ({
+        data: built.recipients.map((row) => ({
           campaignId,
           phone: row.phone,
           name: row.name || "",
@@ -99,7 +99,8 @@ export async function POST(req: NextRequest, { params }: Params) {
           sourceRef: row.sourceRef || "",
           contactId: row.contactId || null,
           rfqId: row.rfqId || null,
-          status: "PENDING" as const,
+          status: row.status,
+          skipReason: row.skipReason || "",
         })),
       });
     }
@@ -110,8 +111,8 @@ export async function POST(req: NextRequest, { params }: Params) {
         recipientFilter: {
           selectedIds: parsed.data.selectedIds || [],
         },
-        totalRecipients: built.length,
-        pendingCount: built.length,
+        totalRecipients: built.recipients.length,
+        pendingCount: built.pendingCount,
         queuedCount: 0,
         deliveredCount: 0,
         failedCount: 0,
@@ -124,5 +125,10 @@ export async function POST(req: NextRequest, { params }: Params) {
     take: 500,
   });
 
-  return NextResponse.json({ count: built.length, recipients });
+  return NextResponse.json({
+    count: built.recipients.length,
+    pendingCount: built.pendingCount,
+    skippedCount: built.skippedCount,
+    recipients,
+  });
 }

@@ -29,6 +29,10 @@ import {
 import { withServerTiming } from "@/lib/server-timing";
 import { clampOneBasedListPage } from "@/lib/products-list-url";
 import { prismaIlikeContains, prismaIlikeStartsWith } from "@/lib/prisma-like";
+import {
+  findPartyIdsByLinkedBuyerSearch,
+  loadPartyBuyerAliases,
+} from "@/lib/party-linked-buyer-search";
 
 async function findPartyIdsByNormalizedPhoneDigits(
   organisationId: string,
@@ -56,6 +60,14 @@ function appendPhoneMatchToOr(
 ): Prisma.PartyWhereInput[] {
   if (phoneMatchIds.length === 0) return clauses;
   return [...clauses, { id: { in: phoneMatchIds } }];
+}
+
+function appendLinkedBuyerMatchToOr(
+  clauses: Prisma.PartyWhereInput[],
+  linkedBuyerIds: string[]
+): Prisma.PartyWhereInput[] {
+  if (linkedBuyerIds.length === 0) return clauses;
+  return [...clauses, { id: { in: linkedBuyerIds } }];
 }
 
 function serializePartyListItem(
@@ -93,7 +105,8 @@ function serializePartyListItem(
       postalCode: string;
     }>;
     contacts?: PartyContactRecord[];
-  }
+  },
+  buyerDisplayAlias?: string | null
 ) {
   const billing =
     party.addresses.find((a) => a.type === "BILLING" && a.isDefault) ||
@@ -134,6 +147,7 @@ function serializePartyListItem(
         }
       : null,
     contacts: serializePartyContacts(party.contacts),
+    buyerDisplayAlias: buyerDisplayAlias ?? null,
   };
 }
 
@@ -244,6 +258,9 @@ export async function GET(req: NextRequest) {
       q && phoneDigits
         ? await findPartyIdsByNormalizedPhoneDigits(organisationId, phoneDigits)
         : [];
+    const linkedBuyerIds = q
+      ? await findPartyIdsByLinkedBuyerSearch(organisationId, q)
+      : [];
     const parties = await prisma.party.findMany({
       where: {
         organisationId,
@@ -255,29 +272,32 @@ export async function GET(req: NextRequest) {
             : {}),
         ...(q
           ? {
-              OR: appendPhoneMatchToOr(
-                [
-                  { legalName: prismaIlikeStartsWith(q) },
-                  { tradeName: prismaIlikeStartsWith(q) },
-                  { code: prismaIlikeStartsWith(q) },
-                  { gstin: prismaIlikeStartsWith(q) },
-                  { sourceClientId: prismaIlikeStartsWith(q) },
-                  { managedByName: prismaIlikeContains(q) },
-                  { email: prismaIlikeContains(q) },
-                  { phone: prismaIlikeContains(q) },
-                  {
-                    contacts: {
-                      some: {
-                        OR: [
-                          { name: prismaIlikeContains(q) },
-                          { email: prismaIlikeContains(q) },
-                          { phone: prismaIlikeContains(q) },
-                        ],
+              OR: appendLinkedBuyerMatchToOr(
+                appendPhoneMatchToOr(
+                  [
+                    { legalName: prismaIlikeStartsWith(q) },
+                    { tradeName: prismaIlikeStartsWith(q) },
+                    { code: prismaIlikeStartsWith(q) },
+                    { gstin: prismaIlikeStartsWith(q) },
+                    { sourceClientId: prismaIlikeStartsWith(q) },
+                    { managedByName: prismaIlikeContains(q) },
+                    { email: prismaIlikeContains(q) },
+                    { phone: prismaIlikeContains(q) },
+                    {
+                      contacts: {
+                        some: {
+                          OR: [
+                            { name: prismaIlikeContains(q) },
+                            { email: prismaIlikeContains(q) },
+                            { phone: prismaIlikeContains(q) },
+                          ],
+                        },
                       },
                     },
-                  },
-                ],
-                phoneMatchIds
+                  ],
+                  phoneMatchIds
+                ),
+                linkedBuyerIds
               ),
             }
           : {}),
@@ -303,10 +323,12 @@ export async function GET(req: NextRequest) {
       take,
     });
     const ranked = q ? rankPartiesByQuery(parties, q) : parties;
+    const aliases = await loadPartyBuyerAliases(organisationId, ranked);
     return NextResponse.json(
       ranked.map((p) => ({
         ...p,
         billingAddress: null,
+        buyerDisplayAlias: aliases.get(p.id) ?? null,
       }))
     );
   }
@@ -317,6 +339,9 @@ export async function GET(req: NextRequest) {
     q && phoneDigits
       ? await findPartyIdsByNormalizedPhoneDigits(organisationId, phoneDigits)
       : [];
+  const linkedBuyerIds = q
+    ? await findPartyIdsByLinkedBuyerSearch(organisationId, q)
+    : [];
   const pageParam = url.searchParams.get("page");
   const pageSizeParam = url.searchParams.get("pageSize");
   const typeParam = url.searchParams.get("type")?.trim() || "";
@@ -358,25 +383,28 @@ export async function GET(req: NextRequest) {
 
   const listFilter = q
     ? {
-        OR: appendPhoneMatchToOr(
-          [
-            ...(nameFilter.OR || []),
-            { email: prismaIlikeContains(q) },
-            { phone: prismaIlikeContains(q) },
-            { clientTypeName: prismaIlikeContains(q) },
-            {
-              contacts: {
-                some: {
-                  OR: [
-                    { name: prismaIlikeContains(q) },
-                    { email: prismaIlikeContains(q) },
-                    { phone: prismaIlikeContains(q) },
-                  ],
+        OR: appendLinkedBuyerMatchToOr(
+          appendPhoneMatchToOr(
+            [
+              ...(nameFilter.OR || []),
+              { email: prismaIlikeContains(q) },
+              { phone: prismaIlikeContains(q) },
+              { clientTypeName: prismaIlikeContains(q) },
+              {
+                contacts: {
+                  some: {
+                    OR: [
+                      { name: prismaIlikeContains(q) },
+                      { email: prismaIlikeContains(q) },
+                      { phone: prismaIlikeContains(q) },
+                    ],
+                  },
                 },
               },
-            },
-          ],
-          phoneMatchIds
+            ],
+            phoneMatchIds
+          ),
+          linkedBuyerIds
         ),
       }
     : {};
@@ -483,7 +511,10 @@ export async function GET(req: NextRequest) {
       : Promise.resolve([]),
   ]);
 
-  const items = parties.map(serializePartyListItem);
+  const buyerAliases = await loadPartyBuyerAliases(organisationId, parties);
+  const items = parties.map((party) =>
+    serializePartyListItem(party, buyerAliases.get(party.id) ?? null)
+  );
   if (paginated) {
     const types = typeRows
       .map((row) => row.clientTypeName)
@@ -495,7 +526,12 @@ export async function GET(req: NextRequest) {
   }
 
   const ranked = q ? rankPartiesByQuery(parties, q) : parties;
-  return NextResponse.json(ranked.map(serializePartyListItem));
+  const rankedAliases = await loadPartyBuyerAliases(organisationId, ranked);
+  return NextResponse.json(
+    ranked.map((party) =>
+      serializePartyListItem(party, rankedAliases.get(party.id) ?? null)
+    )
+  );
 }
 
 const onboardSchema = z.object({

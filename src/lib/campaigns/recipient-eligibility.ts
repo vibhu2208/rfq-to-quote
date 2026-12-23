@@ -71,7 +71,7 @@ export async function countEligibleBulkCampaignRecipients(
       messageTemplate,
       telemarketingContacts,
       selectedIds,
-    }).length;
+    }).pendingCount;
   }
   const leads = await fetchLeadsForCampaign(prisma, selectedIds);
   return buildCampaignRecipients({
@@ -79,7 +79,7 @@ export async function countEligibleBulkCampaignRecipients(
     messageTemplate,
     leads,
     selectedIds,
-  }).length;
+  }).pendingCount;
 }
 
 export function bulkRecipientPreviewLabel(

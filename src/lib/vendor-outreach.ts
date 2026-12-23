@@ -22,10 +22,14 @@ import {
   extractThreadRef,
   type VendorQuotedLineItem,
 } from "@/lib/parse-vendor-price";
-import { isUncategorizedCategory } from "@/lib/categories";
 import { isSpecificProductKey, normalizeProductKey } from "@/lib/product-key";
 import { extractRfqItems } from "@/lib/rfq-items";
-import { pickOutreachCategory, productKeyForLine } from "@/lib/vendor-match";
+import { productKeyForLine } from "@/lib/vendor-match";
+import {
+  outreachCategoryForRfq,
+  outreachParsedSummary,
+  resolveVendorRecoreRfqItems,
+} from "@/lib/vendor-recore-rfq-items";
 import {
   dedupeRecoreContacts,
   formatRecoreGreeting,
@@ -99,7 +103,12 @@ Reference: [REF:${input.threadRef}]
 Thanks,
 ${company}`;
 
-  const emailSubject = `Quote request - ${input.category || "RFQ"} (${input.items.length || 1} item${(input.items.length || 1) === 1 ? "" : "s"}) [REF:${input.threadRef}]`;
+  const itemCount = input.items.length;
+  const itemLabel =
+    itemCount > 0
+      ? `${itemCount} item${itemCount === 1 ? "" : "s"}`
+      : "requirements";
+  const emailSubject = `Quote request - ${input.category || "RFQ"} (${itemLabel}) [REF:${input.threadRef}]`;
   return { emailSubject, body };
 }
 
@@ -398,7 +407,10 @@ export async function previewVendorRecore(input: {
     }) ||
     "general";
 
-  const allItems = extractRfqItems(rfq.parsedSpecs, rfq.rawText);
+  const allItems = resolveVendorRecoreRfqItems({
+    parsedSpecs: rfq.parsedSpecs,
+    rawText: rfq.rawText,
+  });
   const requestedLineNumbers = asRequestedLineNumbers(input.lineNumbers ?? null);
   const items = filterItemsByLineNumbers(allItems, requestedLineNumbers);
   if (requestedLineNumbers && items.length === 0) {
@@ -407,29 +419,26 @@ export async function previewVendorRecore(input: {
   const storedLineNumbers =
     requestedLineNumbers ??
     (allItems.length > 0 ? allItems.map((item) => item.lineNumber) : null);
-  const meta = (rfq.parsedSpecs as { _meta?: { summary?: string } } | null)
-    ?._meta;
 
   const threadRef = existing?.threadRef || makeThreadRef(rfq.id);
   const greeting = formatRecoreGreeting(recipients, vendor.name);
-  const outreachCategory = pickOutreachCategory({
+  const outreachCategory = outreachCategoryForRfq({
     items,
     vendorCategories: vendor.categories,
     rfqCategory: rfq.parsedCategory,
+    parsedSpecs: rfq.parsedSpecs,
+    rawText: rfq.rawText,
   });
   const draft = buildOutreachEmail({
     vendorName: vendor.name,
     contactName: greeting,
     threadRef,
-    category:
-      !isUncategorizedCategory(outreachCategory) && outreachCategory
-        ? outreachCategory
-        : "General",
+    category: outreachCategory,
     productKey,
     subject: rfq.subject,
     rawText: rfq.rawText,
     items,
-    parsedSummary: meta?.summary,
+    parsedSummary: outreachParsedSummary(rfq.parsedSpecs, allItems.length),
   });
 
   return {

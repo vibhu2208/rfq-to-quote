@@ -48,7 +48,7 @@ describe("campaign recipient eligibility", () => {
           email: "",
         },
       ],
-    }).length;
+    }).pendingCount;
     expect(count).toBe(1);
   });
 });
