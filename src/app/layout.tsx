@@ -3,6 +3,7 @@ import { Manrope } from "next/font/google";
 import { Providers } from "@/components/providers";
 import { BuildStampLog } from "@/components/build-stamp";
 import { getCachedServerSession } from "@/lib/auth-session";
+import { cursorBrowserHydrationScript } from "@/lib/cursor-browser-hydration";
 import "./globals.css";
 
 const buildSha =
@@ -36,6 +37,13 @@ export default async function RootLayout({
             __html: `window.__QUOTEFLOW_BUILD__=${JSON.stringify(buildSha)};`,
           }}
         />
+        {process.env.NODE_ENV !== "production" ? (
+          <script
+            dangerouslySetInnerHTML={{
+              __html: cursorBrowserHydrationScript(),
+            }}
+          />
+        ) : null}
       </head>
       <body className={`${manrope.className} h-full overflow-hidden font-sans text-dark-primary`}>
         <BuildStampLog />
