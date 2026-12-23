@@ -55,20 +55,28 @@ export function vendorMappingSelectedCategoryVisible(
   return filteredCategories.some((row) => row.category === selectedCategory);
 }
 
-/** Right panel should hide stale category details when the active filter excludes the selection. */
+/**
+ * Category to show in the detail panel: keep the current selection when it still
+ * matches the filter, otherwise fall back to the first sidebar row.
+ */
+export function resolveEffectiveVendorMappingCategory(
+  filteredCategories: ReadonlyArray<{ category: string }>,
+  selectedCategory: string
+): string | null {
+  if (filteredCategories.length === 0) return null;
+  const visible = filteredCategories.find(
+    (row) => row.category === selectedCategory
+  );
+  return visible?.category ?? filteredCategories[0]?.category ?? null;
+}
+
+/** Right panel shows category details whenever the filter still has matches. */
 export function shouldShowVendorMappingCategoryDetail(
   filteredCategories: ReadonlyArray<{ category: string }>,
-  selectedCategory: string,
-  categoryQuery: string,
-  categoryListFilter: VendorMappingCategoryListFilter
+  selectedCategory: string
 ): boolean {
-  if (filteredCategories.length === 0) return false;
-  if (
-    !vendorMappingCategoryFilterActive(categoryQuery, categoryListFilter)
-  ) {
-    return true;
-  }
-  return vendorMappingSelectedCategoryVisible(filteredCategories, selectedCategory);
+  return resolveEffectiveVendorMappingCategory(filteredCategories, selectedCategory) !=
+    null;
 }
 
 /**
@@ -97,21 +105,8 @@ export type VendorMappingCategoryPanelEmptyState =
 
 /** Right-panel placeholder when category details are not shown. */
 export function vendorMappingCategoryPanelEmptyState(
-  filteredCategories: ReadonlyArray<{ category: string }>,
-  selectedCategory: string,
-  categoryQuery: string,
-  categoryListFilter: VendorMappingCategoryListFilter
+  filteredCategories: ReadonlyArray<{ category: string }>
 ): VendorMappingCategoryPanelEmptyState | null {
-  if (
-    shouldShowVendorMappingCategoryDetail(
-      filteredCategories,
-      selectedCategory,
-      categoryQuery,
-      categoryListFilter
-    )
-  ) {
-    return null;
-  }
-  if (filteredCategories.length === 0) return "no-matches";
-  return "select-from-list";
+  if (filteredCategories.length > 0) return null;
+  return "no-matches";
 }

@@ -57,7 +57,7 @@ import {
 import { vendorMappingHref } from "@/lib/vendor-mapping-url";
 import {
   filterVendorMappingCategories,
-  resolveVendorMappingFallbackCategory,
+  resolveEffectiveVendorMappingCategory,
   shouldShowVendorMappingCategoryDetail,
   vendorMappingCategoryPanelEmptyState,
   type VendorMappingCategoryListFilter,
@@ -404,6 +404,27 @@ function AdminVendorsPageInner() {
   >([]);
   const [availablePocsLoading, setAvailablePocsLoading] = useState(false);
 
+  const filteredCategories = useMemo(
+    () =>
+      filterVendorMappingCategories(
+        taxonomy,
+        categoryQuery,
+        categoryListFilter
+      ),
+    [taxonomy, categoryQuery, categoryListFilter]
+  );
+
+  const effectiveCategory = useMemo(
+    () =>
+      resolveEffectiveVendorMappingCategory(
+        filteredCategories,
+        selectedCategory
+      ),
+    [filteredCategories, selectedCategory]
+  );
+
+  const activeCategory = effectiveCategory ?? selectedCategory;
+
   const upsertVendorLocal = useCallback((vendor: VendorListItem) => {
     vendorDetailReadyIdsRef.current.add(vendor.id);
     setVendors((current) => {
@@ -509,7 +530,7 @@ function AdminVendorsPageInner() {
       });
       setSubcategoryVendors((current) => {
         if (
-          selectedCategory !== category ||
+          activeCategory !== category ||
           selectedSubcategory !== subcategory
         ) {
           return current;
@@ -525,7 +546,7 @@ function AdminVendorsPageInner() {
         return [...current, vendorEntry];
       });
     },
-    [selectedCategory, selectedSubcategory, upsertVendorLocal]
+    [activeCategory, selectedSubcategory, upsertVendorLocal]
   );
 
   const loadTaxonomy = useCallback(
@@ -636,20 +657,6 @@ function AdminVendorsPageInner() {
   );
 
   useEffect(() => {
-    if (tab !== "category" || selectedSubcategory == null) {
-      setSubcategoryVendors([]);
-      setSubcategoryVendorsLoading(false);
-      return;
-    }
-    void loadSubcategoryVendors(selectedCategory, selectedSubcategory);
-  }, [
-    tab,
-    selectedCategory,
-    selectedSubcategory,
-    loadSubcategoryVendors,
-  ]);
-
-  useEffect(() => {
     if (tab !== "vendor") return;
     const q = vendorQuery.trim();
     const handle = window.setTimeout(() => {
@@ -741,8 +748,9 @@ function AdminVendorsPageInner() {
   }, [mapSearchOpen, mapVendorSearch, toast]);
 
   const categoryRow = useMemo(
-    () => taxonomy.find((row) => row.category === selectedCategory) || null,
-    [taxonomy, selectedCategory]
+    () =>
+      taxonomy.find((row) => row.category === effectiveCategory) || null,
+    [taxonomy, effectiveCategory]
   );
 
   const subcategoryRows = useMemo(() => {
@@ -761,70 +769,32 @@ function AdminVendorsPageInner() {
     [subcategoryRows, selectedSubcategory]
   );
 
-  const filteredCategories = useMemo(
-    () =>
-      filterVendorMappingCategories(
-        taxonomy,
-        categoryQuery,
-        categoryListFilter
-      ),
-    [taxonomy, categoryQuery, categoryListFilter]
-  );
-
-  const syncCategorySelectionToFilter = useCallback(
-    (
-      nextQuery: string,
-      nextListFilter: VendorMappingCategoryListFilter
-    ) => {
-      const nextFiltered = filterVendorMappingCategories(
-        taxonomy,
-        nextQuery,
-        nextListFilter
-      );
-      const fallback = resolveVendorMappingFallbackCategory(
-        nextFiltered,
-        selectedCategory,
-        nextQuery,
-        nextListFilter
-      );
-      if (fallback != null && fallback !== selectedCategory) {
-        setSelectedCategory(fallback);
-        setSelectedSubcategory(null);
-      }
-    },
-    [taxonomy, selectedCategory]
-  );
+  useEffect(() => {
+    if (tab !== "category" || selectedSubcategory == null || !effectiveCategory) {
+      setSubcategoryVendors([]);
+      setSubcategoryVendorsLoading(false);
+      return;
+    }
+    void loadSubcategoryVendors(effectiveCategory, selectedSubcategory);
+  }, [
+    tab,
+    effectiveCategory,
+    selectedSubcategory,
+    loadSubcategoryVendors,
+  ]);
 
   const showCategoryDetail = useMemo(
     () =>
       shouldShowVendorMappingCategoryDetail(
         filteredCategories,
-        selectedCategory,
-        categoryQuery,
-        categoryListFilter
+        selectedCategory
       ),
-    [
-      filteredCategories,
-      selectedCategory,
-      categoryQuery,
-      categoryListFilter,
-    ]
+    [filteredCategories, selectedCategory]
   );
 
   const categoryPanelEmptyState = useMemo(
-    () =>
-      vendorMappingCategoryPanelEmptyState(
-        filteredCategories,
-        selectedCategory,
-        categoryQuery,
-        categoryListFilter
-      ),
-    [
-      filteredCategories,
-      selectedCategory,
-      categoryQuery,
-      categoryListFilter,
-    ]
+    () => vendorMappingCategoryPanelEmptyState(filteredCategories),
+    [filteredCategories]
   );
 
   const taxonomyStats = useMemo(
@@ -1392,7 +1362,7 @@ function AdminVendorsPageInner() {
 
   async function submitMap(event: FormEvent) {
     event.preventDefault();
-    if (!selectedCategory || selectedSubcategory == null) return;
+    if (!activeCategory || selectedSubcategory == null) return;
     if (mapForm.mode === "existing" && mapForm.vendorIds.length === 0) {
       toast("Search and select at least one vendor", "error");
       return;
@@ -1423,7 +1393,7 @@ function AdminVendorsPageInner() {
             phone: mapForm.phone,
             email: mapForm.email,
           },
-          category: selectedCategory,
+          category: activeCategory,
           subcategory: selectedSubcategory,
           keywords,
           contacts:
@@ -1450,15 +1420,15 @@ function AdminVendorsPageInner() {
       setMapOpen(false);
       if (data.vendor && data.mapping) {
         applyVendorMappingLocal({
-          category: data.category || selectedCategory,
+          category: data.category || activeCategory,
           subcategory: data.subcategory ?? selectedSubcategory,
           vendor: data.vendor as VendorListItem,
           mapping: data.mapping,
         });
       }
-      await loadSubcategoryVendors(selectedCategory, selectedSubcategory);
+      await loadSubcategoryVendors(activeCategory, selectedSubcategory);
       toast(
-        `Mapped ${data.vendor?.name || "vendor"} to ${selectedCategory}` +
+        `Mapped ${data.vendor?.name || "vendor"} to ${activeCategory}` +
           (selectedSubcategory ? ` / ${selectedSubcategory}` : "")
       );
       return;
@@ -1476,7 +1446,7 @@ function AdminVendorsPageInner() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           vendorId,
-          category: selectedCategory,
+          category: activeCategory,
           subcategory: selectedSubcategory,
           keywords,
           contacts,
@@ -1491,7 +1461,7 @@ function AdminVendorsPageInner() {
       lastName = data.vendor?.name || lastName;
       if (data.vendor && data.mapping) {
         applyVendorMappingLocal({
-          category: data.category || selectedCategory,
+          category: data.category || activeCategory,
           subcategory: data.subcategory ?? selectedSubcategory,
           vendor: data.vendor as VendorListItem,
           mapping: data.mapping,
@@ -1505,13 +1475,13 @@ function AdminVendorsPageInner() {
       return;
     }
     setMapOpen(false);
-    await loadSubcategoryVendors(selectedCategory, selectedSubcategory);
+    await loadSubcategoryVendors(activeCategory, selectedSubcategory);
     toast(
       saved === 1
-        ? `Mapped ${lastName || "vendor"} to ${selectedCategory}${
+        ? `Mapped ${lastName || "vendor"} to ${activeCategory}${
             selectedSubcategory ? ` / ${selectedSubcategory}` : ""
           }`
-        : `Mapped ${saved} vendors to ${selectedCategory}${
+        : `Mapped ${saved} vendors to ${activeCategory}${
             selectedSubcategory ? ` / ${selectedSubcategory}` : ""
           }`
     );
@@ -1566,7 +1536,7 @@ function AdminVendorsPageInner() {
     const label = subcategory;
     if (
       !confirm(
-        `Remove subcategory "${label}" under ${selectedCategory}? This unmaps all vendors from it.`
+        `Remove subcategory "${label}" under ${activeCategory}? This unmaps all vendors from it.`
       )
     ) {
       return;
@@ -1574,7 +1544,7 @@ function AdminVendorsPageInner() {
     const response = await fetch("/api/admin/taxonomy/subcategory", {
       method: "DELETE",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ category: selectedCategory, subcategory }),
+      body: JSON.stringify({ category: activeCategory, subcategory }),
     });
     const data = await response.json();
     if (!response.ok) {
@@ -1584,7 +1554,7 @@ function AdminVendorsPageInner() {
     if (selectedSubcategory === subcategory) setSelectedSubcategory(null);
     setTaxonomy((current) =>
       current.map((row) => {
-        if (row.category !== selectedCategory) return row;
+        if (row.category !== activeCategory) return row;
         const subcategories = row.subcategories.filter(
           (sub) => sub.subcategory !== subcategory
         );
@@ -1618,7 +1588,7 @@ function AdminVendorsPageInner() {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        category: selectedCategory,
+        category: activeCategory,
         subcategory: value,
       }),
     });
@@ -1635,10 +1605,10 @@ function AdminVendorsPageInner() {
         ...row,
         subcategories: [...row.subcategories],
       }));
-      let categoryRow = next.find((row) => row.category === selectedCategory);
+      let categoryRow = next.find((row) => row.category === activeCategory);
       if (!categoryRow) {
         categoryRow = {
-          category: selectedCategory,
+          category: activeCategory,
           subcategoryCount: 0,
           vendorCount: 0,
           subcategories: [],
@@ -1664,7 +1634,7 @@ function AdminVendorsPageInner() {
       }
       return [...next];
     });
-    toast(`Saved subcategory “${value}” under ${selectedCategory}`);
+    toast(`Saved subcategory “${value}” under ${activeCategory}`);
   }
 
   async function submitCategoryAssign(event: FormEvent) {
@@ -1899,11 +1869,7 @@ function AdminVendorsPageInner() {
               <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-mid-green" />
               <input
                 value={categoryQuery}
-                onChange={(event) => {
-                  const nextQuery = event.target.value;
-                  setCategoryQuery(nextQuery);
-                  syncCategorySelectionToFilter(nextQuery, categoryListFilter);
-                }}
+                onChange={(event) => setCategoryQuery(event.target.value)}
                 placeholder="Filter categories"
                 aria-label="Filter categories"
                 className="w-full rounded-xl border border-light-green/35 bg-background/60 py-2 pl-8 pr-2 text-sm outline-none transition focus:border-mid-green focus:ring-2 focus:ring-mid-green/15"
@@ -1921,10 +1887,7 @@ function AdminVendorsPageInner() {
                 <button
                   key={value}
                   type="button"
-                  onClick={() => {
-                    setCategoryListFilter(value);
-                    syncCategorySelectionToFilter(categoryQuery, value);
-                  }}
+                  onClick={() => setCategoryListFilter(value)}
                   className={`rounded-md px-1.5 py-0.5 text-[10px] font-medium ${
                     categoryListFilter === value
                       ? "bg-mid-green text-background"
@@ -1951,7 +1914,7 @@ function AdminVendorsPageInner() {
                 </p>
               ) : (
                 filteredCategories.map((row) => {
-                  const active = selectedCategory === row.category;
+                  const active = effectiveCategory === row.category;
                   return (
                     <button
                       key={row.category}
@@ -2011,7 +1974,7 @@ function AdminVendorsPageInner() {
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-light-green/20 pb-4">
               <div>
                 <h2 className="text-xl font-semibold tracking-tight text-dark-primary">
-                  {formatCategoryDisplayLabel(selectedCategory)}
+                  {formatCategoryDisplayLabel(activeCategory)}
                 </h2>
                 <p
                   className="mt-0.5 text-xs text-mid-green"
@@ -2056,7 +2019,7 @@ function AdminVendorsPageInner() {
                 <div className="md:col-span-2 xl:col-span-3 space-y-3">
                   <MappingEmptyState>
                     No subcategories yet. Map vendors to{" "}
-                    {formatCategoryDisplayLabel(selectedCategory)}{" "}
+                    {formatCategoryDisplayLabel(activeCategory)}{" "}
                     itself, or add a subcategory above. Category-level maps
                     still match RFQs in this category.
                   </MappingEmptyState>
@@ -2239,7 +2202,7 @@ function AdminVendorsPageInner() {
                                   onClick={() =>
                                     void unlinkVendor(
                                       vendor.vendorId,
-                                      selectedCategory,
+                                      activeCategory,
                                       selectedSubRow.subcategory
                                     )
                                   }
@@ -2952,7 +2915,7 @@ function AdminVendorsPageInner() {
                   >
                     Add vendors
                     <span className="ml-2 text-sm font-normal text-mid-green">
-                      {formatCategoryDisplayLabel(selectedCategory)}
+                      {formatCategoryDisplayLabel(activeCategory)}
                       {selectedSubcategory
                         ? ` / ${selectedSubcategory}`
                         : " · category-level"}

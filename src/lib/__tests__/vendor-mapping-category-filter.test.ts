@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   filterVendorMappingCategories,
+  resolveEffectiveVendorMappingCategory,
   resolveVendorMappingFallbackCategory,
   shouldShowVendorMappingCategoryDetail,
   vendorMappingCategoryPanelEmptyState,
@@ -8,37 +9,49 @@ import {
 
 const categories = [{ category: "ACCESSORIES" }, { category: "CABLE" }];
 
+describe("resolveEffectiveVendorMappingCategory", () => {
+  it("keeps the selection when it is still in the filtered list", () => {
+    expect(
+      resolveEffectiveVendorMappingCategory(
+        [{ category: "CCTV" }, { category: "CABLE" }],
+        "CABLE"
+      )
+    ).toBe("CABLE");
+  });
+
+  it("falls back to the first filtered row when the selection is excluded", () => {
+    expect(
+      resolveEffectiveVendorMappingCategory(
+        [{ category: "CCTV" }],
+        "ACCESSORIES"
+      )
+    ).toBe("CCTV");
+  });
+
+  it("returns null when the filter matches nothing", () => {
+    expect(resolveEffectiveVendorMappingCategory([], "ACCESSORIES")).toBeNull();
+  });
+});
+
 describe("shouldShowVendorMappingCategoryDetail", () => {
-  it("shows details when no category filter is active", () => {
+  it("shows details when the filter has matches even if the selection is stale", () => {
     expect(
       shouldShowVendorMappingCategoryDetail(
-        categories,
-        "ACCESSORIES",
-        "",
-        "all"
+        [{ category: "CCTV" }],
+        "ACCESSORIES"
       )
     ).toBe(true);
   });
 
-  it("hides stale details when the text filter matches nothing", () => {
+  it("shows details when no category filter is active", () => {
     expect(
-      shouldShowVendorMappingCategoryDetail(
-        [],
-        "ACCESSORIES",
-        "zzz-no-match",
-        "all"
-      )
-    ).toBe(false);
+      shouldShowVendorMappingCategoryDetail(categories, "ACCESSORIES")
+    ).toBe(true);
   });
 
-  it("hides details when the selection is excluded by the active filter", () => {
+  it("hides details when the text filter matches nothing", () => {
     expect(
-      shouldShowVendorMappingCategoryDetail(
-        [{ category: "CABLE" }],
-        "ACCESSORIES",
-        "",
-        "unmapped"
-      )
+      shouldShowVendorMappingCategoryDetail([], "ACCESSORIES")
     ).toBe(false);
   });
 });
@@ -103,35 +116,12 @@ describe("resolveVendorMappingFallbackCategory", () => {
 
 describe("vendorMappingCategoryPanelEmptyState", () => {
   it("returns no-matches when the filter excludes every category", () => {
-    expect(
-      vendorMappingCategoryPanelEmptyState(
-        [],
-        "ACCESSORIES",
-        "zzz",
-        "all"
-      )
-    ).toBe("no-matches");
+    expect(vendorMappingCategoryPanelEmptyState([])).toBe("no-matches");
   });
 
-  it("returns select-from-list when matches exist but selection is stale", () => {
+  it("returns null when matches exist (detail uses effective selection)", () => {
     expect(
-      vendorMappingCategoryPanelEmptyState(
-        [{ category: "CCTV" }],
-        "ACCESSORIES",
-        "cctv",
-        "all"
-      )
-    ).toBe("select-from-list");
-  });
-
-  it("returns null when details should show", () => {
-    expect(
-      vendorMappingCategoryPanelEmptyState(
-        [{ category: "CCTV" }],
-        "CCTV",
-        "cctv",
-        "all"
-      )
+      vendorMappingCategoryPanelEmptyState([{ category: "CCTV" }])
     ).toBeNull();
   });
 });
