@@ -219,6 +219,7 @@ import {
   tryReadQuoteUnloadSaveMarker,
   writeQuoteUnloadSaveMarker,
 } from "@/lib/quote-unload-save-marker";
+import { shouldAutoCreateNewQuoteDraftFromForm } from "@/lib/quote-should-auto-create-draft";
 import {
   commercialTermsWithFocusedInput,
   lineItemsWithFocusedInput,
@@ -1979,7 +1980,14 @@ export function QuoteBuilder({
             payload as Record<string, unknown>
           );
           const json = JSON.stringify(hydrated);
-          if (snapshot.id && json === lastSavedJsonRef.current && !status) {
+          if (
+            !snapshot.id &&
+            !status &&
+            !shouldAutoCreateNewQuoteDraftFromForm(snapshot, rfqId)
+          ) {
+            return true;
+          }
+          if (json === lastSavedJsonRef.current && !status) {
             setMsg("");
             setSaveError("");
             setNotice("");
@@ -2180,7 +2188,7 @@ export function QuoteBuilder({
       () => true
     );
     return next;
-  }, [patchAutosave]);
+  }, [patchAutosave, rfqId]);
 
   const flushPendingAutosave = useCallback(() => {
     if (autosaveDebounceRef.current != null) {
@@ -2211,10 +2219,10 @@ export function QuoteBuilder({
     }
     if (formRef.current.id) {
       void patchAutosave();
-    } else {
+    } else if (shouldAutoCreateNewQuoteDraftFromForm(formRef.current, rfqId)) {
       void saveQuote();
     }
-  }, [patchAutosave, saveQuote]);
+  }, [patchAutosave, saveQuote, rfqId]);
 
   const currentPayload = useMemo(
     () =>
@@ -2339,6 +2347,12 @@ export function QuoteBuilder({
     if (lastSavedJson == null || currentPayloadJson === lastSavedJson) {
       return;
     }
+    if (
+      !formRef.current.id &&
+      !shouldAutoCreateNewQuoteDraftFromForm(formRef.current, rfqId)
+    ) {
+      return;
+    }
     if (!formRef.current.id) {
       autosaveDebounceRef.current = window.setTimeout(() => {
         autosaveDebounceRef.current = null;
@@ -2372,6 +2386,7 @@ export function QuoteBuilder({
     commercial,
     form,
     sellerState,
+    rfqId,
   ]);
 
   const UNLOAD_SYNC_POLL_MS = [500, 1200, 2500] as const;
@@ -2573,7 +2588,7 @@ export function QuoteBuilder({
       if (!shouldBlockUnload()) return;
       if (formRef.current.id) {
         sendUnloadPatch();
-      } else {
+      } else if (shouldAutoCreateNewQuoteDraftFromForm(formRef.current, rfqId)) {
         void saveQuote();
       }
       e.preventDefault();
@@ -2587,7 +2602,7 @@ export function QuoteBuilder({
       window.removeEventListener("pagehide", onPageHide);
       window.removeEventListener("beforeunload", onBeforeUnload);
     };
-  }, [saveQuote, company.paymentTerms]);
+  }, [saveQuote, company.paymentTerms, rfqId]);
 
   function rememberLines() {
     const snap = formRef.current.lineItems.map((line) => ({ ...line }));
@@ -3962,7 +3977,10 @@ export function QuoteBuilder({
               void (async () => {
                 if (formRef.current.id) {
                   await waitUntilAutosaveClean();
-                } else if (hasPendingSave || savingRef.current) {
+                } else if (
+                  (hasPendingSave || savingRef.current) &&
+                  shouldAutoCreateNewQuoteDraftFromForm(formRef.current, rfqId)
+                ) {
                   await saveQuote();
                 }
                 previewButtonRef.current?.blur();
