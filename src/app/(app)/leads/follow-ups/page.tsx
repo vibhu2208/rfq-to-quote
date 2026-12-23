@@ -4,9 +4,9 @@ import {
   parseFollowUpScope,
 } from "@/lib/leads/follow-up-scope-cache";
 import {
+  ensureOverdueFollowUpsFresh,
   followUpScopeCounts,
   listFollowUps,
-  refreshOverdueFollowUps,
 } from "@/lib/leads/follow-ups";
 import {
   FollowUpsWorkbench,
@@ -47,13 +47,12 @@ function serializeListFollowUps(
 export default async function FollowUpsPage({ searchParams }: Props) {
   const scope = parseFollowUpScope(scopeFromSearchParams(await searchParams));
 
-  await refreshOverdueFollowUps();
-
   const listQuery = followUpListQueryForScope(scope);
   const [rawItems, counts] = await Promise.all([
     listFollowUps({ ...listQuery, take: 200 }),
     followUpScopeCounts(),
-  ]);
+    ensureOverdueFollowUpsFresh({ force: true }),
+  ]).then(([items, scopeCounts]) => [items, scopeCounts] as const);
   const items = followUpItemsForScope(rawItems, scope);
 
   return (

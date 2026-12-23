@@ -78,9 +78,12 @@ export async function GET(_request: NextRequest, { params }: Params) {
 
   const t0 = performance.now();
   const { id } = await params;
-  const rfqStart = performance.now();
-  const rfq = await prisma.rfq.findUnique({ where: { id } });
-  const rfqMs = performance.now() - rfqStart;
+  const parallelStart = performance.now();
+  const [rfq, outreaches] = await Promise.all([
+    prisma.rfq.findUnique({ where: { id } }),
+    getOutreachMapForRfq(id),
+  ]);
+  const parallelMs = performance.now() - parallelStart;
   if (!rfq) {
     return NextResponse.json({ error: "RFQ not found" }, { status: 404 });
   }
@@ -90,9 +93,8 @@ export async function GET(_request: NextRequest, { params }: Params) {
     parsedSpecs: rfq.parsedSpecs,
   });
 
-  const outreachStart = performance.now();
-  const outreaches = await getOutreachMapForRfq(id);
-  const outreachMs = performance.now() - outreachStart;
+  const rfqMs = parallelMs;
+  const outreachMs = parallelMs;
 
   const vendorInput = {
     parsedCategory: normalized.parsedCategory || rfq.parsedCategory,

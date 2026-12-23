@@ -27,6 +27,10 @@ import { formatPartyCityState } from "@/lib/party-city-state";
 import { formatPartyTypeLabel } from "@/lib/party-type-label";
 import { clientsListLoadSettles } from "@/lib/clients-list-fetch";
 import {
+  clientsListCountPillText,
+  clientsListTableIsBusy,
+} from "@/lib/clients-list-loading";
+import {
   clientListTypeFilterIsActive,
   normalizeClientListTypeFilter,
 } from "@/lib/clients-list-filters";
@@ -325,6 +329,12 @@ export default function ClientsPage() {
   const filtered = Boolean(
     debouncedQ || clientListTypeFilterIsActive(type, types) || gst || vendor
   );
+  const tableBusy = clientsListTableIsBusy(loading, clients.length > 0);
+  const countPill = clientsListCountPillText(
+    loading,
+    total,
+    clients.length > 0
+  );
 
   const goPage = useCallback(
     (next: number) => {
@@ -353,8 +363,15 @@ export default function ClientsPage() {
         <div className="flex flex-nowrap items-center gap-2 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           <div className="flex shrink-0 items-center gap-2">
             <h1 className="text-lg font-semibold tracking-tight text-dark-primary">Clients</h1>
-            <span className="rounded-full bg-dark-secondary/8 px-2 py-0.5 text-xs font-medium tabular-nums text-mid-green">
-              {loading && clients.length === 0 ? "…" : total}
+            <span
+              className={`rounded-full px-2 py-0.5 text-xs font-medium tabular-nums ${
+                tableBusy
+                  ? "bg-mid-green/15 text-mid-green"
+                  : "bg-dark-secondary/8 text-mid-green"
+              }`}
+              aria-live="polite"
+            >
+              {countPill}
             </span>
           </div>
 
@@ -453,7 +470,10 @@ export default function ClientsPage() {
         ) : null}
       </form>
 
-      <div className="relative min-h-0 flex-1 overflow-auto">
+      <div
+        className="relative min-h-0 flex-1 overflow-auto"
+        aria-busy={loading || undefined}
+      >
         <table
           className={`w-full table-fixed text-left text-sm ${clientsListTableMinWidthClass}`}
         >
@@ -509,7 +529,7 @@ export default function ClientsPage() {
                   <tr
                     key={c.id}
                     className={`cursor-pointer border-t border-light-green/15 hover:bg-light-green/10 ${
-                      loading ? "pointer-events-none opacity-45" : ""
+                      tableBusy ? "pointer-events-none opacity-45" : ""
                     }`}
                     onClick={() => openDetail(c)}
                   >
@@ -574,8 +594,8 @@ export default function ClientsPage() {
             )}
           </tbody>
         </table>
-        {loading && clients.length > 0 ? (
-          <p className="pointer-events-none absolute inset-x-0 bottom-20 top-32 flex items-center justify-center bg-white/40 text-sm font-medium text-mid-green backdrop-blur-[1px]">
+        {tableBusy ? (
+          <p className="pointer-events-none absolute inset-x-0 bottom-20 top-32 flex items-center justify-center bg-white/50 text-sm font-medium text-mid-green backdrop-blur-[2px]">
             Loading…
           </p>
         ) : null}

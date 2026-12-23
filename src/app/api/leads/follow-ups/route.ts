@@ -6,9 +6,9 @@ import {
   parseFollowUpScope,
 } from "@/lib/leads/follow-up-scope-cache";
 import {
+  ensureOverdueFollowUpsFresh,
   followUpScopeCounts,
   listFollowUps,
-  refreshOverdueFollowUps,
 } from "@/lib/leads/follow-ups";
 
 export async function GET(req: NextRequest) {
@@ -30,8 +30,6 @@ export async function GET(req: NextRequest) {
 
   const countOpts = assignedToId ? { assignedToId } : undefined;
 
-  await refreshOverdueFollowUps();
-
   const [rawItems, counts] = await Promise.all([
     listFollowUps({
       assignedToId,
@@ -41,7 +39,8 @@ export async function GET(req: NextRequest) {
       take: 200,
     }),
     includeCounts ? followUpScopeCounts(countOpts) : Promise.resolve(null),
-  ]);
+    ensureOverdueFollowUpsFresh(),
+  ]).then(([items, scopeCounts]) => [items, scopeCounts] as const);
   const items = followUpItemsForScope(rawItems, scope, now);
 
   return NextResponse.json({

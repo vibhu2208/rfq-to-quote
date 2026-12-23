@@ -3657,6 +3657,7 @@ export default function RfqDetailPage() {
         queryFn: ({ signal }) => fetchRfqMatches(id, { skipAi: true, signal }),
         staleTime: 60_000,
       });
+      void bootVendors();
     });
 
     function applyMatchPayload(
@@ -3829,7 +3830,6 @@ export default function RfqDetailPage() {
             selections
           );
           setMatchesLoading(false);
-          void bootVendors();
           if (rfqData.parsedCategory && !rfqData.parseError) {
             void loadMarketplacePrices();
           }
@@ -3850,7 +3850,6 @@ export default function RfqDetailPage() {
             selections
           );
           setMatchesLoading(false);
-          void bootVendors();
           return;
         }
       } catch (err) {
@@ -3867,7 +3866,6 @@ export default function RfqDetailPage() {
           selections
         );
         setMatchesLoading(false);
-        void bootVendors();
         return;
       }
 
