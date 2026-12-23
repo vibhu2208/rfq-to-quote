@@ -13,8 +13,12 @@ import { vendorDirectoryWhereClause } from "@/lib/vendor-ledger-head";
 import { reclassifyVendorLedgerHeads } from "@/lib/reclassify-vendor-ledger-heads";
 import { withServerTiming } from "@/lib/server-timing";
 import { declinedOutreachCountsByVendorId } from "@/lib/vendors/declined-outreach-counts";
-import { partySupplierInclude } from "@/lib/vendor-supplier-fields";
-import { clampOneBasedListPage } from "@/lib/products-list-url";
+import {
+  fetchVendorDirectoryLightPage,
+  fetchVendorDirectoryListPage,
+  vendorDirectoryLightSelect,
+  vendorDirectoryListSelect,
+} from "@/lib/vendors/list-page-query";
 import { prismaIlikeContains, prismaLikeContains } from "@/lib/prisma-like";
 
 const MAX_PAGE_SIZE = 100;
@@ -273,25 +277,12 @@ export async function GET(request: NextRequest) {
   ];
 
   if (light && paged) {
-    const total = await prisma.vendor.count({ where });
-    const page = clampOneBasedListPage(requestedPage, total, pageSize);
-    const skip = (page - 1) * pageSize;
-    const vendors = await prisma.vendor.findMany({
-        where,
-        select: {
-          id: true,
-          name: true,
-          phone: true,
-          email: true,
-          active: true,
-          categories: {
-            select: { id: true, category: true, subcategory: true },
-          },
-        },
-        orderBy,
-        skip,
-        take: pageSize,
-      });
+    const { total, page, vendors } = await fetchVendorDirectoryLightPage({
+      where,
+      orderBy,
+      requestedPage,
+      pageSize,
+    });
     return withServerTiming(
       {
         items: vendors.map(serializeLightVendor),
@@ -299,7 +290,7 @@ export async function GET(request: NextRequest) {
         page,
         pageSize,
       },
-      { total: performance.now() - t0, queries: 2 }
+      { total: performance.now() - t0, queries: page === requestedPage ? 2 : 3 }
     );
   }
 
@@ -307,43 +298,28 @@ export async function GET(request: NextRequest) {
     const takeRows = paged ? pageSize : take || DEFAULT_PAGE_SIZE;
     let total = 0;
     let page = requestedPage;
+    let vendors: Awaited<
+      ReturnType<typeof fetchVendorDirectoryListPage>
+    >["vendors"];
+
     if (paged) {
-      total = await prisma.vendor.count({ where });
-      page = clampOneBasedListPage(requestedPage, total, pageSize);
-    }
-    const skip = paged ? (page - 1) * pageSize : 0;
-    const vendors = await prisma.vendor.findMany({
+      const pagedResult = await fetchVendorDirectoryListPage({
         where,
-        select: {
-          id: true,
-          name: true,
-          phone: true,
-          email: true,
-          whatsappId: true,
-          preferredChannel: true,
-          active: true,
-          categories: {
-            select: { id: true, category: true, subcategory: true },
-            orderBy: [{ category: "asc" }, { subcategory: "asc" }],
-          },
-          contacts: {
-            select: {
-              id: true,
-              name: true,
-              email: true,
-              phone: true,
-              isPrimary: true,
-              vendorCategoryId: true,
-            },
-            orderBy: [{ isPrimary: "desc" }, { name: "asc" }],
-            take: 12,
-          },
-          party: partySupplierInclude,
-        },
         orderBy,
-        skip,
+        requestedPage,
+        pageSize,
+      });
+      total = pagedResult.total;
+      page = pagedResult.page;
+      vendors = pagedResult.vendors;
+    } else {
+      vendors = await prisma.vendor.findMany({
+        where,
+        select: vendorDirectoryListSelect,
+        orderBy,
         take: takeRows,
       });
+    }
 
     const declinedByVendor = await declinedOutreachCountsByVendorId(
       vendors.map((row) => row.id)
@@ -366,16 +342,7 @@ export async function GET(request: NextRequest) {
   if (light) {
     const vendors = await prisma.vendor.findMany({
       where,
-      select: {
-        id: true,
-        name: true,
-        phone: true,
-        email: true,
-        active: true,
-        categories: {
-          select: { id: true, category: true, subcategory: true },
-        },
-      },
+      select: vendorDirectoryLightSelect,
       orderBy,
       ...(take ? { take } : {}),
     });

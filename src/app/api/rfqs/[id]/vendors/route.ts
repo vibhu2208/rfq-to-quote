@@ -10,6 +10,10 @@ import {
   getWorkspaceVendorMatch,
   setWorkspaceVendorMatch,
 } from "@/lib/rfq-workspace-match-cache";
+import {
+  outreachSupplementVendorSelect,
+  rfqVendorMatchRfqSelect,
+} from "@/lib/vendors/detail-select";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -80,7 +84,7 @@ export async function GET(_request: NextRequest, { params }: Params) {
   const { id } = await params;
   const parallelStart = performance.now();
   const [rfq, outreaches] = await Promise.all([
-    prisma.rfq.findUnique({ where: { id } }),
+    prisma.rfq.findUnique({ where: { id }, select: rfqVendorMatchRfqSelect }),
     getOutreachMapForRfq(id),
   ]);
   const parallelMs = performance.now() - parallelStart;
@@ -125,10 +129,7 @@ export async function GET(_request: NextRequest, { params }: Params) {
   if (missingOutreachVendorIds.length > 0) {
     const vendors = await prisma.vendor.findMany({
       where: { id: { in: missingOutreachVendorIds } },
-      include: {
-        categories: { orderBy: [{ category: "asc" }, { subcategory: "asc" }] },
-        contacts: { orderBy: [{ isPrimary: "desc" }, { name: "asc" }] },
-      },
+      select: outreachSupplementVendorSelect,
     });
     for (const vendor of vendors) {
       const outreach = outreaches.get(vendor.id);

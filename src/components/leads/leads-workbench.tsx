@@ -62,6 +62,10 @@ import {
   savedViewFiltersMatch,
   visibleLeadColumns,
 } from "@/components/leads/leads-workbench-helpers";
+import {
+  shouldShowLeadsActivityPopover,
+  type LeadsActivityPopoverState,
+} from "@/lib/leads/activity-popover";
 import { formatLeadQuotePillSubtitle } from "@/lib/leads/quote-pill-label";
 import type { LeadRow } from "@/components/leads/types";
 import { AppPageSkeleton } from "@/components/page-skeleton";
@@ -306,18 +310,8 @@ function LeadsWorkbenchInner({
   const [expandedContacts, setExpandedContacts] = useState<Set<string>>(
     () => new Set()
   );
-  const [activityPopover, setActivityPopover] = useState<{
-    rowId: string;
-    top: number;
-    left: number;
-    items: {
-      id: string;
-      type: string;
-      title: string;
-      body?: string;
-      createdAt: string;
-    }[];
-  } | null>(null);
+  const [activityPopover, setActivityPopover] =
+    useState<LeadsActivityPopoverState | null>(null);
   const [quotesPopover, setQuotesPopover] = useState<{
     rowId: string;
     top: number;
@@ -550,7 +544,16 @@ function LeadsWorkbenchInner({
     [pathname, presetQuery, noteListUrlWrite]
   );
 
+  function dismissActivityPopover() {
+    if (activityLeaveTimer.current) {
+      clearTimeout(activityLeaveTimer.current);
+      activityLeaveTimer.current = null;
+    }
+    setActivityPopover(null);
+  }
+
   function openLeadDrawer(leadId: string) {
+    dismissActivityPopover();
     pushWorkbenchUserUrl(workbenchUrlSnapshot({ leadId, page: 0 }));
     drawerOpenedViaHistoryPushRef.current = true;
     prevDrawerLeadIdRef.current = leadId;
@@ -1773,6 +1776,12 @@ function LeadsWorkbenchInner({
     if (Object.keys(rowPatch).length) patchRow(drawerLeadId, rowPatch);
   }
 
+  useEffect(() => {
+    if (!drawerLeadId) return;
+    dismissActivityPopover();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only when drawer opens
+  }, [drawerLeadId]);
+
   function scheduleActivityClose(rowId: string) {
     if (activityLeaveTimer.current) clearTimeout(activityLeaveTimer.current);
     activityLeaveTimer.current = setTimeout(() => {
@@ -1823,11 +1832,18 @@ function LeadsWorkbenchInner({
   }, [actionToast]);
 
   useEffect(() => {
-    if (!quotesPopover && !headerFilter && !showImportExport && !showCustomRange)
+    if (
+      !quotesPopover &&
+      !activityPopover &&
+      !headerFilter &&
+      !showImportExport &&
+      !showCustomRange
+    )
       return;
     function onKey(e: KeyboardEvent) {
       if (e.key === "Escape") {
         setQuotesPopover(null);
+        dismissActivityPopover();
         setHeaderFilter(null);
         setShowImportExport(false);
         setShowCustomRange(false);
@@ -1863,7 +1879,7 @@ function LeadsWorkbenchInner({
       window.removeEventListener("keydown", onKey);
       window.removeEventListener("mousedown", onPointer);
     };
-  }, [quotesPopover, headerFilter, showImportExport, showCustomRange]);
+  }, [quotesPopover, activityPopover, headerFilter, showImportExport, showCustomRange]);
 
   async function saveCurrentView() {
     const name = saveViewName.trim();
@@ -4252,11 +4268,11 @@ function LeadsWorkbenchInner({
           )
         : null}
 
-      {activityPopover
+      {shouldShowLeadsActivityPopover(activityPopover, drawerLeadId)
         ? createPortal(
             <div
               role="tooltip"
-              className="fixed z-[9999] flex w-[18rem] flex-col overflow-hidden rounded-xl border border-dark-primary/10 bg-white shadow-[0_12px_32px_rgba(11,43,38,0.18)]"
+              className="fixed z-40 flex w-[18rem] flex-col overflow-hidden rounded-xl border border-dark-primary/10 bg-white shadow-[0_12px_32px_rgba(11,43,38,0.18)]"
               style={{
                 top: activityPopover.top,
                 left: activityPopover.left,

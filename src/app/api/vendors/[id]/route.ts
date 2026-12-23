@@ -4,6 +4,7 @@ import { requireSession } from "@/lib/api";
 import { serializeVendor, vendorInputSchema } from "@/lib/vendor-schema";
 import { replaceVendorWithRelations } from "@/lib/vendor-persist";
 import { withServerTiming } from "@/lib/server-timing";
+import { vendorDetailSelect } from "@/lib/vendors/detail-select";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -16,33 +17,7 @@ export async function GET(request: NextRequest, { params }: Params) {
   const light = request.nextUrl.searchParams.get("light") === "1";
   const vendor = await prisma.vendor.findUnique({
     where: { id },
-    include: {
-      party: {
-        select: {
-          code: true,
-          gstin: true,
-          remarks: true,
-          addresses: {
-            where: { type: "BILLING" },
-            take: 1,
-            select: { city: true, state: true },
-          },
-        },
-      },
-      categories: { orderBy: [{ category: "asc" }, { subcategory: "asc" }] },
-      contacts: {
-        orderBy: [{ isPrimary: "desc" }, { name: "asc" }],
-        include: { vendorCategory: true },
-      },
-      ...(light
-        ? {}
-        : {
-            productHistory: {
-              orderBy: { lastQuotedAt: "desc" as const },
-              take: 25,
-            },
-          }),
-    },
+    select: vendorDetailSelect(light),
   });
   if (!vendor) {
     return NextResponse.json({ error: "Vendor not found" }, { status: 404 });
