@@ -112,14 +112,10 @@ export function TelemarketingWorkbench() {
   const [qInput, setQInput] = useState(() => initialUrlFilters.q);
   const [qDebounced, setQDebounced] = useState(() => initialUrlFilters.q.trim());
   const searchParamsForQRef = useRef(searchParams);
-  searchParamsForQRef.current = searchParams;
   const qDebouncedRef = useRef(qDebounced);
   const qInputRef = useRef(qInput);
   const qDebouncedForSyncRef = useRef(qDebounced);
   const pageFromUrlForSyncRef = useRef(initialUrlFilters.page);
-
-  qInputRef.current = qInput;
-  qDebouncedForSyncRef.current = qDebounced;
   const [status, setStatus] = useState<string>("ALL");
   const [source, setSource] = useState(() => initialUrlFilters.source);
   const [view, setView] = useState<"active" | "archived">(() => initialUrlFilters.view);
@@ -133,16 +129,23 @@ export function TelemarketingWorkbench() {
   const districtTagRef = useRef(districtTag);
   const boardTagRef = useRef(boardTag);
   const otherTagRef = useRef(otherTag);
-  viewRef.current = view;
-  sourceRef.current = source;
-  assigneeRef.current = assignee;
-  districtTagRef.current = districtTag;
-  boardTagRef.current = boardTag;
-  otherTagRef.current = otherTag;
   const [altDraftErrors, setAltDraftErrors] = useState<Record<string, string>>({});
   const [sortBy, setSortBy] = useState<SortColumn>("createdAt");
   const [sortAsc, setSortAsc] = useState(false);
   const [addressBarSearch, setAddressBarSearch] = useState<string | null>(null);
+
+  useEffect(() => {
+    searchParamsForQRef.current = searchParams;
+    qInputRef.current = qInput;
+    qDebouncedForSyncRef.current = qDebounced;
+    qDebouncedRef.current = qDebounced;
+    viewRef.current = view;
+    sourceRef.current = source;
+    assigneeRef.current = assignee;
+    districtTagRef.current = districtTag;
+    boardTagRef.current = boardTag;
+    otherTagRef.current = otherTag;
+  });
 
   useEffect(() => {
     setAddressBarSearch(searchParams.toString());
@@ -175,7 +178,10 @@ export function TelemarketingWorkbench() {
       ),
     [addressBarSearch, searchParams]
   );
-  pageFromUrlForSyncRef.current = pageFromUrl;
+
+  useEffect(() => {
+    pageFromUrlForSyncRef.current = pageFromUrl;
+  }, [pageFromUrl]);
 
   const noteListUrlWrite = useListSearchParamsSync<
     ReturnType<typeof parseTelemarketingListUrlState>
