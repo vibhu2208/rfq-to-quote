@@ -22,6 +22,12 @@ describe("formatLeadExportCreatedAt", () => {
       formatLeadExportCreatedAt(new Date("2026-12-15T20:00:00.000Z"))
     ).toBe("16 Dec 2026, 1:30 AM");
   });
+
+  it("keeps the same IST calendar day at 13:00 UTC (6:30 PM IST)", () => {
+    expect(
+      formatLeadExportCreatedAt(new Date("2026-12-15T13:00:00.000Z"))
+    ).toBe("15 Dec 2026, 6:30 PM");
+  });
 });
 
 describe("formatLeadExportPriority", () => {
@@ -41,6 +47,9 @@ describe("formatLeadExportQuoteStatus", () => {
     expect(formatLeadExportQuoteStatus("DRAFT")).toBe("Draft");
     expect(formatLeadExportQuoteStatus("SENT")).toBe("Sent");
     expect(formatLeadExportQuoteStatus("ACCEPTED")).toBe("Accepted");
+    expect(formatLeadExportQuoteStatus("INVOICE_GENERATED")).toBe(
+      "Invoice generated"
+    );
   });
 
   it("falls back to the raw status for unknown values", () => {
