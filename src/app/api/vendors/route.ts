@@ -13,6 +13,7 @@ import { vendorDirectoryWhereClause } from "@/lib/vendor-ledger-head";
 import { reclassifyVendorLedgerHeads } from "@/lib/reclassify-vendor-ledger-heads";
 import { withServerTiming } from "@/lib/server-timing";
 import { declinedOutreachCountsByVendorId } from "@/lib/vendors/declined-outreach-counts";
+import { partySupplierInclude } from "@/lib/vendor-supplier-fields";
 import { clampOneBasedListPage } from "@/lib/products-list-url";
 import { prismaIlikeContains, prismaLikeContains } from "@/lib/prisma-like";
 
@@ -149,6 +150,15 @@ function serializeListVendor(vendor: {
     vendorCategoryId: string | null;
   }>;
   declinedCount: number;
+  party?: {
+    gstin: string | null;
+    pan: string | null;
+    addresses: Array<{
+      city: string;
+      state: string;
+      addressLine1: string;
+    }>;
+  } | null;
 }) {
   return {
     id: vendor.id,
@@ -158,6 +168,17 @@ function serializeListVendor(vendor: {
     whatsappId: String(vendor.whatsappId || ""),
     preferredChannel: vendor.preferredChannel,
     active: vendor.active,
+    party: vendor.party
+      ? {
+          gstin: vendor.party.gstin,
+          pan: vendor.party.pan,
+          addresses: vendor.party.addresses.map((row) => ({
+            city: row.city,
+            state: row.state,
+            addressLine1: row.addressLine1,
+          })),
+        }
+      : null,
     categories: vendor.categories.map((row) => ({
       id: row.id,
       category: row.category,
@@ -317,6 +338,7 @@ export async function GET(request: NextRequest) {
             orderBy: [{ isPrimary: "desc" }, { name: "asc" }],
             take: 12,
           },
+          party: partySupplierInclude,
         },
         orderBy,
         skip,

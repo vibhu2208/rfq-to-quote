@@ -1,5 +1,9 @@
 import { z } from "zod";
 import { vendorPhoneFieldError } from "@/lib/lead-phone";
+import {
+  normalizeVendorSupplierInput,
+  vendorSupplierFieldErrors,
+} from "@/lib/vendor-supplier-fields";
 
 const optionalEmailSchema = z.union([
   z.string().trim().email("Enter a valid email address"),
@@ -27,6 +31,11 @@ export type VendorFormLike = {
   email: string;
   phone: string;
   whatsappId: string;
+  gstin?: string;
+  pan?: string;
+  addressLine1?: string;
+  city?: string;
+  state?: string;
   contacts: VendorFormContactLike[];
 };
 
@@ -57,6 +66,12 @@ export function vendorFormFieldErrors(
   if (whatsapp) errors.whatsappId = whatsapp;
   const vendorEmail = vendorEmailFieldError(form.email);
   if (vendorEmail) errors.email = vendorEmail;
+
+  for (const [field, message] of Object.entries(
+    vendorSupplierFieldErrors(normalizeVendorSupplierInput(form))
+  )) {
+    errors[field] = message;
+  }
 
   form.contacts.forEach((contact, index) => {
     if (!contactRowActive(contact)) return;

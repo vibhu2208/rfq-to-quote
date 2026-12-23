@@ -1,8 +1,19 @@
+import { formatPartyCityState } from "@/lib/party-city-state";
 import {
   trimContactField,
   type VendorPocContact,
   type VendorPocShape,
 } from "@/lib/vendor-poc-mapping";
+
+export type VendorDisplayParty = {
+  gstin?: string | null;
+  pan?: string | null;
+  addresses?: Array<{
+    city?: string | null;
+    state?: string | null;
+    addressLine1?: string | null;
+  }>;
+};
 
 export type VendorDisplayContact = VendorPocContact & {
   role?: string | null;
@@ -76,4 +87,19 @@ export function resolveVendorDisplayContact(
   }
 
   return { phone: "", email: "" };
+}
+
+export function resolveVendorDisplayGstin(
+  party?: VendorDisplayParty | null
+): string {
+  return trimContactField(party?.gstin);
+}
+
+/** City / state label for vendor list and detail (from linked party billing address). */
+export function resolveVendorDisplayCityState(
+  party?: VendorDisplayParty | null
+): string {
+  const billing = party?.addresses?.[0];
+  const formatted = formatPartyCityState(billing?.city, billing?.state);
+  return formatted === "—" ? "" : formatted;
 }

@@ -6,6 +6,8 @@ import {
 } from "@/lib/vendor-schema";
 import { normalizeVendorContactPrimaries } from "@/lib/vendor-form-validation";
 import { classifyVendorLedgerHead } from "@/lib/vendor-ledger-head";
+import { normalizeVendorSupplierInput } from "@/lib/vendor-supplier-fields";
+import { persistVendorSupplierFields } from "@/lib/vendor-supplier-persist";
 
 const vendorInclude = {
   categories: { orderBy: [{ category: "asc" as const }, { subcategory: "asc" as const }] },
@@ -65,12 +67,42 @@ export async function createVendorWithRelations(data: VendorInput) {
       });
     }
 
+    await persistVendorSupplierFields(
+      tx,
+      {
+        id: vendor.id,
+        partyId: null,
+        name: vendor.name,
+        email: vendor.email,
+        phone: vendor.phone,
+      },
+      normalizeVendorSupplierInput(data)
+    );
+
     return tx.vendor.findUniqueOrThrow({
       where: { id: vendor.id },
-      include: vendorInclude,
+      include: vendorDetailInclude,
     });
   });
 }
+
+const vendorDetailInclude = {
+  ...vendorInclude,
+  party: {
+    select: {
+      code: true,
+      gstin: true,
+      pan: true,
+      remarks: true,
+      addresses: {
+        where: { type: "BILLING" as const },
+        orderBy: [{ isDefault: "desc" as const }, { createdAt: "asc" as const }],
+        take: 1,
+        select: { city: true, state: true, addressLine1: true },
+      },
+    },
+  },
+};
 
 export async function replaceVendorWithRelations(id: string, data: VendorInput) {
   return prisma.$transaction(async (tx) => {
@@ -108,9 +140,19 @@ export async function replaceVendorWithRelations(id: string, data: VendorInput) 
       });
     }
 
+    const linked = await tx.vendor.findUniqueOrThrow({
+      where: { id: vendor.id },
+      select: { id: true, partyId: true, name: true, email: true, phone: true },
+    });
+    await persistVendorSupplierFields(
+      tx,
+      linked,
+      normalizeVendorSupplierInput(data)
+    );
+
     return tx.vendor.findUniqueOrThrow({
       where: { id: vendor.id },
-      include: vendorInclude,
+      include: vendorDetailInclude,
     });
   });
 }

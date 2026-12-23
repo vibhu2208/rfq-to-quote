@@ -5,6 +5,7 @@ import {
   resolveVendorDisplayContact,
   visibleVendorContacts,
 } from "@/lib/vendor-detail-display";
+import { serializeVendorContacts } from "@/lib/vendor-schema";
 import { vendorContactColumnLines } from "@/lib/vendor-poc-mapping";
 
 const abcEnterprises = {
@@ -77,5 +78,22 @@ describe("normalizeDisplayContactPrimaries", () => {
       { name: "B", isPrimary: false },
     ]);
     expect(rows.every((c) => !c.isPrimary)).toBe(true);
+  });
+});
+
+describe("serializeVendorContacts", () => {
+  it("does not synthesize a company-level primary row when vendor phone/email are blank", () => {
+    const rows = serializeVendorContacts([
+      { name: "POC 1", phone: "8888888888", email: "abc@gmail.com", isPrimary: true },
+      { name: "POC 2", phone: "9999999999", email: "", isPrimary: true },
+    ]);
+    expect(rows).toHaveLength(2);
+    expect(rows.filter((c) => c.isPrimary)).toHaveLength(1);
+  });
+
+  it("drops blank rows so API contacts match visible POC count", () => {
+    const rows = serializeVendorContacts(abcEnterprises.contacts);
+    expect(rows).toHaveLength(4);
+    expect(rows.length).toBe(countVendorPocs(abcEnterprises.contacts));
   });
 });
