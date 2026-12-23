@@ -19,9 +19,19 @@ import {
   renderCampaignPreview,
 } from "@/lib/campaigns/template";
 import {
+  CAMPAIGN_DELIVERY_CHANNEL_LABEL,
   CAMPAIGN_STATUSES,
   CAMPAIGN_STATUS_LABELS,
 } from "@/lib/campaigns/constants";
+import {
+  CAMPAIGN_MESSAGE_MAX_LENGTH,
+  renderNewCampaignMessagePreview,
+  validateCampaignMessage,
+} from "@/lib/campaigns/campaign-message-validation";
+import {
+  campaignCsvColumnSpecLines,
+  downloadCampaignSampleCsv,
+} from "@/lib/campaigns/campaign-csv-sample";
 import {
   normalizeCampaignDetailFromApi,
   type CampaignDetailRecord,
@@ -618,6 +628,52 @@ const RECIPIENT_MODE_LABELS: Record<string, string> = {
 
 type CampaignRecipientMode = "TELEMARKETING" | "LEADS" | "CSV";
 
+function CampaignCsvUploadPanel({
+  rowCount,
+  error,
+  onFileSelect,
+  onFileAreaClick,
+}: {
+  rowCount: number;
+  error: string | null;
+  onFileSelect: (file: File) => void;
+  onFileAreaClick?: () => void;
+}) {
+  return (
+    <div className="mt-2 space-y-2">
+      <div className="rounded-lg bg-dark-secondary/[0.04] px-3 py-2 text-[11px] text-mid-green">
+        {campaignCsvColumnSpecLines().map((line) => (
+          <p key={line}>{line}</p>
+        ))}
+        <button
+          type="button"
+          className="mt-2 font-medium text-dark-primary underline underline-offset-2"
+          onClick={() => downloadCampaignSampleCsv()}
+        >
+          Download sample CSV
+        </button>
+      </div>
+      <label className="flex cursor-pointer flex-col rounded-xl border border-dashed border-dark-primary/20 px-4 py-4 text-center text-xs text-mid-green">
+        Upload CSV
+        <input
+          type="file"
+          accept=".csv"
+          className="hidden"
+          onClick={onFileAreaClick}
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            if (f) onFileSelect(f);
+          }}
+        />
+        {rowCount > 0 ? (
+          <span className="mt-2 text-dark-primary">{rowCount} rows loaded</span>
+        ) : null}
+      </label>
+      {error ? <p className="text-[11px] text-red-600">{error}</p> : null}
+    </div>
+  );
+}
+
 function CampaignRecipientEditor({
   recipientMode,
   setRecipientMode,
@@ -669,28 +725,15 @@ function CampaignRecipientEditor({
         </select>
       </label>
       {recipientMode === "CSV" ? (
-        <div className="mt-2">
-          <label className="flex cursor-pointer flex-col rounded-xl border border-dashed border-dark-primary/20 px-4 py-4 text-center text-xs text-mid-green">
-            Upload CSV (phone column required)
-            <input
-              type="file"
-              accept=".csv"
-              className="hidden"
-              onClick={() => setRecipientTouched(true)}
-              onChange={(e) => {
-                setRecipientTouched(true);
-                const f = e.target.files?.[0];
-                if (f) onCsvFile(f);
-              }}
-            />
-            {csvRows.length > 0 ? (
-              <span className="mt-2 text-dark-primary">{csvRows.length} rows loaded</span>
-            ) : null}
-          </label>
-          {csvError ? (
-            <p className="mt-1 text-[11px] text-red-600">{csvError}</p>
-          ) : null}
-        </div>
+        <CampaignCsvUploadPanel
+          rowCount={csvRows.length}
+          error={csvError}
+          onFileAreaClick={() => setRecipientTouched(true)}
+          onFileSelect={(f) => {
+            setRecipientTouched(true);
+            onCsvFile(f);
+          }}
+        />
       ) : recipientPreviewText ? (
         <p className="mt-2 text-xs text-mid-green" aria-live="polite">
           {recipientPreviewText}
@@ -919,12 +962,14 @@ function CampaignDrawer({
                     {campaign.name}
                   </h2>
                 )}
-                <div className="mt-1 flex flex-wrap items-center gap-2">
+                <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-mid-green">
                   <StatusPill status={campaign.status} />
-                  <span className="text-xs text-mid-green">
-                    Channel:{" "}
-                    {RECIPIENT_MODE_LABELS[campaign.recipientMode] ?? campaign.recipientMode}
+                  <span>
+                    Audience source:{" "}
+                    {RECIPIENT_MODE_LABELS[campaign.recipientMode] ??
+                      campaign.recipientMode}
                   </span>
+                  <span>Channel: {CAMPAIGN_DELIVERY_CHANNEL_LABEL}</span>
                 </div>
               </>
             ) : (
@@ -1137,12 +1182,28 @@ function CreateCampaignDrawer({
     [validationDraft, touched, submitAttempted]
   );
 
-  const canSaveDraft = newCampaignCanSaveDraft(validationDraft);
+  const [messageTouched, setMessageTouched] = useState(false);
+
+  const messageValidation = useMemo(
+    () => validateCampaignMessage(draft.messageBody),
+    [draft.messageBody]
+  );
+  const newCampaignPreview = useMemo(
+    () => renderNewCampaignMessagePreview(draft.messageBody),
+    [draft.messageBody]
+  );
+
+  const showMessageErrors = submitAttempted || messageTouched;
+  const messageBlocking =
+    !messageValidation.canSave &&
+    (showMessageErrors || draft.messageBody.length > CAMPAIGN_MESSAGE_MAX_LENGTH);
+
+  const canSaveDraft =
+    newCampaignCanSaveDraft(validationDraft) && messageValidation.canSave;
   const canLaunchNow =
-    newCampaignCanLaunch(validationDraft) && draft.messageBody.trim().length > 0;
+    newCampaignCanLaunch(validationDraft) && messageValidation.canSave;
   const canSchedule =
-    newCampaignCanSchedule(validationDraft) &&
-    draft.messageBody.trim().length > 0;
+    newCampaignCanSchedule(validationDraft) && messageValidation.canSave;
 
   function attemptSave(launch: boolean) {
     setSubmitAttempted(true);
@@ -1151,6 +1212,7 @@ function CreateCampaignDrawer({
       submitAttempted: true,
     });
     if (Object.keys(errors).length > 0) return;
+    if (!messageValidation.canSave) return;
     if (launch) {
       if (draft.launchMode === "INSTANT" && !canLaunchNow) return;
       if (draft.launchMode === "SCHEDULED" && !canSchedule) return;
@@ -1283,12 +1345,54 @@ function CreateCampaignDrawer({
           <label className="block text-xs text-mid-green">
             Message / template
             <textarea
-              className="mt-1 w-full rounded-xl border border-dark-primary/10 p-3 text-sm"
+              className={`mt-1 w-full rounded-xl border border-dark-primary/10 p-3 text-sm${
+                messageBlocking && messageValidation.lengthError
+                  ? " ring-1 ring-red-500/50"
+                  : ""
+              }`}
               rows={4}
               value={draft.messageBody}
-              onChange={(e) => setDraft((d) => ({ ...d, messageBody: e.target.value }))}
+              maxLength={CAMPAIGN_MESSAGE_MAX_LENGTH + 1}
+              onChange={(e) =>
+                setDraft((d) => ({ ...d, messageBody: e.target.value }))
+              }
+              onBlur={() => setMessageTouched(true)}
+              aria-invalid={Boolean(messageBlocking && messageValidation.lengthError)}
             />
+            <span
+              className={`mt-1 block text-[11px] tabular-nums${
+                draft.messageBody.length > CAMPAIGN_MESSAGE_MAX_LENGTH
+                  ? " text-red-600"
+                  : " text-mid-green"
+              }`}
+            >
+              {draft.messageBody.length.toLocaleString("en-IN")} /{" "}
+              {CAMPAIGN_MESSAGE_MAX_LENGTH.toLocaleString("en-IN")} characters
+            </span>
             <span className="mt-1 block text-[11px]">{CAMPAIGN_TEMPLATE_HINT}</span>
+            {showMessageErrors && messageValidation.lengthError ? (
+              <span className="mt-1 block text-[11px] text-red-600">
+                {messageValidation.lengthError}
+              </span>
+            ) : null}
+            {showMessageErrors
+              ? messageValidation.unknownVariableErrors.map((err) => (
+                  <span key={err} className="mt-1 block text-[11px] text-red-600">
+                    {err}
+                  </span>
+                ))
+              : null}
+            <p className="mt-3 text-xs font-medium uppercase text-mid-green">
+              Live preview
+              {newCampaignPreview.isSample ? (
+                <span className="ml-2 font-normal normal-case text-mid-green/80">
+                  Sample preview
+                </span>
+              ) : null}
+            </p>
+            <pre className="mt-1 whitespace-pre-wrap rounded-lg bg-dark-secondary/[0.06] p-3 text-xs text-dark-primary">
+              {newCampaignPreview.text || "—"}
+            </pre>
           </label>
           <label className="block text-xs text-mid-green">
             Recipients from
@@ -1312,34 +1416,17 @@ function CreateCampaignDrawer({
             </select>
           </label>
           {draft.recipientMode === "CSV" ? (
-            <div>
-              <label className="flex cursor-pointer flex-col rounded-xl border border-dashed border-dark-primary/20 px-4 py-6 text-center text-xs text-mid-green">
-                Upload CSV (phone column required)
-                <input
-                  type="file"
-                  accept=".csv"
-                  className="hidden"
-                  onClick={() =>
-                    setTouched((t) => ({ ...t, csvRecipients: true }))
-                  }
-                  onChange={(e) => {
-                    setTouched((t) => ({ ...t, csvRecipients: true }));
-                    const f = e.target.files?.[0];
-                    if (f) onCsvFile(f);
-                  }}
-                />
-                {draft.csvRows.length > 0 ? (
-                  <span className="mt-2 text-dark-primary">
-                    {draft.csvRows.length} rows loaded
-                  </span>
-                ) : null}
-              </label>
-              {fieldErrors.csvRecipients ? (
-                <p className="mt-1 text-[11px] text-red-600">
-                  {fieldErrors.csvRecipients}
-                </p>
-              ) : null}
-            </div>
+            <CampaignCsvUploadPanel
+              rowCount={draft.csvRows.length}
+              error={fieldErrors.csvRecipients ?? null}
+              onFileAreaClick={() =>
+                setTouched((t) => ({ ...t, csvRecipients: true }))
+              }
+              onFileSelect={(f) => {
+                setTouched((t) => ({ ...t, csvRecipients: true }));
+                onCsvFile(f);
+              }}
+            />
           ) : recipientPreviewText ? (
             <p className="text-xs text-mid-green" aria-live="polite">
               {recipientPreviewText}
