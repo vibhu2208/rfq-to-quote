@@ -123,6 +123,10 @@ export function extractRfqItems(parsedSpecs: unknown, rawText?: string): RfqRequ
     }
 
     if (fromSpecs.length === 1) return fromSpecs;
+
+    if (fromSpecs.length === 0 && rawText) {
+      return extractRequirementsFromText(rawText);
+    }
   }
 
   const brand = asString(specs.brand) || null;
@@ -165,6 +169,10 @@ const BULLET_QTY_LINE =
 /** Same pattern without leading bullet (indented sub-lines). */
 const PLAIN_QTY_LINE =
   /^\s*(.+?)\s*[–—\-:]\s*(\d+(?:[.,]\d+)?)\s*(units?|pcs|pieces?|nos|sets?|(?:box|boxes)|pairs?|each|qty)?\.?\s*$/i;
+
+/** Leading quantity: `2 x Dell 24 inch monitor`. */
+const LEADING_QTY_X_LINE =
+  /^\s*(\d+(?:[.,]\d+)?)\s*[×x]\s+(.+?)\s*$/i;
 
 /** "Product name x 10" or "Product name (10 pcs)" */
 const INLINE_QTY_LINE =
@@ -322,7 +330,18 @@ function parseLine(line: string): Omit<RfqRequirementItem, "lineNumber"> | null 
   if (!trimmed || trimmed.length < 4) return null;
   if (STANDALONE_QTY_ONLY_LINE.test(trimmed)) return null;
 
-  let match = trimmed.match(TRAILING_TIMES_QTY);
+  let match = trimmed.match(LEADING_QTY_X_LINE);
+  if (match) {
+    return rejectQuantityLabelOnly({
+      description: match[2].trim(),
+      quantity: parseQty(match[1]),
+      unit: "pcs",
+      brand: null,
+      category: null,
+    });
+  }
+
+  match = trimmed.match(TRAILING_TIMES_QTY);
   if (match) {
     return rejectQuantityLabelOnly({
       description: match[1].trim(),
@@ -407,6 +426,9 @@ function parseLine(line: string): Omit<RfqRequirementItem, "lineNumber"> | null 
 
 const COMPOSITE_SPLIT =
   /[;,](?=\s*[^,;]+(?:,\s*qty\s*:?\s*\d+(?:[.,]\d+)?|[×x]\s*\d+(?:[.,]\d+)?|\d+\s*(?:nos|pcs|pieces?|units?)\b))/i;
+
+/** `2 x Monitor, 1 x Printer` — comma-separated qty × product segments. */
+const COMMA_LEADING_QTY_X_SPLIT = /,\s*(?=\d+\s*[×x]\s+\S)/i;
 
 const RFQ_REQUEST_INTRO =
   /^(?:(?:need(?:ed)?|requirements?|require(?:ment)?s?|we\s+need|we\s+require|please\s+(?:quote|supply|send\s+quote\s+for)|kindly\s+(?:quote|provide)|quote\s+for|pls\s+quote|request\s+for\s+quotation|rfq|enquiry\s+for)\s*[:\-]\s*|(?:please\s+)?(?:kindly\s+)?quote(?:\s+for)?\s*[:\-]\s*)/i;
@@ -503,6 +525,13 @@ function expandCompositeRequirementLines(lines: string[]): ExpandedRequirementLi
           text: part,
           allowDescriptionOnly: !parseLine(part) && !segmentEndsWithQty(part),
         });
+      }
+      continue;
+    }
+    if (COMMA_LEADING_QTY_X_SPLIT.test(trimmed)) {
+      for (const part of trimmed.split(COMMA_LEADING_QTY_X_SPLIT)) {
+        const piece = prepareRequirementSegment(part);
+        if (piece.length >= 4) expanded.push({ text: piece });
       }
       continue;
     }

@@ -706,7 +706,7 @@ function AdminVendorsPageInner() {
           setVendorTotal(
             typeof data?.total === "number" ? data.total : lightRows.length
           );
-          if (q && lightRows.length === 0) {
+          if (q && lightRows.length === 0 && !selectedVendorIdRef.current) {
             setSelectedVendorId("");
             setSelectedVendor(null);
           }

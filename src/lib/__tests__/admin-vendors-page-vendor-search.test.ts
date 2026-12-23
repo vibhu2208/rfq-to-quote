@@ -13,6 +13,16 @@ describe("AdminVendorsPage vendor tab search", () => {
     expect(source).toMatch(/signal:\s*ac\.signal/);
   });
 
+  it("KAN-284: does not clear selected vendor when search is empty but a vendor stays open", () => {
+    const source = readFileSync(
+      resolve(process.cwd(), "src/app/(app)/admin/vendors/page.tsx"),
+      "utf8"
+    );
+    expect(source).toMatch(
+      /if \(q && lightRows\.length === 0 && !selectedVendorIdRef\.current\)/
+    );
+  });
+
   it("dismisses Assign category on Escape when not saving", () => {
     const source = readFileSync(
       resolve(process.cwd(), "src/app/(app)/admin/vendors/page.tsx"),
