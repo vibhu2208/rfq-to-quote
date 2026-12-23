@@ -46,12 +46,21 @@ import {
   productHumanDisplayId,
 } from "@/lib/products/product-display-id";
 import {
-  parseProductNonNegativeNumber,
-  parseProductGstRatePercent,
   productFormFieldErrors,
   productFormIsValid,
   type ProductFormFieldErrors,
 } from "@/lib/products/product-form-validation";
+import { productCostFormValue } from "@/lib/products/product-cost-form";
+import {
+  buildProductCreatePayload,
+  buildProductPatchPayload,
+} from "@/lib/products/product-form-payload";
+import { parseProductGstRatePercent } from "@/lib/products/product-form-validation";
+import {
+  formatStandardGstCategoryCode,
+  syncProductGstFromCategoryChange,
+} from "@/lib/products/product-gst-sync";
+import { mapProductSaveApiError } from "@/lib/products/product-save-errors";
 import {
   dialogBackdropDismissProps,
   useDismissOnEscape,
@@ -74,7 +83,7 @@ type Product = {
   partNo?: string | null;
   mrp?: number | null;
   openingStock?: number;
-  basePrice: number;
+  basePrice: number | null;
   offerPrice: number;
   lastPrice?: number | null;
   lastPricedAt?: string | null;
@@ -123,6 +132,8 @@ const NON_NEGATIVE_NUMERIC_KEYS = new Set([
 ]);
 
 const GST_RATE_PERCENT_KEY = "taxRate";
+const GST_CATEGORY_KEY = "taxCategory";
+const PRODUCT_CODE_KEY = "code";
 
 function productNumberFieldValue(value: number | null | undefined): string {
   if (value == null) return "";
@@ -158,6 +169,8 @@ export default function ProductsPage() {
   const [form, setForm] = useState(emptyForm);
   const [importMsg, setImportMsg] = useState("");
   const [saving, setSaving] = useState(false);
+  const [saveBannerError, setSaveBannerError] = useState<string | null>(null);
+  const [serverCodeError, setServerCodeError] = useState<string | null>(null);
   const [detail, setDetail] = useState<Product | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [, startTransition] = useTransition();
@@ -323,11 +336,15 @@ export default function ProductsPage() {
   function openCreate() {
     setEditing(null);
     setForm(emptyForm);
+    setSaveBannerError(null);
+    setServerCodeError(null);
     setModalOpen(true);
   }
 
   function openEdit(p: Product) {
     setEditing(p);
+    setSaveBannerError(null);
+    setServerCodeError(null);
     setForm({
       code: p.code,
       name: p.name,
@@ -338,51 +355,62 @@ export default function ProductsPage() {
       brand: p.brand || "",
       hsnCode: p.hsnCode || "",
       mrp: productNumberFieldValue(p.mrp),
-      basePrice: productNumberFieldValue(p.basePrice),
+      basePrice: productCostFormValue(p.basePrice),
       offerPrice: productNumberFieldValue(p.offerPrice),
       lastPrice: productNumberFieldValue(p.lastPrice),
       taxRate: productNumberFieldValue(p.taxRate),
       taxCategory: p.taxCategory,
       active: p.active,
       openingQty: "",
-      openingUnitCost: productNumberFieldValue(p.basePrice),
+      openingUnitCost: productCostFormValue(p.basePrice),
     });
     setModalOpen(true);
+  }
+
+  function applyProductFormFieldChange(
+    key: keyof typeof emptyForm,
+    rawValue: string,
+    type: "text" | "number"
+  ) {
+    if (key === PRODUCT_CODE_KEY) {
+      setServerCodeError(null);
+    }
+    setSaveBannerError(null);
+
+    setForm((f) => {
+      const isNonNegativeNumeric = NON_NEGATIVE_NUMERIC_KEYS.has(key);
+      const value =
+        type === "number" && !isNonNegativeNumeric
+          ? Number(rawValue)
+          : rawValue;
+      const next = { ...f, [key]: value } as typeof f;
+
+      if (key === GST_RATE_PERCENT_KEY) {
+        const rate = parseProductGstRatePercent(String(rawValue));
+        next.taxCategory = formatStandardGstCategoryCode(rate);
+      } else if (key === GST_CATEGORY_KEY) {
+        const synced = syncProductGstFromCategoryChange(
+          String(rawValue),
+          parseProductGstRatePercent(f.taxRate)
+        );
+        next.taxCategory = synced.taxCategory;
+        next.taxRate = String(synced.taxRate);
+      }
+
+      return next;
+    });
   }
 
   async function onSave(e: FormEvent) {
     e.preventDefault();
     setSaving(true);
+    setSaveBannerError(null);
+    setServerCodeError(null);
     const url = editing ? `/api/products/${editing.id}` : "/api/products";
     const method = editing ? "PATCH" : "POST";
-    const numericForm = {
-      ...form,
-      mrp: parseProductNonNegativeNumber(form.mrp),
-      basePrice: parseProductNonNegativeNumber(form.basePrice),
-      offerPrice: parseProductNonNegativeNumber(form.offerPrice),
-      lastPrice: parseProductNonNegativeNumber(form.lastPrice),
-      openingQty: parseProductNonNegativeNumber(form.openingQty),
-      openingUnitCost: parseProductNonNegativeNumber(form.openingUnitCost),
-      taxRate: parseProductGstRatePercent(form.taxRate),
-    };
     const payload = editing
-      ? {
-          name: numericForm.name,
-          description: numericForm.description,
-          unit: numericForm.unit,
-          productType: numericForm.productType,
-          category: numericForm.category,
-          brand: numericForm.brand,
-          hsnCode: numericForm.hsnCode,
-          mrp: numericForm.mrp,
-          basePrice: numericForm.basePrice,
-          offerPrice: numericForm.offerPrice,
-          lastPrice: numericForm.lastPrice,
-          taxRate: numericForm.taxRate,
-          taxCategory: numericForm.taxCategory,
-          active: numericForm.active,
-        }
-      : numericForm;
+      ? buildProductPatchPayload(form, editing.basePrice)
+      : buildProductCreatePayload(form);
     const res = await fetch(url, {
       method,
       headers: { "Content-Type": "application/json" },
@@ -390,8 +418,13 @@ export default function ProductsPage() {
     });
     setSaving(false);
     if (!res.ok) {
-      const err = await res.json();
-      alert(typeof err.error === "string" ? err.error : "Save failed");
+      const err = await res.json().catch(() => ({}));
+      const mapped = mapProductSaveApiError(res.status, err);
+      if (mapped.code) setServerCodeError(mapped.code);
+      if (mapped.banner) setSaveBannerError(mapped.banner);
+      if (!mapped.code && !mapped.banner) {
+        setSaveBannerError("Save failed");
+      }
       return;
     }
     const saved = (await res.json()) as Product;
@@ -810,6 +843,14 @@ export default function ProductsPage() {
             <h2 id="product-modal-title" className="text-lg font-semibold">
               {editing ? "Edit product" : "Add product"}
             </h2>
+            {saveBannerError ? (
+              <p
+                role="alert"
+                className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800"
+              >
+                {saveBannerError}
+              </p>
+            ) : null}
             <div className="mt-4 grid gap-3 sm:grid-cols-2">
               {editing ? (
                 <label className="block text-sm sm:col-span-2">
@@ -857,8 +898,13 @@ export default function ProductsPage() {
               ).map(([key, label, type]) => {
                 const fieldKey = key as keyof ProductFormFieldErrors;
                 const fieldError = productFieldErrors[fieldKey];
+                const codeError =
+                  key === PRODUCT_CODE_KEY ? serverCodeError : null;
+                const displayError = codeError || fieldError;
                 const isNonNegativeNumeric = NON_NEGATIVE_NUMERIC_KEYS.has(key);
                 const isGstRatePercent = key === GST_RATE_PERCENT_KEY;
+                const costPlaceholder =
+                  key === "basePrice" ? undefined : isNonNegativeNumeric ? "0" : undefined;
                 return (
                 <label key={key} className="block text-sm sm:col-span-1">
                   <span className="mb-1 block text-mid-green">{label}</span>
@@ -873,25 +919,19 @@ export default function ProductsPage() {
                     }
                     min={isNonNegativeNumeric ? 0 : undefined}
                     step={type === "number" ? "0.01" : undefined}
-                    placeholder={isNonNegativeNumeric ? "0" : undefined}
+                    placeholder={costPlaceholder}
                     value={form[key] as string | number}
                     onChange={(e) =>
-                      setForm((f) => ({
-                        ...f,
-                        [key]:
-                          type === "number" && !isNonNegativeNumeric
-                            ? Number(e.target.value)
-                            : e.target.value,
-                      }))
+                      applyProductFormFieldChange(key, e.target.value, type)
                     }
-                    aria-invalid={fieldError ? true : undefined}
+                    aria-invalid={displayError ? true : undefined}
                     className={`w-full rounded-lg border bg-white/60 px-3 py-2 outline-none focus:border-mid-green ${
-                      fieldError ? "border-red-400" : "border-light-green/40"
+                      displayError ? "border-red-400" : "border-light-green/40"
                     }`}
                     required={key === "code" || key === "name"}
                   />
-                  {fieldError ? (
-                    <p className="mt-1 text-xs text-red-600">{fieldError}</p>
+                  {displayError ? (
+                    <p className="mt-1 text-xs text-red-600">{displayError}</p>
                   ) : null}
                 </label>
               );

@@ -1,4 +1,5 @@
 import { normalizeQuoteUnit } from "@/lib/quote-format";
+import { parseStandardGstCategoryCode } from "@/lib/products/product-gst-sync";
 
 /** MRP column — only MRP, never fall back to offer. */
 export function productListMrpValue(mrp?: number | null): number | null {
@@ -41,8 +42,23 @@ export function formatProductGstDisplay(input: {
   taxCategory?: string | null;
   taxRate?: number | null;
 }): string {
+  const numericRate =
+    input.taxRate != null && Number.isFinite(input.taxRate)
+      ? input.taxRate
+      : null;
   const name = input.gstTaxName?.trim() || input.taxCategory?.trim();
   if (name) {
+    const rateFromCode = parseStandardGstCategoryCode(name);
+    if (
+      numericRate != null &&
+      rateFromCode != null &&
+      rateFromCode !== numericRate
+    ) {
+      const text = Number.isInteger(numericRate)
+        ? String(numericRate)
+        : String(numericRate);
+      return `${text}%`;
+    }
     const atMatch = name.match(/@\s*(\d+(?:\.\d+)?)\s*%?/i);
     if (atMatch) return `${atMatch[1]}%`;
     const pctMatch = name.match(/(\d+(?:\.\d+)?)\s*%/);
@@ -53,9 +69,10 @@ export function formatProductGstDisplay(input: {
     if (bare) return `${bare[1]}%`;
     return name;
   }
-  const rate = input.taxRate;
-  if (rate != null && Number.isFinite(rate)) {
-    const text = Number.isInteger(rate) ? String(rate) : String(rate);
+  if (numericRate != null) {
+    const text = Number.isInteger(numericRate)
+      ? String(numericRate)
+      : String(numericRate);
     return `${text}%`;
   }
   return "—";
