@@ -130,8 +130,29 @@ function renderBuilder(initial = draftQuote()) {
   );
 }
 
+function renderNewQuoteBuilder() {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  return render(
+    <QueryClientProvider client={client}>
+      <ToastProvider>
+        <QuoteBuilder sellerState="Uttar Pradesh" company={company} />
+      </ToastProvider>
+    </QueryClientProvider>
+  );
+}
+
 describe("QuoteBuilder autosave", () => {
   const fetchMock = vi.fn();
+
+  function quoteCreatePosts() {
+    return fetchMock.mock.calls.filter(
+      ([url, init]) =>
+        String(url).endsWith("/api/quotes") &&
+        (init as RequestInit | undefined)?.method === "POST"
+    );
+  }
 
   beforeEach(() => {
     sessionStorage.clear();
@@ -410,6 +431,40 @@ describe("QuoteBuilder autosave", () => {
     renderBuilder();
     await waitFor(() => {
       expect(lineDiscountInput(0).value).toBe("");
+    });
+  });
+
+  it("does not POST /api/quotes for pristine new quote after autosave debounce", async () => {
+    renderNewQuoteBuilder();
+    fetchMock.mockClear();
+    await vi.advanceTimersByTimeAsync(QUOTE_AUTOSAVE_DEBOUNCE_MS + 500);
+    expect(quoteCreatePosts()).toHaveLength(0);
+  });
+
+  it("does not POST when pristine new quote unmounts (client navigation)", async () => {
+    const view = renderNewQuoteBuilder();
+    await vi.advanceTimersByTimeAsync(50);
+    fetchMock.mockClear();
+    view.unmount();
+    await vi.advanceTimersByTimeAsync(QUOTE_AUTOSAVE_DEBOUNCE_MS + 500);
+    expect(quoteCreatePosts()).toHaveLength(0);
+  });
+
+  it("does not POST on beforeunload for pristine new quote", () => {
+    renderNewQuoteBuilder();
+    fetchMock.mockClear();
+    const beforeUnload = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(beforeUnload);
+    expect(quoteCreatePosts()).toHaveLength(0);
+  });
+
+  it("POSTs after user edits a pristine new quote", async () => {
+    renderNewQuoteBuilder();
+    fetchMock.mockClear();
+    fireEvent.change(quoteNameInput(), { target: { value: "Campus WiFi bid" } });
+    await vi.advanceTimersByTimeAsync(QUOTE_AUTOSAVE_DEBOUNCE_MS + 100);
+    await waitFor(() => {
+      expect(quoteCreatePosts().length).toBeGreaterThanOrEqual(1);
     });
   });
 
