@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   shouldAutoCreateNewQuoteDraft,
+  shouldAutoCreateNewQuoteDraftFromForm,
+  type ShouldAutoCreateNewQuoteDraftForm,
   type ShouldAutoCreateNewQuoteDraftInput,
 } from "@/lib/quote-should-auto-create-draft";
 import { DEFAULT_QUOTE_UNIT } from "@/lib/quote-format";
@@ -106,6 +108,46 @@ describe("shouldAutoCreateNewQuoteDraft", () => {
     expect(
       shouldAutoCreateNewQuoteDraft(
         pristineNewQuote({ quoteId: "cm123saved", quoteName: "" })
+      )
+    ).toBe(true);
+  });
+});
+
+function pristineNewQuoteForm(
+  overrides: Partial<ShouldAutoCreateNewQuoteDraftForm> = {}
+): ShouldAutoCreateNewQuoteDraftForm {
+  const { lineItems } = pristineNewQuote();
+  return {
+    quoteName: "",
+    buyerName: "",
+    buyerCompany: "",
+    buyerEmail: "",
+    buyerPhone: "",
+    buyerState: "",
+    buyerAddress: "",
+    buyerGstin: "",
+    deliveryCharge: 0,
+    discountPercent: 0,
+    discountAmount: 0,
+    otherTaxAmount: 0,
+    otherTaxLabel: "",
+    notes: "",
+    lineItems,
+    ...overrides,
+  };
+}
+
+describe("shouldAutoCreateNewQuoteDraftFromForm", () => {
+  it("returns false for pristine form state (boolean, not a truthy object)", () => {
+    const result = shouldAutoCreateNewQuoteDraftFromForm(pristineNewQuoteForm());
+    expect(result).toBe(false);
+    expect(typeof result).toBe("boolean");
+  });
+
+  it("returns true when the form has user edits", () => {
+    expect(
+      shouldAutoCreateNewQuoteDraftFromForm(
+        pristineNewQuoteForm({ quoteName: "Edited name" })
       )
     ).toBe(true);
   });

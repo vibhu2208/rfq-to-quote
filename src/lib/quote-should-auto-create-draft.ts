@@ -102,29 +102,32 @@ export function shouldAutoCreateNewQuoteDraft(
   return false;
 }
 
-/** Map editor form state into {@link shouldAutoCreateNewQuoteDraft} input. */
+/** Editor form slice passed to {@link shouldAutoCreateNewQuoteDraftFromForm}. */
+export type ShouldAutoCreateNewQuoteDraftForm = {
+  id?: string;
+  quoteName: string;
+  buyerName: string;
+  buyerCompany: string;
+  buyerEmail: string;
+  buyerPhone: string;
+  buyerState: string;
+  buyerAddress: string;
+  buyerGstin: string;
+  deliveryCharge: number;
+  discountPercent: number;
+  discountAmount: number;
+  otherTaxAmount: number;
+  otherTaxLabel: string;
+  notes: string;
+  lineItems: readonly ShouldAutoCreateNewQuoteDraftLine[];
+};
+
+/** Whether the quote editor may persist a new quote (POST) from current form state. */
 export function shouldAutoCreateNewQuoteDraftFromForm(
-  form: {
-    id?: string;
-    quoteName: string;
-    buyerName: string;
-    buyerCompany: string;
-    buyerEmail: string;
-    buyerPhone: string;
-    buyerState: string;
-    buyerAddress: string;
-    buyerGstin: string;
-    deliveryCharge: number;
-    discountPercent: number;
-    discountAmount: number;
-    otherTaxAmount: number;
-    otherTaxLabel: string;
-    notes: string;
-    lineItems: readonly ShouldAutoCreateNewQuoteDraftLine[];
-  },
+  form: ShouldAutoCreateNewQuoteDraftForm,
   rfqId?: string | null
-): ShouldAutoCreateNewQuoteDraftInput {
-  return {
+): boolean {
+  return shouldAutoCreateNewQuoteDraft({
     quoteId: form.id,
     rfqId,
     quoteName: form.quoteName,
@@ -142,5 +145,5 @@ export function shouldAutoCreateNewQuoteDraftFromForm(
     otherTaxLabel: form.otherTaxLabel,
     notes: form.notes,
     lineItems: form.lineItems,
-  };
+  });
 }
