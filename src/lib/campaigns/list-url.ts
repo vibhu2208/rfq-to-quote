@@ -40,33 +40,51 @@ export function patchCampaignListStatusParam(
 export function buildCampaignListCommittedSearch(input: {
   q: string;
   status: string;
+  campaignId?: string | null;
 }): string {
   const params = new URLSearchParams();
   const trimmedQ = input.q.trim();
   if (trimmedQ) params.set("q", trimmedQ);
   if (input.status && input.status !== "ALL") params.set("status", input.status);
+  const id = (input.campaignId ?? "").trim();
+  if (id) params.set("id", id);
   return params.toString();
 }
 
 export function parseCampaignListUrlState(params: URLSearchParams): {
   q: string;
   status: string;
+  campaignId: string | null;
 } {
+  const id = (params.get("id") ?? "").trim();
   return {
     q: params.get("q") || "",
     status: parseCampaignListStatusParam(params.get("status")),
+    campaignId: id || null,
   };
+}
+
+export function patchCampaignIdParam(
+  params: URLSearchParams,
+  campaignId: string | null | undefined
+): void {
+  const id = (campaignId ?? "").trim();
+  if (id) params.set("id", id);
+  else params.delete("id");
 }
 
 /** Merge list filter state into existing query params (preserves unrelated keys). */
 export function mergeCampaignListUrlParams(
   base: URLSearchParams,
-  input: { q: string; status: string }
+  input: { q: string; status: string; campaignId?: string | null }
 ): URLSearchParams {
   const params = new URLSearchParams(base.toString());
   const trimmedQ = input.q.trim();
   if (trimmedQ) params.set("q", trimmedQ);
   else params.delete("q");
   patchCampaignListStatusParam(params, input.status);
+  if (input.campaignId !== undefined) {
+    patchCampaignIdParam(params, input.campaignId);
+  }
   return params;
 }
