@@ -2,7 +2,6 @@ import { NextRequest, NextResponse } from "next/server";
 
 export const dynamic = "force-dynamic";
 import { z } from "zod";
-import type { Prisma } from "@prisma/client";
 import { requireSession } from "@/lib/api";
 import { prisma } from "@/lib/prisma";
 import { logTelemarketingTimeline } from "@/lib/telemarketing/timeline";
@@ -19,109 +18,26 @@ import {
   telemarketingPhoneDedupKey,
 } from "@/lib/telemarketing/contact-phone-dedup";
 import {
-  applyTelemarketingTextSearch,
-  buildTelemarketingListWhere,
-  parseRemindersDueBefore,
-} from "@/lib/telemarketing/list-query";
+  fetchTelemarketingContactsListGet,
+  telemarketingContactListSelect,
+} from "@/lib/telemarketing/contacts-list-query";
 
-const listSelect = {
-  id: true,
-  name: true,
-  company: true,
-  role: true,
-  phone: true,
-  email: true,
-  source: true,
-  callStatus: true,
-  tags: true,
-  assignedToUserId: true,
-  convertedLeadId: true,
-  archivedAt: true,
-  createdAt: true,
-  updatedAt: true,
-  assignedTo: { select: { id: true, name: true, email: true } },
-  _count: { select: { reminders: true, calls: true, alternatives: true } },
-};
+const listSelect = telemarketingContactListSelect;
 
 export async function GET(req: NextRequest) {
   const { error } = await requireSession();
   if (error) return error;
 
   const { searchParams } = new URL(req.url);
-  let where = buildTelemarketingListWhere(searchParams);
-  const q = searchParams.get("q")?.trim();
-  if (q) {
-    where = await applyTelemarketingTextSearch(prisma, where, q);
-  }
-  const take = Math.min(Number(searchParams.get("take") || 50) || 50, 200);
-  const skip = Math.max(Number(searchParams.get("skip") || 0) || 0, 0);
-  const sort = searchParams.get("sort") === "asc" ? "asc" : "desc";
-  const sortByRaw = searchParams.get("sortBy") || "createdAt";
-  const sortBy =
-    sortByRaw === "company" || sortByRaw === "name" || sortByRaw === "callStatus"
-      ? sortByRaw
-      : "createdAt";
-  const orderBy: Prisma.TelemarketingContactOrderByWithRelationInput[] =
-    sortBy === "company"
-      ? [{ company: sort }, { id: sort }]
-      : sortBy === "name"
-        ? [{ name: sort }, { id: sort }]
-        : sortBy === "callStatus"
-          ? [{ callStatus: sort }, { id: sort }]
-          : [{ createdAt: sort }, { id: sort }];
-
-  let countsWhere = buildTelemarketingListWhere(searchParams, { omitCallStatus: true });
-  if (q) {
-    countsWhere = await applyTelemarketingTextSearch(prisma, countsWhere, q);
-  }
-
-  const [items, total, statusGroups, dueReminders] = await Promise.all([
-    prisma.telemarketingContact.findMany({
-      where,
-      orderBy,
-      take,
-      skip,
-      select: {
-        ...listSelect,
-        reminders: {
-          where: {
-            status: "PENDING",
-            dueAt: {
-              lte: parseRemindersDueBefore(searchParams.get("remindersDueBefore"), new Date()),
-            },
-          },
-          take: 3,
-          orderBy: { dueAt: "asc" },
-          select: { id: true, type: true, dueAt: true, notes: true },
-        },
-      },
-    }),
-    prisma.telemarketingContact.count({ where }),
-    prisma.telemarketingContact.groupBy({
-      by: ["callStatus"],
-      where: countsWhere,
-      _count: { _all: true },
-    }),
-    prisma.telemarketingReminder.findMany({
-      where: {
-        status: "PENDING",
-        dueAt: { lte: new Date() },
-        contact: { archivedAt: null },
-      },
-      take: 20,
-      orderBy: { dueAt: "asc" },
-      include: {
-        contact: { select: { id: true, name: true, company: true, phone: true } },
-        assignedTo: { select: { id: true, name: true } },
-      },
-    }),
-  ]);
-
-  const statusCounts: Record<string, number> = { ALL: 0 };
-  for (const row of statusGroups) {
-    statusCounts[row.callStatus] = row._count._all;
-    statusCounts.ALL += row._count._all;
-  }
+  const {
+    items,
+    total,
+    statusCounts,
+    dueReminders,
+    skip,
+    take,
+    hasMore,
+  } = await fetchTelemarketingContactsListGet(prisma, searchParams);
 
   const normalized = items.map((row) => ({
     ...row,
@@ -135,7 +51,7 @@ export async function GET(req: NextRequest) {
     dueReminders,
     skip,
     take,
-    hasMore: skip + items.length < total,
+    hasMore,
   });
 }
 

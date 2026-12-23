@@ -1,6 +1,4 @@
 import type { Prisma, TelemarketingCallStatus } from "@prisma/client";
-import type { PrismaClient } from "@prisma/client";
-import { telemarketingSearchPattern } from "@/lib/telemarketing/search";
 
 export type BuildTelemarketingListWhereOptions = {
   /** Status tab counts should ignore the active status filter. */
@@ -64,26 +62,27 @@ export function buildTelemarketingListWhere(
   return where;
 }
 
-const NO_TEXT_SEARCH_MATCH_ID = "__telemarketing_no_text_match__";
+function telemarketingTextSearchOr(
+  q: string
+): Prisma.TelemarketingContactWhereInput[] {
+  const mode = "insensitive" as const;
+  return [
+    { name: { contains: q, mode } },
+    { company: { contains: q, mode } },
+    { phone: { contains: q, mode } },
+    { email: { contains: q, mode } },
+    { role: { contains: q, mode } },
+  ];
+}
 
-export async function applyTelemarketingTextSearch(
-  prisma: PrismaClient,
+/** Applies list-scoped substring search in the same query as filters (no id pre-scan). */
+export function mergeTelemarketingTextSearch(
   where: Prisma.TelemarketingContactWhereInput,
   q: string
-): Promise<Prisma.TelemarketingContactWhereInput> {
+): Prisma.TelemarketingContactWhereInput {
   const trimmed = q.trim();
   if (!trimmed) return where;
 
-  const pattern = telemarketingSearchPattern(trimmed);
-  const rows = await prisma.$queryRaw<{ id: string }[]>`
-    SELECT "id" FROM "TelemarketingContact"
-    WHERE "name" ILIKE ${pattern} ESCAPE '\\'
-       OR "company" ILIKE ${pattern} ESCAPE '\\'
-       OR "phone" ILIKE ${pattern} ESCAPE '\\'
-       OR "email" ILIKE ${pattern} ESCAPE '\\'
-       OR "role" ILIKE ${pattern} ESCAPE '\\'
-  `;
-  const ids = rows.map((row) => row.id);
   const andPrev = where.AND
     ? Array.isArray(where.AND)
       ? where.AND
@@ -92,9 +91,14 @@ export async function applyTelemarketingTextSearch(
 
   return {
     ...where,
-    AND: [
-      ...andPrev,
-      { id: { in: ids.length ? ids : [NO_TEXT_SEARCH_MATCH_ID] } },
-    ],
+    AND: [...andPrev, { OR: telemarketingTextSearchOr(trimmed) }],
   };
+}
+
+/** @deprecated Use `mergeTelemarketingTextSearch` — kept for call-site compatibility. */
+export function applyTelemarketingTextSearch(
+  where: Prisma.TelemarketingContactWhereInput,
+  q: string
+): Prisma.TelemarketingContactWhereInput {
+  return mergeTelemarketingTextSearch(where, q);
 }
