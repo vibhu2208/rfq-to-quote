@@ -9,9 +9,15 @@ import { logTelemarketingTimeline } from "@/lib/telemarketing/timeline";
 import { parseTagsJson } from "@/lib/telemarketing/contact-update";
 import {
   contactRequiresPhoneOrEmail,
+  validateContactNameInput,
   validateEmailInput,
   validatePhoneInput,
 } from "@/lib/telemarketing/validation";
+import {
+  findTelemarketingContactWithPhoneKey,
+  telemarketingDuplicatePhoneMessage,
+  telemarketingPhoneDedupKey,
+} from "@/lib/telemarketing/contact-phone-dedup";
 import {
   applyTelemarketingTextSearch,
   buildTelemarketingListWhere,
@@ -179,9 +185,16 @@ export async function POST(req: NextRequest) {
     _count: { reminders: number; calls: number; alternatives: number };
   }> = [];
   const errors: { index: number; error: string }[] = [];
+  const batchPhoneKeys = new Set<string>();
 
   for (let i = 0; i < parsed.data.contacts.length; i++) {
     const row = parsed.data.contacts[i];
+    const nameResult = validateContactNameInput(row.name ?? "");
+    if (!nameResult.ok) {
+      errors.push({ index: i, error: nameResult.error });
+      continue;
+    }
+
     const phoneRaw = row.phone.trim();
     const emailRaw = row.email.trim();
     if (!contactRequiresPhoneOrEmail(phoneRaw, emailRaw)) {
@@ -197,6 +210,28 @@ export async function POST(req: NextRequest) {
         continue;
       }
       phone = phoneResult.value;
+
+      const phoneKey = telemarketingPhoneDedupKey(phone);
+      if (phoneKey) {
+        if (batchPhoneKeys.has(phoneKey)) {
+          const dupErr = "Duplicate phone number in this request";
+          errors.push({ index: i, error: dupErr });
+          if (parsed.data.contacts.length === 1) {
+            return NextResponse.json({ error: dupErr, index: i }, { status: 409 });
+          }
+          continue;
+        }
+        const existing = await findTelemarketingContactWithPhoneKey(prisma, phone);
+        if (existing) {
+          const dupErr = telemarketingDuplicatePhoneMessage(existing.name);
+          errors.push({ index: i, error: dupErr });
+          if (parsed.data.contacts.length === 1) {
+            return NextResponse.json({ error: dupErr, index: i }, { status: 409 });
+          }
+          continue;
+        }
+        batchPhoneKeys.add(phoneKey);
+      }
     }
 
     let email = "";
@@ -211,7 +246,7 @@ export async function POST(req: NextRequest) {
 
     const contact = await prisma.telemarketingContact.create({
       data: {
-        name: row.name || "",
+        name: nameResult.value,
         company: row.company || "",
         role: row.role || "",
         phone,

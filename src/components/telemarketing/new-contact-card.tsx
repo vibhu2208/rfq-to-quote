@@ -43,7 +43,8 @@ export function NewContactCard({
 }) {
   const fieldErrors = telemarketingNewContactRowFieldErrors(value);
   const field = (key: "name" | "company" | "role" | "phone" | "email", label: string, extra?: { type?: string; inputMode?: "tel" | "email"; placeholder?: string }) => {
-    const err = key === "phone" || key === "email" ? fieldErrors[key] : undefined;
+    const err =
+      key === "name" || key === "phone" || key === "email" ? fieldErrors[key] : undefined;
     return (
       <ModalField label={label} error={err}>
         <input
