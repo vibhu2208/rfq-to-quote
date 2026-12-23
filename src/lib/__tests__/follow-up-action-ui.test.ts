@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  isLeadFollowUpActionBusy,
   isLeadFollowUpRowBusy,
   leadCreateQuoteButtonLabel,
   leadFollowUpActionButtonLabel,
@@ -39,6 +40,15 @@ describe("leadFollowUpActionButtonLabel", () => {
     expect(leadFollowUpActionButtonLabel("complete", busy, followId)).toBe(
       "Complete"
     );
+  });
+});
+
+describe("isLeadFollowUpActionBusy", () => {
+  it("is true only for the matching follow-up and action", () => {
+    const busy: LeadFollowUpBusyState = { id: "fu-1", action: "reschedule" };
+    expect(isLeadFollowUpActionBusy(busy, "fu-1", "reschedule")).toBe(true);
+    expect(isLeadFollowUpActionBusy(busy, "fu-1", "complete")).toBe(false);
+    expect(isLeadFollowUpActionBusy(busy, "fu-2", "reschedule")).toBe(false);
   });
 });
 

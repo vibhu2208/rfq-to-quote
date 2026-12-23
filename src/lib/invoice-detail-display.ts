@@ -114,6 +114,20 @@ export function resolveInvoiceBuyerDisplay(input: {
   return { gstin, stateName, placeOfSupplyCode };
 }
 
+/** Party GSTIN line in invoice actions — skip when the detail header already shows buyer GSTIN. */
+export function showInvoiceClientGstinInActions(input: {
+  headerBuyerGstin: string | null | undefined;
+  needsGstinGate: boolean;
+  partyGstin: string | null | undefined;
+}): boolean {
+  if (input.needsGstinGate) return false;
+  const party = (input.partyGstin || "").trim();
+  if (!party) return false;
+  const header = (input.headerBuyerGstin || "").trim();
+  if (header && header === party) return false;
+  return true;
+}
+
 export function invoiceGrandTotalInWords(total: number): string {
   return amountInWords(total, "Rupees");
 }

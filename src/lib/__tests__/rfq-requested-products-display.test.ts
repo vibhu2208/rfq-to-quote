@@ -3,9 +3,12 @@ import {
   formatHeuristicParseLineCountSummary,
   reconcileHeuristicParseSummary,
   resolveRfqWorkspaceRequirements,
+  resolveRfqWorkspaceRequirementsForDisplay,
   rfqRequestedProductsCardCopy,
   rfqRequestedProductsModalEmptyBody,
   rfqRequestedProductsModalSubtitle,
+  rfqWorkspaceCatalogMatchCount,
+  rfqWorkspaceMatchCardSubtitle,
 } from "@/lib/rfq-requested-products-display";
 
 const catalogOnlyInput = {
@@ -53,6 +56,65 @@ describe("reconcileHeuristicParseSummary", () => {
   });
 });
 
+describe("resolveRfqWorkspaceRequirementsForDisplay", () => {
+  it("KAN-261: uses item match requirements when parser lines are empty", () => {
+    const itemLines = [
+      { lineNumber: 1, description: "Cable", quantity: 1, unit: "pcs" },
+      { lineNumber: 2, description: "Switch", quantity: 1, unit: "pcs" },
+    ];
+    expect(
+      resolveRfqWorkspaceRequirementsForDisplay({
+        workspaceRequirements: [],
+        itemMatchRequirements: itemLines,
+        parsedSpecs: null,
+        rawText: "",
+      })
+    ).toEqual(itemLines);
+  });
+});
+
+describe("rfqWorkspaceCatalogMatchCount", () => {
+  it("uses the larger of flat matches and workspace line count", () => {
+    expect(rfqWorkspaceCatalogMatchCount(4, 0)).toBe(4);
+    expect(rfqWorkspaceCatalogMatchCount(0, 4)).toBe(4);
+    expect(rfqWorkspaceCatalogMatchCount(2, 5)).toBe(5);
+  });
+});
+
+describe("rfqWorkspaceMatchCardSubtitle", () => {
+  it("aligns legacy flat-match selection with workspace denominator", () => {
+    expect(
+      rfqWorkspaceMatchCardSubtitle({
+        itemLineCount: 0,
+        selectedForQuote: 0,
+        saved: 0,
+        suggested: 0,
+        unmapped: 0,
+        unpriced: 0,
+        flatCatalogMatches: 4,
+        legacySelectedCount: 0,
+        keywordCount: 0,
+      })
+    ).toBe("0/4 for quote");
+  });
+
+  it("shows per-line workspace summary when item lines exist", () => {
+    expect(
+      rfqWorkspaceMatchCardSubtitle({
+        itemLineCount: 4,
+        selectedForQuote: 2,
+        saved: 1,
+        suggested: 1,
+        unmapped: 2,
+        unpriced: 0,
+        flatCatalogMatches: 4,
+        legacySelectedCount: 0,
+        keywordCount: 0,
+      })
+    ).toBe("2/4 selected · 2 unmapped · 0 unpriced");
+  });
+});
+
 describe("resolveRfqWorkspaceRequirements", () => {
   it("prefers workspace state over parser fallback", () => {
     const workspace = [
@@ -91,6 +153,21 @@ describe("rfqRequestedProductsCardCopy", () => {
     });
     expect(copy.headline).toBe("No parsed lines");
     expect(copy.detail).toContain("4 catalog matches");
+    expect(copy.detailsDisabled).toBe(false);
+  });
+
+  it("KAN-261: shows workspace item lines instead of None yet", () => {
+    const copy = rfqRequestedProductsCardCopy({
+      workspaceRequirements: [],
+      itemMatchRequirements: [
+        { lineNumber: 1, description: "Router", quantity: 1, unit: "pcs" },
+        { lineNumber: 2, description: "AP", quantity: 2, unit: "pcs" },
+      ],
+      parsedSpecs: null,
+      rawText: "",
+      catalogMatchCount: 0,
+    });
+    expect(copy.headline).toBe("2 lines");
     expect(copy.detailsDisabled).toBe(false);
   });
 

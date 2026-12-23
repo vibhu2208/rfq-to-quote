@@ -40,13 +40,18 @@ import { extractRfqItems, parseQuantityFromDescription } from "@/lib/rfq-items";
 import { collectRfqWorkspaceProductIds } from "@/lib/rfq-inventory-ids";
 import { asAddedLinesFromSelections } from "@/lib/rfq-added-lines";
 import { buildRfqProductSelectionsPayload } from "@/lib/rfq-product-selections-payload";
+import { patchRfqProductSelections } from "@/lib/rfq-product-selections-save";
 import {
   reconcileHeuristicParseSummary,
-  resolveRfqWorkspaceRequirements,
+  resolveRfqWorkspaceRequirementsForDisplay,
+  rfqMatchesCardProductCount,
   rfqRequestedProductsCardCopy,
   rfqRequestedProductsModalEmptyBody,
   rfqRequestedProductsModalSubtitle,
+  rfqWorkspaceCatalogMatchCount,
+  rfqWorkspaceMatchCardSubtitle,
 } from "@/lib/rfq-requested-products-display";
+import { useToast } from "@/components/app-toast";
 import { clearRfqConvertQuoteBusy } from "@/lib/rfq-convert-quote-busy";
 import { rfqConvertQuoteClickable } from "@/lib/rfq-convert-gate";
 import {
@@ -2542,6 +2547,7 @@ export default function RfqDetailPage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
   const queryClient = useQueryClient();
+  const { toast } = useToast();
   const [rfq, setRfq] = useState<RfqDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState("");
@@ -2766,14 +2772,10 @@ export default function RfqDetailPage() {
     itemMatches,
   ]);
 
-  const flushProductSelections = useCallback(
-    (opts?: { keepalive?: boolean }) => {
-      if (!id || !selectionsHydrated.current || !selectionDirtyRef.current) {
-        return;
-      }
-      if (selectionSaveTimeoutRef.current) {
-        clearTimeout(selectionSaveTimeoutRef.current);
-        selectionSaveTimeoutRef.current = null;
+  const saveProductSelectionsNow = useCallback(
+    async (opts?: { keepalive?: boolean; silent?: boolean }) => {
+      if (!id || !selectionsHydrated.current) {
+        return { ok: false as const, error: "Selections not ready" };
       }
       const snap = selectionPersistSnapshotRef.current;
       const payload = buildRfqProductSelectionsPayload({
@@ -2785,23 +2787,44 @@ export default function RfqDetailPage() {
         matches: snap.matches,
         addedLines: snap.addedLines,
       });
-      selectionDirtyRef.current = false;
-      void fetch(`/api/rfqs/${id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ productSelections: payload }),
-        ...(opts?.keepalive ? { keepalive: true } : {}),
-      }).then(async (res) => {
-        if (!res.ok || opts?.keepalive) return;
-        const updated = await res.json();
-        setRfq((prev) =>
-          prev
-            ? { ...prev, productSelections: updated.productSelections ?? payload }
-            : prev
-        );
-      });
+      const result = await patchRfqProductSelections(id, payload, opts);
+      if (result.ok) {
+        selectionDirtyRef.current = false;
+        if (!opts?.keepalive) {
+          setRfq((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  productSelections:
+                    (result.productSelections as RfqDetail["productSelections"]) ??
+                    prev.productSelections,
+                }
+              : prev
+          );
+        }
+      } else {
+        selectionDirtyRef.current = true;
+        if (!opts?.silent && !opts?.keepalive) {
+          toast(result.error, "error");
+        }
+      }
+      return result;
     },
-    [id]
+    [id, toast]
+  );
+
+  const flushProductSelections = useCallback(
+    (opts?: { keepalive?: boolean }) => {
+      if (!id || !selectionsHydrated.current || !selectionDirtyRef.current) {
+        return;
+      }
+      if (selectionSaveTimeoutRef.current) {
+        clearTimeout(selectionSaveTimeoutRef.current);
+        selectionSaveTimeoutRef.current = null;
+      }
+      void saveProductSelectionsNow({ ...opts, silent: opts?.keepalive });
+    },
+    [id, saveProductSelectionsNow]
   );
 
   const catalogStockLookup = useCallback(
@@ -4787,6 +4810,11 @@ export default function RfqDetailPage() {
     setMissingItemText("");
     touchedLinesRef.current.add(lineNumber);
     selectionDirtyRef.current = true;
+    selectionPersistSnapshotRef.current = {
+      ...selectionPersistSnapshotRef.current,
+      addedLines: nextAdded,
+    };
+    void saveProductSelectionsNow();
   }
 
   function openAcceptStrongReview() {
@@ -4964,23 +4992,27 @@ export default function RfqDetailPage() {
   const specsForDisplay = { ...(rfq.parsedSpecs || {}) };
   delete specsForDisplay._meta;
   delete specsForDisplay.items;
-  const parsedRequirements = resolveRfqWorkspaceRequirements(
-    requirements,
-    rfq.parsedSpecs,
-    rfq.rawText
-  );
+  const itemMatchRequirements = itemMatches.map((item) => item.requirement);
+  const parsedRequirements = resolveRfqWorkspaceRequirementsForDisplay({
+    workspaceRequirements: requirements,
+    itemMatchRequirements,
+    parsedSpecs: rfq.parsedSpecs,
+    rawText: rfq.rawText,
+  });
   const aiParseSummary = reconcileHeuristicParseSummary(
     meta.summary,
     parsedRequirements.length
   );
   const requestedProductsCard = rfqRequestedProductsCardCopy({
     workspaceRequirements: requirements,
+    itemMatchRequirements,
     parsedSpecs: rfq.parsedSpecs,
     rawText: rfq.rawText,
     catalogMatchCount: matches.length,
   });
   const requestedProductsModalCopyInput = {
     workspaceRequirements: requirements,
+    itemMatchRequirements,
     parsedSpecs: rfq.parsedSpecs,
     rawText: rfq.rawText,
     catalogMatchCount: matches.length,
@@ -5026,6 +5058,21 @@ export default function RfqDetailPage() {
     const chosen = selectedProductForLine(item.lineNumber);
     return !chosen || !(chosen.offerPrice > 0);
   }).length;
+  const matchesCardProductCount = rfqMatchesCardProductCount(
+    matches.length,
+    itemMatches.length
+  );
+  const matchesCardSubtitle = rfqWorkspaceMatchCardSubtitle({
+    itemLineCount: itemMatches.length,
+    selectedForQuote: quoteProductCount,
+    saved: selectionSavedCount,
+    suggested: selectionSuggestedCount,
+    unmapped: unmappedCount,
+    unpriced: unpricedCount,
+    flatCatalogMatches: matches.length,
+    legacySelectedCount: selected.size,
+    keywordCount: keywords.length,
+  });
   const commercialAsks = extractCommercialAsks(rfq.rawText || "");
   const originalRfqDisplayText = leadRequirementRawTextForDisplay({
     parsedSpecs: rfq.parsedSpecs,
@@ -5395,7 +5442,8 @@ export default function RfqDetailPage() {
                   <span className="font-medium text-mid-green">Loading…</span>
                 ) : (
                   <>
-                    {matches.length} product{matches.length === 1 ? "" : "s"}
+                    {matchesCardProductCount} product
+                    {matchesCardProductCount === 1 ? "" : "s"}
                     {" · "}
                     {vendorMatches.length} vendor
                     {vendorMatches.length === 1 ? "" : "s"}
@@ -5403,13 +5451,7 @@ export default function RfqDetailPage() {
                 )}
               </p>
               <p className="mt-1 truncate text-xs text-mid-green">
-                {itemMatches.length > 0
-                  ? `${quoteProductCount}/${itemMatches.length} selected · ${unmappedCount} unmapped · ${unpricedCount} unpriced`
-                  : quoteProductCount > 0
-                    ? `${quoteProductCount} product${quoteProductCount === 1 ? "" : "s"} for quote`
-                    : keywords.length > 0
-                      ? `${keywords.length} keywords`
-                      : "Select products to generate quote"}
+                {matchesCardSubtitle}
               </p>
               <p className="mt-2 truncate text-xs text-dark-primary/80">
                 {rfq.subject || rfq.rawText || "No raw message"}
@@ -5468,9 +5510,11 @@ export default function RfqDetailPage() {
                 {unmappedCount > 0 ? ` · ${unmappedCount} unmapped` : ""}
                 {unpricedCount > 0 ? ` · ${unpricedCount} unpriced` : ""}
               </span>
-            ) : matches.length > 0 ? (
+            ) : matches.length > 0 ||
+              rfqWorkspaceCatalogMatchCount(matches.length, itemMatches.length) > 0 ? (
               <span className="rounded-full bg-dark-secondary/8 px-2 py-0.5 text-[11px] font-medium tabular-nums text-mid-green">
-                {selected.size}/{matches.length} for quote
+                {selected.size}/
+                {rfqWorkspaceCatalogMatchCount(matches.length, itemMatches.length)} for quote
               </span>
             ) : (
               <span className="rounded-full bg-dark-secondary/8 px-2 py-0.5 text-[11px] font-medium text-mid-green">

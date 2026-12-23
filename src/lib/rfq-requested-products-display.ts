@@ -35,6 +35,83 @@ export function resolveRfqWorkspaceRequirements(
   return extractRfqItems(parsedSpecs, rawText ?? undefined);
 }
 
+function sortRequirementLines(lines: RfqRequirementItem[]): RfqRequirementItem[] {
+  return [...lines].sort((a, b) => a.lineNumber - b.lineNumber);
+}
+
+/**
+ * Workspace requirement lines for display: parsed/state lines, then per-line matches
+ * when the parser produced no rows but the catalog workspace already has lines.
+ */
+export function resolveRfqWorkspaceRequirementsForDisplay(input: {
+  workspaceRequirements: RfqRequirementItem[];
+  itemMatchRequirements: RfqRequirementItem[];
+  parsedSpecs: unknown;
+  rawText?: string | null;
+}): RfqRequirementItem[] {
+  const parsed = resolveRfqWorkspaceRequirements(
+    input.workspaceRequirements,
+    input.parsedSpecs,
+    input.rawText
+  );
+  if (parsed.length > 0) return parsed;
+  if (input.itemMatchRequirements.length > 0) {
+    return sortRequirementLines(input.itemMatchRequirements);
+  }
+  return [];
+}
+
+/** Catalog / workspace line count shared by Requested products, Matches, and Products. */
+export function rfqWorkspaceCatalogMatchCount(
+  flatCatalogMatches: number,
+  itemMatchLineCount: number
+): number {
+  return Math.max(0, flatCatalogMatches, itemMatchLineCount);
+}
+
+/** Product count label on the Matches summary card. */
+export function rfqMatchesCardProductCount(
+  flatCatalogMatches: number,
+  itemMatchLineCount: number
+): number {
+  return itemMatchLineCount > 0 ? itemMatchLineCount : Math.max(0, flatCatalogMatches);
+}
+
+export type RfqWorkspaceMatchSubtitle = {
+  itemLineCount: number;
+  selectedForQuote: number;
+  saved: number;
+  suggested: number;
+  unmapped: number;
+  unpriced: number;
+  flatCatalogMatches: number;
+  legacySelectedCount: number;
+  keywordCount: number;
+};
+
+/** Subtitle under the Matches card — keeps line and selection counts aligned. */
+export function rfqWorkspaceMatchCardSubtitle(input: RfqWorkspaceMatchSubtitle): string {
+  if (input.itemLineCount > 0) {
+    return `${input.selectedForQuote}/${input.itemLineCount} selected · ${input.unmapped} unmapped · ${input.unpriced} unpriced`;
+  }
+  const catalogCount = rfqWorkspaceCatalogMatchCount(
+    input.flatCatalogMatches,
+    input.itemLineCount
+  );
+  if (catalogCount > 0 && input.legacySelectedCount > 0) {
+    return `${input.legacySelectedCount} product${
+      input.legacySelectedCount === 1 ? "" : "s"
+    } for quote`;
+  }
+  if (catalogCount > 0) {
+    return `${input.legacySelectedCount}/${catalogCount} for quote`;
+  }
+  if (input.keywordCount > 0) {
+    return `${input.keywordCount} keyword${input.keywordCount === 1 ? "" : "s"}`;
+  }
+  return "Select products to generate quote";
+}
+
 export type RfqRequestedProductsCardCopy = {
   headline: string;
   detail: string;
@@ -44,15 +121,17 @@ export type RfqRequestedProductsCardCopy = {
 /** Summary copy for the workspace "Requested products" card. */
 export function rfqRequestedProductsCardCopy(input: {
   workspaceRequirements: RfqRequirementItem[];
+  itemMatchRequirements?: RfqRequirementItem[];
   parsedSpecs: unknown;
   rawText?: string | null;
   catalogMatchCount: number;
 }): RfqRequestedProductsCardCopy {
-  const lines = resolveRfqWorkspaceRequirements(
-    input.workspaceRequirements,
-    input.parsedSpecs,
-    input.rawText
-  );
+  const lines = resolveRfqWorkspaceRequirementsForDisplay({
+    workspaceRequirements: input.workspaceRequirements,
+    itemMatchRequirements: input.itemMatchRequirements ?? [],
+    parsedSpecs: input.parsedSpecs,
+    rawText: input.rawText,
+  });
   if (lines.length > 0) {
     return {
       headline: `${lines.length} line${lines.length === 1 ? "" : "s"}`,
@@ -63,7 +142,10 @@ export function rfqRequestedProductsCardCopy(input: {
       detailsDisabled: false,
     };
   }
-  const matchCount = Math.max(0, input.catalogMatchCount);
+  const matchCount = rfqWorkspaceCatalogMatchCount(
+    input.catalogMatchCount,
+    input.itemMatchRequirements?.length ?? 0
+  );
   if (matchCount > 0) {
     return {
       headline: "No parsed lines",
@@ -86,19 +168,24 @@ function catalogMatchCountLabel(count: number): string {
 /** Subtitle under "Requested products" in the Details dialog. */
 export function rfqRequestedProductsModalSubtitle(input: {
   workspaceRequirements: RfqRequirementItem[];
+  itemMatchRequirements?: RfqRequirementItem[];
   parsedSpecs: unknown;
   rawText?: string | null;
   catalogMatchCount: number;
 }): string {
-  const lines = resolveRfqWorkspaceRequirements(
-    input.workspaceRequirements,
-    input.parsedSpecs,
-    input.rawText
-  );
+  const lines = resolveRfqWorkspaceRequirementsForDisplay({
+    workspaceRequirements: input.workspaceRequirements,
+    itemMatchRequirements: input.itemMatchRequirements ?? [],
+    parsedSpecs: input.parsedSpecs,
+    rawText: input.rawText,
+  });
   if (lines.length > 0) {
     return `${lines.length} line${lines.length === 1 ? "" : "s"} extracted from this RFQ`;
   }
-  const matchCount = Math.max(0, input.catalogMatchCount);
+  const matchCount = rfqWorkspaceCatalogMatchCount(
+    input.catalogMatchCount,
+    input.itemMatchRequirements?.length ?? 0
+  );
   if (matchCount > 0) {
     return `No parsed lines · ${catalogMatchCountLabel(matchCount)}`;
   }
@@ -108,19 +195,24 @@ export function rfqRequestedProductsModalSubtitle(input: {
 /** Empty-state body in the Details dialog when there are no parsed lines. */
 export function rfqRequestedProductsModalEmptyBody(input: {
   workspaceRequirements: RfqRequirementItem[];
+  itemMatchRequirements?: RfqRequirementItem[];
   parsedSpecs: unknown;
   rawText?: string | null;
   catalogMatchCount: number;
 }): string {
-  const lines = resolveRfqWorkspaceRequirements(
-    input.workspaceRequirements,
-    input.parsedSpecs,
-    input.rawText
-  );
+  const lines = resolveRfqWorkspaceRequirementsForDisplay({
+    workspaceRequirements: input.workspaceRequirements,
+    itemMatchRequirements: input.itemMatchRequirements ?? [],
+    parsedSpecs: input.parsedSpecs,
+    rawText: input.rawText,
+  });
   if (lines.length > 0) {
     return "";
   }
-  const matchCount = Math.max(0, input.catalogMatchCount);
+  const matchCount = rfqWorkspaceCatalogMatchCount(
+    input.catalogMatchCount,
+    input.itemMatchRequirements?.length ?? 0
+  );
   if (matchCount > 0) {
     const avail =
       matchCount === 1 ? "is available below" : "are available below";
