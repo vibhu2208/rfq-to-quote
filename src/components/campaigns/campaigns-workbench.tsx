@@ -264,12 +264,7 @@ export function CampaignsWorkbench() {
   }, [replaceCampaignListUrl, searchParams]);
 
   useEffect(() => {
-    if (!drawerId) {
-      setDetail(null);
-      setDetailError(null);
-      setDetailLoading(false);
-      return;
-    }
+    if (!drawerId) return;
     let cancelled = false;
     setDetail(null);
     setDetailError(null);
@@ -351,13 +346,7 @@ export function CampaignsWorkbench() {
     replaceCampaignListUrl(params);
     void refresh();
     return true;
-  }, [
-    detail?.id,
-    detail?.status,
-    refresh,
-    replaceCampaignListUrl,
-    searchParams,
-  ]);
+  }, [detail, refresh, replaceCampaignListUrl, searchParams]);
 
   const updateCampaignRecipients = useCallback(
     async (body: Record<string, unknown>) => {
@@ -390,7 +379,7 @@ export function CampaignsWorkbench() {
       void refresh();
       return normalized;
     },
-  [detail?.id, detail?.status, refresh]
+  [detail, refresh]
   );
 
   async function saveCampaign(andLaunch: boolean) {
