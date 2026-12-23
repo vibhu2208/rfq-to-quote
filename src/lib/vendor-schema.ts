@@ -6,6 +6,11 @@ import {
 } from "@/lib/categories";
 import { vendorPhoneFieldError } from "@/lib/lead-phone";
 import { vendorEmailFieldError } from "@/lib/vendor-form-validation";
+import { visibleVendorContacts } from "@/lib/vendor-detail-display";
+import {
+  normalizeVendorSupplierInput,
+  vendorSupplierFieldErrors,
+} from "@/lib/vendor-supplier-fields";
 
 export const E164_PATTERN = /^\+[1-9]\d{7,14}$/;
 
@@ -36,10 +41,23 @@ export const vendorInputSchema = z
     whatsappId: z.string().trim().optional().default(""),
     preferredChannel: z.enum(["EMAIL", "WHATSAPP"]).default("EMAIL"),
     active: z.boolean().optional().default(true),
+    gstin: z.string().trim().optional().default(""),
+    pan: z.string().trim().optional().default(""),
+    addressLine1: z.string().trim().optional().default(""),
+    city: z.string().trim().optional().default(""),
+    state: z.string().trim().optional().default(""),
     categories: z.array(vendorCategorySchema).min(1, "At least one category is required"),
     contacts: z.array(vendorContactSchema).optional().default([]),
   })
   .superRefine((vendor, context) => {
+    const supplier = normalizeVendorSupplierInput(vendor);
+    for (const [field, message] of Object.entries(vendorSupplierFieldErrors(supplier))) {
+      context.addIssue({
+        code: "custom",
+        path: [field],
+        message,
+      });
+    }
     const hasContactEmail = vendor.contacts.some((contact) => contact.email);
     const hasContactPhone = vendor.contacts.some((contact) => contact.phone);
     if (!vendor.phone && !vendor.email && !hasContactEmail && !hasContactPhone) {
@@ -150,8 +168,7 @@ export function serializeVendorContacts(
       category?: string | null;
       subcategory?: string | null;
     } | null;
-  }> | undefined,
-  fallback?: { name?: string; email?: string | null; phone?: string | null }
+  }> | undefined
 ) {
   const rows = (contacts || []).map((contact) => ({
     id: contact.id,
@@ -164,22 +181,7 @@ export function serializeVendorContacts(
     category: String(contact.vendorCategory?.category || "").trim(),
     subcategory: String(contact.vendorCategory?.subcategory || "").trim(),
   }));
-  if (rows.length > 0) return rows;
-  const email = String(fallback?.email || "").trim();
-  const phone = String(fallback?.phone || "").trim();
-  if (!email && !phone) return [];
-  return [
-    {
-      name: String(fallback?.name || "").trim() || "Primary",
-      email,
-      phone,
-      role: "",
-      isPrimary: true,
-      vendorCategoryId: null as string | null,
-      category: "",
-      subcategory: "",
-    },
-  ];
+  return visibleVendorContacts(rows);
 }
 
 /** Match a contact to a VendorCategory id using explicit id or category/subcategory keys. */
@@ -237,11 +239,7 @@ export function serializeVendor<T extends {
       ...category,
       keywords: normalizeKeywords(category.keywords),
     })),
-    contacts: serializeVendorContacts(vendor.contacts, {
-      name: vendor.name,
-      email: vendor.email,
-      phone: vendor.phone,
-    }),
+    contacts: serializeVendorContacts(vendor.contacts),
     productHistory: vendor.productHistory?.map((history) => ({
       ...history,
       lastPrice: Number(history.lastPrice),

@@ -1,7 +1,16 @@
 "use client";
 
 import Link from "next/link";
-import { countVendorPocs } from "@/lib/vendor-detail-display";
+import {
+  countVendorPocs,
+  resolveVendorDisplayCityState,
+  resolveVendorDisplayGstin,
+  type VendorDisplayParty,
+} from "@/lib/vendor-detail-display";
+import {
+  supplierSnapshotFromParty,
+  type VendorSupplierSnapshot,
+} from "@/lib/vendor-supplier-fields";
 import {
   vendorContactColumnLines,
   vendorHasPoc,
@@ -85,9 +94,10 @@ type Vendor = {
   categories: VendorCategory[];
   contacts: VendorContact[];
   declinedCount?: number;
+  party?: VendorDisplayParty & { code?: string | null } | null;
 };
 
-type VendorForm = Omit<Vendor, "id">;
+type VendorForm = Omit<Vendor, "id"> & VendorSupplierSnapshot;
 
 type VendorListResponse = {
   items: Vendor[];
@@ -121,6 +131,11 @@ const emptyForm = (): VendorForm => ({
   phone: "",
   email: "",
   whatsappId: "",
+  gstin: "",
+  pan: "",
+  addressLine1: "",
+  city: "",
+  state: "",
   preferredChannel: "EMAIL",
   active: true,
   categories: [emptyCategory()],
@@ -198,6 +213,8 @@ function VendorRows({
             const pocCount = countVendorPocs(vendor.contacts);
             const contactCol = vendorContactColumnLines(vendor);
             const hasPoc = vendorHasPoc(vendor);
+            const gstin = resolveVendorDisplayGstin(vendor.party);
+            const cityState = resolveVendorDisplayCityState(vendor.party);
             return (
               <tr
                 key={vendor.id}
@@ -215,7 +232,14 @@ function VendorRows({
                   onView(vendor);
                 }}
               >
-                <td className="px-4 py-3 font-medium">{vendor.name}</td>
+                <td className="px-4 py-3 font-medium">
+                  <div>{vendor.name}</div>
+                  {gstin || cityState ? (
+                    <div className="mt-0.5 text-[11px] font-normal text-mid-green">
+                      {[cityState, gstin].filter(Boolean).join(" · ")}
+                    </div>
+                  ) : null}
+                </td>
                 <td className="px-4 py-3">
                   <div>{contactCol.primary}</div>
                   {contactCol.secondary ? (
@@ -578,8 +602,21 @@ export default function VendorsPage() {
         role: c.role,
         isPrimary: c.isPrimary,
       })),
-      party: null,
+      party: vendor.party
+        ? {
+            code: vendor.party.code,
+            gstin: vendor.party.gstin,
+            remarks: null,
+            addresses: vendor.party.addresses,
+          }
+        : null,
     };
+  }
+
+  function supplierFieldsFromVendor(
+    vendor: Vendor & { party?: Vendor["party"] }
+  ) {
+    return supplierSnapshotFromParty(vendor.party ?? null);
   }
 
   function closeDetail() {
@@ -601,7 +638,14 @@ export default function VendorsPage() {
       if (!response.ok) return;
       setDetailVendor({
         ...vendorToDetailSnapshot(full),
-        party: full.party ?? null,
+        party: full.party
+          ? {
+              code: full.party.code,
+              gstin: full.party.gstin,
+              remarks: full.party.remarks,
+              addresses: full.party.addresses,
+            }
+          : null,
       });
     } catch {
       // Keep list-row snapshot.
@@ -629,11 +673,13 @@ export default function VendorsPage() {
     setVendorNameTouched(false);
     setVendorSubmitAttempted(false);
     setModalOpen(true);
+    const supplier = supplierFieldsFromVendor(vendor);
     setForm({
       name: vendor.name,
       phone: vendor.phone,
       email: vendor.email,
       whatsappId: vendor.whatsappId,
+      ...supplier,
       preferredChannel: vendor.preferredChannel,
       active: vendor.active,
       categories:
@@ -676,11 +722,13 @@ export default function VendorsPage() {
       const response = await fetch(`/api/vendors/${vendor.id}`);
       const full = (await response.json()) as Vendor;
       if (!response.ok || loadId !== vendorEditLoadRef.current) return;
+      const supplierFull = supplierFieldsFromVendor(full);
       setForm({
         name: full.name,
         phone: full.phone,
         email: full.email,
         whatsappId: full.whatsappId,
+        ...supplierFull,
         preferredChannel: full.preferredChannel,
         active: full.active,
         categories:
@@ -759,6 +807,11 @@ export default function VendorsPage() {
       phone: form.phone.trim(),
       email: form.email.trim(),
       whatsappId: form.whatsappId.trim(),
+      gstin: (form.gstin || "").trim().toUpperCase(),
+      pan: (form.pan || "").trim().toUpperCase(),
+      addressLine1: (form.addressLine1 || "").trim(),
+      city: (form.city || "").trim(),
+      state: (form.state || "").trim(),
       contacts: normalizedContacts,
     };
     const response = await fetch(
@@ -1157,6 +1210,92 @@ export default function VendorsPage() {
                     E.164 with country code. Used for product Recore via WhatsApp.
                   </span>
                 )}
+              </label>
+              <label className="text-sm sm:col-span-2">
+                <span className="mb-1 block text-mid-green">Address</span>
+                <input
+                  value={form.addressLine1}
+                  onChange={(event) =>
+                    setForm((current) => ({
+                      ...current,
+                      addressLine1: event.target.value,
+                    }))
+                  }
+                  placeholder="Billing / registered address"
+                  className="w-full rounded-lg border border-light-green/40 bg-white/60 px-3 py-2 outline-none focus:border-mid-green"
+                />
+              </label>
+              <label className="text-sm">
+                <span className="mb-1 block text-mid-green">City</span>
+                <input
+                  value={form.city}
+                  onChange={(event) =>
+                    setForm((current) => ({
+                      ...current,
+                      city: event.target.value,
+                    }))
+                  }
+                  className="w-full rounded-lg border border-light-green/40 bg-white/60 px-3 py-2 outline-none focus:border-mid-green"
+                />
+              </label>
+              <label className="text-sm">
+                <span className="mb-1 block text-mid-green">State</span>
+                <input
+                  value={form.state}
+                  onChange={(event) =>
+                    setForm((current) => ({
+                      ...current,
+                      state: event.target.value,
+                    }))
+                  }
+                  className="w-full rounded-lg border border-light-green/40 bg-white/60 px-3 py-2 outline-none focus:border-mid-green"
+                />
+              </label>
+              <label className="text-sm">
+                <span className="mb-1 block text-mid-green">GSTIN</span>
+                <input
+                  value={form.gstin}
+                  onChange={(event) =>
+                    setForm((current) => ({
+                      ...current,
+                      gstin: event.target.value.toUpperCase(),
+                    }))
+                  }
+                  placeholder="15-character GSTIN"
+                  aria-invalid={fieldErrors.gstin ? true : undefined}
+                  className={`w-full rounded-lg border bg-white/60 px-3 py-2 font-mono text-sm outline-none focus:border-mid-green ${
+                    fieldErrors.gstin
+                      ? "border-red-400"
+                      : "border-light-green/40"
+                  }`}
+                />
+                {fieldErrors.gstin ? (
+                  <span className="mt-1 block text-[11px] text-red-600">
+                    {fieldErrors.gstin}
+                  </span>
+                ) : null}
+              </label>
+              <label className="text-sm">
+                <span className="mb-1 block text-mid-green">PAN</span>
+                <input
+                  value={form.pan}
+                  onChange={(event) =>
+                    setForm((current) => ({
+                      ...current,
+                      pan: event.target.value.toUpperCase(),
+                    }))
+                  }
+                  placeholder="10-character PAN"
+                  aria-invalid={fieldErrors.pan ? true : undefined}
+                  className={`w-full rounded-lg border bg-white/60 px-3 py-2 font-mono text-sm outline-none focus:border-mid-green ${
+                    fieldErrors.pan ? "border-red-400" : "border-light-green/40"
+                  }`}
+                />
+                {fieldErrors.pan ? (
+                  <span className="mt-1 block text-[11px] text-red-600">
+                    {fieldErrors.pan}
+                  </span>
+                ) : null}
               </label>
             </div>
 

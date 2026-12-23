@@ -3,13 +3,14 @@
 import { useEffect, useId, useRef } from "react";
 import { Pencil, X } from "lucide-react";
 import { formatCategoryDisplayLabel } from "@/lib/categories";
-import { formatPartyCityState } from "@/lib/party-city-state";
 import {
   dialogBackdropDismissProps,
   useDismissOnEscape,
 } from "@/lib/dialog-dismiss";
 import {
+  resolveVendorDisplayCityState,
   resolveVendorDisplayContact,
+  resolveVendorDisplayGstin,
   visibleVendorContacts,
 } from "@/lib/vendor-detail-display";
 
@@ -75,8 +76,8 @@ export function VendorDetailDialog({
     return () => cancelAnimationFrame(frame);
   }, [vendor.id]);
 
-  const billing = vendor.party?.addresses?.[0];
-  const cityState = formatPartyCityState(billing?.city, billing?.state);
+  const cityState = resolveVendorDisplayCityState(vendor.party);
+  const displayGstin = resolveVendorDisplayGstin(vendor.party);
   const displayContact = resolveVendorDisplayContact(vendor);
   const contactsForDisplay = visibleVendorContacts(vendor.contacts);
   const keywords = [
@@ -111,7 +112,7 @@ export function VendorDetailDialog({
               {vendor.name}
             </h2>
             <p className="mt-1 text-sm text-mid-green">
-              {[vendor.party?.code, vendor.party?.gstin].filter(Boolean).join(" · ") ||
+              {[vendor.party?.code, displayGstin].filter(Boolean).join(" · ") ||
                 "Vendor"}
             </p>
           </div>
@@ -164,7 +165,7 @@ export function VendorDetailDialog({
                 GSTIN
               </dt>
               <dd className="mt-0.5 font-mono text-sm">
-                {fieldOrDash(vendor.party?.gstin)}
+                {fieldOrDash(displayGstin)}
               </dd>
             </div>
             <div>

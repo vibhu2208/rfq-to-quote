@@ -45,4 +45,14 @@ describe("vendorInputSchema contact validation", () => {
     expect(flat.fieldErrors.email?.length).toBeGreaterThan(0);
     expect(flat.fieldErrors.phone?.length).toBeGreaterThan(0);
   });
+
+  it("rejects invalid supplier GSTIN on vendor POST body", () => {
+    const parsed = vendorInputSchema.safeParse({
+      ...validVendor,
+      gstin: "not-valid",
+    });
+    expect(parsed.success).toBe(false);
+    if (parsed.success) return;
+    expect(parsed.error.flatten().fieldErrors.gstin?.length).toBeGreaterThan(0);
+  });
 });
