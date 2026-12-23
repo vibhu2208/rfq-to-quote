@@ -13,8 +13,8 @@ import {
 } from "@/lib/leads/query";
 
 describe("leads workbench URL state", () => {
-  it("defaults intake to REQUIREMENT (matches dashboard KPI scope)", () => {
-    expect(defaultWorkbenchIntakeKind()).toBe("REQUIREMENT");
+  it("defaults intake to all (matches /leads/pipeline)", () => {
+    expect(defaultWorkbenchIntakeKind()).toBe("all");
     expect(defaultWorkbenchIntakeKind({ mine: "1" })).toBe("REQUIREMENT");
     expect(defaultWorkbenchIntakeKind({ hotOnly: "1" })).toBe("REQUIREMENT");
   });
@@ -54,7 +54,7 @@ describe("leads workbench URL state", () => {
 
   it("omits default intakeKind from the URL", () => {
     const params = buildLeadsWorkbenchSearchParams({
-      intakeKind: "REQUIREMENT",
+      intakeKind: "all",
       q: "",
       stage: "",
       priority: "",
@@ -106,7 +106,7 @@ describe("leads workbench URL state", () => {
 
   it("includes dir=asc on page 1 when sorting Date ascending (default sort column)", () => {
     const base = {
-      intakeKind: "REQUIREMENT" as const,
+      intakeKind: "all" as const,
       q: "",
       stage: "",
       priority: "",

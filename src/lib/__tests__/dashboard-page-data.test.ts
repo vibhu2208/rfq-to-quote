@@ -27,8 +27,8 @@ describe("sumStatusCounts", () => {
 });
 
 describe("dashboard KPI scope", () => {
-  it("scopes lead stage counts to requirements like the default /leads workbench", () => {
-    expect(leadsWorkbenchDefaultIntakeKind()).toBe("REQUIREMENT");
+  it("scopes dashboard KPIs to requirements while /leads defaults to all intakes", () => {
+    expect(leadsWorkbenchDefaultIntakeKind()).toBe("all");
     expect(dashboardLeadKpiFilters()).toEqual({ intakeKind: "REQUIREMENT" });
     const scoped = buildLeadWhere(dashboardLeadKpiFilters());
     expect(scoped).toEqual({

@@ -105,6 +105,7 @@ import { CalcMoneyInput } from "@/components/calc-money-input";
 import {
   QUOTE_LINE_ZERO_PRICE_WARNING,
   quoteLineDiscountDraftError,
+  quoteLineInlineErrorAfterCommit,
   resolveQuoteLineDiscountInput,
   resolveQuoteLineQtyInput,
   sanitizeQuoteLineDiscountDraft,
@@ -5677,8 +5678,8 @@ function LineDiscountInput({
   function commitDraft() {
     const result = resolveQuoteLineDiscountInput(text, value);
     if (!result.ok) {
-      setInlineError(result.message);
       setText(value > 0 ? String(value) : "");
+      setInlineError(quoteLineInlineErrorAfterCommit(result));
       return;
     }
     setInlineError("");
@@ -5774,8 +5775,8 @@ export function LineQtyInput({
   function commitDraft() {
     const result = resolveQuoteLineQtyInput(text, value);
     if (!result.ok) {
-      setInlineError(result.message);
       setText(String(value));
+      setInlineError(quoteLineInlineErrorAfterCommit(result));
       return;
     }
     setInlineError("");

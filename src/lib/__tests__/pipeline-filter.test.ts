@@ -82,9 +82,9 @@ describe("pipelineFiltersActive", () => {
 });
 
 describe("PIPELINE_LEADS_FETCH_URL", () => {
-  it("does not restrict intakeKind so JUNK and SKIPPED leads are included", () => {
+  it("uses the same default intakeKind as the /leads workbench", () => {
     const url = new URL(PIPELINE_LEADS_FETCH_URL, "http://localhost");
-    expect(url.searchParams.get("intakeKind")).toBeNull();
+    expect(url.searchParams.get("intakeKind")).toBe("all");
     expect(url.searchParams.get("take")).toBe("500");
   });
 });
