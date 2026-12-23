@@ -9,7 +9,7 @@ import {
   MAX_QUOTE_SELL_PRICE,
   quoteAmountBlockReason,
 } from "@/lib/quote-amount-limits";
-import { effectiveUnitPrice } from "@/lib/quote-discount";
+import { effectiveUnitPrice, preTaxAmount } from "@/lib/quote-discount";
 
 export class QuoteLineValidationError extends Error {
   constructor(message: string) {
@@ -31,6 +31,7 @@ export type QuoteLineSanitizeInput = {
   lineTotal: number;
   sortOrder: number;
   discountPercent?: number;
+  taxInclusive?: boolean;
 };
 
 function assertQty(qty: number, label: string): number {
@@ -92,7 +93,7 @@ export function sanitizeQuoteLinesForCreate(
       unitPrice,
       costPrice,
       taxRate: clampTaxRate(line.taxRate),
-      lineTotal,
+      lineTotal: line.taxInclusive ? preTaxAmount(lineTotal, clampTaxRate(line.taxRate)) : lineTotal,
       sortOrder: line.sortOrder ?? index,
     };
   });

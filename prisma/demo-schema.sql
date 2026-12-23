@@ -8,6 +8,9 @@ CREATE TYPE "QuoteStatus" AS ENUM ('DRAFT', 'SENT', 'VIEWED', 'UNDER_NEGOTIATION
 CREATE TYPE "RfqChannel" AS ENUM ('WHATSAPP', 'EMAIL', 'WEB_FORM', 'MARKETPLACE', 'MANUAL', 'REFERRAL', 'IMPORT', 'API', 'OTHER');
 
 -- CreateEnum
+CREATE TYPE "QuoteSource" AS ENUM ('MANUAL_ENTRY', 'WHATSAPP', 'EMAIL', 'WEB_FORM', 'MARKETPLACE', 'MANUAL', 'REFERRAL', 'IMPORT', 'API', 'OTHER');
+
+-- CreateEnum
 CREATE TYPE "RfqStatus" AS ENUM ('NEW', 'NEEDS_REVIEW', 'PARSED', 'QUOTED', 'CLOSED');
 
 -- CreateEnum
@@ -384,9 +387,11 @@ CREATE TABLE "Quote" (
     "id" TEXT NOT NULL,
     "quoteNumber" TEXT NOT NULL,
     "quoteName" TEXT NOT NULL DEFAULT '',
+    "remarks" TEXT NOT NULL DEFAULT '',
     "status" "QuoteStatus" NOT NULL DEFAULT 'DRAFT',
     "version" INTEGER NOT NULL DEFAULT 1,
     "rfqId" TEXT,
+    "source" "QuoteSource" NOT NULL DEFAULT 'MANUAL_ENTRY',
     "buyerName" TEXT NOT NULL DEFAULT '',
     "buyerCompany" TEXT NOT NULL DEFAULT '',
     "buyerEmail" TEXT NOT NULL DEFAULT '',

@@ -5,6 +5,7 @@ import {
   resolveCatalogProductsForQuote,
 } from "@/lib/active-catalog";
 import { prisma } from "@/lib/prisma";
+import { quoteSourceFromRfqChannel } from "@/lib/quote-source";
 import { nextQuoteNumber, decimalToNumber } from "@/lib/quotes";
 import {
   catalogBaseCost,
@@ -58,6 +59,7 @@ import {
   type DraftMergeChange,
 } from "@/lib/quote-draft-merge";
 import { dedupeConvertLinesByRfqLineId } from "@/lib/convert-quote-lines";
+import { effectiveUnitPrice } from "@/lib/quote-discount";
 import { partyBillingSnapshot } from "@/lib/accounting/parties";
 
 export type QuoteFromRfqLine = {
@@ -266,6 +268,7 @@ function quoteLineCreateRows(
     rfqLineId?: number | null;
     discountPercent?: number;
     customItem?: boolean;
+    taxInclusive?: boolean;
   }>
 ) {
   return lines.map((line) => ({
@@ -282,6 +285,7 @@ function quoteLineCreateRows(
     rfqLineId: line.rfqLineId ?? null,
     discountPercent: line.discountPercent ?? 0,
     customItem: Boolean(line.customItem ?? !line.productId),
+    taxInclusive: Boolean(line.taxInclusive),
     costPrice:
       line.costPrice != null && Number.isFinite(line.costPrice) && line.costPrice > 0
         ? line.costPrice
@@ -290,9 +294,10 @@ function quoteLineCreateRows(
   }));
 }
 
-const RFQ_FOR_QUOTE_SELECT = {
+export const RFQ_FOR_QUOTE_SELECT = {
   id: true,
   updatedAt: true,
+  channel: true,
   customerName: true,
   customerCompany: true,
   customerEmail: true,
@@ -305,9 +310,10 @@ const RFQ_FOR_QUOTE_SELECT = {
   convertSuggestionSnapshot: true,
 } as const;
 
-const RFQ_FOR_QUOTE_SELECT_SLIM = {
+export const RFQ_FOR_QUOTE_SELECT_SLIM = {
   id: true,
   updatedAt: true,
+  channel: true,
   customerName: true,
   customerCompany: true,
   customerEmail: true,
@@ -557,6 +563,7 @@ export async function createQuoteFromRfq(
     typeof specs?.quantity === "number" && specs.quantity > 0 ? specs.quantity : 1;
 
   type LineCreate = {
+    taxInclusive?: boolean;
     productId: string | null;
     description: string;
     aliasName: string;
@@ -1005,6 +1012,19 @@ export async function createQuoteFromRfq(
     ];
   }
 
+  // A re-sync rebuilds rows, so carry each kept line's "price includes tax" tick.
+  if (mergedDraft && updating) {
+    const ticked = await prisma.quoteLineItem.findMany({
+      where: { quoteId: updating.id, taxInclusive: true },
+      select: { id: true },
+    });
+    const tickedIds = new Set(ticked.map((row) => row.id));
+    lines = lines.map((line) => ({
+      ...line,
+      taxInclusive: Boolean(line.id && tickedIds.has(line.id)),
+    }));
+  }
+
   lines = sanitizeQuoteLinesForCreate(lines as QuoteLineSanitizeInput[]);
 
   const totalsT0 = performance.now();
@@ -1012,7 +1032,13 @@ export async function createQuoteFromRfq(
   let cgstAmount = 0;
   let sgstAmount = 0;
   for (const line of lines) {
-    const half = intraStateGstFromTaxable(line.lineTotal, line.taxRate);
+    let half = intraStateGstFromTaxable(line.lineTotal, line.taxRate);
+    if ((line as { taxInclusive?: boolean }).taxInclusive) {
+      const gross = round2(line.qty * effectiveUnitPrice(line.unitPrice, line.discountPercent));
+      const tax = round2(gross - line.lineTotal);
+      const cgst = round2(tax / 2);
+      half = { cgstAmount: cgst, sgstAmount: round2(tax - cgst), taxAmount: tax };
+    }
     cgstAmount = round2(cgstAmount + half.cgstAmount);
     sgstAmount = round2(sgstAmount + half.sgstAmount);
   }
@@ -1073,6 +1099,7 @@ export async function createQuoteFromRfq(
           rfqId: rfq.id,
           notes: "",
           ...header,
+          source: quoteSourceFromRfqChannel(rfq.channel),
         },
       });
       if (lines.length > 0) {
@@ -1129,6 +1156,7 @@ export async function createQuoteFromRfq(
             rfqLineId: line.rfqLineId ?? null,
             discountPercent: line.discountPercent ?? 0,
             customItem: Boolean(line.customItem),
+            taxInclusive: Boolean(line.taxInclusive),
             costPrice: line.costPrice,
             costVendorName: line.costVendorName,
           }))

@@ -2,10 +2,10 @@ import { formatMoney } from "@/lib/accounting/money";
 import { formatLedgerStatusLabel } from "@/lib/ledger-status-label";
 
 const statusStyles: Record<string, string> = {
-  DRAFT: "bg-light-green/25 text-dark-primary",
-  SENT: "bg-mid-green/20 text-mid-green",
+  DRAFT: "bg-slate-600 text-white",
+  SENT: "bg-emerald-600 text-white",
   VIEWED: "bg-mid-green/30 text-dark-secondary",
-  UNDER_NEGOTIATION: "bg-dark-secondary/10 text-dark-secondary",
+  UNDER_NEGOTIATION: "bg-amber-500 text-white",
   REVISED: "bg-light-green/40 text-dark-primary",
   ACCEPTED: "bg-mid-green text-background",
   REJECTED: "bg-dark-primary/15 text-dark-primary",
@@ -33,13 +33,19 @@ const statusStyles: Record<string, string> = {
   MISMATCH: "bg-dark-primary/20 text-dark-primary",
 };
 
-export function StatusBadge({ status }: { status: string }) {
+export function StatusBadge({
+  status,
+  label: labelOverride,
+}: {
+  status: string;
+  label?: string;
+}) {
   const raw = String(status ?? "").trim();
   const styleKey = raw.toUpperCase().replace(/\s+/g, "_");
-  const label = formatLedgerStatusLabel(raw);
+  const label = labelOverride?.trim() || formatLedgerStatusLabel(raw);
   return (
     <span
-      className={`inline-flex rounded px-2 py-0.5 text-xs font-medium ${
+      className={`inline-flex rounded px-2 py-0.5 text-xs font-semibold ${
         statusStyles[styleKey] || statusStyles[raw] || "bg-light-green/20 text-dark-primary"
       }`}
     >

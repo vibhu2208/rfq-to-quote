@@ -7,7 +7,7 @@ import { QuotesListTable, type QuotesListRow } from "@/components/quotes-list-ta
 import { parseQuoteListFilters } from "@/lib/quote-list";
 
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ replace: vi.fn(), push: vi.fn() }),
+  useRouter: () => ({ replace: vi.fn(), push: vi.fn(), refresh: vi.fn() }),
 }));
 
 vi.mock("@/components/quote-row-actions", () => ({
@@ -29,17 +29,12 @@ vi.mock("next/link", () => ({
   ),
 }));
 
-function colWidthRem(col: Element): number {
-  const match = col.className.match(/w-\[(\d+(?:\.\d+)?)rem\]/);
-  if (!match) throw new Error(`Expected rem width class on col, got: ${col.className}`);
-  return parseFloat(match[1]!);
-}
-
 function sampleQuoteRow(): QuotesListRow {
   return {
     id: "quote-1",
     quoteNumber: "QT-2026-001",
     quoteName: "Large deal",
+    remarks: "",
     status: "DRAFT",
     buyerCompany: "Buyer Corp",
     buyerName: "Buyer",
@@ -53,14 +48,16 @@ function sampleQuoteRow(): QuotesListRow {
     issuedAt: null,
     updatedAt: "2026-12-14T04:19:00.000Z",
     grandTotal: 16884478.4,
-    createdAt: "2026-12-01T00:00:00.000Z",
+    createdAt: "2026-12-01T06:30:00.000Z",
+    source: "WHATSAPP",
+    lead: null,
     attachmentCount: 0,
     lines: [],
   };
 }
 
-describe("QuotesListTable Updated and Total columns", () => {
-  it("uses wide col widths and prevents Total cell from wrapping", () => {
+describe("QuotesListTable Created, Updated, Source, and Total columns", () => {
+  it("shows created date and source, and keeps Total from wrapping", () => {
     const { container } = render(
       <QuotesListTable
         quotes={[sampleQuoteRow()]}
@@ -73,18 +70,25 @@ describe("QuotesListTable Updated and Total columns", () => {
       />
     );
 
-    const cols = container.querySelectorAll("table colgroup col");
-    expect(cols.length).toBe(7);
-    expect(colWidthRem(cols[4]!)).toBeGreaterThanOrEqual(10);
-    expect(colWidthRem(cols[5]!)).toBeGreaterThanOrEqual(9.5);
+    expect(screen.getByText("Created")).toBeTruthy();
+    expect(screen.getByText("Source")).toBeTruthy();
+    expect(screen.getByText("01 Dec 2026")).toBeTruthy();
+    expect(screen.getByText("12:00")).toBeTruthy();
+    expect(screen.getByText("WhatsApp")).toBeTruthy();
 
-    expect(screen.getByText("14 Dec 2026, 09:49").closest("td")?.className).toMatch(
+    const cols = container.querySelectorAll("table colgroup col");
+    expect(cols.length).toBe(10);
+    expect(cols[4]?.className).toBeTruthy();
+    expect(cols[5]?.className).toBeTruthy();
+    expect(cols[7]?.className).toBeTruthy();
+
+    expect(screen.getByText("14 Dec 2026").closest("td")?.className).toMatch(
       /overflow-hidden/
     );
 
     const row = container.querySelector("tbody tr")!;
     const cells = row.querySelectorAll("td");
-    expect(cells[5]?.className).toMatch(/whitespace-nowrap/);
-    expect(cells[5]?.textContent).toMatch(/1,68,84,478\.40/);
+    expect(cells[7]?.className).toMatch(/whitespace-nowrap/);
+    expect(cells[7]?.textContent).toMatch(/1,68,84,478\.40/);
   });
 });

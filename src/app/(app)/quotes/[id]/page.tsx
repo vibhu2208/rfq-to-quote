@@ -191,6 +191,7 @@ export default async function EditQuotePage({ params }: Props) {
       costPrice: li.costPrice != null ? decimalToNumber(li.costPrice) : null,
       costVendorName: li.costVendorName || "",
       discountPercent: decimalToNumber(li.discountPercent),
+      taxInclusive: li.taxInclusive,
       warrantyQty: li.warrantyQty ?? 0,
       warrantyUnit:
         li.warrantyUnit === "months" || li.warrantyUnit === "days"
@@ -232,6 +233,7 @@ export default async function EditQuotePage({ params }: Props) {
     <div className="space-y-4">
       <QuoteBuilder
         initial={initial}
+        remarks={quote.remarks}
         sellerState={company.sellerState}
         company={company}
         quoteStatus={quote.status}

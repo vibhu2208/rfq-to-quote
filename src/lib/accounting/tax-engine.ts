@@ -5,6 +5,7 @@ import {
   round2,
   sumTaxableByRate,
 } from "@/lib/accounting/money";
+import { preTaxAmount } from "@/lib/quote-discount";
 import { getStateCode } from "@/lib/accounting/states";
 
 export const TAX_RULE_VERSION = "gst-domestic-goods-v1";
@@ -14,6 +15,11 @@ export type TaxLineInput = {
   unitPrice: number;
   taxRate: number;
   discountAmount?: number;
+  /**
+   * Set when the price already includes GST: the line's payable amount.
+   * Taxable value is derived from it and qty/unitPrice are ignored.
+   */
+  inclusiveAmount?: number;
 };
 
 export type DocumentTaxInput = {
@@ -101,9 +107,14 @@ export function calculateDocumentTotals(input: DocumentTaxInput): DocumentTaxRes
   );
 
   const baseLines = input.lines.map((l) => {
-    const lineGross = round2(Number(l.qty) * Number(l.unitPrice));
+    const inclusiveAmount =
+      l.inclusiveAmount != null && split !== "NONE" ? round2(l.inclusiveAmount) : null;
+    const lineGross =
+      inclusiveAmount != null
+        ? preTaxAmount(inclusiveAmount, Number(l.taxRate))
+        : round2(Number(l.qty) * Number(l.unitPrice));
     const lineDiscount = round2(Math.min(lineGross, Number(l.discountAmount ?? 0)));
-    return { lineGross, lineDiscount, taxRate: Number(l.taxRate) };
+    return { lineGross, lineDiscount, taxRate: Number(l.taxRate), inclusiveAmount };
   });
 
   const grossAfterLineDisc = round2(
@@ -176,6 +187,23 @@ export function calculateDocumentTotals(input: DocumentTaxInput): DocumentTaxRes
     }
   }
 
+  // Undiscounted tax-inclusive lines must add back to exactly the quoted price,
+  // so their GST is the remainder rather than a fresh rounding of rate x taxable.
+  const exact = new Set<TaxLineResult>();
+  lines.forEach((line, i) => {
+    const amount = baseLines[i].inclusiveAmount;
+    if (amount == null || line.lineDiscount !== 0) return;
+    line.taxAmount = round2(amount - line.taxableValue);
+    if (split === "CGST_SGST") {
+      line.cgstAmount = round2(line.taxAmount / 2);
+      line.sgstAmount = round2(line.taxAmount - line.cgstAmount);
+    } else {
+      line.igstAmount = line.taxAmount;
+    }
+    line.lineTotal = amount;
+    exact.add(line);
+  });
+
   const freightAmount = round2(Math.max(0, Number(input.freightAmount ?? 0)));
   const freightTaxable = input.freightTaxable !== false;
   const freightTaxRate = Number(input.freightTaxRate ?? 18);
@@ -194,16 +222,24 @@ export function calculateDocumentTotals(input: DocumentTaxInput): DocumentTaxRes
   );
   const taxable = round2(lines.reduce((s, l) => s + l.taxableValue, 0) + (freightTaxable ? freightAmount : 0));
   const taxableBuckets = sumTaxableByRate([
-    ...lines.map((l) => ({ taxRate: l.taxRate, taxable: l.taxableValue })),
+    ...lines
+      .filter((l) => !exact.has(l))
+      .map((l) => ({ taxRate: l.taxRate, taxable: l.taxableValue })),
     ...(freightTaxable && freightAmount > 0
       ? [{ taxRate: freightTaxRate, taxable: freightAmount }]
       : []),
   ]);
   const aggregated = aggregateGstFromTaxableByRate(taxableBuckets, split);
-  const cgstAmount = aggregated.cgstAmount;
-  const sgstAmount = aggregated.sgstAmount;
-  const igstAmount = aggregated.igstAmount;
-  const gstAmount = aggregated.gstAmount;
+  let { cgstAmount, sgstAmount, igstAmount, gstAmount } = aggregated;
+  const gstByRate = new Map(aggregated.gstByRate);
+  for (const line of exact) {
+    if (line.taxAmount <= 0) continue;
+    cgstAmount = round2(cgstAmount + line.cgstAmount);
+    sgstAmount = round2(sgstAmount + line.sgstAmount);
+    igstAmount = round2(igstAmount + line.igstAmount);
+    gstAmount = round2(gstAmount + line.taxAmount);
+    gstByRate.set(line.taxRate, round2((gstByRate.get(line.taxRate) || 0) + line.taxAmount));
+  }
   const grandTotal = round2(
     lines.reduce((s, l) => s + l.taxableValue, 0) + freightAmount + gstAmount
   );
@@ -219,7 +255,7 @@ export function calculateDocumentTotals(input: DocumentTaxInput): DocumentTaxRes
     cgstAmount,
     sgstAmount,
     igstAmount,
-    gstByRate: aggregated.gstByRate,
+    gstByRate: [...gstByRate].sort((a, b) => a[0] - b[0]),
     gstSplit: split,
     grandTotal,
     ruleVersion,

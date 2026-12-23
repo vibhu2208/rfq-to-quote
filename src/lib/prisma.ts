@@ -1,4 +1,5 @@
 import { PrismaClient } from "@prisma/client";
+import { runtimeDatabaseUrl } from "@/lib/database-url";
 import { getDbTarget, type DbTarget } from "@/lib/db-context";
 import "@/lib/db-context-node";
 
@@ -6,8 +7,8 @@ if (typeof window !== "undefined") {
   throw new Error("Prisma can only be used on the server");
 }
 
-/** Bump when schema relations change so dev HMR drops a stale PrismaClient. */
-const PRISMA_CLIENT_VERSION = "telemarketing-v1";
+/** Bump when schema relations or the runtime database URL change so dev HMR drops a stale PrismaClient. */
+const PRISMA_CLIENT_VERSION = "quote-source-v1";
 
 type PrismaGlobal = {
   main?: PrismaClient;
@@ -51,14 +52,14 @@ function getMainPrisma(): PrismaClient {
   disconnectIfStale();
   const store = stores();
   if (!store.main) {
-    store.main = createClient(process.env.DATABASE_URL);
+    store.main = createClient(runtimeDatabaseUrl(process.env.DATABASE_URL));
     store.prismaVersion = PRISMA_CLIENT_VERSION;
   }
   return store.main;
 }
 
 function getDemoPrisma(): PrismaClient {
-  const demoUrl = process.env.DEMO_DATABASE_URL?.trim();
+  const demoUrl = runtimeDatabaseUrl(process.env.DEMO_DATABASE_URL?.trim());
   if (!demoUrl) {
     throw new Error("DEMO_DATABASE_URL is not set");
   }
@@ -94,7 +95,3 @@ export const prisma: PrismaClient = new Proxy({} as PrismaClient, {
     return typeof value === "function" ? value.bind(client) : value;
   },
 });
-
-if (process.env.NODE_ENV !== "production") {
-  stores().prismaVersion = PRISMA_CLIENT_VERSION;
-}

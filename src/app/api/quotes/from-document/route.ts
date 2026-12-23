@@ -176,6 +176,7 @@ export async function POST(req: NextRequest) {
     const quote = await prisma.quote.create({
       data: {
         quoteNumber,
+        source: "IMPORT",
         status: "DRAFT",
         buyerName,
         buyerCompany,

@@ -9,7 +9,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { CheckCircle2, Info, Loader2, X, XCircle } from "lucide-react";
+import { Check, CheckCircle2, Info, Loader2, X, XCircle } from "lucide-react";
 
 type ToastTone = "success" | "error" | "info" | "saving";
 
@@ -17,11 +17,14 @@ type ToastItem = {
   id: number;
   message: string;
   tone: ToastTone;
+  /** Save-progress toast (from `saving`), drawn as a solid colored pill. */
+  status?: boolean;
 };
 
 export type ToastApi = ((message: string, tone?: Exclude<ToastTone, "saving">) => void) & {
   saving: (message?: string) => number;
   settle: (id: number, message: string, tone?: Exclude<ToastTone, "saving">) => void;
+  dismiss: (id: number) => void;
 };
 
 type ToastContextValue = {
@@ -51,6 +54,39 @@ const TONE_STYLES: Record<
     icon: Loader2,
   },
 };
+
+const STATUS_STYLES: Record<ToastTone, string> = {
+  saving: "border-dark-primary/15 bg-white text-dark-primary",
+  success: "border-emerald-700 bg-emerald-600 text-white",
+  error: "border-red-200 bg-white text-red-900",
+  info: "border-dark-primary/15 bg-white text-dark-primary",
+};
+
+function StatusToast({ item }: { item: ToastItem }) {
+  const Icon = item.tone === "error" ? XCircle : CheckCircle2;
+  return (
+    <div
+      className={`toast-pop flex w-fit max-w-full items-center gap-2.5 self-end rounded-lg border px-4 py-2.5 shadow-[0_8px_24px_rgba(11,43,38,0.14)] transition-colors duration-200 ${STATUS_STYLES[item.tone]}`}
+      role="status"
+    >
+      {item.tone === "saving" ? (
+        <Loader2 className="h-5 w-5 shrink-0 animate-spin text-mid-green" strokeWidth={2} />
+      ) : (
+        <Icon
+          className={`h-5 w-5 shrink-0 ${
+            item.tone === "error"
+              ? "text-red-600"
+              : item.tone === "success"
+                ? "text-white"
+                : "text-emerald-700"
+          }`}
+          strokeWidth={2}
+        />
+      )}
+      <p className="min-w-0 text-base font-medium leading-snug">{item.message}</p>
+    </div>
+  );
+}
 
 const TOAST_MS = 2000;
 
@@ -90,7 +126,14 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const push = useCallback(
     (message: string, tone: ToastTone, persist: boolean) => {
       const id = nextId.current++;
-      setItems((current) => [...current.slice(-4), { id, message, tone }]);
+      const status = tone === "saving";
+      setItems((current) => {
+        // A new save replaces finished save pills; in-flight ones stay.
+        const kept = status
+          ? current.filter((item) => !item.status || item.tone === "saving")
+          : current;
+        return [...kept.slice(-4), { id, message, tone, status }];
+      });
       if (!persist) scheduleDismiss(id);
       return id;
     },
@@ -107,15 +150,17 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     api.settle = (id, message, tone = "success") => {
       setItems((current) => {
         if (!current.some((item) => item.id === id)) {
-          return [...current.slice(-4), { id, message, tone }];
+          return [...current.slice(-4), { id, message, tone, status: true }];
         }
         return current.map((item) => (item.id === id ? { ...item, message, tone } : item));
       });
       scheduleDismiss(id);
     };
 
+    api.dismiss = dismiss;
+
     return api;
-  }, [push, scheduleDismiss]);
+  }, [push, scheduleDismiss, dismiss]);
 
   const value = useMemo(() => ({ toast }), [toast]);
 
@@ -123,10 +168,11 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     <ToastContext.Provider value={value}>
       {children}
       <div
-        className="pointer-events-none fixed right-4 top-4 z-[120] flex w-[min(22rem,calc(100vw-2rem))] flex-col gap-2"
+        className="pointer-events-none fixed right-4 top-16 z-[120] flex w-[min(22rem,calc(100vw-2rem))] flex-col gap-2"
         aria-live="polite"
       >
         {items.map((item) => {
+          if (item.status) return <StatusToast key={item.id} item={item} />;
           const style = TONE_STYLES[item.tone];
           const Icon = style.icon;
           return (

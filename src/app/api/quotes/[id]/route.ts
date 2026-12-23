@@ -3,7 +3,10 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { requireSession } from "@/lib/api";
 import { decimalToNumber } from "@/lib/quotes";
-import { stripUnchangedLegacyQuoteTextFields } from "@/lib/quote-commercial";
+import {
+  quoteUpdateBodyNeedsLegacyTextLookup,
+  stripUnchangedLegacyQuoteTextFields,
+} from "@/lib/quote-commercial";
 import {
   mergeQuotePatchWithExisting,
   patchQuoteScalarsOnly,
@@ -65,6 +68,7 @@ function serializeQuote(quote: {
     warrantyQty?: number;
     warrantyUnit?: string;
     warrantyService?: string;
+    taxInclusive?: boolean;
     taxRate: unknown;
     lineTotal: unknown;
     sortOrder: number;
@@ -91,6 +95,7 @@ function serializeQuote(quote: {
       costPrice: li.costPrice != null ? decimalToNumber(li.costPrice) : null,
       costVendorName: li.costVendorName || "",
       discountPercent: decimalToNumber(li.discountPercent ?? 0),
+      taxInclusive: Boolean(li.taxInclusive),
       warrantyQty: Number(li.warrantyQty ?? 0) || 0,
       warrantyUnit: li.warrantyUnit || "years",
       warrantyService: li.warrantyService || "",
@@ -133,10 +138,12 @@ async function parseQuoteUpdateBody(
   id: string,
   body: Record<string, unknown>
 ) {
-  const existing = await prisma.quote.findUnique({
-    where: { id },
-    select: { quoteName: true, buyerCompany: true, buyerAddress: true },
-  });
+  const existing = quoteUpdateBodyNeedsLegacyTextLookup(body)
+    ? await prisma.quote.findUnique({
+        where: { id },
+        select: { quoteName: true, buyerCompany: true, buyerAddress: true },
+      })
+    : null;
   const forParse = stripUnchangedLegacyQuoteTextFields(body, existing);
   return quoteSchema.safeParse(forParse);
 }

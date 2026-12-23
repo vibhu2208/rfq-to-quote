@@ -23,9 +23,12 @@ import {
 } from "lucide-react";
 import {
   parseQuoteListFilters,
+  QUOTE_LIST_DATE_PRESETS,
+  quoteListDatePresetFromRange,
+  quoteListDateRangeForPreset,
   quoteListHasFilters,
   quoteListQuery,
-  QUOTE_LIST_STATUSES,
+  type QuoteListDatePreset,
   type QuoteListFilters,
 } from "@/lib/quote-list";
 import {
@@ -34,19 +37,11 @@ import {
   resolveQuoteListUrlEcho,
   type PendingQuoteListNav,
 } from "@/lib/quote-list-debounced-nav";
-import { DateRangePicker } from "@/components/date-range-picker";
 import { stabilizeIntakeFile } from "@/lib/intake-file";
 import { apiFetch, parseApiJson, userFacingFetchError } from "@/lib/fetch-error";
 
 const fieldClass =
   "h-9 shrink-0 rounded-full border-0 bg-dark-secondary/[0.05] px-3 text-[13px] text-dark-primary outline-none placeholder:text-mid-green/65 focus:bg-white focus:ring-1 focus:ring-mid-green/30";
-
-function statusLabel(status: string) {
-  return status
-    .replaceAll("_", " ")
-    .toLowerCase()
-    .replace(/\b\w/g, (c) => c.toUpperCase());
-}
 
 const SPREADSHEET_ACCEPT =
   ".csv,.xlsx,.xls,text/csv,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
@@ -303,37 +298,32 @@ export function QuotesFilters({
 }) {
   const router = useRouter();
   const [q, setQ] = useState(filters.q);
-  const [client, setClient] = useState(filters.client);
-  const [minAmount, setMinAmount] = useState(filters.min);
-  const [maxAmount, setMaxAmount] = useState(filters.max);
   const [dates, setDates] = useState({ from: filters.from, to: filters.to });
+  const [customOpen, setCustomOpen] = useState(false);
+  const [draftFrom, setDraftFrom] = useState(filters.from);
+  const [draftTo, setDraftTo] = useState(filters.to);
   const filtered = quoteListHasFilters({
     ...filters,
     q,
-    client,
-    min: minAmount,
-    max: maxAmount,
     from: dates.from,
     to: dates.to,
   });
 
-  const snapshotRef = useRef({ filters, dates, q, client, minAmount, maxAmount });
+  const snapshotRef = useRef({ filters, dates, q });
   const filtersRef = useRef(filters);
   const qInputRef = useRef<HTMLInputElement>(null);
-  const clientInputRef = useRef<HTMLInputElement>(null);
-  const minInputRef = useRef<HTMLInputElement>(null);
-  const maxInputRef = useRef<HTMLInputElement>(null);
-  const textRef = useRef({ q, client, min: minAmount, max: maxAmount });
+  const customRangeRef = useRef<HTMLDivElement>(null);
+  const textRef = useRef({ q, client: filters.client, min: filters.min, max: filters.max });
   const navGenerationRef = useRef(0);
   const pendingNavRef = useRef<PendingQuoteListNav | null>(null);
   const debounceTimerRef = useRef<number | null>(null);
 
   useLayoutEffect(() => {
     filtersRef.current = filters;
-    textRef.current = { q, client, min: minAmount, max: maxAmount };
+    textRef.current = { q, client: filters.client, min: filters.min, max: filters.max };
     // Props can lag `router.replace`; keep navigate()'s snapshot until the URL echo acks.
     if (pendingNavRef.current === null) {
-      snapshotRef.current = { filters, dates, q, client, minAmount, maxAmount };
+      snapshotRef.current = { filters, dates, q };
     }
   });
 
@@ -400,14 +390,8 @@ export function QuotesFilters({
       return;
     }
     if (document.activeElement === qInputRef.current) return;
-    if (document.activeElement === clientInputRef.current) return;
-    if (document.activeElement === minInputRef.current) return;
-    if (document.activeElement === maxInputRef.current) return;
     setQ(filters.q);
-    setClient(filters.client);
-    setMinAmount(filters.min);
-    setMaxAmount(filters.max);
-  }, [filters.q, filters.client, filters.min, filters.max, filters]);
+  }, [filters.q, filters]);
 
   useEffect(() => {
     const onPopState = () => {
@@ -417,9 +401,6 @@ export function QuotesFilters({
       navGenerationRef.current += 1;
       pendingNavRef.current = null;
       setQ(parsed.q);
-      setClient(parsed.client);
-      setMinAmount(parsed.min);
-      setMaxAmount(parsed.max);
     };
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
@@ -430,9 +411,9 @@ export function QuotesFilters({
     const merged: QuoteListFilters = {
       ...base.filters,
       q: next.q ?? base.q,
-      client: next.client ?? base.client,
-      min: next.min ?? base.minAmount,
-      max: next.max ?? base.maxAmount,
+      client: next.client ?? base.filters.client,
+      min: next.min ?? base.filters.min,
+      max: next.max ?? base.filters.max,
       from: next.from ?? base.dates.from,
       to: next.to ?? base.dates.to,
       product: base.filters.product,
@@ -447,9 +428,6 @@ export function QuotesFilters({
       filters: merged,
       dates: { from: merged.from, to: merged.to },
       q: merged.q,
-      client: merged.client,
-      minAmount: merged.min,
-      maxAmount: merged.max,
     };
     const href = quoteListQuery(merged);
     navGenerationRef.current += 1;
@@ -466,12 +444,37 @@ export function QuotesFilters({
 
   function commitDates(from: string, to: string) {
     setDates({ from, to });
+    setCustomOpen(false);
     navigate({ from, to, q });
   }
 
+  const activePreset = quoteListDatePresetFromRange(dates.from, dates.to);
+
+  function selectDatePreset(preset: QuoteListDatePreset) {
+    if (preset === "custom") {
+      setDraftFrom(dates.from);
+      setDraftTo(dates.to);
+      setCustomOpen((open) => !open);
+      return;
+    }
+    const range = quoteListDateRangeForPreset(preset);
+    commitDates(range.from, range.to);
+  }
+
+  useEffect(() => {
+    if (!customOpen) return;
+    const onDown = (event: MouseEvent) => {
+      if (!customRangeRef.current?.contains(event.target as Node)) {
+        setCustomOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", onDown);
+    return () => document.removeEventListener("mousedown", onDown);
+  }, [customOpen]);
+
   return (
     <form onSubmit={onSubmit} autoComplete="off" className="shrink-0 px-4 py-2.5">
-      <div className="flex flex-nowrap items-center gap-2 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+      <div className="flex flex-wrap items-center gap-2">
         <div className="flex shrink-0 items-center gap-2">
           <h1 className="text-lg font-semibold tracking-tight text-dark-primary">Quotes</h1>
           <span className="rounded-full bg-dark-secondary/8 px-2 py-0.5 text-xs font-medium tabular-nums text-mid-green">
@@ -487,7 +490,69 @@ export function QuotesFilters({
           ) : null}
         </div>
 
-        <div className="relative min-w-[8rem] flex-1">
+        <div
+          ref={customRangeRef}
+          className="relative inline-flex flex-wrap items-center rounded-full border border-dark-primary/10 bg-white p-0.5 text-xs sm:text-[13px]"
+        >
+          {QUOTE_LIST_DATE_PRESETS.map((preset, idx) => {
+            const selected =
+              preset.value === "custom"
+                ? activePreset === "custom" || customOpen
+                : activePreset === preset.value && !customOpen;
+            return (
+              <div key={preset.value} className="flex items-center">
+                {idx > 0 ? (
+                  <span className="px-0.5 text-dark-primary/25" aria-hidden>
+                    |
+                  </span>
+                ) : null}
+                <button
+                  type="button"
+                  onClick={() => selectDatePreset(preset.value)}
+                  className={`rounded-full px-2.5 py-1.5 font-medium transition ${
+                    selected
+                      ? "bg-dark-secondary/[0.08] text-dark-primary"
+                      : "text-mid-green hover:text-dark-primary"
+                  }`}
+                  aria-pressed={selected}
+                >
+                  {preset.label}
+                </button>
+              </div>
+            );
+          })}
+          {customOpen ? (
+            <div className="absolute left-0 top-full z-40 mt-2 flex w-[17rem] flex-col gap-2 rounded-xl border border-dark-primary/10 bg-white p-3 shadow-[0_12px_28px_rgba(11,43,38,0.14)]">
+              <label className="space-y-1 text-xs">
+                <span className="font-medium text-mid-green">From</span>
+                <input
+                  type="date"
+                  value={draftFrom}
+                  onChange={(e) => setDraftFrom(e.target.value)}
+                  className="h-8 w-full rounded-lg bg-dark-secondary/[0.05] px-2 text-sm"
+                />
+              </label>
+              <label className="space-y-1 text-xs">
+                <span className="font-medium text-mid-green">To</span>
+                <input
+                  type="date"
+                  value={draftTo}
+                  onChange={(e) => setDraftTo(e.target.value)}
+                  className="h-8 w-full rounded-lg bg-dark-secondary/[0.05] px-2 text-sm"
+                />
+              </label>
+              <button
+                type="button"
+                onClick={() => commitDates(draftFrom, draftTo)}
+                className="h-8 rounded-full bg-dark-primary text-xs font-medium text-background"
+              >
+                Apply range
+              </button>
+            </div>
+          ) : null}
+        </div>
+
+        <div className="relative min-w-[12rem] flex-1">
           <Search
             className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-mid-green/70"
             strokeWidth={1.5}
@@ -504,90 +569,11 @@ export function QuotesFilters({
               textRef.current = { ...textRef.current, q: value };
               onTextFilterEdit();
             }}
-            placeholder="Search name, number, client, product…"
+            placeholder="Search quotes"
             aria-label="Search quotes"
-            className="h-9 w-full rounded-full border-0 bg-dark-secondary/[0.05] pl-9 pr-3 text-sm outline-none placeholder:text-mid-green/60 focus:bg-white focus:ring-1 focus:ring-mid-green/30"
+            className="h-9 w-full rounded-full border border-dark-primary/10 bg-white pl-9 pr-3 text-sm outline-none placeholder:text-mid-green/60 focus:ring-1 focus:ring-mid-green/30"
           />
         </div>
-
-        <input
-          ref={clientInputRef}
-          type="search"
-          name="client"
-          value={client}
-          autoComplete="off"
-          onChange={(e) => {
-            const value = e.target.value;
-            setClient(value);
-            textRef.current = { ...textRef.current, client: value };
-            onTextFilterEdit();
-          }}
-          placeholder="Client"
-          aria-label="Filter by client"
-          className={`${fieldClass} w-[8.5rem]`}
-        />
-
-        <input
-          ref={minInputRef}
-          inputMode="decimal"
-          name="min"
-          value={minAmount}
-          autoComplete="off"
-          onChange={(e) => {
-            const value = e.target.value;
-            setMinAmount(value);
-            textRef.current = { ...textRef.current, min: value };
-            onTextFilterEdit();
-          }}
-          placeholder="Min ₹"
-          aria-label="Minimum total"
-          className={`${fieldClass} w-[5.75rem]`}
-        />
-        <input
-          ref={maxInputRef}
-          inputMode="decimal"
-          name="max"
-          value={maxAmount}
-          autoComplete="off"
-          onChange={(e) => {
-            const value = e.target.value;
-            setMaxAmount(value);
-            textRef.current = { ...textRef.current, max: value };
-            onTextFilterEdit();
-          }}
-          placeholder="Max ₹"
-          aria-label="Maximum total"
-          className={`${fieldClass} w-[5.75rem]`}
-        />
-
-        <select
-          name="status"
-          value={filters.status}
-          onChange={(e) => navigate({ status: e.target.value, q })}
-          aria-label="Filter by status"
-          className={`${fieldClass} w-[8.5rem]`}
-        >
-          <option value="">Status</option>
-          {QUOTE_LIST_STATUSES.map((s) => (
-            <option key={s} value={s}>
-              {statusLabel(s)}
-            </option>
-          ))}
-        </select>
-
-        <DateRangePicker
-          from={dates.from}
-          to={dates.to}
-          onCommit={commitDates}
-          placeholder="Updated"
-          aria-label="Updated date range"
-        />
-
-        {filters.updatedFrom ? (
-          <span className="shrink-0 text-[11px] text-mid-green">
-            Updated since {filters.updatedFrom}
-          </span>
-        ) : null}
 
         <select
           name="gst"

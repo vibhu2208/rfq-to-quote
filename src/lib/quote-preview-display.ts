@@ -1,5 +1,5 @@
 import { round2 } from "@/lib/accounting/money";
-import { effectiveUnitPrice } from "@/lib/quote-discount";
+import { quoteLineAmounts } from "@/lib/quote-discount";
 import { filterPlaceholderQuoteLines } from "@/lib/quote-line-content";
 import {
   formatQuoteUnit,
@@ -122,6 +122,7 @@ export type QuotePreviewDisplayLine = {
   unit: string;
   unitPrice: number;
   discountPercent?: number;
+  taxInclusive?: boolean;
   warrantyQty?: number;
   warrantyUnit?: string;
   warrantyService?: string;
@@ -130,13 +131,14 @@ export type QuotePreviewDisplayLine = {
 };
 
 export function quoteLineTaxAmount(
-  line: Pick<QuotePreviewDisplayLine, "qty" | "unitPrice" | "discountPercent" | "taxRate">,
+  line: Pick<
+    QuotePreviewDisplayLine,
+    "qty" | "unitPrice" | "discountPercent" | "taxRate" | "taxInclusive"
+  >,
   withGst: boolean
 ): number {
   if (!withGst || line.taxRate <= 0) return 0;
-  const net = effectiveUnitPrice(line.unitPrice, line.discountPercent);
-  const taxable = round2(line.qty * net);
-  return round2((taxable * line.taxRate) / 100);
+  return quoteLineAmounts(line, withGst).tax;
 }
 
 /** Table "Total" tax cell — matches editor `calc.gstAmount` (includes freight GST). */

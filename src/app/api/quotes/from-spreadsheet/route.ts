@@ -138,6 +138,7 @@ export async function POST(req: NextRequest) {
       data: {
         quoteNumber,
         quoteName: quoteNameFromFile(filename, buyerCompany),
+        source: "IMPORT",
         status: "DRAFT",
         buyerName: party?.managedByName || party?.tradeName || "",
         buyerCompany,

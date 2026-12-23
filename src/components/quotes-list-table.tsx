@@ -3,9 +3,24 @@
 import { useEffect, useMemo, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useQuery } from "@tanstack/react-query";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Money, StatusBadge } from "@/components/ui";
 import { QuoteRowActions } from "@/components/quote-row-actions";
+import { QuoteRemarksField } from "@/components/quote-remarks-field";
+import { LeadDetailDrawer } from "@/components/leads/lead-detail-drawer";
 import { formatQuoteListUpdated } from "@/lib/quote-format";
+import {
+  quoteLeadSourceDetail,
+  quoteSourceLabel,
+  type QuoteListLead,
+} from "@/lib/quote-source";
+import {
+  QuotesDateTimeColumnFilter,
+  QuotesSourceColumnFilter,
+  QuotesStatusColumnFilter,
+} from "@/components/quotes-column-filters";
+import { fetchLeadUsers, leadsKeys } from "@/lib/leads/query";
 import {
   quoteListFooterAggregateLabel,
   quoteListHasFilters,
@@ -19,13 +34,12 @@ import {
   type QuoteListSort,
 } from "@/lib/quote-list";
 
-const SORT_COLUMNS: Array<{ key: QuoteListSort; label: string; align?: "right" }> = [
-  { key: "number", label: "Quote" },
-  { key: "buyer", label: "Buyer" },
-  { key: "status", label: "Status" },
-  { key: "updated", label: "Updated" },
-  { key: "total", label: "Total", align: "right" },
-];
+const QUOTE_PAGER_PREV =
+  "inline-flex h-8 shrink-0 items-center gap-1 rounded-full border border-dark-primary/15 bg-white px-3 text-xs font-semibold text-dark-primary shadow-sm transition hover:border-dark-primary/30 hover:bg-dark-secondary/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dark-primary/25";
+const QUOTE_PAGER_NEXT =
+  "inline-flex h-8 shrink-0 items-center gap-1 rounded-full bg-dark-primary px-3 text-xs font-semibold text-background shadow-sm transition hover:bg-dark-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dark-primary/35 focus-visible:ring-offset-2";
+const QUOTE_PAGER_DISABLED =
+  "inline-flex h-8 shrink-0 cursor-not-allowed items-center gap-1 rounded-full border border-dark-primary/15 bg-white px-3 text-xs font-semibold text-mid-green";
 
 function SortHeader({
   column,
@@ -46,19 +60,19 @@ function SortHeader({
   const arrow = active ? (dir === "asc" ? " ↑" : " ↓") : "";
   return (
     <th
-      className={`px-3 py-2 font-medium ${align === "right" ? "text-right" : ""}`}
+      className={`overflow-hidden px-1.5 py-2 text-xs font-bold uppercase ${align === "right" ? "text-right" : ""}`}
       aria-sort={active ? (dir === "asc" ? "ascending" : "descending") : "none"}
     >
       <button
         type="button"
         onClick={() => onSort(column)}
-        className={`inline-flex items-center gap-0.5 hover:text-dark-primary ${
+        className={`inline-flex max-w-full items-center gap-0.5 uppercase hover:text-dark-primary ${
           align === "right" ? "w-full justify-end" : ""
         }`}
         title={`Sort by ${label.toLowerCase()}`}
       >
-        {label}
-        <span className="text-[10px]">{arrow || " ↕"}</span>
+        <span>{label}</span>
+        <span className="shrink-0 text-[10px]">{arrow || " ↕"}</span>
       </button>
     </th>
   );
@@ -68,7 +82,10 @@ export type QuotesListRow = {
   id: string;
   quoteNumber: string;
   quoteName: string;
+  remarks: string;
   status: string;
+  source: string;
+  lead: QuoteListLead | null;
   buyerCompany: string;
   buyerName: string;
   buyerEmail: string;
@@ -92,10 +109,77 @@ export type QuotesListRow = {
   }>;
 };
 
+function QuotesLeadDrawerHost({
+  leadId,
+  onClose,
+}: {
+  leadId: string;
+  onClose: () => void;
+}) {
+  const { data: users = [] } = useQuery({
+    queryKey: leadsKeys.users(),
+    queryFn: fetchLeadUsers,
+    staleTime: 5 * 60_000,
+  });
+  return (
+    <LeadDetailDrawer leadId={leadId} open onClose={onClose} users={users} />
+  );
+}
+
+function QuoteSourceCell({
+  source,
+  lead,
+  onOpenLead,
+}: {
+  source: string;
+  lead: QuoteListLead | null;
+  onOpenLead: (leadId: string) => void;
+}) {
+  const label = quoteSourceLabel(source);
+  if (!lead) {
+    return (
+      <span className="block truncate" title={label}>
+        {label}
+      </span>
+    );
+  }
+  const detail = quoteLeadSourceDetail(lead);
+  return (
+    <button
+      type="button"
+      onClick={() => onOpenLead(lead.id)}
+      aria-label={`Open lead ${lead.leadNumber}`}
+      title={`${label} · ${detail}`}
+      className="block w-full min-w-0 text-left hover:text-mid-green"
+    >
+      <span className="block truncate">{label}</span>
+      <span className="mt-0.5 block truncate text-xs text-mid-green">{detail}</span>
+    </button>
+  );
+}
+
 function replyLabel(quote: { lastReplyIntent: string | null; sentAt: string | null }) {
   if (quote.lastReplyIntent) return quote.lastReplyIntent.replaceAll("_", " ").toLowerCase();
   if (quote.sentAt) return "Awaiting";
   return "";
+}
+
+function QuoteListDateTimeCell({ value }: { value: string }) {
+  const formatted = formatQuoteListUpdated(value);
+  if (formatted === "—") {
+    return <span className="text-mid-green/60">—</span>;
+  }
+  const comma = formatted.lastIndexOf(", ");
+  const day = comma >= 0 ? formatted.slice(0, comma) : formatted;
+  const time = comma >= 0 ? formatted.slice(comma + 2) : "";
+  return (
+    <span className="block min-w-0 leading-tight" title={formatted}>
+      <span className="block truncate">{day}</span>
+      {time ? (
+        <span className="block truncate text-[11px] text-mid-green/75">{time}</span>
+      ) : null}
+    </span>
+  );
 }
 
 export function QuotesListTable({
@@ -125,6 +209,7 @@ export function QuotesListTable({
     sort: QuoteListSort;
     dir: "asc" | "desc";
   } | null>(null);
+  const [drawerLeadId, setDrawerLeadId] = useState<string | null>(null);
 
   const displayFilters = useMemo((): QuoteListFilters => {
     if (!optimisticSort) return filters;
@@ -161,6 +246,21 @@ export function QuotesListTable({
     const { sort, dir } = quoteListNextSort(filters, column);
     setOptimisticSort({ sort, dir });
     const href = quoteListSortQuery(filters, column);
+    replaceQuoteListUrl(href);
+    startRouterTransition(() => {
+      router.replace(href, { scroll: false });
+    });
+  }
+
+  function handleFilter(patch: Partial<QuoteListFilters>) {
+    const next = { ...filters, ...patch, page: 1 };
+    if (typeof patch.created === "string") {
+      next.created = patch.created.trim().slice(0, 16);
+    }
+    if (typeof patch.updatedAt === "string") {
+      next.updatedAt = patch.updatedAt.trim().slice(0, 16);
+    }
+    const href = quoteListQuery(next);
     replaceQuoteListUrl(href);
     startRouterTransition(() => {
       router.replace(href, { scroll: false });
@@ -223,7 +323,7 @@ export function QuotesListTable({
             onClick={() => void bulkStatus("UNDER_NEGOTIATION")}
             className="rounded-full bg-white px-2.5 py-1 font-medium text-mid-green ring-1 ring-light-green/40 hover:bg-light-green/20 disabled:opacity-50"
           >
-            Mark under negotiation
+            Mark negotiation
           </button>
           <button
             type="button"
@@ -244,8 +344,17 @@ export function QuotesListTable({
         toggleOne={toggleOne}
         selected={selected}
         onSort={handleSort}
+        onFilter={handleFilter}
         sortPending={sortPending}
+        onOpenLead={setDrawerLeadId}
       />
+
+      {drawerLeadId ? (
+        <QuotesLeadDrawerHost
+          leadId={drawerLeadId}
+          onClose={() => setDrawerLeadId(null)}
+        />
+      ) : null}
 
       {total > 0 ? (
         <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-light-green/20 px-3 py-2 pr-3 sm:pr-44 text-xs text-mid-green">
@@ -255,24 +364,52 @@ export function QuotesListTable({
             {listValueLabel} <Money value={filteredTotal} />
           </p>
           {pageCount > 1 ? (
-            <div className="flex gap-1.5">
+            <nav
+              aria-label="Quotes pagination"
+              className="ml-auto flex items-center gap-1.5"
+            >
               {displayFilters.page > 1 ? (
                 <Link
                   href={quoteListQuery(displayFilters, displayFilters.page - 1)}
-                  className="rounded-md border border-light-green/40 px-2.5 py-1 hover:bg-white/70"
+                  className={QUOTE_PAGER_PREV}
                 >
+                  <ChevronLeft className="h-3.5 w-3.5" strokeWidth={2.25} />
                   Previous
                 </Link>
-              ) : null}
+              ) : (
+                <button
+                  type="button"
+                  disabled
+                  aria-disabled="true"
+                  className={QUOTE_PAGER_DISABLED}
+                >
+                  <ChevronLeft className="h-3.5 w-3.5" strokeWidth={2.25} />
+                  Previous
+                </button>
+              )}
+              <span className="min-w-[3.25rem] rounded-full bg-dark-primary/[0.06] px-2 py-1 text-center text-[11px] font-semibold tabular-nums text-dark-primary">
+                {displayFilters.page} / {pageCount}
+              </span>
               {displayFilters.page < pageCount ? (
                 <Link
                   href={quoteListQuery(displayFilters, displayFilters.page + 1)}
-                  className="rounded-md border border-light-green/40 px-2.5 py-1 hover:bg-white/70"
+                  className={QUOTE_PAGER_NEXT}
                 >
                   Next
+                  <ChevronRight className="h-3.5 w-3.5" strokeWidth={2.25} />
                 </Link>
-              ) : null}
-            </div>
+              ) : (
+                <button
+                  type="button"
+                  disabled
+                  aria-disabled="true"
+                  className={QUOTE_PAGER_DISABLED}
+                >
+                  Next
+                  <ChevronRight className="h-3.5 w-3.5" strokeWidth={2.25} />
+                </button>
+              )}
+            </nav>
           ) : null}
         </div>
       ) : null}
@@ -288,7 +425,9 @@ function QuotesTableBody({
   toggleOne,
   selected,
   onSort,
+  onFilter,
   sortPending,
+  onOpenLead,
 }: {
   quotes: QuotesListRow[];
   filters: QuoteListFilters;
@@ -297,12 +436,14 @@ function QuotesTableBody({
   toggleOne: (id: string) => void;
   selected: Set<string>;
   onSort: (column: QuoteListSort) => void;
+  onFilter: (patch: Partial<QuoteListFilters>) => void;
   sortPending: boolean;
+  onOpenLead: (leadId: string) => void;
 }) {
   const empty = quotes.length === 0;
   return (
     <div
-      className="relative min-h-0 flex-1 overflow-auto"
+      className="relative min-h-0 flex-1 overflow-y-auto overflow-x-hidden"
       aria-busy={sortPending || undefined}
     >
       {sortPending ? (
@@ -316,17 +457,20 @@ function QuotesTableBody({
       ) : null}
       <table className="w-full table-fixed text-left text-sm">
         <colgroup>
-          <col className="w-10" />
-          <col />
-          <col />
-          <col className="w-[9.5rem]" />
-          <col className="w-[10.5rem]" />
-          <col className="w-[9.5rem]" />
-          <col className="w-[14.5rem]" />
+          <col className="w-8" />
+          <col className="w-[12%]" />
+          <col className="w-[10%]" />
+          <col className="w-[11%]" />
+          <col className="w-[12%]" />
+          <col className="w-[14%]" />
+          <col className="w-[11%]" />
+          <col className="w-[8%]" />
+          <col className="w-[9%]" />
+          <col className="w-[13%]" />
         </colgroup>
-        <thead className="sticky top-0 z-10 border-t border-light-green/20 bg-[#fbfaf6] text-[10px] uppercase tracking-wide text-mid-green">
+        <thead className="sticky top-0 z-10 border-t border-light-green/20 bg-[#fbfaf6] text-[11px] uppercase text-dark-primary">
           <tr>
-            <th className="px-2 py-2">
+            <th className="overflow-hidden px-1.5 py-2">
               <input
                 type="checkbox"
                 checked={allSelected}
@@ -335,17 +479,81 @@ function QuotesTableBody({
                 className="rounded border-light-green/50"
               />
             </th>
-            {SORT_COLUMNS.map((column) => (
-              <SortHeader
-                key={column.key}
-                column={column.key}
-                label={column.label}
-                filters={filters}
-                align={column.align}
-                onSort={onSort}
-              />
-            ))}
-            <th className="px-2 py-2 text-right font-medium">Actions</th>
+            <SortHeader column="number" label="Quote" filters={filters} onSort={onSort} />
+            <th className="overflow-hidden px-1.5 py-2 text-xs font-bold uppercase">
+              <span className="uppercase">Buyer</span>
+            </th>
+            <th className="overflow-hidden px-1.5 py-2 text-xs font-bold uppercase">
+              <div className="flex min-w-0 items-center gap-0.5">
+                <span className="uppercase">Status</span>
+                <QuotesStatusColumnFilter
+                  value={filters.status}
+                  assist={filters.assist}
+                  onChange={({ status, assist }) => onFilter({ status, assist })}
+                />
+              </div>
+            </th>
+            <th className="overflow-hidden px-1.5 py-2 text-xs font-bold uppercase">
+              <div className="flex min-w-0 items-center gap-0.5">
+                <span className="uppercase">Created</span>
+                <QuotesDateTimeColumnFilter
+                  column="Created"
+                  value={filters.created}
+                  onChange={(created) => onFilter({ created })}
+                />
+              </div>
+            </th>
+            <th
+              className="overflow-hidden px-1.5 py-2 text-xs font-bold uppercase"
+              aria-sort={
+                filters.sort === "updated" || !filters.sort
+                  ? filters.sort === "updated"
+                    ? filters.dir === "asc"
+                      ? "ascending"
+                      : "descending"
+                    : "descending"
+                  : "none"
+              }
+            >
+              <div className="flex min-w-0 items-center gap-0.5">
+                <button
+                  type="button"
+                  onClick={() => onSort("updated")}
+                  className="inline-flex shrink-0 items-center gap-0.5 uppercase hover:text-dark-primary"
+                  title="Sort by updated"
+                >
+                  <span>Updated</span>
+                  <span className="shrink-0 text-[10px]">
+                    {filters.sort === "updated" || !filters.sort
+                      ? (filters.sort === "updated" ? filters.dir : "desc") === "asc"
+                        ? " ↑"
+                        : " ↓"
+                      : " ↕"}
+                  </span>
+                </button>
+                <QuotesDateTimeColumnFilter
+                  column="Updated"
+                  value={filters.updatedAt}
+                  onChange={(updatedAt) => onFilter({ updatedAt })}
+                />
+              </div>
+            </th>
+            <th className="overflow-hidden px-1.5 py-2 text-xs font-bold uppercase">
+              <div className="flex min-w-0 items-center gap-0.5">
+                <span className="uppercase">Source</span>
+                <QuotesSourceColumnFilter
+                  value={filters.source}
+                  onChange={(source) => onFilter({ source })}
+                />
+              </div>
+            </th>
+            <SortHeader column="total" label="Total" filters={filters} align="right" onSort={onSort} />
+            <th className="overflow-hidden px-1.5 py-2 text-xs font-bold uppercase">
+              <span className="uppercase">Remarks</span>
+            </th>
+            <th className="overflow-hidden px-1.5 py-2 text-right text-xs font-bold uppercase">
+              <span className="uppercase">Actions</span>
+            </th>
           </tr>
         </thead>
         <tbody
@@ -353,8 +561,10 @@ function QuotesTableBody({
         >
           {empty ? (
             <tr>
-              <td colSpan={7} className="px-3 py-12 text-center text-sm text-mid-green">
-                No quotes on this page.
+              <td colSpan={10} className="px-3 py-12 text-center text-sm text-mid-green">
+                {quoteListHasFilters(filters)
+                  ? "No quotes match these filters."
+                  : "No quotes on this page."}
               </td>
             </tr>
           ) : (
@@ -367,7 +577,7 @@ function QuotesTableBody({
                     q.needsAssistance ? "bg-dark-primary/[0.04]" : ""
                   }`}
                 >
-                  <td className="px-2 py-2 align-middle">
+                  <td className="overflow-hidden px-1.5 py-2 align-middle">
                     <input
                       type="checkbox"
                       checked={selected.has(q.id)}
@@ -376,12 +586,12 @@ function QuotesTableBody({
                       className="rounded border-light-green/50"
                     />
                   </td>
-                  <td className="px-3 py-2 align-middle">
+                  <td className="overflow-hidden px-1.5 py-2 align-middle">
                     <Link href={`/quotes/${q.id}`} className="block min-w-0 hover:text-mid-green">
-                      <span className="inline-flex max-w-full items-center gap-1.5">
+                      <span className="inline-flex max-w-full items-center gap-1">
                         <span className="truncate font-medium">{q.quoteNumber}</span>
                         {q.needsAssistance ? (
-                          <span className="shrink-0 rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide bg-dark-primary/15 text-dark-primary">
+                          <span className="shrink-0 rounded px-1 py-0.5 text-[10px] font-semibold uppercase tracking-wide bg-dark-primary/15 text-dark-primary">
                             Assist
                           </span>
                         ) : null}
@@ -393,7 +603,7 @@ function QuotesTableBody({
                       ) : null}
                     </Link>
                   </td>
-                  <td className="px-3 py-2 align-middle">
+                  <td className="overflow-hidden px-1.5 py-2 align-middle">
                     <span
                       className="block truncate"
                       title={q.buyerCompany || q.buyerName || undefined}
@@ -403,21 +613,43 @@ function QuotesTableBody({
                       )}
                     </span>
                   </td>
-                  <td className="px-3 py-2 align-middle">
-                    <StatusBadge status={q.status} />
+                  <td className="overflow-hidden px-1.5 py-2 align-middle">
+                    <StatusBadge
+                      status={q.status}
+                      label={
+                        q.status === "UNDER_NEGOTIATION" ? "Negotiation" : undefined
+                      }
+                    />
                     {reply ? (
                       <span className="mt-0.5 block truncate text-[11px] text-mid-green">
                         {reply}
                       </span>
                     ) : null}
                   </td>
-                  <td className="max-w-0 overflow-hidden text-ellipsis whitespace-nowrap px-3 py-2 align-middle text-mid-green">
-                    {formatQuoteListUpdated(q.updatedAt)}
+                  <td className="max-w-0 overflow-hidden px-1.5 py-2 align-middle text-xs text-mid-green">
+                    <QuoteListDateTimeCell value={q.createdAt} />
                   </td>
-                  <td className="whitespace-nowrap px-3 py-2 align-middle text-right font-medium tabular-nums">
+                  <td className="max-w-0 overflow-hidden px-1.5 py-2 align-middle text-xs text-mid-green">
+                    <QuoteListDateTimeCell value={q.updatedAt} />
+                  </td>
+                  <td className="overflow-hidden px-1.5 py-2 align-middle">
+                    <QuoteSourceCell
+                      source={q.source}
+                      lead={q.lead}
+                      onOpenLead={onOpenLead}
+                    />
+                  </td>
+                  <td className="overflow-hidden whitespace-nowrap px-1.5 py-2 align-middle text-right text-xs font-medium tabular-nums">
                     <Money value={q.grandTotal} />
                   </td>
-                  <td className="px-2 py-1.5 align-middle">
+                  <td className="overflow-hidden px-1.5 py-1.5 align-middle">
+                    <QuoteRemarksField
+                      quoteId={q.id}
+                      initialValue={q.remarks}
+                      label={`Remarks for ${q.quoteNumber}`}
+                    />
+                  </td>
+                  <td className="overflow-hidden px-1 py-1.5 align-middle">
                     <QuoteRowActions
                       quote={{
                         id: q.id,

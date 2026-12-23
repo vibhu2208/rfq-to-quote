@@ -1,3 +1,4 @@
+import { preTaxUnitPrice } from "@/lib/quote-discount";
 import { prisma } from "@/lib/prisma";
 import { decimalToNumber } from "@/lib/decimal-to-number";
 import {
@@ -16,6 +17,22 @@ export type ProductQuotedPriceHistoryItem = {
   quotedAt: string;
   status: string;
 };
+
+function preTaxLinePrice(line: {
+  unitPrice: Parameters<typeof decimalToNumber>[0];
+  taxRate: Parameters<typeof decimalToNumber>[0];
+  taxInclusive: boolean;
+  quote: { withGst: boolean };
+}) {
+  return preTaxUnitPrice(
+    {
+      unitPrice: decimalToNumber(line.unitPrice),
+      taxRate: decimalToNumber(line.taxRate),
+      taxInclusive: line.taxInclusive,
+    },
+    line.quote.withGst
+  );
+}
 
 export async function recordProductLastPrice(productId: string, price: number) {
   if (!Number.isFinite(price) || price < 0) {
@@ -77,8 +94,11 @@ export async function getProductPriceHistory(
     take: 40,
     select: {
       unitPrice: true,
+      taxRate: true,
+      taxInclusive: true,
       quote: {
         select: {
+          withGst: true,
           id: true,
           quoteNumber: true,
           buyerCompany: true,
@@ -104,7 +124,7 @@ export async function getProductPriceHistory(
       quoteId: line.quote.id,
       quoteNumber: line.quote.quoteNumber,
       clientName,
-      unitPrice: decimalToNumber(line.unitPrice),
+      unitPrice: preTaxLinePrice(line),
       quotedAt: (line.quote.updatedAt || line.quote.createdAt).toISOString(),
       status: line.quote.status,
     });
@@ -221,8 +241,11 @@ export async function getProductPriceContext(
     take: 40,
     select: {
       unitPrice: true,
+      taxRate: true,
+      taxInclusive: true,
       quote: {
         select: {
+          withGst: true,
           id: true,
           quoteNumber: true,
           buyerCompany: true,
@@ -242,7 +265,7 @@ export async function getProductPriceContext(
         line.quote.buyerCompany.trim() ||
         line.quote.buyerName.trim() ||
         "Unknown client",
-      unitPrice: decimalToNumber(line.unitPrice),
+      unitPrice: preTaxLinePrice(line),
       quotedAt: (line.quote.updatedAt || line.quote.createdAt).toISOString(),
     })),
     capped

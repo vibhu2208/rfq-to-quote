@@ -12,9 +12,11 @@ import {
   quoteListFilterStatsKey,
   quoteListHasFilters,
   quoteListInvertedFilterMessage,
+  quoteListDateTimeParamNeedsNormalize,
   quoteListMoneyParamNeedsNormalize,
   quoteListOrderBy,
   quoteListQuery,
+  quoteListSourceParamNeedsNormalize,
   quoteListStatusParamNeedsNormalize,
   quoteListWhere,
   QUOTE_LIST_PAGE_SIZE,
@@ -61,6 +63,9 @@ export default async function QuotesPage({ searchParams }: Props) {
   const rawFrom = oneQueryValue(sp.from);
   const rawTo = oneQueryValue(sp.to);
   const rawStatus = oneQueryValue(sp.status);
+  const rawSource = oneQueryValue(sp.source);
+  const rawCreated = oneQueryValue(sp.created);
+  const rawUpdatedAt = oneQueryValue(sp.updatedAt);
   if (
     oneBasedListPageParamNeedsNormalize(rawPage || null, page) ||
     page !== rawFilters.page ||
@@ -68,7 +73,10 @@ export default async function QuotesPage({ searchParams }: Props) {
     quoteListMoneyParamNeedsNormalize(rawMax || null, rawFilters.max) ||
     calendarDateQueryParamNeedsNormalize(rawFrom || null, rawFilters.from) ||
     calendarDateQueryParamNeedsNormalize(rawTo || null, rawFilters.to) ||
-    quoteListStatusParamNeedsNormalize(rawStatus || null)
+    quoteListStatusParamNeedsNormalize(rawStatus || null) ||
+    quoteListSourceParamNeedsNormalize(rawSource || null) ||
+    quoteListDateTimeParamNeedsNormalize(rawCreated || null, rawFilters.created) ||
+    quoteListDateTimeParamNeedsNormalize(rawUpdatedAt || null, rawFilters.updatedAt)
   ) {
     redirect(quoteListQuery({ ...rawFilters, page }, page));
   }
@@ -84,7 +92,18 @@ export default async function QuotesPage({ searchParams }: Props) {
       id: true,
       quoteNumber: true,
       quoteName: true,
+      remarks: true,
       status: true,
+      source: true,
+      rfq: {
+        select: {
+          id: true,
+          leadNumber: true,
+          customerCompany: true,
+          customerName: true,
+          subject: true,
+        },
+      },
       buyerCompany: true,
       buyerName: true,
       buyerEmail: true,
@@ -122,7 +141,18 @@ export default async function QuotesPage({ searchParams }: Props) {
     id: q.id,
     quoteNumber: q.quoteNumber,
     quoteName: q.quoteName,
+    remarks: q.remarks,
     status: q.status,
+    source: q.source,
+    lead: q.rfq
+      ? {
+          id: q.rfq.id,
+          leadNumber: q.rfq.leadNumber,
+          customerCompany: q.rfq.customerCompany,
+          customerName: q.rfq.customerName,
+          subject: q.rfq.subject,
+        }
+      : null,
     buyerCompany: q.buyerCompany,
     buyerName: q.buyerName,
     buyerEmail: q.buyerEmail,
@@ -150,7 +180,7 @@ export default async function QuotesPage({ searchParams }: Props) {
     <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden rounded-xl bg-white/80 shadow-[0_4px_16px_rgba(11,43,38,0.06)]">
       <QuotesFilters filters={filters} total={total} needsHelpCount={needsHelpCount} />
 
-      {quotes.length === 0 ? (
+      {quotes.length === 0 && !filtered ? (
         <QuotesEmptyState
           filtered={filtered}
           filterWarning={quoteListInvertedFilterMessage(filters)}

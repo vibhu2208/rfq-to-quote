@@ -35,6 +35,20 @@ enum RfqChannel {
   OTHER
 }
 
+/// How a quote was created. Lead quotes store the lead channel.
+enum QuoteSource {
+  MANUAL_ENTRY
+  WHATSAPP
+  EMAIL
+  WEB_FORM
+  MARKETPLACE
+  MANUAL
+  REFERRAL
+  IMPORT
+  API
+  OTHER
+}
+
 enum RfqStatus {
   NEW
   NEEDS_REVIEW
@@ -471,6 +485,8 @@ model Quote {
   status      QuoteStatus @default(DRAFT)
   version     Int         @default(1)
   rfqId       String?
+  /// Lead channel, Manual Entry, or Import
+  source      QuoteSource @default(MANUAL_ENTRY)
 
   buyerName    String @default("")
   buyerCompany String @default("")
@@ -502,6 +518,8 @@ model Quote {
   manualOverrides Json @default("{}")
 
   notes      String    @default("")
+  /// Team-only; never shown to the buyer, sent to AI, or copied to invoices
+  remarks    String    @default("")
   validUntil DateTime?
   sentAt     DateTime?
 
@@ -659,6 +677,8 @@ model QuoteLineItem {
   warrantyUnit    String  @default("years")
   /// "" | onsite | offsite | both
   warrantyService String  @default("")
+  /// unitPrice already includes GST
+  taxInclusive   Boolean  @default(false)
   taxRate        Decimal  @default(18) @db.Decimal(5, 2)
   lineTotal      Decimal  @default(0) @db.Decimal(14, 2)
   sortOrder      Int      @default(0)
@@ -1653,6 +1673,8 @@ model ProformaInvoiceLine {
   uqc               UqcCode
   quantity          Decimal @db.Decimal(18, 3)
   unitPrice         Decimal @db.Decimal(18, 4)
+  /// Quoted price included GST; lineTotal is authoritative on conversion
+  taxInclusive      Boolean @default(false)
   discountAmount    Decimal @default(0) @db.Decimal(18, 2)
   taxableValue      Decimal @db.Decimal(18, 2)
   taxRate           Decimal @db.Decimal(5, 2)

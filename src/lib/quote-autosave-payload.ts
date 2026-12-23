@@ -23,6 +23,7 @@ export type QuoteAutosaveLine = {
   unitPrice: number;
   taxRate: number;
   discountPercent?: number;
+  taxInclusive?: boolean;
 };
 
 export type QuoteAutosaveFormSlice = {
@@ -55,6 +56,7 @@ export function liveQuoteTotalsFromLines(
       unitPrice: l.unitPrice,
       taxRate: l.taxRate,
       discountPercent: l.discountPercent ?? 0,
+      taxInclusive: Boolean(l.taxInclusive),
     })),
     withGst: form.withGst,
     buyerState: form.buyerState,

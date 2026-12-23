@@ -11,7 +11,7 @@ import {
   round2,
 } from "@/lib/accounting/money";
 import { getSellerStateCode } from "@/lib/company";
-import { effectiveUnitPrice } from "@/lib/quote-discount";
+import { effectiveUnitPrice, preTaxAmount } from "@/lib/quote-discount";
 import { freightTaxRateFromLines } from "@/lib/quote-preview-display";
 
 export type ManualOverrides = {
@@ -63,6 +63,8 @@ export type LineInput = {
   unitPrice: number;
   taxRate: number;
   discountPercent?: number;
+  /** unitPrice already includes GST. */
+  taxInclusive?: boolean;
 };
 
 export type QuoteCalcInput = {
@@ -168,15 +170,22 @@ export function calculateQuoteTotals(input: QuoteCalcInput): QuoteCalcResult {
   const overrides = input.overrides ?? {};
   const prev = input.previous ?? {};
 
-  const pricedLines = input.lines.map((line) => ({
-    qty: line.qty,
-    unitPrice: effectiveUnitPrice(line.unitPrice, line.discountPercent),
-    taxRate: line.taxRate,
-  }));
+  const pricedLines = input.lines.map((line) => {
+    const unitPrice = effectiveUnitPrice(line.unitPrice, line.discountPercent);
+    return {
+      qty: line.qty,
+      unitPrice,
+      taxRate: line.taxRate,
+      ...(input.withGst && line.taxInclusive
+        ? { inclusiveAmount: round2(Number(line.qty) * unitPrice) }
+        : {}),
+    };
+  });
 
-  const lineTotals = pricedLines.map((line) =>
-    round2(Number(line.qty) * Number(line.unitPrice))
-  );
+  const lineTotals = pricedLines.map((line) => {
+    const gross = round2(Number(line.qty) * Number(line.unitPrice));
+    return line.inclusiveAmount != null ? preTaxAmount(gross, line.taxRate) : gross;
+  });
 
   const subtotal =
     overrides.subtotal && prev.subtotal != null

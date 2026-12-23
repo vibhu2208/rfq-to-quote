@@ -1,9 +1,11 @@
 import { round2 } from "@/lib/accounting/money";
-import { effectiveUnitPrice } from "@/lib/quote-discount";
+import { effectiveUnitPrice, preTaxUnitPrice } from "@/lib/quote-discount";
 
 export type MarkupLine = {
   qty: number;
   unitPrice: number;
+  taxRate?: number;
+  taxInclusive?: boolean;
   costPrice?: number | null;
 };
 
@@ -79,7 +81,10 @@ export function quoteMarginVsCost(
   for (const line of lines) {
     const qty = Number(line.qty);
     if (!(qty > 0)) continue;
-    const netUnit = effectiveUnitPrice(line.unitPrice, line.discountPercent);
+    const netUnit = effectiveUnitPrice(
+      preTaxUnitPrice({ ...line, taxRate: line.taxRate ?? 0 }, true),
+      line.discountPercent
+    );
     const lineNet = round2(qty * netUnit);
     totalNetSubtotal = round2(totalNetSubtotal + lineNet);
 
@@ -154,6 +159,27 @@ export function markedUpUnitPrice(base: number, percent: number): number {
  * Leftover paise from rounding is absorbed on the last priced line.
  */
 export function applyMarkupPercentToLines<T extends MarkupLine>(
+  lines: T[],
+  percent: number,
+  opts?: MarkupBaseOptions
+): T[] {
+  const preTax = lines.map((line) => ({
+    ...line,
+    unitPrice: preTaxUnitPrice({ ...line, taxRate: line.taxRate ?? 0 }, true),
+  }));
+  return markupPreTaxLines(preTax, percent, opts).map((line, i) => {
+    const original = lines[i];
+    if (!original.taxInclusive) return line;
+    // Untouched lines keep the typed price exactly; changed ones get GST back.
+    if (line.unitPrice === preTax[i].unitPrice) return original;
+    return {
+      ...line,
+      unitPrice: round2((line.unitPrice * (100 + (original.taxRate ?? 0))) / 100),
+    };
+  });
+}
+
+function markupPreTaxLines<T extends MarkupLine>(
   lines: T[],
   percent: number,
   opts?: MarkupBaseOptions

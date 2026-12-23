@@ -3,6 +3,7 @@ import {
   MAX_BUYER_ADDRESS_LENGTH,
   MAX_BUYER_COMPANY_LENGTH,
   MAX_QUOTE_NAME_LENGTH,
+  quoteUpdateBodyNeedsLegacyTextLookup,
   stripUnchangedLegacyQuoteTextFields,
 } from "@/lib/quote-commercial";
 import { quoteUpdateSchema } from "@/lib/quote-persist";
@@ -49,6 +50,26 @@ describe("quoteUpdateSchema text field max lengths", () => {
   it("allows PATCH that omits buyer scalars", () => {
     const parsed = quoteUpdateSchema.safeParse({ introText: "Hi" });
     expect(parsed.success).toBe(true);
+  });
+});
+
+describe("quoteUpdateBodyNeedsLegacyTextLookup", () => {
+  it("skips the stored-text lookup for ordinary save bodies", () => {
+    expect(
+      quoteUpdateBodyNeedsLegacyTextLookup({
+        quoteName: "Cable quote",
+        buyerCompany: "Acme",
+        introText: "Hi",
+      })
+    ).toBe(false);
+  });
+
+  it("asks for stored text only when a saved field is over the limit", () => {
+    expect(
+      quoteUpdateBodyNeedsLegacyTextLookup({
+        buyerCompany: "c".repeat(MAX_BUYER_COMPANY_LENGTH + 1),
+      })
+    ).toBe(true);
   });
 });
 

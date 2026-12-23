@@ -101,6 +101,7 @@ import {
 import { confirmZeroPricedExport } from "@/lib/quote-zero-price";
 import { QuoteAttachmentsDialog } from "@/components/quote-attachments-dialog";
 import { QuoteCalculator } from "@/components/quote-calculator";
+import { QuoteRemarksButton } from "@/components/quote-remarks-button";
 import { CalcMoneyInput } from "@/components/calc-money-input";
 import {
   QUOTE_LINE_ZERO_PRICE_WARNING,
@@ -241,14 +242,13 @@ import {
 import { shouldQuoteEditorWarnBeforeUnload } from "@/lib/quote-before-unload-guard";
 import {
   deriveQuoteSaveStatus,
-  quoteSaveStatusLabel,
   quoteSaveStatusShowsRetry,
-  quoteSaveStatusToneClass,
   type QuoteSaveStatus,
 } from "@/lib/quote-save-status";
 import { gstModeMismatchWarning } from "@/lib/quote-gst-guard";
 import {
   grossLineSubtotal,
+  preTaxUnitPrice,
   validateFixedDiscountAmount,
 } from "@/lib/quote-discount";
 import {
@@ -293,6 +293,8 @@ type LineItem = {
   costPrice?: number | null;
   costVendorName?: string;
   discountPercent?: number;
+  /** unitPrice already includes GST. */
+  taxInclusive?: boolean;
   warrantyQty?: number;
   warrantyUnit?: WarrantyUnit;
   warrantyService?: WarrantyService;
@@ -450,6 +452,8 @@ type Props = {
   rfqId?: string;
   requirementContext?: QuoteRequirementContext | null;
   attachmentCount?: number;
+  /** Team-only; saved separately from the quote form. */
+  remarks?: string;
 };
 
 function newKey() {
@@ -685,6 +689,7 @@ function quoteSavePayload(
           : null,
       costVendorName: l.costVendorName || "",
       discountPercent: clampDiscountPercent(l.discountPercent ?? 0),
+      taxInclusive: Boolean(l.taxInclusive),
       hsnCode: sanitizeHsnInput(l.hsnCode || ""),
       customItem: Boolean(l.customItem),
       warrantyQty: clampWarrantyQty(l.warrantyQty ?? 0),
@@ -789,6 +794,8 @@ function quoteFormStateFromApiQuote(
         typeof li.discountPercent === "number" && Number.isFinite(li.discountPercent)
           ? li.discountPercent
           : base.discountPercent,
+      taxInclusive:
+        typeof li.taxInclusive === "boolean" ? li.taxInclusive : base.taxInclusive,
       taxRate:
         typeof li.taxRate === "number" && Number.isFinite(li.taxRate)
           ? li.taxRate
@@ -902,6 +909,7 @@ export function QuoteBuilder({
   rfqId,
   requirementContext,
   attachmentCount = 0,
+  remarks = "",
 }: Props) {
   const router = useRouter();
   const { toast } = useToast();
@@ -984,11 +992,9 @@ export function QuoteBuilder({
   const [previewOpen, setPreviewOpen] = useState(false);
   const [previewSection, setPreviewSection] = useState<PreviewSection | null>(null);
   const [unloadSyncing, setUnloadSyncing] = useState(false);
-  const [headerSaveStatusVisible, setHeaderSaveStatusVisible] = useState(true);
   const bootServerUpdatedAtRef = useRef(
     typeof initial?.serverUpdatedAt === "string" ? initial.serverUpdatedAt : ""
   );
-  const headerSaveStatusRef = useRef<HTMLSpanElement | null>(null);
   const [catalogMenuRect, setCatalogMenuRect] = useState<{
     top: number;
     left: number;
@@ -1699,8 +1705,13 @@ export function QuoteBuilder({
   }, [form.lineItems, appliedMarkupPercent]);
 
   const marginVsCostTotal = useMemo(
-    () => quoteMarginVsCost(form.lineItems, calc.discountAmount),
-    [form.lineItems, calc.discountAmount]
+    () => quoteMarginVsCost(
+      form.withGst
+        ? form.lineItems
+        : form.lineItems.map((line) => ({ ...line, taxInclusive: false })),
+      calc.discountAmount
+    ),
+    [form.lineItems, form.withGst, calc.discountAmount]
   );
 
   const calcRef = useRef(calc);
@@ -2298,10 +2309,44 @@ export function QuoteBuilder({
   });
   const quoteSaveStatusRef = useRef<QuoteSaveStatus>(quoteSaveStatus);
   quoteSaveStatusRef.current = quoteSaveStatus;
-  const saveLabel = quoteSaveStatusLabel(quoteSaveStatus);
-  const saveTone = quoteSaveStatusToneClass(quoteSaveStatus);
   const showRetrySave =
     quoteSaveStatusShowsRetry(quoteSaveStatus) && Boolean(form.id) && !saveInFlight;
+
+  const saveToastIdRef = useRef<number | null>(null);
+  const toastedSavedJsonRef = useRef(lastSavedJson);
+  useEffect(() => {
+    // A fast save can finish before "saving" is ever rendered, so the saved
+    // baseline moving is also treated as a completed save.
+    const acked =
+      toastedSavedJsonRef.current != null && toastedSavedJsonRef.current !== lastSavedJson;
+    toastedSavedJsonRef.current = lastSavedJson;
+    // Autosave waits for a pause in typing, so the pill appears as soon as an
+    // edit is unsaved; otherwise fast saves would only ever show "Saved".
+    if (
+      quoteSaveStatus === "saving" ||
+      (quoteSaveStatus === "unsaved" && hasPendingSave)
+    ) {
+      saveToastIdRef.current ??= toast.saving("Saving…");
+      return;
+    }
+    const id = saveToastIdRef.current;
+    saveToastIdRef.current = null;
+    if (quoteSaveStatus === "error" || quoteSaveStatus === "conflict") {
+      if (id != null) toast.settle(id, "Not saved", "error");
+    } else if (id != null) {
+      // "unsaved" here means the request succeeded and newer edits are waiting.
+      toast.settle(id, "Saved");
+    } else if (acked) {
+      toast.settle(toast.saving(), "Saved");
+    }
+  }, [quoteSaveStatus, hasPendingSave, lastSavedJson, toast]);
+  // Leaving the editor mid-save must not strand a spinner.
+  useEffect(
+    () => () => {
+      if (saveToastIdRef.current != null) toast.dismiss(saveToastIdRef.current);
+    },
+    [toast]
+  );
 
   useEffect(() => {
     if (reconciledCommercialRef.current) {
@@ -2492,20 +2537,6 @@ export function QuoteBuilder({
       setUnloadSyncing(false);
     }
   }, [unloadSyncing, currentPayloadJson]);
-
-  useEffect(() => {
-    const el = headerSaveStatusRef.current;
-    if (!el) return;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        const entry = entries[0];
-        if (entry) setHeaderSaveStatusVisible(entry.isIntersecting);
-      },
-      { threshold: 0, rootMargin: "-40px 0px 0px 0px" }
-    );
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, []);
 
   useEffect(() => {
     if (!previewOpen) return;
@@ -2706,11 +2737,18 @@ export function QuoteBuilder({
       qty: line.qty,
       unitPrice: line.unitPrice,
       discountPercent: line.discountPercent ?? 0,
+      taxRate: line.taxRate,
+      taxInclusive: line.taxInclusive,
     }));
     if (fixedAmount > 0 && methods.method === "header") {
       const validation = validateFixedDiscountAmount(
         fixedAmount,
-        grossLineSubtotal(pricedLines)
+        grossLineSubtotal(
+          pricedLines.map((line) => ({
+            ...line,
+            unitPrice: preTaxUnitPrice(line, formRef.current.withGst),
+          }))
+        )
       );
       if (!validation.ok) {
         toast(validation.reason || "Discount is not allowed.", "error");
@@ -2915,7 +2953,11 @@ export function QuoteBuilder({
 
   function pickProduct(idx: number, p: ProductHit) {
     const current = formRef.current.lineItems[idx];
-    updateLine(idx, buildCatalogPickLinePatch(p, current));
+    const patch = buildCatalogPickLinePatch(p, current);
+    if (patch.description.trim().toLowerCase() === p.name.trim().toLowerCase()) {
+      patch.description = current?.description || "";
+    }
+    updateLine(idx, patch);
     catalogFetchedRef.current.add(p.id);
     setCatalogByProductId((prev) => ({
       ...prev,
@@ -2926,10 +2968,38 @@ export function QuoteBuilder({
     setPriceContextProductId(p.id);
   }
 
+  function searchFromItemBox(idx: number, value: string) {
+    const query = value.replace(/\s+/g, " ").trim();
+    if (!query) {
+      resetCatalogSearch();
+      return;
+    }
+    if (searchIdx !== idx) {
+      resetCatalogSearch();
+      setProductDetailKey(null);
+      setSearchIdx(idx);
+    }
+    setSearchQ(query);
+    setSearchLoading(true);
+    setSearchAiDone(false);
+    setSearchAiError("");
+  }
+
   function openCatalogSearch(idx: number) {
     resetCatalogSearch();
     setProductDetailKey(null);
+    searchFromItemBox(idx, form.lineItems[idx]?.aliasName || "");
     setSearchIdx(idx);
+    setTimeout(() => {
+      document.querySelector<HTMLTextAreaElement>(`[data-catalog-trigger="${idx}"]`)?.focus();
+    }, 0);
+  }
+
+  /** Close the results once focus leaves both the item box and the list. */
+  function closeSearchOnBlur(next: EventTarget | null) {
+    const el = next as HTMLElement | null;
+    if (el?.closest?.('[data-catalog-results], [data-catalog-trigger]')) return;
+    resetCatalogSearch();
   }
 
   function openMappedProductDetail(idx: number) {
@@ -3378,6 +3448,32 @@ export function QuoteBuilder({
     return (
       <div className="space-y-3">
         <label className="block text-xs">
+          <span className="mb-0.5 block text-mid-green">
+            Company (official name) <span className="text-red-600">*</span>
+          </span>
+          <ClientCompanyField
+            name="buyerCompany"
+            fieldId="buyerCompany"
+            invalid={Boolean(buyerFieldErrors.buyerCompany)}
+            inputClassName={border(buyerFieldErrors.buyerCompany)}
+            maxLength={MAX_BUYER_COMPANY_LENGTH}
+            value={buyerValues.buyerCompany}
+            email={buyerValues.buyerEmail}
+            phone={buyerValues.buyerPhone}
+            placeholder="Type client name or initials"
+            onChange={(next) => {
+              setBuyerFieldErrors((prev) => ({ ...prev, buyerCompany: undefined }));
+              patchBuyerFields({ buyerCompany: next }, source);
+            }}
+            onSelectClient={(client) => void applySelectedClient(client, source)}
+          />
+          {buyerFieldErrors.buyerCompany ? (
+            <span className="mt-1 block text-xs text-red-700">
+              {buyerFieldErrors.buyerCompany}
+            </span>
+          ) : null}
+        </label>
+        <label className="block text-xs">
           <span className="mb-0.5 block text-mid-green">GSTIN</span>
           <div className="flex gap-1.5">
             <input
@@ -3473,32 +3569,6 @@ export function QuoteBuilder({
             <p className="mt-1 text-[11px] text-mid-green/80">
               Fetch stays off until the GSTIN is 15 characters.
             </p>
-          ) : null}
-        </label>
-        <label className="block text-xs">
-          <span className="mb-0.5 block text-mid-green">
-            Company (official name) <span className="text-red-600">*</span>
-          </span>
-          <ClientCompanyField
-            name="buyerCompany"
-            fieldId="buyerCompany"
-            invalid={Boolean(buyerFieldErrors.buyerCompany)}
-            inputClassName={border(buyerFieldErrors.buyerCompany)}
-            maxLength={MAX_BUYER_COMPANY_LENGTH}
-            value={buyerValues.buyerCompany}
-            email={buyerValues.buyerEmail}
-            phone={buyerValues.buyerPhone}
-            placeholder="Type client name or initials"
-            onChange={(next) => {
-              setBuyerFieldErrors((prev) => ({ ...prev, buyerCompany: undefined }));
-              patchBuyerFields({ buyerCompany: next }, source);
-            }}
-            onSelectClient={(client) => void applySelectedClient(client, source)}
-          />
-          {buyerFieldErrors.buyerCompany ? (
-            <span className="mt-1 block text-xs text-red-700">
-              {buyerFieldErrors.buyerCompany}
-            </span>
           ) : null}
         </label>
         {buyerContacts.length > 0 ? (
@@ -3650,7 +3720,7 @@ export function QuoteBuilder({
             </div>
           </div>
         ) : null}
-        <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
+        <div className="quote-scroll min-h-0 flex-1 overflow-y-auto px-4 py-3">
           {previewSection === null && !previewOpen ? (
             <p className="text-sm text-mid-green">
               No panel selected — use the preview on the right.
@@ -3745,6 +3815,14 @@ export function QuoteBuilder({
       <div
         role="dialog"
         aria-label="Catalog search"
+        data-catalog-results
+        onMouseDown={(e) => e.preventDefault()}
+        onBlur={(e) => closeSearchOnBlur(e.relatedTarget)}
+        onKeyDown={(e) => {
+          if (e.key !== "Escape") return;
+          document.querySelector<HTMLTextAreaElement>(`[data-catalog-trigger="${idx}"]`)?.focus();
+          resetCatalogSearch();
+        }}
         style={{
           position: "fixed",
           top: catalogMenuRect.top,
@@ -3754,18 +3832,6 @@ export function QuoteBuilder({
         }}
         className="rounded-lg border border-light-green/40 bg-background p-2 shadow-lg"
       >
-        <input
-          autoFocus
-          value={searchQ}
-          onChange={(e) => {
-            setSearchQ(e.target.value);
-            setSearchLoading(e.target.value.trim().length > 0);
-            setSearchAiDone(false);
-            setSearchAiError("");
-          }}
-          placeholder="Search code or name…"
-          className="mb-2 w-full rounded border border-light-green/40 px-2 py-1.5 text-sm outline-none"
-        />
         {searchWeak && searchQ.trim() && !searchAiDone && !searchLoading ? (
           <div className="mb-2 rounded-md border border-amber-200/80 bg-amber-50 px-2 py-1.5 text-xs text-amber-950">
             <p>Catalog match is weak — these may not be the right products.</p>
@@ -3789,7 +3855,7 @@ export function QuoteBuilder({
           </p>
         ) : null}
         <div
-          className="max-h-[320px] overflow-y-auto overscroll-contain"
+          className="quote-scroll max-h-[320px] overflow-y-auto overscroll-contain"
           style={{ maxHeight: 320 }}
         >
           {hits.map((h) => (
@@ -3874,13 +3940,15 @@ export function QuoteBuilder({
     "inline-flex h-8 w-8 items-center justify-center rounded-md border border-light-green/35 bg-white text-mid-green hover:bg-light-green/15 disabled:opacity-60";
   const field =
     "h-8 rounded-md border border-light-green/35 bg-background px-2 text-sm outline-none focus:border-mid-green";
-  const cellInput = `${field} w-full`;
-  const compactSelect =
-    "h-7 rounded-md border border-light-green/35 bg-background px-1.5 text-[11px] leading-tight outline-none focus:border-mid-green";
+  const lineControl =
+    "h-9 w-full rounded-md border border-light-green/35 bg-background px-2 text-sm leading-5 outline-none focus:border-mid-green";
+  const lineTextarea =
+    "block min-h-9 w-full resize-y whitespace-pre-wrap break-words rounded-md border border-light-green/35 bg-background px-2 py-[7px] text-sm leading-5 outline-none focus:border-mid-green [scrollbar-width:none] [&::-webkit-scrollbar]:hidden";
+  const cellInput = lineControl;
+  const compactSelect = `${lineControl} px-1.5`;
   const numInput =
-    `${cellInput} text-right tabular-nums [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none`;
-  const moneyInput =
-    "h-9 w-full rounded-md border border-light-green/35 bg-background px-2 text-right text-base font-semibold tabular-nums outline-none focus:border-mid-green [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none";
+    `${lineControl} text-right tabular-nums [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none`;
+  const moneyInput = `${numInput} font-semibold`;
   const chargeInput =
     `${field} text-right tabular-nums [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none`;
 
@@ -3911,13 +3979,6 @@ export function QuoteBuilder({
         <span className="rounded-full bg-dark-secondary/8 px-2 py-0.5 text-[11px] font-medium capitalize text-dark-secondary">
           {(quoteStatus || form.status).replaceAll("_", " ").toLowerCase()}
         </span>
-        <span
-          ref={headerSaveStatusRef}
-          className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${saveTone}`}
-          aria-live="polite"
-        >
-          {unloadSyncing ? "Syncing latest…" : saveLabel}
-        </span>
         {showRetrySave ? (
           <button
             type="button"
@@ -3943,6 +4004,9 @@ export function QuoteBuilder({
           ) : null}
         </button>
         <div className="ml-auto flex items-center gap-1">
+          {form.id ? (
+            <QuoteRemarksButton key={form.id} quoteId={form.id} initialValue={remarks} />
+          ) : null}
           <button
             type="button"
             onClick={() => setReadinessPopupOpen(true)}
@@ -4324,7 +4388,7 @@ export function QuoteBuilder({
             role="dialog"
             aria-modal="true"
             aria-labelledby="buyer-details-title"
-            className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-xl bg-background p-6 shadow-xl"
+            className="quote-scroll max-h-[90vh] w-full max-w-md overflow-y-auto rounded-xl bg-background p-6 shadow-xl"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-start justify-between gap-3">
@@ -4513,7 +4577,7 @@ export function QuoteBuilder({
           currentSubtotal={calc.subtotal}
           lines={form.lineItems.map((line) => ({
             qty: line.qty,
-            unitPrice: line.unitPrice,
+            unitPrice: preTaxUnitPrice(line, form.withGst),
             discountPercent: line.discountPercent ?? 0,
           }))}
           onPercentChange={(percent) =>
@@ -4566,7 +4630,7 @@ export function QuoteBuilder({
           hasExistingMarkup={hasAppliedMarkup}
           lines={form.lineItems.map((line) => ({
             qty: line.qty,
-            unitPrice: line.unitPrice,
+            unitPrice: preTaxUnitPrice(line, form.withGst),
             costPrice: line.costPrice,
           }))}
           onPercentChange={(percent) =>
@@ -4745,43 +4809,64 @@ export function QuoteBuilder({
                   >
                     <Undo2 className="h-3 w-3" strokeWidth={1.5} />
                     Undo
-                  </button>
-                  <button
-                    type="button"
-                    onClick={addLine}
-                    className="inline-flex h-7 items-center gap-1 rounded-md bg-mid-green px-2 text-xs font-medium text-background hover:bg-dark-secondary"
-                  >
-                    <Plus className="h-3 w-3" strokeWidth={1.5} />
-                    Add
-                  </button>
-                </div>
+                  </button>                </div>
               </div>
 
-              <div className="overflow-x-auto">
-              <table className="w-full min-w-[80rem] border-separate border-spacing-0 text-left text-sm">
-                  <thead className="bg-dark-secondary/[0.04] text-[10px] uppercase tracking-wide text-mid-green">
+              <div className="quote-scroll overflow-x-auto pb-1">
+              <table
+                className="w-full table-fixed border-separate border-spacing-0 text-left text-sm"
+                style={{
+                  minWidth: `${
+                    80 +
+                    (form.showUnit ? 5.5 : 0) +
+                    [showVendorCost, showMarketplace, showCatalog].filter(Boolean).length * 9
+                  }rem`,
+                }}
+              >
+                  <colgroup>
+                    <col className="w-[3rem]" />
+                    <col />
+                    <col />
+                    <col className="w-[5.5rem]" />
+                    {form.showUnit ? <col className="w-[5.5rem]" /> : null}
+                    {showVendorCost ? <col className="w-[9rem]" /> : null}
+                    {showMarketplace ? <col className="w-[9rem]" /> : null}
+                    {showCatalog ? <col className="w-[9rem]" /> : null}
+                    <col className="w-[8.5rem]" />
+                    <col className="w-[5.5rem]" />
+                    <col className="w-[8rem]" />
+                    <col className="w-[5.5rem]" />
+                    <col className="w-[8rem]" />
+                    <col className="w-[7.5rem]" />
+                  </colgroup>
+                  <thead className="bg-dark-secondary/[0.04] text-sm uppercase tracking-wide text-dark-primary">
                     <tr>
-                      <th className="min-w-[8.5rem] px-2 py-1.5 font-medium">Item</th>
-                      <th className="min-w-[16rem] px-2 py-1.5 font-medium">Description</th>
-                      {form.showHsn ? (
-                        <th className="w-[5rem] px-1 py-1.5 font-medium">
-                          <span className="inline-flex items-center gap-1">
-                            HSN
-                            <button
-                              type="button"
-                              onClick={() => setHsnConfirmOpen(true)}
-                              className="inline-flex h-4 w-4 items-center justify-center rounded border border-light-green/50 text-mid-green hover:bg-light-green/20"
-                              title="Remove HSN column from quotation"
-                              aria-label="Remove HSN column"
-                            >
-                              <Minus className="h-2.5 w-2.5" strokeWidth={2.5} />
-                            </button>
-                          </span>
-                        </th>
-                      ) : null}
-                      <th className="w-[3.5rem] px-1 py-1.5 font-medium">Qty</th>
+                      <th className="px-1.5 py-1.5 text-center font-bold">S.No</th>
+                      <th className="px-1.5 py-1.5 font-bold">
+                        Item Description
+                      </th>
+                      <th className="px-1.5 py-1.5 font-bold">
+                        <span className="inline-flex items-center gap-1">
+                          Specification
+                          {form.showHsn ? (
+                            <>
+                              {" "}/ HSN
+                              <button
+                                type="button"
+                                onClick={() => setHsnConfirmOpen(true)}
+                                className="inline-flex h-4 w-4 items-center justify-center rounded border border-light-green/50 text-mid-green hover:bg-light-green/20"
+                                title="Remove HSN column from quotation"
+                                aria-label="Remove HSN column"
+                              >
+                                <Minus className="h-2.5 w-2.5" strokeWidth={2.5} />
+                              </button>
+                            </>
+                          ) : null}
+                        </span>
+                      </th>
+                      <th className="px-1.5 py-1.5 font-bold">Qty</th>
                       {form.showUnit ? (
-                        <th className="w-[4.5rem] px-1 py-1.5 font-medium">
+                        <th className="px-1.5 py-1.5 font-bold">
                           <span className="inline-flex items-center gap-1">
                             Unit
                             <button
@@ -4797,7 +4882,7 @@ export function QuoteBuilder({
                         </th>
                       ) : null}
                       {showVendorCost ? (
-                        <th className="px-1.5 py-1.5 font-medium">
+                        <th className="px-1.5 py-1.5 font-bold">
                           <span className="inline-flex items-center gap-1">
                             Vendor cost
                             <button
@@ -4813,7 +4898,7 @@ export function QuoteBuilder({
                         </th>
                       ) : null}
                       {showMarketplace ? (
-                        <th className="px-1.5 py-1.5 font-medium">
+                        <th className="px-1.5 py-1.5 font-bold">
                           <span className="inline-flex items-center gap-1">
                             Marketplace
                             <button
@@ -4829,7 +4914,7 @@ export function QuoteBuilder({
                         </th>
                       ) : null}
                       {showCatalog ? (
-                        <th className="px-1.5 py-1.5 font-medium">
+                        <th className="px-1.5 py-1.5 font-bold">
                           <span className="inline-flex items-center gap-1">
                             Catalog
                             <button
@@ -4844,13 +4929,13 @@ export function QuoteBuilder({
                           </span>
                         </th>
                       ) : null}
-                      <th className="w-[7rem] px-1 py-1.5 text-xs font-semibold">Sell</th>
-                      <th className="w-[3.75rem] px-1 py-1.5 font-medium" title="Per-product discount %">
+                      <th className="px-1.5 py-1.5 font-bold">Sell</th>
+                      <th className="px-1.5 py-1.5 font-bold" title="Per-product discount %">
                         Disc%
                       </th>
-                      <th className="w-[7rem] px-1 py-1.5 font-medium">Warranty</th>
-                      <th className="w-[3.5rem] px-1 py-1.5 font-medium">Tax%</th>
-                      <th className="min-w-[8.5rem] px-2 py-1.5 text-right text-xs font-semibold leading-tight">
+                      <th className="px-1.5 py-1.5 font-bold">Warranty</th>
+                      <th className="px-1.5 py-1.5 font-bold">Tax%</th>
+                      <th className="px-1.5 py-1.5 text-right font-bold leading-tight">
                         Total
                         {form.withGst ? (
                           <span className="mt-0.5 block text-[9px] font-medium normal-case tracking-normal text-mid-green">
@@ -4858,7 +4943,7 @@ export function QuoteBuilder({
                           </span>
                         ) : null}
                       </th>
-                      <th className="min-w-[6.5rem] px-1 py-1.5">
+                      <th className="px-1.5 py-1.5">
                         <span className="sr-only">Line actions</span>
                       </th>
                     </tr>
@@ -4874,42 +4959,51 @@ export function QuoteBuilder({
                           if (line.productId) setPriceContextProductId(line.productId);
                         }}
                       >
-                        <td className="px-2 py-1.5 align-top">
+                        <td className="px-1.5 py-1.5 align-top">
+                          <div className="flex h-9 items-center justify-center text-sm tabular-nums text-mid-green">
+                            {idx + 1}
+                          </div>
+                        </td>
+                        <td className="px-1.5 py-1.5 align-top">
                           <div className="relative">
-                            <div className="flex items-start gap-1.5">
-                              <button
-                                type="button"
-                                data-catalog-trigger={idx}
-                                onClick={() => openCatalogSearch(idx)}
-                                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-light-green/40 text-mid-green hover:bg-light-green/20"
-                                title="Search catalog"
-                                aria-label={`Search catalog, line ${idx + 1}`}
-                              >
-                                <Search className="h-3.5 w-3.5" strokeWidth={1.5} />
-                              </button>
-                              <textarea
-                                value={line.aliasName}
-                                onChange={(e) =>
-                                  updateLine(idx, { aliasName: e.target.value })
+                            <textarea
+                              data-catalog-trigger={idx}
+                              value={line.aliasName}
+                              onChange={(e) => {
+                                updateLine(idx, { aliasName: e.target.value });
+                                searchFromItemBox(idx, e.target.value);
+                              }}
+                              onBlur={(e) => closeSearchOnBlur(e.relatedTarget)}
+                              onKeyDown={(e) => {
+                                if (searchIdx !== idx) return;
+                                if (e.key === "Escape" || e.key === "Tab") {
+                                  resetCatalogSearch();
+                                } else if (e.key === "ArrowDown") {
+                                  const first = document.querySelector<HTMLButtonElement>(
+                                    "[data-catalog-results] button"
+                                  );
+                                  if (!first) return;
+                                  e.preventDefault();
+                                  first.focus();
                                 }
-                                rows={Math.min(
-                                  8,
-                                  Math.max(
-                                    2,
-                                    line.aliasName.split(/\n/).length,
-                                    Math.ceil(line.aliasName.length / 28)
-                                  )
-                                )}
-                                aria-label={`Item name, line ${idx + 1}`}
-                                className={`${field} min-h-[2.5rem] min-w-[6rem] w-full resize-y px-2 py-1.5 leading-snug whitespace-pre-wrap break-words`}
-                                placeholder="Name on quote"
-                                title={
-                                  line.catalogName
-                                    ? `On quote · catalog: ${line.catalogName}`
-                                    : "Shown as the product name on the quotation"
-                                }
-                              />
-                            </div>
+                              }}
+                              rows={Math.min(
+                                8,
+                                Math.max(
+                                  1,
+                                  line.aliasName.split(/\n/).length,
+                                  Math.ceil(line.aliasName.length / 28)
+                                )
+                              )}
+                              aria-label={`Item name, line ${idx + 1}`}
+                              className={lineTextarea}
+                              placeholder="Type to search catalog"
+                              title={
+                                line.catalogName
+                                  ? `On quote · catalog: ${line.catalogName}`
+                                  : "Shown as the product name on the quotation"
+                              }
+                            />
                             {line.productId ? (
                               <button
                                 type="button"
@@ -4945,12 +5039,9 @@ export function QuoteBuilder({
                                 </button>
                               </div>
                             ) : null}
-                            {searchIdx === idx ? (
-                              <p className="mt-1 px-1 text-[11px] text-mid-green">Catalog search open</p>
-                            ) : null}
                           </div>
                         </td>
-                        <td className="px-2 py-1.5 align-top">
+                        <td className="px-1.5 py-1.5 align-top">
                           <textarea
                             value={line.description}
                             onChange={(e) =>
@@ -4959,44 +5050,47 @@ export function QuoteBuilder({
                             rows={Math.min(
                               8,
                               Math.max(
-                                2,
+                                1,
                                 line.description.split(/\n/).length,
                                 Math.ceil(line.description.length / 28)
                               )
                             )}
                             aria-label={`Description, line ${idx + 1}`}
-                            className={`${field} min-h-[2.5rem] min-w-[14rem] w-full resize-y px-2 py-1.5 leading-snug whitespace-pre-wrap break-words`}
+                            className={lineTextarea}
                             placeholder="Description"
                             title="Fetched from the product; edit as needed for this quote"
                           />
+                          {form.showHsn ? (
+                            <>
+                              <label className="mt-1 flex items-center gap-1 px-2 text-xs text-mid-green">
+                                HSN:
+                                <input
+                                  data-line-field={`hsn-${idx}`}
+                                  value={line.hsnCode || ""}
+                                  inputMode="numeric"
+                                  aria-label={`HSN, line ${idx + 1}`}
+                                  aria-invalid={Boolean(hsnFieldError(line.hsnCode || "")) || undefined}
+                                  onChange={(e) =>
+                                    updateLine(idx, { hsnCode: sanitizeHsnInput(e.target.value) })
+                                  }
+                                  className="min-w-0 flex-1 border-0 border-b border-transparent bg-transparent p-0 text-xs leading-5 tabular-nums text-dark-primary outline-none hover:border-light-green/60 focus:border-mid-green"
+                                  placeholder="Add code"
+                                  title="HSN shown on the quotation (click to edit)"
+                                />
+                              </label>
+                              {hsnFieldError(line.hsnCode || "") ? (
+                                <p className="mt-0.5 px-2 text-[10px] text-red-700">
+                                  {hsnFieldError(line.hsnCode || "")}
+                                </p>
+                              ) : null}
+                            </>
+                          ) : null}
                         </td>
-                        {form.showHsn ? (
-                          <td className="w-[5rem] px-1 py-1.5 align-top">
-                            <input
-                              data-line-field={`hsn-${idx}`}
-                              value={line.hsnCode || ""}
-                              inputMode="numeric"
-                              aria-label={`HSN, line ${idx + 1}`}
-                              aria-invalid={Boolean(hsnFieldError(line.hsnCode || "")) || undefined}
-                              onChange={(e) =>
-                                updateLine(idx, { hsnCode: sanitizeHsnInput(e.target.value) })
-                              }
-                              className={`${cellInput} px-1 font-mono text-xs`}
-                              placeholder="—"
-                              title="HSN shown on the quotation"
-                            />
-                            {hsnFieldError(line.hsnCode || "") ? (
-                              <p className="mt-0.5 text-[10px] text-red-700">
-                                {hsnFieldError(line.hsnCode || "")}
-                              </p>
-                            ) : null}
-                          </td>
-                        ) : null}
-                        <td className="w-[3.5rem] px-1 py-1.5 align-top">
+                        <td className="px-1.5 py-1.5 align-top">
                           <LineQtyInput
                             value={line.qty}
                             unit={line.unit}
-                            className={`${numInput} px-1`}
+                            className={numInput}
                             ariaLabel={`Quantity, line ${idx + 1}`}
                             fieldId={`qty-${idx}`}
                             onDraftChange={bumpLineDraft}
@@ -5004,13 +5098,13 @@ export function QuoteBuilder({
                           />
                         </td>
                         {form.showUnit ? (
-                        <td className="w-[4.5rem] px-1 py-1.5 align-top">
+                        <td className="px-1.5 py-1.5 align-top">
                           <select
                             value={normalizeQuoteUnit(line.unit)}
                             onChange={(e) =>
                               updateLine(idx, { unit: e.target.value })
                             }
-                            className={`${compactSelect} w-full`}
+                            className={compactSelect}
                             title="Unit"
                           >
                             {quoteUnitOptions(line.unit).map((u) => (
@@ -5025,7 +5119,7 @@ export function QuoteBuilder({
                         <td className="px-1.5 py-1.5 align-top">
                           <QuoteLineVendorCostCell
                             line={line}
-                            selectClassName={`${cellInput} h-7 px-1 text-[10px] text-mid-green`}
+                            selectClassName={`${cellInput} px-1 text-[11px] text-mid-green`}
                             onChooseCost={(quote) =>
                               updateLine(idx, {
                                 costPrice: quote.unitPrice,
@@ -5084,7 +5178,7 @@ export function QuoteBuilder({
                           />
                         </td>
                         ) : null}
-                        <td className="w-[7rem] px-1 py-1.5 align-top">
+                        <td className="px-1.5 py-1.5 align-top">
                           <div>
                           <CalcMoneyInput
                             value={line.unitPrice}
@@ -5096,13 +5190,36 @@ export function QuoteBuilder({
                               updateLine(idx, { unitPrice });
                             }}
                             zeroPriceWarning={QUOTE_LINE_ZERO_PRICE_WARNING}
-                            className={`${moneyInput} px-1.5`}
+                            className={moneyInput}
                             title="Sell price on the quotation"
                             aria-label={`Sell price, line ${idx + 1}`}
                           />
+                          {form.withGst ? (
+                            <label
+                              className="mt-1 flex cursor-pointer items-center gap-1 text-[10px] leading-snug text-dark-primary"
+                              title="Tick if this price already includes all taxes"
+                            >
+                              <input
+                                type="checkbox"
+                                className="h-3.5 w-3.5 shrink-0 accent-mid-green"
+                                checked={Boolean(line.taxInclusive)}
+                                onChange={(e) => {
+                                  setNotice("");
+                                  updateLine(idx, { taxInclusive: e.target.checked });
+                                }}
+                                aria-label={`Price includes tax, line ${idx + 1}`}
+                              />
+                              Incl. tax
+                            </label>
+                          ) : null}
+                          {form.withGst && line.taxInclusive && line.unitPrice > 0 ? (
+                            <div className="text-[10px] leading-snug text-mid-green">
+                              {formatMoney(preTaxUnitPrice(line, true))} + {line.taxRate}% GST
+                            </div>
+                          ) : null}
                           {(() => {
                             const margin = lineMarginNet(
-                              line.unitPrice,
+                              preTaxUnitPrice(line, form.withGst),
                               line.discountPercent,
                               line.costPrice
                             );
@@ -5154,7 +5271,7 @@ export function QuoteBuilder({
                             </span>
                           ) : null}
                         </td>
-                        <td className="w-[3.75rem] px-1 py-1.5 align-top">
+                        <td className="px-1.5 py-1.5 align-top">
                           <LineDiscountInput
                             value={line.discountPercent ?? 0}
                             onDraftChange={bumpLineDraft}
@@ -5162,17 +5279,14 @@ export function QuoteBuilder({
                               updateLine(idx, { discountPercent });
                             }}
                             onFlushAutosave={flushPendingAutosave}
-                            className={`${numInput} px-1`}
+                            className={numInput}
                             ariaLabel={`Discount percent, line ${idx + 1}`}
                             fieldId={`disc-${idx}`}
                           />
                         </td>
-                        <td className="w-[7rem] max-w-[7rem] px-1 py-1.5 align-top">
-                          <div
-                            className="flex flex-col gap-1 overflow-hidden"
-                            style={{ width: "6.75rem", maxWidth: "6.75rem" }}
-                          >
-                            <div className="flex items-center gap-0.5 overflow-hidden">
+                        <td className="px-1.5 py-1.5 align-top">
+                          <div className="flex flex-col gap-1">
+                            <div className="flex items-center gap-1">
                               <input
                                 type="number"
                                 min={0}
@@ -5189,8 +5303,7 @@ export function QuoteBuilder({
                                         : clampWarrantyQty(Number(raw)),
                                   });
                                 }}
-                                className={`${numInput} h-7 shrink-0 px-0.5 text-[11px]`}
-                                style={{ width: "2.5rem", maxWidth: "2.5rem" }}
+                                className={`${numInput} min-w-0 flex-1 px-1`}
                                 title={
                                   (line.warrantyQty ?? 0) > 0
                                     ? "Warranty duration"
@@ -5205,8 +5318,7 @@ export function QuoteBuilder({
                                     warrantyUnit: e.target.value as WarrantyUnit,
                                   })
                                 }
-                                className={compactSelect}
-                                style={{ width: "4rem", maxWidth: "4rem" }}
+                                className={`${compactSelect} min-w-0 flex-1`}
                                 title={
                                   WARRANTY_UNITS.find(
                                     (unit) =>
@@ -5236,7 +5348,6 @@ export function QuoteBuilder({
                                 })
                               }
                               className={compactSelect}
-                              style={{ width: "6.75rem", maxWidth: "6.75rem" }}
                               title="Warranty service type"
                               aria-label="Warranty service type"
                             >
@@ -5250,7 +5361,7 @@ export function QuoteBuilder({
                             </select>
                           </div>
                         </td>
-                        <td className="relative z-[1] w-[3.5rem] max-w-[3.5rem] px-1 py-1.5 align-top">
+                        <td className="px-1.5 py-1.5 align-top">
                           <input
                             type="number"
                             min={0}
@@ -5265,19 +5376,19 @@ export function QuoteBuilder({
                               if (!Number.isFinite(next) || next < 0) return;
                               updateLine(idx, { taxRate: next });
                             }}
-                            className={`${numInput} w-full px-1`}
+                            className={numInput}
                           />
                         </td>
-                        <td className="whitespace-nowrap px-2 py-1.5 text-right align-middle text-sm font-semibold tabular-nums text-dark-primary">
-                          <div>{formatMoney(calc.lineTotals[idx] ?? 0)}</div>
+                        <td className="whitespace-nowrap px-1.5 py-1.5 text-right align-top text-sm font-semibold tabular-nums text-dark-primary">
+                          <div className="flex h-9 items-center justify-end">{formatMoney(calc.lineTotals[idx] ?? 0)}</div>
                           {form.withGst ? (
                             <div className="text-[10px] font-normal normal-case tracking-normal text-mid-green">
                               excl. GST
                             </div>
                           ) : null}
                         </td>
-                        <td className="whitespace-nowrap px-1 py-1.5 align-middle">
-                          <div className="inline-flex items-center gap-0.5">
+                        <td className="whitespace-nowrap px-1.5 py-1.5 align-top">
+                          <div className="flex h-9 items-center gap-0.5">
                             <button
                               type="button"
                               onClick={() => moveLine(idx, -1)}
@@ -5319,6 +5430,17 @@ export function QuoteBuilder({
                     ))}
                   </tbody>
                 </table>
+              </div>
+
+              <div className="border-t border-light-green/20 px-3 py-2">
+                <button
+                  type="button"
+                  onClick={addLine}
+                  className="flex h-10 w-full items-center justify-center gap-2 rounded-lg border-2 border-dashed border-mid-green/60 bg-light-green/10 text-sm font-semibold text-mid-green hover:border-mid-green hover:bg-light-green/25"
+                >
+                  <Plus className="h-4 w-4" strokeWidth={2.25} />
+                  Add line
+                </button>
               </div>
 
               <div
@@ -5753,28 +5875,6 @@ export function QuoteBuilder({
             </section>
       </div>
 
-      {!headerSaveStatusVisible || unloadSyncing ? (
-        <div
-          className="pointer-events-none fixed bottom-20 right-4 z-[55] flex max-w-[14rem] justify-end sm:bottom-6"
-          aria-live="polite"
-          data-testid="quote-save-status-chip"
-        >
-          <div
-            className={`rounded-full border border-light-green/25 bg-white/95 px-3 py-1.5 text-[11px] font-medium shadow-[0_4px_16px_rgba(11,43,38,0.12)] backdrop-blur ${saveTone}`}
-          >
-            <span>{unloadSyncing ? "Syncing latest…" : saveLabel}</span>
-            {showRetrySave && !unloadSyncing ? (
-              <button
-                type="button"
-                className="pointer-events-auto ml-2 rounded-full border border-red-200 bg-white px-2 py-0.5 text-[11px] font-medium text-red-800 hover:bg-red-50"
-                onClick={() => void patchAutosave()}
-              >
-                Retry save
-              </button>
-            ) : null}
-          </div>
-        </div>
-      ) : null}
     </form>
   );
 

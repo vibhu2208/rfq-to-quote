@@ -1,0 +1,1 @@
+export const MAX_QUOTE_REMARKS_LENGTH = 2000;

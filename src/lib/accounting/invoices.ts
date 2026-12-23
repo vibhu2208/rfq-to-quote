@@ -6,7 +6,7 @@ import { ensureOpenPeriod } from "@/lib/accounting/fiscal";
 import { findOrCreateCustomerFromBuyer, partyBillingSnapshot } from "@/lib/accounting/parties";
 import { calculateDocumentTotals, TAX_RULE_VERSION } from "@/lib/accounting/tax-engine";
 import { getStateCode } from "@/lib/accounting/states";
-import { toNumber, round2 } from "@/lib/accounting/money";
+import { toNumber, round2, round4 } from "@/lib/accounting/money";
 import { writeAuditEvent } from "@/lib/accounting/audit";
 import { recordStockMovement } from "@/lib/accounting/inventory";
 import { getAccountBySystemKey, postBalancedJournal } from "@/lib/accounting/journals";
@@ -213,6 +213,9 @@ export async function createProformaFromQuote(quoteId: string, userId?: string) 
           qty: toNumber(l.qty),
           unitPrice: toNumber(l.unitPrice),
           taxRate: toNumber(l.taxRate),
+          inclusiveAmount: l.taxInclusive
+            ? round2(toNumber(l.qty) * toNumber(l.unitPrice))
+            : undefined,
         })),
         sellerStateCode: ctx.stateCode,
         placeOfSupplyCode,
@@ -256,7 +259,11 @@ export async function createProformaFromQuote(quoteId: string, userId?: string) 
                   }),
                   uqc: mapUnitToUqc(l.unit || l.product?.unit || "pcs"),
                   quantity: toNumber(l.qty),
-                  unitPrice: toNumber(l.unitPrice),
+                  unitPrice:
+                    quote.withGst && l.taxInclusive
+                      ? round4((toNumber(l.unitPrice) * 100) / (100 + toNumber(l.taxRate)))
+                      : toNumber(l.unitPrice),
+                  taxInclusive: quote.withGst && l.taxInclusive,
                   discountAmount: tl.lineDiscount,
                   taxableValue: tl.taxableValue,
                   taxRate: tl.taxRate,
@@ -337,6 +344,7 @@ async function buildInvoiceFromLines(
       qty: number;
       unitPrice: number;
       taxRate: number;
+      inclusiveAmount?: number;
     }>;
     proformaInvoiceId?: string | null;
     quoteId?: string | null;
@@ -371,6 +379,7 @@ async function buildInvoiceFromLines(
       qty: l.qty,
       unitPrice: l.unitPrice,
       taxRate: l.taxRate,
+      inclusiveAmount: l.inclusiveAmount,
     })),
     sellerStateCode: opts.ctx.stateCode,
     placeOfSupplyCode: opts.placeOfSupplyCode,
@@ -747,6 +756,7 @@ export async function convertProformaToTaxInvoice(
         qty: toNumber(l.quantity),
         unitPrice: toNumber(l.unitPrice),
         taxRate: toNumber(l.taxRate),
+        inclusiveAmount: l.taxInclusive ? toNumber(l.lineTotal) : undefined,
       })),
     });
 

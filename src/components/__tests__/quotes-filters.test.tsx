@@ -141,32 +141,26 @@ describe("QuotesFilters search", () => {
     expect(replace).toHaveBeenCalledWith("/quotes");
   });
 
-  it("preserves status=SENT when min commits after a status change on a paginated list", () => {
+  it("uses date presets and hides client, min, max, status, and updated filters", () => {
     render(
-      <QuotesFilters
-        filters={parseQuoteListFilters({ page: "9" })}
-        total={200}
-        needsHelpCount={0}
-      />
+      <QuotesFilters filters={baseFilters()} total={0} needsHelpCount={0} />
     );
-    fireEvent.change(screen.getByLabelText("Filter by status"), {
-      target: { value: "SENT" },
-    });
-    expect(replace).toHaveBeenCalledWith(expect.stringContaining("status=SENT"));
-    expect(replace).toHaveBeenCalledWith(
-      expect.not.stringContaining("page=9")
-    );
+    expect(screen.getByRole("button", { name: "All time" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Today" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "7 days" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "30 days" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "4 months" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Custom range" })).toBeTruthy();
+    expect(screen.queryByLabelText("Filter by client")).toBeNull();
+    expect(screen.queryByLabelText("Minimum total")).toBeNull();
+    expect(screen.queryByLabelText("Maximum total")).toBeNull();
+    expect(screen.queryByLabelText("Filter by status")).toBeNull();
+    expect(screen.queryByLabelText("Updated date range")).toBeNull();
 
-    fireEvent.change(screen.getByLabelText("Minimum total"), {
-      target: { value: "5000" },
-    });
-    act(() => {
-      vi.advanceTimersByTime(350);
-    });
-    const last = replace.mock.calls[replace.mock.calls.length - 1]?.[0] as string;
-    expect(last).toContain("status=SENT");
-    expect(last).toContain("min=5000");
-    expect(last).not.toContain("page=9");
+    fireEvent.click(screen.getByRole("button", { name: "Today" }));
+    const href = replace.mock.calls[replace.mock.calls.length - 1]?.[0] as string;
+    expect(href).toContain("from=");
+    expect(href).toContain("to=");
   });
 
   it("offers all three creation flows from the single New button", () => {

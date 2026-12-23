@@ -18,6 +18,8 @@ import {
   quoteListNextSort,
   quoteListShouldClientSort,
   quoteListSortQuery,
+  quoteListDatePresetFromRange,
+  quoteListDateRangeForPreset,
   quoteListWhere,
   shouldSyncDebouncedQuoteFilterFromUrl,
   sortQuoteListRows,
@@ -413,6 +415,93 @@ describe("shouldSyncDebouncedQuoteFilterFromUrl", () => {
       })
     ).toBe(false);
   });
+
+  it("maps All time, Today, 7 days, 30 days, and 4 months onto IST dates", () => {
+    const now = new Date("2026-12-24T06:00:00.000Z");
+    expect(quoteListDateRangeForPreset("all", now)).toEqual({ from: "", to: "" });
+    expect(quoteListDateRangeForPreset("today", now)).toEqual({
+      from: "2026-12-24",
+      to: "2026-12-24",
+    });
+    expect(quoteListDateRangeForPreset("last7", now)).toEqual({
+      from: "2026-12-18",
+      to: "2026-12-24",
+    });
+    expect(quoteListDateRangeForPreset("last30", now)).toEqual({
+      from: "2026-11-25",
+      to: "2026-12-24",
+    });
+    expect(quoteListDateRangeForPreset("last4months", now)).toEqual({
+      from: "2026-08-24",
+      to: "2026-12-24",
+    });
+    expect(quoteListDatePresetFromRange("2026-12-18", "2026-12-24", now)).toBe("last7");
+    expect(quoteListDatePresetFromRange("2026-12-01", "2026-12-10", now)).toBe("custom");
+    expect(quoteListDatePresetFromRange("", "", now)).toBe("all");
+  });
+
+describe("quote list column filters", () => {
+  it("parses source, created, and updated datetime params and drops invalid tokens", () => {
+    expect(
+      parseQuoteListFilters({
+        source: "WHATSAPP,NOPE,EMAIL",
+        created: "2026-12-24T03:53",
+        updatedAt: "not-a-datetime",
+      })
+    ).toMatchObject({
+      source: "WHATSAPP,EMAIL",
+      created: "2026-12-24T03:53",
+      updatedAt: "",
+    });
+    expect(
+      quoteListQuery(
+        parseQuoteListFilters({
+          source: "WHATSAPP,EMAIL",
+          created: "2026-12-24T03:53",
+          updatedAt: "2026-12-24T04:10",
+          status: "DRAFT",
+        })
+      )
+    ).toBe(
+      "/quotes?status=DRAFT&source=WHATSAPP%2CEMAIL&created=2026-12-24T03%3A53&updatedAt=2026-12-24T04%3A10"
+    );
+    expect(
+      quoteListHasFilters(
+        parseQuoteListFilters({ source: "MANUAL_ENTRY" })
+      )
+    ).toBe(true);
+    expect(
+      quoteListHasFilters(parseQuoteListFilters({ created: "2026-12-24T03:53" }))
+    ).toBe(true);
+  });
+
+  it("filters by selected sources and created/updated datetimes in IST", () => {
+    const filters = parseQuoteListFilters({
+      source: "WHATSAPP,MANUAL",
+      created: "2026-12-24T03:53",
+      updatedAt: "2026-12-24T04:10",
+    });
+    expect(quoteListWhere(filters)).toEqual({
+      AND: [
+        { source: { in: ["WHATSAPP", "MANUAL"] } },
+        { createdAt: { gte: new Date("2026-12-23T22:23:00.000Z") } },
+        { updatedAt: { gte: new Date("2026-12-23T22:40:00.000Z") } },
+      ],
+    });
+  });
+
+  it("keeps column filters when sorting", () => {
+    const filters = parseQuoteListFilters({
+      source: "EMAIL",
+      created: "2026-12-24T03:53",
+      sort: "number",
+      dir: "asc",
+    });
+    expect(quoteListSortQuery(filters, "total")).toBe(
+      "/quotes?sort=total&dir=desc&source=EMAIL&created=2026-12-24T03%3A53"
+    );
+  });
+});
 
   it("adopts URL text from back/forward navigation", () => {
     expect(

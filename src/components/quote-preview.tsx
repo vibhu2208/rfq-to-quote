@@ -31,12 +31,11 @@ import {
 } from "@/lib/quote-format";
 import { visibleQuoteTerms } from "@/lib/quote-commercial";
 import { resolveQuoteBuyerDisplay } from "@/lib/quote-buyer-address";
-import { effectiveUnitPrice } from "@/lib/quote-discount";
+import { preTaxUnitPrice, quoteLineAmounts } from "@/lib/quote-discount";
 import { formatQuoteTaxAnalysis } from "@/lib/quote-tax-analysis";
 import {
   buildQuotePreviewTableLines,
   formatTotalsQuantity,
-  quoteLineTaxAmount,
   quotePreviewTableTotalTax,
 } from "@/lib/quote-preview-display";
 import { formatWarrantyLabel } from "@/lib/quote-warranty";
@@ -78,6 +77,7 @@ export type QuotePreviewLine = {
   unit: string;
   unitPrice: number;
   discountPercent?: number;
+  taxInclusive?: boolean;
   warrantyQty?: number;
   warrantyUnit?: string;
   warrantyService?: string;
@@ -163,11 +163,6 @@ function EditableBlock({
   );
 }
 
-function lineTaxable(line: QuotePreviewLine) {
-  const unit = effectiveUnitPrice(line.unitPrice, line.discountPercent);
-  return Math.round(line.qty * unit * 100) / 100;
-}
-
 function displayName(line: QuotePreviewLine) {
   return line.aliasName?.trim() || line.description.trim();
 }
@@ -226,6 +221,7 @@ export function QuotePreviewModal({
       unitPrice: line.unitPrice,
       taxRate: line.taxRate,
       discountPercent: line.discountPercent,
+      taxInclusive: line.taxInclusive,
     })),
     discountPercent,
     otherTaxAmount: calc.otherTaxAmount,
@@ -473,9 +469,7 @@ export function QuotePreviewModal({
               </thead>
               <tbody>
                 {displayLines.map((line, i) => {
-                  const taxable = lineTaxable(line);
-                  const tax = quoteLineTaxAmount(line, withGst);
-                  const amount = Math.round((taxable + tax) * 100) / 100;
+                  const { tax, amount } = quoteLineAmounts(line, withGst);
                   const name = displayName(line);
                   const details = line.aliasName?.trim()
                     ? quoteLineDetails(line.aliasName, line.description)
@@ -484,7 +478,10 @@ export function QuotePreviewModal({
                   const detailBlock = [details, warranty ? `Warranty: ${warranty}` : ""]
                     .filter(Boolean)
                     .join("\n");
-                  const rate = formatQuoteRateLabel(line.unitPrice, line.discountPercent);
+                  const rate = formatQuoteRateLabel(
+                    preTaxUnitPrice(line, withGst),
+                    line.discountPercent
+                  );
                   return (
                     <tr key={line.key}>
                       <td className="border border-black px-1.5 py-1.5 text-center align-top tabular-nums">

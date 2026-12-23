@@ -1,5 +1,5 @@
 import { round2 } from "@/lib/accounting/money";
-import { effectiveUnitPrice } from "@/lib/quote-discount";
+import { effectiveUnitPrice, quoteLineAmounts } from "@/lib/quote-discount";
 import {
   formatTaxAnalysis,
   type QuoteGstSplitLabel,
@@ -15,6 +15,7 @@ export type QuoteTaxAnalysisLine = {
   unitPrice: number;
   taxRate: number;
   discountPercent?: number;
+  taxInclusive?: boolean;
   description?: string;
   unit?: string;
   key?: string;
@@ -22,9 +23,7 @@ export type QuoteTaxAnalysisLine = {
 
 function lineTaxAmount(line: QuoteTaxAnalysisLine, withGst: boolean): number {
   if (!withGst || line.taxRate <= 0) return 0;
-  const net = effectiveUnitPrice(line.unitPrice, line.discountPercent);
-  const taxable = round2(line.qty * net);
-  return round2((taxable * line.taxRate) / 100);
+  return quoteLineAmounts(line, withGst).tax;
 }
 
 function productLinesForTax(

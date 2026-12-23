@@ -186,11 +186,11 @@ export function QuoteRowActions({
   }
 
   const btn =
-    "inline-flex h-7 w-7 items-center justify-center rounded-md text-mid-green hover:bg-light-green/25 disabled:opacity-40";
+    "inline-flex h-6 w-6 items-center justify-center rounded-md text-mid-green hover:bg-light-green/25 disabled:opacity-40";
 
   return (
     <>
-      <div className="flex items-center justify-end gap-0.5">
+      <div className="flex flex-wrap items-center justify-end gap-0.5">
         <Link href={`/quotes/${quote.id}`} className={btn} title="Edit">
           <Pencil className="h-4 w-4" strokeWidth={1.5} />
           <span className="sr-only">Edit</span>

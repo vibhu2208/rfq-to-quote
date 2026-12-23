@@ -1,4 +1,5 @@
 import React from "react";
+import { preTaxUnitPrice } from "@/lib/quote-discount";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { Document, Page, Text, View, StyleSheet, Image, pdf } from "@react-pdf/renderer";
@@ -431,6 +432,7 @@ export type QuotePdfData = {
     unit: string;
     unitPrice: number;
     discountPercent?: number;
+    taxInclusive?: boolean;
     taxRate: number;
     lineTotal: number;
     taxAmount: number;
@@ -479,6 +481,7 @@ export function QuoteDocument({ data }: { data: QuotePdfData }) {
       unitPrice: line.unitPrice,
       taxRate: line.taxRate,
       discountPercent: line.discountPercent ?? 0,
+      taxInclusive: line.taxInclusive,
     })),
     withGst: data.withGst,
     buyerState: data.buyerState,
@@ -500,6 +503,7 @@ export function QuoteDocument({ data }: { data: QuotePdfData }) {
       unitPrice: line.unitPrice,
       taxRate: line.taxRate,
       discountPercent: line.discountPercent,
+      taxInclusive: line.taxInclusive,
     })),
     discountPercent: data.discountPercent,
     otherTaxAmount: data.otherTaxAmount,
@@ -618,7 +622,10 @@ export function QuoteDocument({ data }: { data: QuotePdfData }) {
             const detailBlock = [details, warranty ? `Warranty: ${warranty}` : ""]
               .filter(Boolean)
               .join("\n");
-            const rate = formatQuoteRateLabel(line.unitPrice, line.discountPercent);
+            const rate = formatQuoteRateLabel(
+              preTaxUnitPrice(line, withGst),
+              line.discountPercent
+            );
             return (
               <View key={i} style={styles.tableRow} wrap={false}>
                 <Text style={[styles.td, styles.colSn, styles.center]}>{i + 1}</Text>

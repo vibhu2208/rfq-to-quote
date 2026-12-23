@@ -55,6 +55,42 @@ export function effectiveUnitPrice(
   return round2(Math.max(0, Number(unitPrice) || 0) * (1 - p / 100));
 }
 
+/** Pre-tax part of an amount that already includes GST. */
+export function preTaxAmount(amount: number, taxRate: number): number {
+  const rate = Math.max(0, Number(taxRate) || 0);
+  return round2(((Number(amount) || 0) * 100) / (100 + rate));
+}
+
+export type TaxablePricedLine = PricedLine & {
+  taxRate: number;
+  taxInclusive?: boolean;
+};
+
+/** Unit price before GST. The "includes tax" flag only applies on GST quotes. */
+export function preTaxUnitPrice(
+  line: { unitPrice: number; taxRate: number; taxInclusive?: boolean },
+  withGst: boolean
+): number {
+  return withGst && line.taxInclusive
+    ? preTaxAmount(line.unitPrice, line.taxRate)
+    : line.unitPrice;
+}
+
+/** Taxable value, GST and payable amount for one line. */
+export function quoteLineAmounts(line: TaxablePricedLine, withGst: boolean) {
+  const gross = round2(
+    Number(line.qty) * effectiveUnitPrice(line.unitPrice, line.discountPercent)
+  );
+  const inclusive = withGst && Boolean(line.taxInclusive);
+  const taxable = inclusive ? preTaxAmount(gross, line.taxRate) : gross;
+  const tax = !withGst
+    ? 0
+    : inclusive
+      ? round2(gross - taxable)
+      : round2((taxable * Math.max(0, line.taxRate)) / 100);
+  return { taxable, tax, amount: round2(taxable + tax) };
+}
+
 export function lineSubtotal(lines: PricedLine[]): number {
   return round2(
     lines.reduce((sum, line) => {

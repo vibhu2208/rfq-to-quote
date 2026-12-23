@@ -238,7 +238,8 @@ describe("QuoteBuilder autosave", () => {
       ([, init]) => init?.method === "PATCH"
     );
     expect(patches).toHaveLength(0);
-    expect(screen.getByText("Saved")).toBeTruthy();
+    // The save toast only appears for real saves.
+    expect(screen.queryByText("Saved")).toBeNull();
   });
 
   it("PATCHes line discount after blur and debounce", async () => {

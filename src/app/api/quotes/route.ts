@@ -40,6 +40,7 @@ const lineSchema = z.object({
   taxRate: z.coerce.number().nonnegative().default(18),
   hsnCode: z.string().optional().default(""),
   customItem: z.boolean().optional().default(false),
+  taxInclusive: z.boolean().optional().default(false),
   sortOrder: z.coerce.number().int().optional().default(0),
 });
 
@@ -123,6 +124,7 @@ function serializeQuote(quote: {
     warrantyQty?: number;
     warrantyUnit?: string;
     warrantyService?: string;
+    taxInclusive?: boolean;
     taxRate: unknown;
     lineTotal: unknown;
     sortOrder: number;
@@ -149,6 +151,7 @@ function serializeQuote(quote: {
       costPrice: li.costPrice != null ? decimalToNumber(li.costPrice) : null,
       costVendorName: li.costVendorName || "",
       discountPercent: decimalToNumber(li.discountPercent ?? 0),
+      taxInclusive: Boolean(li.taxInclusive),
       warrantyQty: Number(li.warrantyQty ?? 0) || 0,
       warrantyUnit: li.warrantyUnit || "years",
       warrantyService: li.warrantyService || "",
@@ -200,6 +203,7 @@ export async function POST(req: NextRequest) {
       unitPrice: l.unitPrice,
       taxRate: l.taxRate,
       discountPercent: l.discountPercent ?? 0,
+      taxInclusive: l.taxInclusive,
     })),
     withGst: data.withGst,
     buyerState: data.buyerState,
@@ -223,6 +227,7 @@ export async function POST(req: NextRequest) {
     data: {
       quoteNumber,
       quoteName: data.quoteName.trim(),
+      source: "MANUAL_ENTRY",
       status: data.status,
       buyerName: data.buyerName,
       buyerCompany: data.buyerCompany,
@@ -267,6 +272,7 @@ export async function POST(req: NextRequest) {
           taxRate: l.taxRate,
           hsnCode: (l.hsnCode || "").replace(/\D/g, "").slice(0, 8),
           customItem: Boolean(l.customItem),
+          taxInclusive: Boolean(l.taxInclusive),
           lineTotal: calc.lineTotals[i] ?? l.qty * l.unitPrice,
           sortOrder: l.sortOrder ?? i,
         })),

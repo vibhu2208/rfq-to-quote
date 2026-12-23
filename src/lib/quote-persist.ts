@@ -75,6 +75,7 @@ export const quoteLineSchema = z.object({
   taxRate: z.coerce.number().nonnegative().default(18),
   hsnCode: z.string().optional().default(""),
   customItem: z.boolean().optional().default(false),
+  taxInclusive: z.boolean().optional(),
   sortOrder: z.coerce.number().int().optional().default(0),
   rfqLineId: z.coerce.number().int().positive().nullable().optional(),
 });
@@ -283,6 +284,7 @@ function mapExistingLineToPatch(
     warrantyService: string | null;
     taxRate: unknown;
     customItem: boolean;
+    taxInclusive?: boolean;
     sortOrder: number;
     rfqLineId: number | null;
   }
@@ -304,6 +306,7 @@ function mapExistingLineToPatch(
     taxRate: Number(li.taxRate),
     hsnCode: "",
     customItem: li.customItem,
+    taxInclusive: Boolean(li.taxInclusive),
     sortOrder: li.sortOrder,
     rfqLineId: li.rfqLineId,
   };
@@ -332,6 +335,7 @@ export function mergePatchLineItemsWithExisting(
     warrantyService: string | null;
     taxRate: unknown;
     customItem: boolean;
+    taxInclusive?: boolean;
     rfqLineId: number | null;
   }>
 ): QuoteLinePatch[] {
@@ -833,6 +837,7 @@ export async function persistQuoteFullUpdate(
           taxRate: l.taxRate,
           discountPercent: l.discountPercent ?? 0,
           lineTotal: 0,
+          taxInclusive: l.taxInclusive,
           sortOrder: i,
         }))
       );
@@ -860,6 +865,7 @@ export async function persistQuoteFullUpdate(
       qty: l.qty,
       unitPrice: l.unitPrice,
       taxRate: l.taxRate,
+      taxInclusive: l.taxInclusive,
       discountPercent: l.discountPercent ?? 0,
     })),
     withGst: data.withGst ?? true,
@@ -896,6 +902,7 @@ export async function persistQuoteFullUpdate(
       taxRate: l.taxRate,
       hsnCode: (l.hsnCode || "").replace(/\D/g, "").slice(0, 8),
       customItem: Boolean(l.customItem),
+      taxInclusive: Boolean(l.taxInclusive),
       lineTotal: calc.lineTotals[i] ?? l.qty * l.unitPrice,
       sortOrder: i,
       rfqLineId:
@@ -998,7 +1005,8 @@ export async function persistQuoteFullUpdate(
             "id", "quoteId", "productId", "description", "aliasName",
             "qty", "unit", "unitPrice", "costPrice", "costVendorName",
             "discountPercent", "warrantyQty", "warrantyUnit", "warrantyService",
-            "taxRate", "hsnCode", "customItem", "lineTotal", "sortOrder", "rfqLineId"
+            "taxRate", "hsnCode", "customItem", "lineTotal", "sortOrder", "rfqLineId",
+            "taxInclusive"
           )
           SELECT
             COALESCE(NULLIF(btrim(e->>'id'), ''), replace(gen_random_uuid()::text, '-', '')),
@@ -1020,7 +1028,8 @@ export async function persistQuoteFullUpdate(
             COALESCE((e->>'customItem')::boolean, false),
             COALESCE((e->>'lineTotal')::numeric, 0),
             COALESCE((e->>'sortOrder')::int, 0),
-            NULLIF(e->>'rfqLineId', '')::int
+            NULLIF(e->>'rfqLineId', '')::int,
+            COALESCE((e->>'taxInclusive')::boolean, false)
           FROM jsonb_array_elements(${linesJson}::jsonb) AS e
           -- Force DELETE to finish before INSERT (sibling DML CTEs otherwise race).
           CROSS JOIN (SELECT count(*)::int AS n FROM del) AS _line_delete_done
@@ -1045,7 +1054,8 @@ export async function persistQuoteFullUpdate(
             "customItem" = EXCLUDED."customItem",
             "lineTotal" = EXCLUDED."lineTotal",
             "sortOrder" = EXCLUDED."sortOrder",
-            "rfqLineId" = EXCLUDED."rfqLineId"
+            "rfqLineId" = EXCLUDED."rfqLineId",
+            "taxInclusive" = EXCLUDED."taxInclusive"
           RETURNING id
         )
         SELECT

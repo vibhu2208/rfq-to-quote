@@ -21,6 +21,19 @@ function legacyTextMax(key: (typeof LEGACY_TEXT_KEYS)[number]): number {
   return key === "quoteName" ? MAX_QUOTE_NAME_LENGTH : MAX_BUYER_COMPANY_LENGTH;
 }
 
+/** True when a save body still needs the stored legacy text before schema validation. */
+export function quoteUpdateBodyNeedsLegacyTextLookup(
+  body: Record<string, unknown>
+): boolean {
+  for (const key of LEGACY_TEXT_KEYS) {
+    const value = body[key];
+    if (typeof value === "string" && value.length > legacyTextMax(key)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /** Drop unchanged over-limit text fields so full PUT/PATCH bodies with legacy DB values still parse. */
 export function stripUnchangedLegacyQuoteTextFields(
   body: Record<string, unknown>,

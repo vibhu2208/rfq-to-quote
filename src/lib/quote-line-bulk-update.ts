@@ -15,6 +15,7 @@ export type QuoteLineBulkRow = {
   rfqLineId?: number | null;
   discountPercent?: number;
   customItem?: boolean;
+  taxInclusive?: boolean;
   costPrice?: number | null;
   costVendorName?: string;
 };
@@ -44,7 +45,8 @@ export async function bulkUpdateQuoteLineItems(
           ${row.discountPercent ?? 0}::numeric,
           ${Boolean(row.customItem)}::boolean,
           ${row.costPrice ?? null}::numeric,
-          ${row.costVendorName ?? ""}::text
+          ${row.costVendorName ?? ""}::text,
+          ${Boolean(row.taxInclusive)}::boolean
         )`
     )
   );
@@ -65,7 +67,8 @@ export async function bulkUpdateQuoteLineItems(
       "discountPercent" = v.discount_percent,
       "customItem" = v.custom_item,
       "costPrice" = v.cost_price,
-      "costVendorName" = v.cost_vendor_name
+      "costVendorName" = v.cost_vendor_name,
+      "taxInclusive" = v.tax_inclusive
     FROM (
       VALUES ${values}
     ) AS v(
@@ -83,7 +86,7 @@ export async function bulkUpdateQuoteLineItems(
       discount_percent,
       custom_item,
       cost_price,
-      cost_vendor_name
+      cost_vendor_name, tax_inclusive
     )
     WHERE li.id = v.id
   `;

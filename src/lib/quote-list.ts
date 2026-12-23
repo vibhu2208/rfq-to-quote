@@ -1,9 +1,11 @@
-import type { Prisma, QuoteStatus } from "@prisma/client";
+import type { Prisma, QuoteSource, QuoteStatus } from "@prisma/client";
 import {
   calendarDateQueryParamNeedsNormalize,
   parseCalendarDateQueryParam,
 } from "@/lib/calendar-date-param";
+import { todayQuoteDateIso } from "@/lib/quote-format";
 import { clampOneBasedListPage } from "@/lib/products-list-url";
+import { QUOTE_SOURCE_LABELS } from "@/lib/quote-source";
 
 /** Small enough that a few dozen quotes paginate instead of rendering the full set. */
 export const QUOTE_LIST_PAGE_SIZE = 25;
@@ -29,6 +31,17 @@ export const QUOTE_LIST_STATUSES = [
   "DELIVERED",
   "CLOSED",
 ] as const;
+
+/** Status choices shown in the quotes table Status column filter. */
+export const QUOTE_LIST_COLUMN_STATUSES = [
+  { value: "DRAFT", label: "Draft" },
+  { value: "SENT", label: "Sent" },
+  { value: "UNDER_NEGOTIATION", label: "Negotiation" },
+] as const;
+
+export const QUOTE_LIST_SOURCES = Object.keys(
+  QUOTE_SOURCE_LABELS
+) as QuoteSource[];
 
 /** Quotes that count toward dashboard pipeline value. */
 export const PIPELINE_QUOTE_STATUSES = [
@@ -63,6 +76,12 @@ export type QuoteListFilters = {
   dir: "asc" | "desc";
   /** Inclusive lower bound on quote.updatedAt (YYYY-MM-DD). */
   updatedFrom: string;
+  /** Comma-separated quote sources selected in the Source column filter. */
+  source: string;
+  /** Inclusive IST datetime lower bound for createdAt (`YYYY-MM-DDTHH:mm`). */
+  created: string;
+  /** Inclusive IST datetime lower bound for updatedAt (`YYYY-MM-DDTHH:mm`). */
+  updatedAt: string;
   page: number;
 };
 
@@ -111,6 +130,70 @@ export function normalizeQuoteListStatusParam(raw: string): string {
   return valid.join(",");
 }
 
+const QUOTE_LIST_DATETIME_RE =
+  /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/;
+
+/** Parse `YYYY-MM-DDTHH:mm` as an IST wall time; invalid tokens become "". */
+export function parseQuoteListDateTimeParam(
+  raw: string | null | undefined
+): string {
+  const trimmed = (raw ?? "").trim();
+  if (!trimmed) return "";
+  const match = QUOTE_LIST_DATETIME_RE.exec(trimmed);
+  if (!match) return "";
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const hour = Number(match[4]);
+  const minute = Number(match[5]);
+  if (hour > 23 || minute > 59) return "";
+  const date = new Date(year, month - 1, day);
+  if (
+    date.getFullYear() !== year ||
+    date.getMonth() !== month - 1 ||
+    date.getDate() !== day
+  ) {
+    return "";
+  }
+  return trimmed;
+}
+
+/** Convert an IST `YYYY-MM-DDTHH:mm` value to a UTC Date. */
+export function quoteListIstDateTime(value: string): Date | null {
+  const parsed = parseQuoteListDateTimeParam(value);
+  if (!parsed) return null;
+  const instant = new Date(`${parsed}:00+05:30`);
+  return Number.isNaN(instant.getTime()) ? null : instant;
+}
+
+export function quoteListDateTimeParamNeedsNormalize(
+  raw: string | null | undefined,
+  parsed: string
+): boolean {
+  const trimmed = (raw ?? "").trim();
+  if (!trimmed) return false;
+  return parsed !== trimmed;
+}
+
+export function normalizeQuoteListSourceParam(raw: string): string {
+  const seen = new Set<string>();
+  const valid: QuoteSource[] = [];
+  for (const part of raw.split(",").map((s) => s.trim()).filter(Boolean)) {
+    if (!(part in QUOTE_SOURCE_LABELS) || seen.has(part)) continue;
+    seen.add(part);
+    valid.push(part as QuoteSource);
+  }
+  return valid.join(",");
+}
+
+export function quoteListSourceParamNeedsNormalize(
+  raw: string | null | undefined
+): boolean {
+  const trimmed = (raw ?? "").trim();
+  if (!trimmed) return false;
+  return normalizeQuoteListSourceParam(trimmed) !== trimmed;
+}
+
 export function clampQuoteListPage(
   page: number,
   total: number,
@@ -139,6 +222,9 @@ export function parseQuoteListFilters(
     sort,
     dir: one(sp.dir) === "asc" ? "asc" : "desc",
     updatedFrom: parseCalendarDateQueryParam(one(sp.updatedFrom)),
+    source: normalizeQuoteListSourceParam(one(sp.source)),
+    created: parseQuoteListDateTimeParam(one(sp.created)),
+    updatedAt: parseQuoteListDateTimeParam(one(sp.updatedAt)),
     page,
   };
 }
@@ -165,6 +251,61 @@ export function shouldSyncDebouncedQuoteFilterFromUrl(opts: {
   return true;
 }
 
+export const QUOTE_LIST_DATE_PRESETS = [
+  { value: "all", label: "All time" },
+  { value: "today", label: "Today" },
+  { value: "last7", label: "7 days" },
+  { value: "last30", label: "30 days" },
+  { value: "last4months", label: "4 months" },
+  { value: "custom", label: "Custom range" },
+] as const;
+
+export type QuoteListDatePreset = (typeof QUOTE_LIST_DATE_PRESETS)[number]["value"];
+
+function shiftIsoDate(iso: string, days: number): string {
+  const [year, month, day] = iso.split("-").map(Number);
+  const shifted = new Date(Date.UTC(year!, month! - 1, day! + days));
+  return shifted.toISOString().slice(0, 10);
+}
+
+function shiftIsoMonths(iso: string, months: number): string {
+  const [year, month, day] = iso.split("-").map(Number);
+  const target = new Date(Date.UTC(year!, month! - 1 + months, 1));
+  const lastDay = new Date(
+    Date.UTC(target.getUTCFullYear(), target.getUTCMonth() + 1, 0)
+  ).getUTCDate();
+  const clamped = Math.min(day!, lastDay);
+  const y = target.getUTCFullYear();
+  const m = String(target.getUTCMonth() + 1).padStart(2, "0");
+  return `${y}-${m}-${String(clamped).padStart(2, "0")}`;
+}
+
+/** Inclusive IST calendar range for a quotes date preset. All time returns empty bounds. */
+export function quoteListDateRangeForPreset(
+  preset: Exclude<QuoteListDatePreset, "custom">,
+  now: Date = new Date()
+): { from: string; to: string } {
+  const today = todayQuoteDateIso(now);
+  if (preset === "all") return { from: "", to: "" };
+  if (preset === "today") return { from: today, to: today };
+  if (preset === "last7") return { from: shiftIsoDate(today, -6), to: today };
+  if (preset === "last30") return { from: shiftIsoDate(today, -29), to: today };
+  return { from: shiftIsoMonths(today, -4), to: today };
+}
+
+export function quoteListDatePresetFromRange(
+  from: string,
+  to: string,
+  now: Date = new Date()
+): QuoteListDatePreset {
+  if (!from && !to) return "all";
+  for (const preset of ["today", "last7", "last30", "last4months"] as const) {
+    const range = quoteListDateRangeForPreset(preset, now);
+    if (range.from === from && range.to === to) return preset;
+  }
+  return "custom";
+}
+
 export function quoteListHasFilters(f: QuoteListFilters): boolean {
   return Boolean(
     f.q ||
@@ -177,7 +318,10 @@ export function quoteListHasFilters(f: QuoteListFilters): boolean {
       f.assist ||
       f.min ||
       f.max ||
-      f.updatedFrom
+      f.updatedFrom ||
+      f.source ||
+      f.created ||
+      f.updatedAt
   );
 }
 
@@ -205,6 +349,9 @@ export function quoteListQuery(f: Partial<QuoteListFilters>, page?: number): str
   set("sort", f.sort);
   if (f.sort) set("dir", f.dir);
   set("updatedFrom", f.updatedFrom);
+  set("source", f.source);
+  set("created", f.created);
+  set("updatedAt", f.updatedAt);
   const p = page ?? f.page ?? 1;
   if (p > 1) params.set("page", String(p));
   const qs = params.toString();
@@ -503,6 +650,21 @@ export function quoteListWhere(f: QuoteListFilters): Prisma.QuoteWhereInput {
 
   const updatedFrom = f.updatedFrom ? dayStart(f.updatedFrom) : null;
   if (updatedFrom) and.push({ updatedAt: { gte: updatedFrom } });
+
+  const sources = f.source
+    .split(",")
+    .map((s) => s.trim())
+    .filter((s): s is QuoteSource => s in QUOTE_SOURCE_LABELS);
+  if (sources.length === 1) and.push({ source: sources[0] });
+  else if (sources.length > 1) and.push({ source: { in: sources } });
+
+  const createdFrom = f.created ? quoteListIstDateTime(f.created) : null;
+  if (createdFrom) and.push({ createdAt: { gte: createdFrom } });
+
+  const updatedAtFrom = f.updatedAt ? quoteListIstDateTime(f.updatedAt) : null;
+  if (updatedAtFrom) {
+    and.push({ updatedAt: { gte: updatedAtFrom } });
+  }
 
   if (f.gst === "yes") and.push({ withGst: true });
   if (f.gst === "no") and.push({ withGst: false });

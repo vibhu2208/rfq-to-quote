@@ -3,7 +3,7 @@ import { getCompanyConfig } from "@/lib/company";
 import { round2 } from "@/lib/accounting/money";
 import { decimalToNumber } from "@/lib/quotes";
 import { assertBuyerReadyForExport } from "@/lib/quote-buyer-required";
-import { effectiveUnitPrice } from "@/lib/quote-discount";
+import { quoteLineAmounts } from "@/lib/quote-discount";
 import { formatWarrantyLabel } from "@/lib/quote-warranty";
 import { renderQuotePdf } from "@/lib/pdf/quote-document";
 import {
@@ -99,10 +99,12 @@ export async function buildQuotePdfBuffer(
       const qty = decimalToNumber(li.qty);
       const listPrice = decimalToNumber(li.unitPrice);
       const discountPercent = decimalToNumber(li.discountPercent);
-      const unitPrice = effectiveUnitPrice(listPrice, discountPercent);
       const taxRate = decimalToNumber(li.taxRate);
-      const taxable = round2(qty * unitPrice);
-      const taxAmount = withGst ? round2((taxable * taxRate) / 100) : 0;
+      const taxInclusive = withGst && li.taxInclusive;
+      const { taxable, tax: taxAmount } = quoteLineAmounts(
+        { qty, unitPrice: listPrice, discountPercent, taxRate, taxInclusive },
+        withGst
+      );
       const aliasName = li.aliasName || "";
       const description = pdfStoredQuoteLineDescription({
         lineDescription: li.description,
@@ -125,6 +127,7 @@ export async function buildQuotePdfBuffer(
         unitPrice: listPrice,
         discountPercent,
         taxRate,
+        taxInclusive,
         lineTotal: taxable,
         taxAmount,
         amount: round2(taxable + taxAmount),
@@ -149,6 +152,7 @@ export async function buildQuotePdfBuffer(
           unitPrice: deliveryCharge,
           discountPercent: 0,
           taxRate: freightRate,
+          taxInclusive: false,
           lineTotal: deliveryCharge,
           taxAmount: freightTax,
           amount: round2(deliveryCharge + freightTax),
