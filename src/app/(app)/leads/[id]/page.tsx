@@ -38,6 +38,8 @@ import {
   type LeadFollowUpAction,
   type LeadFollowUpBusyState,
 } from "@/lib/leads/follow-up-action-ui";
+import { parseScheduleFollowUpDueInput, minLocalDateTimeInputValue } from "@/lib/leads/schedule-follow-up-input";
+import { useFutureDateTimeField } from "@/lib/datetime/use-future-datetime-field";
 import { leadEmailFieldError } from "@/lib/lead-email";
 import { leadPhoneFieldError } from "@/lib/lead-phone";
 import {
@@ -183,6 +185,8 @@ export default function LeadDetailPage() {
   const [rescheduleDue, setRescheduleDue] = useState("");
   const [followBusy, setFollowBusy] = useState<LeadFollowUpBusyState>(null);
   const [schedulingFollowUp, setSchedulingFollowUp] = useState(false);
+  const [followScheduleError, setFollowScheduleError] = useState("");
+  const followDueFutureError = useFutureDateTimeField(followDue, Boolean(followDue));
   const [customerEmailDraft, setCustomerEmailDraft] = useState("");
   const [customerPhoneDraft, setCustomerPhoneDraft] = useState("");
   const [emailError, setEmailError] = useState("");
@@ -396,14 +400,19 @@ export default function LeadDetailPage() {
 
   async function scheduleFollowUp() {
     if (!followDue || schedulingFollowUp) return;
-    const due =
-      parseLocalDateTimeValue(followDue) ?? new Date(followDue);
-    if (Number.isNaN(due.getTime())) {
-      window.alert("Pick a valid date and time");
+    const parsed = parseScheduleFollowUpDueInput(followDue);
+    if (!parsed.ok) {
+      setFollowScheduleError(parsed.message);
       return;
     }
-    const dueIso = due.toISOString();
+    if (followDueFutureError) {
+      setFollowScheduleError(followDueFutureError);
+      return;
+    }
+    const { due, dueIso } = parsed;
+    setFollowScheduleError("");
     const optimisticId = `optimistic-schedule-${Date.now()}`;
+    const leadBeforeOptimistic = lead;
     setSchedulingFollowUp(true);
     setLead((prev) =>
       prev
@@ -451,9 +460,12 @@ export default function LeadDetailPage() {
       });
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
-        window.alert(
-          typeof data.error === "string" ? data.error : "Could not schedule follow-up"
-        );
+        const message =
+          typeof data.error === "string"
+            ? data.error
+            : "Could not schedule follow-up";
+        setFollowScheduleError(message);
+        setLead(leadBeforeOptimistic);
         return;
       }
       setFollowTitle("");
@@ -1196,11 +1208,21 @@ export default function LeadDetailPage() {
                   id="lead-follow-up-due"
                   type="datetime-local"
                   value={followDue}
-                  onChange={(e) => setFollowDue(e.target.value)}
+                  min={minLocalDateTimeInputValue()}
+                  onChange={(e) => {
+                    setFollowDue(e.target.value);
+                    setFollowScheduleError("");
+                  }}
                   aria-label="Follow-up date and time"
+                  aria-invalid={Boolean(followDueFutureError || followScheduleError)}
                   className="mt-1 h-9 w-full rounded-lg bg-dark-secondary/[0.05] px-3 text-sm font-normal text-dark-primary"
                 />
               </label>
+              {followDueFutureError || followScheduleError ? (
+                <p className="text-xs text-red-700" role="alert">
+                  {followDueFutureError || followScheduleError}
+                </p>
+              ) : null}
               <input
                 value={followTitle}
                 onChange={(e) => setFollowTitle(e.target.value)}
@@ -1209,7 +1231,11 @@ export default function LeadDetailPage() {
               />
               <button
                 type="button"
-                disabled={schedulingFollowUp || !followDue}
+                disabled={
+                  schedulingFollowUp ||
+                  !followDue ||
+                  Boolean(followDueFutureError)
+                }
                 onClick={() => void scheduleFollowUp()}
                 className="rounded-full bg-dark-primary px-3 py-1.5 text-sm text-background disabled:opacity-50"
               >

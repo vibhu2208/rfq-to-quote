@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import {
   Suspense,
+  startTransition,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -103,12 +104,11 @@ import {
   LEADS_PAGE_SIZE,
   clampLeadsPageIndex,
   leadsListPageUrlNeedsNormalize,
-  leadsWorkbenchSearchOutOfSync,
-  leadsWorkbenchUrlPageClamp,
   leadsWorkbenchSearchParamsNeedNormalize,
   buildLeadsWorkbenchSearchParams,
   kickLeadsWorkbenchListFetches,
   leadsAddressBarSearch,
+  leadsWorkbenchDesiredSearch,
   listFiltersFromWorkbenchState,
   replaceLeadsWorkbenchHistory,
   serializeLeadsListFilters,
@@ -135,7 +135,11 @@ import {
   resolveLeadsWorkbenchMountState,
   recordLeadsListBootstrap,
 } from "@/lib/leads/workbench-session";
-import { useListSearchParamsSync } from "@/lib/use-list-search-params-sync";
+import {
+  useListSearchParamsSync,
+  type ListUrlEchoGuardRef,
+} from "@/lib/use-list-search-params-sync";
+import { useLeadsWorkbenchUrlCommit } from "@/lib/use-leads-workbench-url-commit";
 
 const SORTABLE_COLUMNS: Partial<Record<LeadColumnId, LeadListSort>> = {
   createdAt: "created",
@@ -396,6 +400,8 @@ function LeadsWorkbenchInner({
     null
   );
   const listFiltersRef = useRef<LeadsListFilters | null>(null);
+  const listUrlEchoGuardRef = useRef<ListUrlEchoGuardRef["current"]>(null);
+  const [mountHydrationComplete, setMountHydrationComplete] = useState(false);
   // Defaults only on first paint — localStorage is applied after mount to avoid hydration mismatch.
   const [columns, setColumns] = useState<LeadColumnId[]>([
     ...DEFAULT_LEAD_COLUMNS,
@@ -520,14 +526,19 @@ function LeadsWorkbenchInner({
       () => searchDebounceRef.current != null,
       []
     ),
+    listUrlEchoGuardRef,
   });
 
   const syncWorkbenchHistory = useCallback(
     (desired: string) => {
       noteListUrlWrite(desired);
       replaceLeadsWorkbenchHistory(pathname, desired);
+      const href = desired ? `${pathname}?${desired}` : pathname;
+      startTransition(() => {
+        router.replace(href, { scroll: false });
+      });
     },
-    [pathname, noteListUrlWrite]
+    [pathname, noteListUrlWrite, router]
   );
 
   const pushWorkbenchUserUrl = useCallback(
@@ -649,6 +660,7 @@ function LeadsWorkbenchInner({
     ) {
       applyUrlState(parsed);
     }
+    setMountHydrationComplete(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- one-shot remount sync from address bar
   }, []);
 
@@ -747,6 +759,52 @@ function LeadsWorkbenchInner({
   const listPending = isFetching || (isLoading && rows.length > 0);
   const countsPending = countsFetching || (isLoading && !countsData);
   const scopeDataPending = listPending || countsPending;
+  const pageClampReady = !countsPending && !loading;
+
+  const urlCommittedState = useMemo(
+    () => ({ ...workbenchUrlSnapshot(), debouncedQ }),
+    [
+      debouncedQ,
+      q,
+      intakeKind,
+      stage,
+      priority,
+      channel,
+      assignee,
+      category,
+      datePreset,
+      dateFrom,
+      dateTo,
+      slaStatus,
+      page,
+      drawerLeadId,
+      openRfq,
+      sortCol,
+      sortDir,
+    ]
+  );
+
+  const urlCommittedSearchKey = useMemo(
+    () => leadsWorkbenchDesiredSearch(urlCommittedState, presetQuery),
+    [urlCommittedState, presetQuery]
+  );
+
+  useLeadsWorkbenchUrlCommit({
+    pathname,
+    searchParams,
+    presetQuery,
+    mountHydrationComplete,
+    pageClampReady,
+    total,
+    noteListUrlWrite,
+    router,
+    listUrlEchoGuard: useCallback(
+      () => listUrlEchoGuardRef.current?.() ?? "idle",
+      []
+    ),
+    committedSearchKey: urlCommittedSearchKey,
+    committedState: urlCommittedState,
+  });
 
   const goLeadsPage = useCallback(
     (nextIndex: number) => {
@@ -801,49 +859,6 @@ function LeadsWorkbenchInner({
     const clamped = clampLeadsPageIndex(page, total, LEADS_PAGE_SIZE);
     if (clamped !== page) setPage(clamped);
   }, [page, total, countsPending, loading]);
-
-  useEffect(() => {
-    if (countsPending || loading) return;
-    const urlPageRaw = new URLSearchParams(leadsAddressBarSearch()).get("page");
-    const urlPageClamp =
-      leadsWorkbenchUrlPageClamp(urlPageRaw, total, LEADS_PAGE_SIZE) ?? page;
-    const committed = {
-      ...workbenchUrlSnapshot(),
-      q: debouncedQ,
-      page: clampLeadsPageIndex(urlPageClamp, total, LEADS_PAGE_SIZE),
-    };
-    if (
-      !leadsWorkbenchSearchOutOfSync(leadsAddressBarSearch(), committed, presetQuery)
-    ) {
-      return;
-    }
-    const desired = buildLeadsWorkbenchSearchParams(committed, presetQuery).toString();
-    syncWorkbenchHistory(desired);
-  }, [
-    countsPending,
-    loading,
-    total,
-    searchParams,
-    pathname,
-    presetQuery,
-    debouncedQ,
-    page,
-    intakeKind,
-    stage,
-    priority,
-    channel,
-    assignee,
-    category,
-    datePreset,
-    dateFrom,
-    dateTo,
-    slaStatus,
-    drawerLeadId,
-    openRfq,
-    sortCol,
-    sortDir,
-    syncWorkbenchHistory,
-  ]);
 
   useEffect(() => {
     const params = new URLSearchParams(searchParams.toString());
