@@ -1,16 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { z } from "zod";
 import { createRfqWithMessage } from "@/lib/rfq";
-
-const schema = z.object({
-  company: z.string().optional().default(""),
-  contactName: z.string().min(1, "Contact name is required"),
-  email: z.union([z.string().email(), z.literal("")]).optional().default(""),
-  phone: z.string().optional().default(""),
-  productNeeded: z.string().min(1, "Please describe what you need"),
-  quantity: z.string().optional().default(""),
-  notes: z.string().optional().default(""),
-});
+import { publicRfqSubmitSchema } from "@/lib/public-rfq-submit";
 
 export async function POST(req: NextRequest) {
   try {
@@ -32,7 +22,7 @@ export async function POST(req: NextRequest) {
       body = await req.json();
     }
 
-    const parsed = schema.safeParse(body);
+    const parsed = publicRfqSubmitSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
     }

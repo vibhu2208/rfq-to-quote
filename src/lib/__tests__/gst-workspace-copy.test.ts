@@ -11,4 +11,14 @@ describe("GstWorkspace copy", () => {
     expect(source).toContain('placeholder="15-character GSTIN"');
     expect(source).not.toMatch(/15-digit GSTIN/i);
   });
+
+  it("shows seller GSTIN vs state mismatch warning banner", () => {
+    const source = readFileSync(
+      resolve(process.cwd(), "src/components/gst-workspace.tsx"),
+      "utf8"
+    );
+    expect(source).toContain("sellerGstinStateMismatch");
+    expect(source).toMatch(/Seller GSTIN vs state mismatch/);
+    expect(source).toContain('role="alert"');
+  });
 });

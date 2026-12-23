@@ -2,10 +2,12 @@ import { describe, expect, it } from "vitest";
 import {
   clientEmailFieldError,
   clientGstinFieldError,
+  clientIfscFieldError,
   clientOnboardFieldErrors,
   clientOnboardFieldsValid,
   clientOnboardTaxFieldErrors,
   clientOnboardTaxFieldsValid,
+  clientOpeningBalanceFieldError,
   clientPanFieldError,
   clientPhoneFieldError,
   clientPincodeFieldError,
@@ -107,7 +109,43 @@ describe("clientPhoneFieldError", () => {
   });
 });
 
+describe("clientOpeningBalanceFieldError", () => {
+  it("allows empty or numeric balances", () => {
+    expect(clientOpeningBalanceFieldError("")).toBeNull();
+    expect(clientOpeningBalanceFieldError("1250.50")).toBeNull();
+    expect(clientOpeningBalanceFieldError("-100")).toBeNull();
+  });
+
+  it("rejects non-numeric text", () => {
+    expect(clientOpeningBalanceFieldError("abc")).toMatch(/numeric/i);
+  });
+});
+
+describe("clientIfscFieldError", () => {
+  it("ignores empty IFSC", () => {
+    expect(clientIfscFieldError("")).toBeNull();
+  });
+
+  it("accepts standard IFSC codes case-insensitively", () => {
+    expect(clientIfscFieldError("hdfc0001234")).toBeNull();
+  });
+
+  it("rejects invalid IFSC codes", () => {
+    expect(clientIfscFieldError("XX")).toMatch(/11-character IFSC/i);
+    expect(clientIfscFieldError("HDFC001234")).toMatch(/11-character IFSC/i);
+  });
+});
+
 describe("clientOnboardFieldErrors", () => {
+  it("maps opening balance and IFSC field errors", () => {
+    const errors = clientOnboardFieldErrors({
+      OpBal: "abc",
+      ClientIFSCCode: "XX",
+    });
+    expect(errors.OpBal).toMatch(/numeric/i);
+    expect(errors.ClientIFSCCode).toMatch(/IFSC/i);
+  });
+
   it("maps pin, email, phone, and contact field errors", () => {
     const errors = clientOnboardFieldErrors(
       {
