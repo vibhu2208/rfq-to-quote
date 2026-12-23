@@ -1,6 +1,8 @@
 import { format, startOfDay, startOfMonth, subDays } from "date-fns";
 import { unstable_cache } from "next/cache";
 import { ensureRequestDbTarget } from "@/lib/auth-session";
+import type { DashboardPageDataJson } from "@/lib/dashboard/json";
+import { serializeDashboardPageData } from "@/lib/dashboard/json";
 import type { DashboardPageData } from "@/lib/dashboard/types";
 import { prisma } from "@/lib/prisma";
 import { decimalToNumber } from "@/lib/quotes";
@@ -184,13 +186,17 @@ async function loadDashboardPageDataUncached(
 
 export async function loadDashboardPageData(
   now = new Date()
-): Promise<DashboardPageData> {
+): Promise<DashboardPageDataJson> {
   await ensureRequestDbTarget();
   const target = getDbTarget();
   const minuteBucket = format(now, "yyyy-MM-dd'T'HH:mm");
   return unstable_cache(
-    () => runWithDbTarget(target, () => loadDashboardPageDataUncached(now)),
-    ["dashboard-page-data-v1", target, minuteBucket],
+    () =>
+      runWithDbTarget(target, async () => {
+        const raw = await loadDashboardPageDataUncached(now);
+        return serializeDashboardPageData(raw);
+      }),
+    ["dashboard-page-data-v2", target, minuteBucket],
     { revalidate: 45, tags: [DASHBOARD_STATS_TAG] }
   )();
 }

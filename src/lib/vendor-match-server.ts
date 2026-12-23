@@ -6,6 +6,7 @@ import {
   isUncategorizedCategory,
   relatedProductCategories,
 } from "@/lib/categories";
+import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { decimalToNumber } from "@/lib/decimal-to-number";
 import { extractKeywords, tokenize } from "@/lib/product-match";
@@ -214,12 +215,43 @@ export async function matchVendorsToRfq(
 
   // Avoid OR'ing dozens of JSON array_contains predicates (very slow on
   // Postgres). Load category + loose-bucket vendors, then keyword-filter in JS.
-  const vendorInclude = {
-    categories: true,
-    contacts: { orderBy: [{ isPrimary: "desc" as const }, { name: "asc" as const }] },
+  const vendorMatchSelect: Prisma.VendorSelect = {
+    id: true,
+    name: true,
+    email: true,
+    phone: true,
+    whatsappId: true,
+    preferredChannel: true,
+    categories: {
+      select: {
+        id: true,
+        category: true,
+        subcategory: true,
+        keywords: true,
+        mapPriority: true,
+        isPreferred: true,
+      },
+    },
+    contacts: {
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        phone: true,
+        role: true,
+        isPrimary: true,
+        vendorCategoryId: true,
+      },
+      orderBy: [{ isPrimary: "desc" as const }, { name: "asc" as const }],
+    },
     productHistory: {
       where: { productKey: { in: productKeys } },
       orderBy: { lastQuotedAt: "desc" as const },
+      select: {
+        productKey: true,
+        lastPrice: true,
+        lastQuotedAt: true,
+      },
     },
   };
 
@@ -227,7 +259,7 @@ export async function matchVendorsToRfq(
     categoryFilterValues.length === 0
       ? await prisma.vendor.findMany({
           where: vendorMatchWhere,
-          include: vendorInclude,
+          select: vendorMatchSelect,
           orderBy: { name: "asc" },
         })
       : await (async () => {
@@ -239,7 +271,7 @@ export async function matchVendorsToRfq(
                   some: { category: { in: categoryFilterValues } },
                 },
               },
-              include: vendorInclude,
+              select: vendorMatchSelect,
               orderBy: { name: "asc" },
             }),
             keywordHints.length > 0
@@ -250,7 +282,7 @@ export async function matchVendorsToRfq(
                       some: { category: { in: looseCategoryValues } },
                     },
                   },
-                  include: vendorInclude,
+                  select: vendorMatchSelect,
                   orderBy: { name: "asc" },
                 })
               : Promise.resolve([]),
