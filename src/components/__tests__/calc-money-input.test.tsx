@@ -14,7 +14,7 @@ afterEach(() => {
 });
 
 describe("CalcMoneyInput", () => {
-  it("shows an inline error for a negative sell price and keeps the prior value", async () => {
+  it("reverts a negative sell price on blur without leaving the field marked invalid", async () => {
     const user = userEvent.setup();
     const onCommit = vi.fn();
     render(<CalcMoneyInput value={1200} onCommit={onCommit} />);
@@ -22,9 +22,10 @@ describe("CalcMoneyInput", () => {
     await user.click(input);
     await user.keyboard("{Control>}a{/Control}-100");
     await user.tab();
-    expect(screen.getByText("Price cannot be negative")).toBeTruthy();
     expect(onCommit).not.toHaveBeenCalled();
     expect((input as HTMLInputElement).value).toBe("1200");
+    expect(input.getAttribute("aria-invalid")).toBeNull();
+    expect(screen.queryByText("Price cannot be negative")).toBeNull();
   });
 
   it("commits zero and shows the zero-price warning", async () => {

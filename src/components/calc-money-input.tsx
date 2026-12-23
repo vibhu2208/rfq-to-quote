@@ -9,6 +9,7 @@ import {
 } from "@/lib/quote-calculator";
 import {
   formatMoneyCommitRangeError,
+  moneyInlineErrorAfterRejectedCommit,
   resolveMoneyCommit,
 } from "@/lib/calc-money-commit";
 import { sanitizeMoneyDraft } from "@/lib/percent-input";
@@ -72,9 +73,9 @@ export function CalcMoneyInput({
     const result = resolveMoneyCommit(next, { min, max, prior: value });
     if (!result.ok) {
       const message = formatMoneyCommitRangeError(result.reason, { min, max });
-      setInlineError(message);
       onRangeError?.(message);
       setText(displayValue(value));
+      setInlineError(moneyInlineErrorAfterRejectedCommit());
       return;
     }
     setInlineError("");
@@ -101,8 +102,8 @@ export function CalcMoneyInput({
       commitNumber(plain);
       return;
     }
-    setInlineError("Sell price must be a number");
     setText(displayValue(value));
+    setInlineError(moneyInlineErrorAfterRejectedCommit());
   }
 
   function onKeyDown(e: KeyboardEvent<HTMLInputElement>) {

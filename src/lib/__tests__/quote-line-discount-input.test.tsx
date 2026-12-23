@@ -6,6 +6,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { useState } from "react";
 import {
   quoteLineDiscountDraftError,
+  quoteLineInlineErrorAfterCommit,
   resolveQuoteLineDiscountInput,
   sanitizeQuoteLineDiscountDraft,
 } from "@/lib/quote-line-field-validation";
@@ -39,8 +40,8 @@ function DiscountHarness({
         onBlur={() => {
           const result = resolveQuoteLineDiscountInput(text, value);
           if (!result.ok) {
-            setInlineError(result.message);
             setText(value > 0 ? String(value) : "");
+            setInlineError(quoteLineInlineErrorAfterCommit(result));
             return;
           }
           setInlineError("");
@@ -64,15 +65,16 @@ describe("line discount typing", () => {
     cleanup();
   });
 
-  it("shows a negative error for -5 and does not commit", () => {
+  it("reverts -5 on blur without leaving the field marked invalid", () => {
     const onCommit = vi.fn();
     render(<DiscountHarness onCommit={onCommit} />);
     const input = screen.getByLabelText("Discount") as HTMLInputElement;
     fireEvent.change(input, { target: { value: "-5" } });
     expect(input.value).toBe("-5");
     fireEvent.blur(input);
-    expect(screen.getByText("Discount cannot be negative")).toBeTruthy();
     expect(onCommit).not.toHaveBeenCalled();
+    expect(input.getAttribute("aria-invalid")).toBeNull();
+    expect(screen.queryByText("Discount cannot be negative")).toBeNull();
     cleanup();
   });
 });

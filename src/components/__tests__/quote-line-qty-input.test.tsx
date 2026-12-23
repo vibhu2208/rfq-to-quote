@@ -44,7 +44,7 @@ describe("LineQtyInput", () => {
     expect(input.value).toBe("5");
   });
 
-  it("shows an inline error on Enter for invalid quantity and keeps prior value", () => {
+  it("reverts invalid quantity on Enter without leaving the field marked invalid", () => {
     const onCommit = vi.fn();
     render(
       <LineQtyInput
@@ -59,8 +59,9 @@ describe("LineQtyInput", () => {
     fireEvent.focus(input);
     fireEvent.change(input, { target: { value: "0" } });
     fireEvent.keyDown(input, { key: "Enter", code: "Enter" });
-    expect(screen.getByText("Quantity must be greater than 0")).toBeTruthy();
     expect(onCommit).not.toHaveBeenCalled();
     expect(input.value).toBe("2");
+    expect(input.getAttribute("aria-invalid")).toBeNull();
+    expect(screen.queryByText("Quantity must be greater than 0")).toBeNull();
   });
 });

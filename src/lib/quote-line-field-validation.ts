@@ -102,3 +102,12 @@ export function sanitizeQuoteLineQtyDraft(raw: string): string | null {
   if (dots > 1) return null;
   return cleaned;
 }
+
+/**
+ * After blur/Enter, rejected line inputs revert to the last committed value.
+ * Do not keep inline errors or aria-invalid on that valid display value.
+ */
+export function quoteLineInlineErrorAfterCommit(result: FieldCommitResult): string {
+  if (result.ok) return "";
+  return "";
+}

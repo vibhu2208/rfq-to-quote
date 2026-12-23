@@ -53,3 +53,8 @@ export function formatMoneyCommitRangeError(
   }
   return "Invalid price";
 }
+
+/** Reverted sell-price fields must not stay marked invalid once the prior value is restored. */
+export function moneyInlineErrorAfterRejectedCommit(): string {
+  return "";
+}

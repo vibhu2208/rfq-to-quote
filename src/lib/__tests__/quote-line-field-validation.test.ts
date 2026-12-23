@@ -1,12 +1,24 @@
 import { describe, expect, it } from "vitest";
 import {
   quoteLineDiscountDraftError,
+  quoteLineInlineErrorAfterCommit,
   resolveQuoteLineDiscountInput,
   resolveQuoteLineQtyInput,
   sanitizeQuoteLineDiscountDraft,
   sanitizeQuoteLineQtyDraft,
 } from "@/lib/quote-line-field-validation";
 import { quoteLineQtySchema, quoteLineSellPriceSchema } from "@/lib/quote-line-zod";
+
+describe("quoteLineInlineErrorAfterCommit", () => {
+  it("clears sticky invalid UI when commit is rejected and value reverts", () => {
+    const rejected = resolveQuoteLineQtyInput("0", 2);
+    expect(rejected.ok).toBe(false);
+    if (!rejected.ok) {
+      expect(quoteLineInlineErrorAfterCommit(rejected)).toBe("");
+    }
+    expect(quoteLineInlineErrorAfterCommit({ ok: true, value: 2 })).toBe("");
+  });
+});
 
 describe("resolveQuoteLineQtyInput", () => {
   it("rejects zero and negative quantities", () => {
