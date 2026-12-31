@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 const drawerQuoteRowSelect = {
   id: true,
   quoteNumber: true,
+  quoteName: true,
   status: true,
   grandTotal: true,
   version: true,
@@ -334,6 +335,7 @@ export async function fetchDrawerLeadDetail(id: string) {
               SELECT json_build_object(
                 'id', q.id,
                 'quoteNumber', q."quoteNumber",
+                'quoteName', q."quoteName",
                 'status', q.status::text,
                 'grandTotal', q."grandTotal",
                 'version', q.version,
@@ -395,6 +397,7 @@ export async function fetchDrawerLeadDetail(id: string) {
         SELECT json_build_object(
           'id', q.id,
           'quoteNumber', q."quoteNumber",
+          'quoteName', q."quoteName",
           'status', q.status::text,
           'grandTotal', q."grandTotal",
           'version', q.version,

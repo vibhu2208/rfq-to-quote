@@ -5,7 +5,10 @@ import { prisma } from "@/lib/prisma";
 import { requireSession } from "@/lib/api";
 import { getAccessScope } from "@/lib/access/scope";
 import { findPartyForScope, notFoundJson } from "@/lib/access/guards";
-import { andWhere, partyScopeWhere } from "@/lib/access/where";
+import {
+  mergePartyScopeWhere,
+  partyScopeIdWhere,
+} from "@/lib/access/party-scope-ids";
 import { requireUserId } from "@/lib/api/session-user";
 import { getDefaultOrgContext, getDefaultOrganisationId } from "@/lib/accounting/context";
 import { verifyAndStorePartyGstin } from "@/lib/accounting/gstin";
@@ -248,6 +251,15 @@ export async function GET(req: NextRequest) {
   }
 
   const t0 = performance.now();
+  const organisationId = await getDefaultOrganisationId();
+  const partyScopeFilter = await partyScopeIdWhere(
+    prisma,
+    scope,
+    organisationId
+  );
+  const withPartyScope = (base: Prisma.PartyWhereInput) =>
+    mergePartyScopeWhere(base, partyScopeFilter);
+
   const url = new URL(req.url);
   const q = normalizePartySearchQuery(url.searchParams.get("q") || "");
   const activeParam = url.searchParams.get("active");
@@ -259,7 +271,6 @@ export async function GET(req: NextRequest) {
   const autocomplete = Boolean(takeParam) && take <= 50;
 
   if (autocomplete) {
-    const organisationId = await getDefaultOrganisationId();
     const phoneDigits = extractNormalizedPhoneSearchDigits(q);
     const [phoneMatchIds, linkedBuyerIds] = await Promise.all([
       q && phoneDigits
@@ -270,49 +281,46 @@ export async function GET(req: NextRequest) {
         : Promise.resolve([] as string[]),
     ]);
     const parties = await prisma.party.findMany({
-      where: andWhere(
-        {
-          organisationId,
-          type: { not: "OTHER" },
-          ...(activeParam === "true"
-            ? { active: true }
-            : activeParam === "false"
-              ? { active: false }
-              : {}),
-          ...(q
-            ? {
-                OR: appendLinkedBuyerMatchToOr(
-                  appendPhoneMatchToOr(
-                    [
-                      { legalName: prismaIlikeStartsWith(q) },
-                      { tradeName: prismaIlikeStartsWith(q) },
-                      { code: prismaIlikeStartsWith(q) },
-                      { gstin: prismaIlikeStartsWith(q) },
-                      { sourceClientId: prismaIlikeStartsWith(q) },
-                      { managedByName: prismaIlikeContains(q) },
-                      { email: prismaIlikeContains(q) },
-                      { phone: prismaIlikeContains(q) },
-                      {
-                        contacts: {
-                          some: {
-                            OR: [
-                              { name: prismaIlikeContains(q) },
-                              { email: prismaIlikeContains(q) },
-                              { phone: prismaIlikeContains(q) },
-                            ],
-                          },
+      where: withPartyScope({
+        organisationId,
+        type: { not: "OTHER" },
+        ...(activeParam === "true"
+          ? { active: true }
+          : activeParam === "false"
+            ? { active: false }
+            : {}),
+        ...(q
+          ? {
+              OR: appendLinkedBuyerMatchToOr(
+                appendPhoneMatchToOr(
+                  [
+                    { legalName: prismaIlikeStartsWith(q) },
+                    { tradeName: prismaIlikeStartsWith(q) },
+                    { code: prismaIlikeStartsWith(q) },
+                    { gstin: prismaIlikeStartsWith(q) },
+                    { sourceClientId: prismaIlikeStartsWith(q) },
+                    { managedByName: prismaIlikeContains(q) },
+                    { email: prismaIlikeContains(q) },
+                    { phone: prismaIlikeContains(q) },
+                    {
+                      contacts: {
+                        some: {
+                          OR: [
+                            { name: prismaIlikeContains(q) },
+                            { email: prismaIlikeContains(q) },
+                            { phone: prismaIlikeContains(q) },
+                          ],
                         },
                       },
-                    ],
-                    phoneMatchIds
-                  ),
-                  linkedBuyerIds
+                    },
+                  ],
+                  phoneMatchIds
                 ),
-              }
-            : {}),
-        },
-        partyScopeWhere(scope)
-      ),
+                linkedBuyerIds
+              ),
+            }
+          : {}),
+      }),
       select: {
         id: true,
         code: true,
@@ -344,7 +352,6 @@ export async function GET(req: NextRequest) {
     );
   }
 
-  const organisationId = await getDefaultOrganisationId();
   const phoneDigits = extractNormalizedPhoneSearchDigits(q);
   const pageParam = url.searchParams.get("page");
   const pageSizeParam = url.searchParams.get("pageSize");
@@ -360,14 +367,11 @@ export async function GET(req: NextRequest) {
       : Promise.resolve([] as string[]),
     typeParam
       ? prisma.party.findFirst({
-          where: andWhere(
-            {
-              organisationId,
-              type: { not: "OTHER" as const },
-              clientTypeName: typeParam,
-            },
-            partyScopeWhere(scope)
-          ),
+          where: withPartyScope({
+            organisationId,
+            type: { not: "OTHER" as const },
+            clientTypeName: typeParam,
+          }),
           select: { id: true },
         })
       : Promise.resolve(null),
@@ -445,9 +449,8 @@ export async function GET(req: NextRequest) {
     extraFilters.push({ OR: [{ gstin: null }, { gstin: "" }] });
   }
   if (vendorParam === "1") extraFilters.push({ isVendor: true });
-  const where = andWhere<Prisma.PartyWhereInput>(
-    extraFilters.length > 0 ? { ...baseWhere, AND: extraFilters } : baseWhere,
-    partyScopeWhere(scope)
+  const where = withPartyScope(
+    extraFilters.length > 0 ? { ...baseWhere, AND: extraFilters } : baseWhere
   );
   const listSelect = {
     id: true,
@@ -503,14 +506,11 @@ export async function GET(req: NextRequest) {
       prisma.party.count({ where }),
       prisma.party.groupBy({
         by: ["clientTypeName"],
-        where: andWhere(
-          {
-            organisationId,
-            type: { not: "OTHER" as const },
-            clientTypeName: { not: null },
-          },
-          partyScopeWhere(scope)
-        ),
+        where: withPartyScope({
+          organisationId,
+          type: { not: "OTHER" as const },
+          clientTypeName: { not: null },
+        }),
         orderBy: { clientTypeName: "asc" },
       }),
     ]);

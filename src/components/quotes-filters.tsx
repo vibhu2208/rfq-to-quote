@@ -293,10 +293,12 @@ export function QuotesFilters({
   filters,
   total,
   needsHelpCount,
+  onListNavigate,
 }: {
   filters: QuoteListFilters;
   total: number;
   needsHelpCount: number;
+  onListNavigate?: (href: string, nextFilters: QuoteListFilters) => void;
 }) {
   const router = useRouter();
   const perms = useCrmPermissions();
@@ -361,16 +363,31 @@ export function QuotesFilters({
     }
   }
 
+  function pushListHref(href: string, merged: QuoteListFilters) {
+    pendingNavRef.current = {
+      generation: navGenerationRef.current,
+      href,
+    };
+    if (onListNavigate) {
+      onListNavigate(href, merged);
+      return;
+    }
+    startTransition(() => {
+      router.replace(href);
+    });
+  }
+
   function commitTextFiltersToUrl() {
-    const generation = navGenerationRef.current;
     const href = quoteListHrefForTextFilters(
       snapshotRef.current.filters,
       textRef.current
     );
-    pendingNavRef.current = { generation, href };
-    startTransition(() => {
-      router.replace(href);
-    });
+    const merged: QuoteListFilters = {
+      ...snapshotRef.current.filters,
+      ...textRef.current,
+      page: 1,
+    };
+    pushListHref(href, merged);
   }
 
   function scheduleTextFilterCommit() {
@@ -455,10 +472,7 @@ export function QuotesFilters({
     };
     const href = quoteListQuery(merged);
     navGenerationRef.current += 1;
-    pendingNavRef.current = { generation: navGenerationRef.current, href };
-    startTransition(() => {
-      router.replace(href);
-    });
+    pushListHref(href, merged);
   }
 
   function onSubmit(e: FormEvent<HTMLFormElement>) {
