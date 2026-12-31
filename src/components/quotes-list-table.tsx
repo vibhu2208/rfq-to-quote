@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, useTransition } from "react";
+import { useMemo, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
@@ -216,36 +216,29 @@ export function QuotesListTable({
   } | null>(null);
   const [drawerLeadId, setDrawerLeadId] = useState<string | null>(null);
 
+  const sortOverride = useMemo(() => {
+    if (!optimisticSort) return null;
+    const serverCaughtUp =
+      filters.sort === optimisticSort.sort &&
+      filters.dir === optimisticSort.dir &&
+      filters.page === 1;
+    return serverCaughtUp ? null : optimisticSort;
+  }, [optimisticSort, filters]);
+
   const displayFilters = useMemo((): QuoteListFilters => {
-    if (!optimisticSort) return filters;
-    return { ...filters, sort: optimisticSort.sort, dir: optimisticSort.dir, page: 1 };
-  }, [filters, optimisticSort]);
+    if (!sortOverride) return filters;
+    return { ...filters, sort: sortOverride.sort, dir: sortOverride.dir, page: 1 };
+  }, [filters, sortOverride]);
 
   const canClientSort = quoteListShouldClientSort(total, quotes.length);
 
   const displayQuotes = useMemo(() => {
-    if (!optimisticSort) return quotes;
-    const serverCaughtUp =
-      filters.sort === optimisticSort.sort &&
-      filters.dir === optimisticSort.dir &&
-      filters.page === 1;
-    if (serverCaughtUp) return quotes;
+    if (!sortOverride) return quotes;
     if (!canClientSort) return quotes;
     return sortQuoteListRows(quotes, displayFilters);
-  }, [quotes, filters, optimisticSort, displayFilters, canClientSort]);
+  }, [quotes, sortOverride, displayFilters, canClientSort]);
 
-  const sortPending = Boolean(optimisticSort) && isSortNavPending && !canClientSort;
-
-  useEffect(() => {
-    if (!optimisticSort) return;
-    const serverCaughtUp =
-      filters.sort === optimisticSort.sort &&
-      filters.dir === optimisticSort.dir &&
-      filters.page === 1;
-    if (serverCaughtUp) {
-      setOptimisticSort(null);
-    }
-  }, [filters, optimisticSort]);
+  const sortPending = Boolean(sortOverride) && isSortNavPending && !canClientSort;
 
   function applyListHref(href: string, nextFilters: QuoteListFilters) {
     if (onListNavigate) {
