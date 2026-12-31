@@ -54,7 +54,7 @@ export async function computeLeadKpis(
 
   const [
     totalLeads,
-    filteredLeads,
+    filteredLeadsCounted,
     stageGroups,
     hotUrgent,
     quotedReached,
@@ -66,7 +66,9 @@ export async function computeLeadKpis(
     excludedIntake,
   ] = await Promise.all([
     prisma.rfq.count({ where: totalWhere }),
-    prisma.rfq.count({ where: filteredWhere }),
+    dashboard
+      ? Promise.resolve(0)
+      : prisma.rfq.count({ where: filteredWhere }),
     prisma.rfq.groupBy({
       by: ["leadStage"],
       where: filteredWhere,
@@ -170,6 +172,10 @@ export async function computeLeadKpis(
   for (const row of stageGroups) {
     byStage[row.leadStage] = row._count._all;
   }
+
+  const filteredLeads = dashboard
+    ? stageGroups.reduce((sum, row) => sum + row._count._all, 0)
+    : filteredLeadsCounted;
 
   const leadsWon = byStage.CLOSED_WON;
   const dealsLost = byStage.DEAL_LOST;

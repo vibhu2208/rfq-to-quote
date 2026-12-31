@@ -226,6 +226,7 @@ type LeadDetail = {
   quotes: {
     id: string;
     quoteNumber: string;
+    quoteName?: string;
     status: string;
     grandTotal: string | number;
     version: number;
@@ -289,6 +290,11 @@ type Props = {
   drawerPlaceholder?: LeadDrawerDetailPlaceholder;
   onChanged?: (patch?: LeadDrawerRowPatch) => void;
 };
+
+function leadQuoteLabel(q: { quoteNumber: string; quoteName?: string }) {
+  const name = q.quoteName?.trim();
+  return name ? `${q.quoteNumber} · ${name}` : q.quoteNumber;
+}
 
 function money(v: string | number | null | undefined) {
   if (v == null || v === "") return "—";
@@ -1206,7 +1212,7 @@ export function LeadDetailDrawer({
             </button>
           </div>
 
-          <div className="mt-3 grid grid-cols-3 gap-x-3 gap-y-1 border-t border-dark-primary/8 pt-3">
+          <div className="mt-3 grid grid-cols-1 gap-x-3 gap-y-2 border-t border-dark-primary/8 pt-3 sm:grid-cols-3 sm:gap-y-1">
             <div className="min-w-0">
               <p className="text-[11px] uppercase tracking-wide text-mid-green/80">
                 Owner
@@ -1230,7 +1236,7 @@ export function LeadDetailDrawer({
                 </p>
               )}
             </div>
-            <div className="min-w-0">
+            <div className="min-w-0 sm:col-span-1">
               <p className="text-[11px] uppercase tracking-wide text-mid-green/80">
                 Quotation
               </p>
@@ -1240,14 +1246,26 @@ export function LeadDetailDrawer({
                   setQuotesOpen((v) => !v);
                   setFollowOpen(false);
                 }}
-                className={`mt-1 flex w-full items-center gap-1 truncate text-left text-base font-semibold underline decoration-mid-green/40 underline-offset-4 transition hover:text-mid-green hover:decoration-mid-green ${
+                title={
+                  latestQuote
+                    ? `${leadQuoteLabel(latestQuote)} · ${money(latestQuote.grandTotal)}`
+                    : undefined
+                }
+                className={`mt-1 flex w-full items-start gap-1 text-left text-base font-semibold underline decoration-mid-green/40 underline-offset-4 transition hover:text-mid-green hover:decoration-mid-green ${
                   quotesOpen ? "text-mid-green" : "text-dark-primary"
                 }`}
               >
-                <span className="min-w-0 truncate">
-                  {latestQuote
-                    ? `${latestQuote.quoteNumber} · ${money(latestQuote.grandTotal)}`
-                    : "None yet"}
+                <span className="min-w-0 whitespace-normal break-words leading-snug">
+                  {latestQuote ? (
+                    <>
+                      <span className="block">{leadQuoteLabel(latestQuote)}</span>
+                      <span className="mt-0.5 block text-sm font-medium text-mid-green">
+                        {money(latestQuote.grandTotal)}
+                      </span>
+                    </>
+                  ) : (
+                    "None yet"
+                  )}
                 </span>
                 <ChevronDown
                   className={`h-4 w-4 shrink-0 transition-transform ${
@@ -1296,16 +1314,17 @@ export function LeadDetailDrawer({
           </div>
 
           {quotesOpen ? (
-            <div className="mt-3 space-y-1 border-t border-dark-primary/8 pt-3">
+            <div className="mt-3 max-w-full space-y-1 border-t border-dark-primary/8 pt-3">
               {lead.quotes.length ? (
                 lead.quotes.map((q) => (
                   <Link
                     key={q.id}
                     href={`/quotes/${q.id}`}
+                    title={leadQuoteLabel(q)}
                     className="flex items-baseline justify-between gap-3 py-1.5 text-sm hover:underline"
                   >
-                    <span className="min-w-0 truncate text-dark-primary">
-                      {q.quoteNumber}
+                    <span className="min-w-0 whitespace-normal break-words text-dark-primary">
+                      {leadQuoteLabel(q)}
                       <span className="ml-2 text-mid-green">
                         {q.status.replaceAll("_", " ")}
                       </span>

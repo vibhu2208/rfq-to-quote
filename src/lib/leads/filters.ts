@@ -15,6 +15,7 @@ import {
 } from "date-fns";
 import type { DatePreset } from "@/lib/leads/constants";
 import { LEAD_PRIORITIES, LEAD_STAGES } from "@/lib/leads/constants";
+import { buildLeadTextSearchWhere } from "@/lib/leads/text-search";
 
 /** Map legacy / human query strings to `LeadPriority` (case-insensitive). */
 export function normalizeLeadPriorityQuery(raw: string): LeadPriority | null {
@@ -111,20 +112,8 @@ export function buildLeadWhere(filters: LeadFilters): Prisma.RfqWhereInput {
   }
 
   const q = filters.q?.trim();
-  if (q) {
-    and.push({
-      OR: [
-        { customerName: { contains: q, mode: "insensitive" } },
-        { customerCompany: { contains: q, mode: "insensitive" } },
-        { customerPhone: { contains: q, mode: "insensitive" } },
-        { customerEmail: { contains: q, mode: "insensitive" } },
-        { leadNumber: { contains: q, mode: "insensitive" } },
-        { subject: { contains: q, mode: "insensitive" } },
-        { category: { contains: q, mode: "insensitive" } },
-        { parsedCategory: { contains: q, mode: "insensitive" } },
-      ],
-    });
-  }
+  const textSearch = q ? buildLeadTextSearchWhere(q) : null;
+  if (textSearch) and.push(textSearch);
 
   if (filters.leadNumber?.trim()) {
     and.push({

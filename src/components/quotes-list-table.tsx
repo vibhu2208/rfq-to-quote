@@ -191,6 +191,8 @@ export function QuotesListTable({
   fromRow,
   toRow,
   pageCount,
+  onListNavigate,
+  loading = false,
 }: {
   quotes: QuotesListRow[];
   filters: QuoteListFilters;
@@ -199,6 +201,8 @@ export function QuotesListTable({
   fromRow: number;
   toRow: number;
   pageCount: number;
+  onListNavigate?: (href: string, filters: QuoteListFilters) => void;
+  loading?: boolean;
 }) {
   const listValueLabel = quoteListFooterAggregateLabel(quoteListHasFilters(filters));
   const router = useRouter();
@@ -243,14 +247,22 @@ export function QuotesListTable({
     }
   }, [filters, optimisticSort]);
 
-  function handleSort(column: QuoteListSort) {
-    const { sort, dir } = quoteListNextSort(filters, column);
-    setOptimisticSort({ sort, dir });
-    const href = quoteListSortQuery(filters, column);
+  function applyListHref(href: string, nextFilters: QuoteListFilters) {
+    if (onListNavigate) {
+      onListNavigate(href, nextFilters);
+      return;
+    }
     replaceQuoteListUrl(href);
     startRouterTransition(() => {
       router.replace(href, { scroll: false });
     });
+  }
+
+  function handleSort(column: QuoteListSort) {
+    const { sort, dir } = quoteListNextSort(filters, column);
+    setOptimisticSort({ sort, dir });
+    const next = { ...filters, sort, dir, page: 1 };
+    applyListHref(quoteListSortQuery(filters, column), next);
   }
 
   function handleFilter(patch: Partial<QuoteListFilters>) {
@@ -261,11 +273,12 @@ export function QuotesListTable({
     if (typeof patch.updatedAt === "string") {
       next.updatedAt = patch.updatedAt.trim().slice(0, 16);
     }
-    const href = quoteListQuery(next);
-    replaceQuoteListUrl(href);
-    startRouterTransition(() => {
-      router.replace(href, { scroll: false });
-    });
+    applyListHref(quoteListQuery(next), next);
+  }
+
+  function goToPage(page: number) {
+    const next = { ...filters, page };
+    applyListHref(quoteListQuery(next, page), next);
   }
 
   const allSelected = displayQuotes.length > 0 && displayQuotes.every((q) => selected.has(q.id));
@@ -346,7 +359,7 @@ export function QuotesListTable({
         selected={selected}
         onSort={handleSort}
         onFilter={handleFilter}
-        sortPending={sortPending}
+        sortPending={sortPending || loading}
         onOpenLead={setDrawerLeadId}
       />
 
@@ -370,13 +383,24 @@ export function QuotesListTable({
               className="ml-auto flex items-center gap-1.5"
             >
               {displayFilters.page > 1 ? (
-                <Link
-                  href={quoteListQuery(displayFilters, displayFilters.page - 1)}
-                  className={QUOTE_PAGER_PREV}
-                >
-                  <ChevronLeft className="h-3.5 w-3.5" strokeWidth={2.25} />
-                  Previous
-                </Link>
+                onListNavigate ? (
+                  <button
+                    type="button"
+                    onClick={() => goToPage(displayFilters.page - 1)}
+                    className={QUOTE_PAGER_PREV}
+                  >
+                    <ChevronLeft className="h-3.5 w-3.5" strokeWidth={2.25} />
+                    Previous
+                  </button>
+                ) : (
+                  <Link
+                    href={quoteListQuery(displayFilters, displayFilters.page - 1)}
+                    className={QUOTE_PAGER_PREV}
+                  >
+                    <ChevronLeft className="h-3.5 w-3.5" strokeWidth={2.25} />
+                    Previous
+                  </Link>
+                )
               ) : (
                 <button
                   type="button"
@@ -392,13 +416,24 @@ export function QuotesListTable({
                 {displayFilters.page} / {pageCount}
               </span>
               {displayFilters.page < pageCount ? (
-                <Link
-                  href={quoteListQuery(displayFilters, displayFilters.page + 1)}
-                  className={QUOTE_PAGER_NEXT}
-                >
-                  Next
-                  <ChevronRight className="h-3.5 w-3.5" strokeWidth={2.25} />
-                </Link>
+                onListNavigate ? (
+                  <button
+                    type="button"
+                    onClick={() => goToPage(displayFilters.page + 1)}
+                    className={QUOTE_PAGER_NEXT}
+                  >
+                    Next
+                    <ChevronRight className="h-3.5 w-3.5" strokeWidth={2.25} />
+                  </button>
+                ) : (
+                  <Link
+                    href={quoteListQuery(displayFilters, displayFilters.page + 1)}
+                    className={QUOTE_PAGER_NEXT}
+                  >
+                    Next
+                    <ChevronRight className="h-3.5 w-3.5" strokeWidth={2.25} />
+                  </Link>
+                )
               ) : (
                 <button
                   type="button"

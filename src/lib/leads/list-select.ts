@@ -50,6 +50,6 @@ export const leadListSelect = {
     take: 5,
   },
   _count: {
-    select: { quotes: true, messages: true, followUps: true, attachments: true },
+    select: { quotes: true, attachments: true },
   },
 } satisfies Prisma.RfqSelect;

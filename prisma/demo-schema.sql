@@ -1650,6 +1650,18 @@ CREATE INDEX "Rfq_customerEmailNorm_idx" ON "Rfq"("customerEmailNorm");
 CREATE INDEX "Rfq_intakeKind_idx" ON "Rfq"("intakeKind");
 
 -- CreateIndex
+CREATE INDEX "Rfq_archivedAt_leadStage_idx" ON "Rfq"("archivedAt", "leadStage");
+
+-- CreateIndex
+CREATE INDEX "Rfq_archivedAt_intakeKind_idx" ON "Rfq"("archivedAt", "intakeKind");
+
+-- CreateIndex
+CREATE INDEX "Rfq_archivedAt_assignedToUserId_idx" ON "Rfq"("archivedAt", "assignedToUserId");
+
+-- CreateIndex
+CREATE INDEX "Rfq_partyId_assignedToUserId_idx" ON "Rfq"("partyId", "assignedToUserId");
+
+-- CreateIndex
 CREATE INDEX "LeadStageHistory_rfqId_createdAt_idx" ON "LeadStageHistory"("rfqId", "createdAt");
 
 -- CreateIndex

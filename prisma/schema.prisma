@@ -334,6 +334,10 @@ model Rfq {
   @@index([customerPhoneNorm])
   @@index([customerEmailNorm])
   @@index([intakeKind])
+  @@index([archivedAt, leadStage])
+  @@index([archivedAt, intakeKind])
+  @@index([archivedAt, assignedToUserId])
+  @@index([partyId, assignedToUserId])
 }
 
 model LeadStageHistory {

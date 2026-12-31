@@ -200,6 +200,7 @@ export async function fetchLeadsListGetPage(input: {
     categoryExtra,
   } = input;
 
+  const needStageGroups = includeCounts || countsOnly;
   const [items, stageGroups, intakeGroups, categoryFacetRows, totalWhenNoCounts] =
     await Promise.all([
       countsOnly
@@ -211,14 +212,14 @@ export async function fetchLeadsListGetPage(input: {
             skip,
             select: leadListSelect,
           }),
-      includeCounts || countsOnly
+      needStageGroups
         ? prisma.rfq.groupBy({
             by: ["leadStage"],
             where: stageWhere,
             _count: { _all: true },
           })
         : Promise.resolve([]),
-      includeCounts || countsOnly
+      needStageGroups
         ? prisma.rfq.groupBy({
             by: ["intakeKind"],
             where: intakeBase,
@@ -252,26 +253,23 @@ export async function fetchLeadsListGetPage(input: {
       : (totalWhenNoCounts ?? 0);
 
   let apiItems: ReturnType<typeof mapLeadListApiItem>[] = [];
-  if (!countsOnly) {
-    if (items.length) {
-      const leadIds = items.map((row) => row.id);
-      const drafts = await prisma.quote.findMany({
-        where: { rfqId: { in: leadIds }, status: "DRAFT" },
-        orderBy: { createdAt: "desc" },
-        select: {
-          id: true,
-          rfqId: true,
-          quoteNumber: true,
-          status: true,
-          grandTotal: true,
-          version: true,
-          createdAt: true,
-          sentAt: true,
-        },
-      });
-      const newestDraft = newestDraftQuoteByLeadId(drafts);
-      apiItems = items.map((row) => mapLeadListApiItem(row, newestDraft));
-    }
+  if (!countsOnly && items.length) {
+    const drafts = await prisma.quote.findMany({
+      where: { rfqId: { in: items.map((row) => row.id) }, status: "DRAFT" },
+      orderBy: { createdAt: "desc" },
+      select: {
+        id: true,
+        rfqId: true,
+        quoteNumber: true,
+        status: true,
+        grandTotal: true,
+        version: true,
+        createdAt: true,
+        sentAt: true,
+      },
+    });
+    const newestDraft = newestDraftQuoteByLeadId(drafts);
+    apiItems = items.map((row) => mapLeadListApiItem(row, newestDraft));
   }
 
   const categoryOptions = countsOnly
