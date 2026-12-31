@@ -19,6 +19,11 @@ vi.mock("@/lib/prisma", () => ({
   prisma: {
     rfq: {
       findUnique,
+      findFirst: vi.fn(async () => ({
+        id: "rfq-1",
+        assignedToUserId: "u1",
+        organisationId: "org-1",
+      })),
       update,
     },
     $executeRaw: executeRaw,
@@ -27,6 +32,15 @@ vi.mock("@/lib/prisma", () => ({
 
 vi.mock("@/lib/api", () => ({
   requireSession: vi.fn(async () => ({ session: { user: { id: "u1" } }, error: null })),
+}));
+
+vi.mock("@/lib/access/scope", () => ({
+  getAccessScope: vi.fn(async () => ({
+    userId: "u1",
+    organisationId: "org-1",
+    canViewAllLeads: true,
+    canAssignLeads: true,
+  })),
 }));
 
 vi.mock("@/lib/active-catalog", async (importOriginal) => {

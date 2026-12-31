@@ -80,6 +80,7 @@ export type QuoteFromRfqLine = {
 
 export type CreateQuoteFromRfqInput = {
   rfqId: string;
+  createdByUserId?: string | null;
   productIds?: string[];
   quantities?: Record<string, number>;
   lines?: QuoteFromRfqLine[];
@@ -308,6 +309,7 @@ export const RFQ_FOR_QUOTE_SELECT = {
   rawText: true,
   productSelections: true,
   convertSuggestionSnapshot: true,
+  assignedToUserId: true,
 } as const;
 
 export const RFQ_FOR_QUOTE_SELECT_SLIM = {
@@ -321,6 +323,7 @@ export const RFQ_FOR_QUOTE_SELECT_SLIM = {
   parsedSpecs: true,
   parsedCategory: true,
   subject: true,
+  assignedToUserId: true,
 } as const;
 
 function rfqQuoteSelectForInput(input: CreateQuoteFromRfqInput) {
@@ -1097,6 +1100,7 @@ export async function createQuoteFromRfq(
           quoteNumber: allocatedNumber,
           status: "DRAFT",
           rfqId: rfq.id,
+          ownerUserId: rfq.assignedToUserId || input.createdByUserId || null,
           notes: "",
           ...header,
           source: quoteSourceFromRfqChannel(rfq.channel),

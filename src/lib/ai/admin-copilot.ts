@@ -251,9 +251,9 @@ function parseStructuredAnswer(text: string, sources: string[]): CopilotResult {
 }
 
 export async function canUseAdminCopilot(userId?: string): Promise<boolean> {
-  if (!userId) return true;
+  if (!userId) return false;
   const membership = await getMembershipForUser(userId);
-  if (!membership) return true;
+  if (!membership) return false;
   return userHasPermission(userId, "reports.read");
 }
 

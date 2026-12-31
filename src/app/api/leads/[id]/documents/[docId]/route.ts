@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireSession } from "@/lib/api";
+import { getAccessScope } from "@/lib/access/scope";
+import { findLeadForScope, notFoundJson } from "@/lib/access/guards";
 import {
   deleteLeadAttachmentFile,
   downloadLeadAttachmentFile,
@@ -15,10 +17,13 @@ function dispositionName(name: string): string {
 }
 
 export async function GET(req: NextRequest, { params }: Params) {
-  const { error } = await requireSession();
+  const { session, error } = await requireSession();
   if (error) return error;
+  const scope = await getAccessScope(session);
+  if (!scope) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const { id, docId } = await params;
+  if (!(await findLeadForScope(id, scope))) return notFoundJson();
   const inline = req.nextUrl.searchParams.get("inline") === "1";
   const row = await prisma.leadAttachment.findFirst({
     where: { id: docId, rfqId: id },
@@ -54,10 +59,13 @@ export async function GET(req: NextRequest, { params }: Params) {
 }
 
 export async function DELETE(_req: NextRequest, { params }: Params) {
-  const { error } = await requireSession();
+  const { session, error } = await requireSession();
   if (error) return error;
+  const scope = await getAccessScope(session);
+  if (!scope) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const { id, docId } = await params;
+  if (!(await findLeadForScope(id, scope))) return notFoundJson();
   const row = await prisma.leadAttachment.findFirst({
     where: { id: docId, rfqId: id },
     select: { id: true, storageKey: true },

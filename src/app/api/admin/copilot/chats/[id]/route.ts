@@ -9,15 +9,16 @@ type Params = { params: Promise<{ id: string }> };
 export async function GET(_req: NextRequest, { params }: Params) {
   const { session, error } = await requireSession();
   if (error) return error;
-  const { userId } = requireUserId(session);
+  const { userId, error: userError } = requireUserId(session);
+  if (userError) return userError;
 
-  const allowed = await canUseAdminCopilot(userId ?? undefined);
+  const allowed = await canUseAdminCopilot(userId);
   if (!allowed) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
   const { id } = await params;
-  const chat = await getCopilotChat(id, userId ?? undefined);
+  const chat = await getCopilotChat(id, userId);
   if (!chat) {
     return NextResponse.json({ error: "Chat not found" }, { status: 404 });
   }
@@ -39,15 +40,16 @@ export async function GET(_req: NextRequest, { params }: Params) {
 export async function DELETE(_req: NextRequest, { params }: Params) {
   const { session, error } = await requireSession();
   if (error) return error;
-  const { userId } = requireUserId(session);
+  const { userId, error: userError } = requireUserId(session);
+  if (userError) return userError;
 
-  const allowed = await canUseAdminCopilot(userId ?? undefined);
+  const allowed = await canUseAdminCopilot(userId);
   if (!allowed) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
   const { id } = await params;
-  const ok = await deleteCopilotChat(id, userId ?? undefined);
+  const ok = await deleteCopilotChat(id, userId);
   if (!ok) {
     return NextResponse.json({ error: "Chat not found" }, { status: 404 });
   }

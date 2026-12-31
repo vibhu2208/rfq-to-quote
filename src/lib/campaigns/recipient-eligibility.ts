@@ -1,4 +1,5 @@
 import type { CampaignRecipientMode, Prisma, PrismaClient } from "@prisma/client";
+import { andWhere } from "@/lib/access/where";
 import { buildCampaignRecipients } from "@/lib/campaigns/recipients";
 
 const PREVIEW_FETCH_LIMIT = 5000;
@@ -9,40 +10,53 @@ export type BulkCampaignRecipientMode = Extract<
 >;
 
 export function telemarketingCampaignRecipientWhere(
-  selectedIds?: string[]
+  selectedIds?: string[],
+  scopeWhere?: Prisma.TelemarketingContactWhereInput
 ): Prisma.TelemarketingContactWhereInput {
-  return {
-    archivedAt: null,
-    phone: { not: "" },
-    ...(selectedIds?.length ? { id: { in: selectedIds } } : {}),
-  };
+  return andWhere(
+    {
+      archivedAt: null,
+      phone: { not: "" },
+      ...(selectedIds?.length ? { id: { in: selectedIds } } : {}),
+    },
+    scopeWhere
+  );
 }
 
 export function leadsCampaignRecipientWhere(
-  selectedIds?: string[]
+  selectedIds?: string[],
+  scopeWhere?: Prisma.RfqWhereInput
 ): Prisma.RfqWhereInput {
-  return {
-    archivedAt: null,
-    intakeKind: "REQUIREMENT",
-    customerPhone: { not: "" },
-    ...(selectedIds?.length ? { id: { in: selectedIds } } : {}),
-  };
+  return andWhere(
+    {
+      archivedAt: null,
+      intakeKind: "REQUIREMENT",
+      customerPhone: { not: "" },
+      ...(selectedIds?.length ? { id: { in: selectedIds } } : {}),
+    },
+    scopeWhere
+  );
 }
 
 export async function fetchTelemarketingContactsForCampaign(
   prisma: PrismaClient,
-  selectedIds?: string[]
+  selectedIds?: string[],
+  scopeWhere?: Prisma.TelemarketingContactWhereInput
 ) {
   return prisma.telemarketingContact.findMany({
-    where: telemarketingCampaignRecipientWhere(selectedIds),
+    where: telemarketingCampaignRecipientWhere(selectedIds, scopeWhere),
     select: { id: true, phone: true, name: true, company: true, email: true },
     take: PREVIEW_FETCH_LIMIT,
   });
 }
 
-export async function fetchLeadsForCampaign(prisma: PrismaClient, selectedIds?: string[]) {
+export async function fetchLeadsForCampaign(
+  prisma: PrismaClient,
+  selectedIds?: string[],
+  scopeWhere?: Prisma.RfqWhereInput
+) {
   return prisma.rfq.findMany({
-    where: leadsCampaignRecipientWhere(selectedIds),
+    where: leadsCampaignRecipientWhere(selectedIds, scopeWhere),
     select: {
       id: true,
       customerPhone: true,
@@ -58,13 +72,15 @@ export async function fetchLeadsForCampaign(prisma: PrismaClient, selectedIds?: 
 export async function countEligibleBulkCampaignRecipients(
   prisma: PrismaClient,
   mode: BulkCampaignRecipientMode,
-  selectedIds?: string[]
+  selectedIds?: string[],
+  scopeWhere?: Prisma.TelemarketingContactWhereInput | Prisma.RfqWhereInput
 ): Promise<number> {
   const messageTemplate = " ";
   if (mode === "TELEMARKETING") {
     const telemarketingContacts = await fetchTelemarketingContactsForCampaign(
       prisma,
-      selectedIds
+      selectedIds,
+      scopeWhere as Prisma.TelemarketingContactWhereInput | undefined
     );
     return buildCampaignRecipients({
       mode: "TELEMARKETING",
@@ -73,7 +89,11 @@ export async function countEligibleBulkCampaignRecipients(
       selectedIds,
     }).pendingCount;
   }
-  const leads = await fetchLeadsForCampaign(prisma, selectedIds);
+  const leads = await fetchLeadsForCampaign(
+    prisma,
+    selectedIds,
+    scopeWhere as Prisma.RfqWhereInput | undefined
+  );
   return buildCampaignRecipients({
     mode: "LEADS",
     messageTemplate,

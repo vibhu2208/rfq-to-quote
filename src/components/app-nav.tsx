@@ -9,6 +9,7 @@ import {
   nextNavCompactState,
 } from "@/components/nav-collapse";
 import { useOptimisticPathname } from "@/components/navigation-progress";
+import { useCrmPermissions } from "@/lib/access/client";
 import {
   BookMarked,
   BookOpen,
@@ -67,7 +68,7 @@ const finance: NavItem[] = [
   { href: "/gst", label: "GST", icon: Landmark },
 ];
 
-const admin: NavItem[] = [
+const adminBase: NavItem[] = [
   { href: "/admin/vendors", label: "Vendor mapping", icon: Settings2 },
 ];
 
@@ -81,18 +82,24 @@ const desktopNavLinks: NavItem[] = [
   ...finance,
 ];
 
-function isAdminActive(pathname: string) {
-  return admin.some((item) => isActive(pathname, item.href));
+function adminItemsFor(opts: {
+  canManageUsers: boolean;
+  canManageAssignmentRules: boolean;
+}): NavItem[] {
+  return [
+    ...adminBase,
+    ...(opts.canManageUsers
+      ? [{ href: "/admin/users", label: "Users", icon: Users }]
+      : []),
+    ...(opts.canManageAssignmentRules
+      ? [{ href: "/leads/assignment-rules", label: "Assignment rules", icon: Settings2 }]
+      : []),
+  ];
 }
 
-const groups = [
-  { title: "Overview", items: overview },
-  { title: "Sales", items: sales },
-  { title: "Ledger", items: ledger },
-  { title: "Operations", items: operations },
-  { title: "Finance", items: finance },
-  { title: "Admin", items: admin },
-];
+function isAdminActive(pathname: string, items: NavItem[]) {
+  return items.some((item) => isActive(pathname, item.href));
+}
 
 function isActive(pathname: string, href: string) {
   return (
@@ -373,6 +380,19 @@ export function AppNav({
   email: string;
   name?: string | null;
 }) {
+  const perms = useCrmPermissions();
+  const admin = adminItemsFor({
+    canManageUsers: perms.canManageUsers,
+    canManageAssignmentRules: perms.canManageAssignmentRules,
+  });
+  const groups = [
+    { title: "Overview", items: overview },
+    { title: "Sales", items: sales },
+    { title: "Ledger", items: ledger },
+    { title: "Operations", items: operations },
+    { title: "Finance", items: finance },
+    { title: "Admin", items: admin },
+  ];
   const displayName = displayNameFrom(userName, userEmail);
   const initials = initialsFromIdentity(userName, userEmail);
   const pathname = useOptimisticPathname();
@@ -560,7 +580,7 @@ export function AppNav({
             label="Admin"
             icon={Settings2}
             items={admin}
-            active={isAdminActive(pathname)}
+            active={isAdminActive(pathname, admin)}
           />
         </nav>
 
@@ -582,7 +602,7 @@ export function AppNav({
             label="Admin"
             icon={Settings2}
             items={admin}
-            active={isAdminActive(pathname)}
+            active={isAdminActive(pathname, admin)}
           />
         </div>
 

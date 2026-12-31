@@ -3,6 +3,10 @@ import { z } from "zod";
 import { LeadPriority, LeadStage, Prisma } from "@prisma/client";
 import { requireSession } from "@/lib/api";
 import { prisma } from "@/lib/prisma";
+import { getAccessScope } from "@/lib/access/scope";
+import { leadScopeWhere } from "@/lib/access/where";
+import { forbiddenJson } from "@/lib/access/guards";
+import { assignLeads } from "@/lib/leads/assignment";
 import { DEFAULT_SLA_HOURS, LEAD_STAGE_LABELS } from "@/lib/leads/constants";
 import { addHours, isTerminalStage } from "@/lib/leads/stage";
 
@@ -18,6 +22,10 @@ const schema = z.object({
 export async function POST(req: NextRequest) {
   const { session, error } = await requireSession();
   if (error) return error;
+  const scope = await getAccessScope(session);
+  if (!scope) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
 
   const body = await req.json();
   const parsed = schema.safeParse(body);
@@ -30,7 +38,7 @@ export async function POST(req: NextRequest) {
   const uniqueIds = [...new Set(ids)];
 
   const existing = await prisma.rfq.findMany({
-    where: { id: { in: uniqueIds } },
+    where: { id: { in: uniqueIds }, ...leadScopeWhere(scope) },
     select: {
       id: true,
       leadStage: true,
@@ -98,37 +106,14 @@ export async function POST(req: NextRequest) {
         }),
       ]);
     } else if (action === "assign") {
+      if (!scope.canAssignLeads) return forbiddenJson("You cannot reassign leads");
       const toUserId = parsed.data.assignedToUserId ?? null;
-      const reason = "Bulk assignment";
-      const changing = existing.filter((r) => r.assignedToUserId !== toUserId);
-      const changingIds = changing.map((r) => r.id);
-      if (changingIds.length > 0) {
-        await prisma.$transaction(async (tx) => {
-          await tx.rfq.updateMany({
-            where: { id: { in: changingIds } },
-            data: { assignedToUserId: toUserId },
-          });
-          await tx.leadOwnershipHistory.createMany({
-            data: changing.map((r) => ({
-              rfqId: r.id,
-              fromUserId: r.assignedToUserId,
-              toUserId,
-              actorId,
-              reason,
-            })),
-          });
-          await tx.leadActivity.createMany({
-            data: changingIds.map((id) => ({
-              rfqId: id,
-              type: "ASSIGNMENT_CHANGED" as const,
-              title: toUserId ? "Lead reassigned" : "Lead unassigned",
-              body: reason,
-              actorId,
-              meta: { toUserId } as Prisma.InputJsonValue,
-            })),
-          });
-        });
-      }
+      await assignLeads({
+        rfqIds: foundIds,
+        toUserId,
+        actorId,
+        reason: "Bulk assignment",
+      });
     } else if (action === "stage") {
       if (!parsed.data.toStage) {
         return NextResponse.json(

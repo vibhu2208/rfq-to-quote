@@ -2,6 +2,9 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { requireSession } from "@/lib/api";
+import { getAccessScope } from "@/lib/access/scope";
+import { findQuoteForScope, notFoundJson } from "@/lib/access/guards";
+import { quoteScopeWhere } from "@/lib/access/where";
 import { resolveQuoteSendDefaults } from "@/lib/quote-send-defaults";
 import { sendQuoteToBuyer } from "@/lib/quote-send";
 
@@ -17,12 +20,14 @@ const sendSchema = z.object({
 
 /** Suggested channel/destination for the send UI. */
 export async function GET(_req: NextRequest, { params }: Params) {
-  const { error } = await requireSession();
+  const { session, error } = await requireSession();
   if (error) return error;
+  const scope = await getAccessScope(session);
+  if (!scope) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const { id } = await params;
-  const quote = await prisma.quote.findUnique({
-    where: { id },
+  const quote = await prisma.quote.findFirst({
+    where: { id, ...quoteScopeWhere(scope) },
     select: {
       buyerEmail: true,
       buyerPhone: true,
@@ -53,10 +58,13 @@ export async function GET(_req: NextRequest, { params }: Params) {
 
 /** Send the quote PDF to the buyer via email or WhatsApp. */
 export async function POST(req: NextRequest, { params }: Params) {
-  const { error } = await requireSession();
+  const { session, error } = await requireSession();
   if (error) return error;
+  const scope = await getAccessScope(session);
+  if (!scope) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const { id } = await params;
+  if (!(await findQuoteForScope(id, scope))) return notFoundJson();
   const body = await req.json();
   const parsed = sendSchema.safeParse(body);
   if (!parsed.success) {

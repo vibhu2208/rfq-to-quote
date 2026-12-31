@@ -7,12 +7,21 @@ import type { DashboardPageData } from "@/lib/dashboard/types";
 import { prisma } from "@/lib/prisma";
 import { decimalToNumber } from "@/lib/quotes";
 import { getDefaultOrganisationId } from "@/lib/accounting/context";
+import type { AccessScope } from "@/lib/access/scope";
+import {
+  andWhere,
+  invoiceScopeWhere,
+  leadScopeWhere,
+  partyScopeWhere,
+  quoteScopeWhere,
+} from "@/lib/access/where";
 import {
   PIPELINE_QUOTE_STATUSES,
   WON_QUOTE_STATUSES,
 } from "@/lib/quote-list";
 import {
   DASHBOARD_STATS_TAG,
+  dashboardAccessCacheKey,
   getDashboardLeadKpis,
 } from "@/lib/dashboard/stats-cache";
 import { getDbTarget, runWithDbTarget } from "@/lib/db-context";
@@ -56,10 +65,14 @@ export function dashboardNewQuotesWeekStart(now: Date): Date {
 }
 
 async function loadDashboardPageDataUncached(
-  now: Date
+  now: Date,
+  scope: AccessScope
 ): Promise<DashboardPageData> {
   const monthStart = startOfMonth(now);
   const weekStart = dashboardNewQuotesWeekStart(now);
+  const quoteWhere = quoteScopeWhere(scope);
+  const leadWhere = leadScopeWhere(scope);
+  const invoiceWhere = invoiceScopeWhere(scope);
 
   const [
     productCount,
@@ -80,37 +93,53 @@ async function loadDashboardPageDataUncached(
   ] = await Promise.all([
     prisma.product.count({ where: { active: true } }),
     prisma.rfq.count({
-      where: {
-        archivedAt: null,
-        status: { in: ["NEW", "NEEDS_REVIEW", "PARSED"] },
-      },
+      where: andWhere(
+        {
+          archivedAt: null,
+          status: { in: ["NEW", "NEEDS_REVIEW", "PARSED"] },
+        },
+        leadWhere
+      ),
     }),
-    prisma.quote.count({ where: { needsAssistance: true } }),
+    prisma.quote.count({
+      where: andWhere({ needsAssistance: true }, quoteWhere),
+    }),
     prisma.quote.groupBy({
       by: ["status"],
+      where: quoteWhere,
       _count: { _all: true },
     }),
     prisma.quote.aggregate({
-      where: { status: { in: [...PIPELINE_STATUSES] } },
+      where: andWhere({ status: { in: [...PIPELINE_STATUSES] } }, quoteWhere),
       _count: { _all: true },
       _sum: { grandTotal: true },
     }),
     prisma.quote.aggregate({
-      where: {
-        status: { in: [...WON_STATUSES] },
-        updatedAt: { gte: monthStart },
-      },
+      where: andWhere(
+        {
+          status: { in: [...WON_STATUSES] },
+          updatedAt: { gte: monthStart },
+        },
+        quoteWhere
+      ),
       _count: { _all: true },
       _sum: { grandTotal: true },
     }),
-    prisma.quote.count({ where: { createdAt: { gte: monthStart } } }),
-    prisma.quote.count({ where: { createdAt: { gte: weekStart } } }),
+    prisma.quote.count({
+      where: andWhere({ createdAt: { gte: monthStart } }, quoteWhere),
+    }),
+    prisma.quote.count({
+      where: andWhere({ createdAt: { gte: weekStart } }, quoteWhere),
+    }),
     prisma.invoice
       .findMany({
-        where: {
-          status: { in: ["ISSUED", "PARTIALLY_PAID"] },
-          balanceDue: { gt: 0 },
-        },
+        where: andWhere(
+          {
+            status: { in: ["ISSUED", "PARTIALLY_PAID"] },
+            balanceDue: { gt: 0 },
+          },
+          invoiceWhere
+        ),
         select: {
           total: true,
           balanceDue: true,
@@ -124,28 +153,32 @@ async function loadDashboardPageDataUncached(
     getDefaultOrganisationId().then((organisationId) =>
       organisationId
         ? prisma.party.count({
-            where: { organisationId, active: true, type: { not: "OTHER" } },
+            where: andWhere(
+              { organisationId, active: true, type: { not: "OTHER" } },
+              partyScopeWhere(scope)
+            ),
           })
         : 0
     ),
     prisma.quote.findMany({
+      where: quoteWhere,
       orderBy: { updatedAt: "desc" },
       take: 6,
       select: recentQuoteSelect,
     }),
     prisma.quote.findMany({
-      where: { needsAssistance: true },
+      where: andWhere({ needsAssistance: true }, quoteWhere),
       orderBy: { lastBuyerReplyAt: "desc" },
       take: 6,
       select: assistQuoteSelect,
     }),
     prisma.quote.findMany({
-      where: { status: { in: [...PIPELINE_STATUSES] } },
+      where: andWhere({ status: { in: [...PIPELINE_STATUSES] } }, quoteWhere),
       orderBy: { updatedAt: "desc" },
       take: 5,
       select: recentQuoteSelect,
     }),
-    getDashboardLeadKpis(),
+    getDashboardLeadKpis(scope),
   ]);
 
   const statusCount = Object.fromEntries(
@@ -185,6 +218,7 @@ async function loadDashboardPageDataUncached(
 }
 
 export async function loadDashboardPageData(
+  scope: AccessScope,
   now = new Date()
 ): Promise<DashboardPageDataJson> {
   await ensureRequestDbTarget();
@@ -193,10 +227,15 @@ export async function loadDashboardPageData(
   return unstable_cache(
     () =>
       runWithDbTarget(target, async () => {
-        const raw = await loadDashboardPageDataUncached(now);
+        const raw = await loadDashboardPageDataUncached(now, scope);
         return serializeDashboardPageData(raw);
       }),
-    ["dashboard-page-data-v2", target, minuteBucket],
+    [
+      "dashboard-page-data-v3",
+      target,
+      minuteBucket,
+      ...dashboardAccessCacheKey(scope),
+    ],
     { revalidate: 45, tags: [DASHBOARD_STATS_TAG] }
   )();
 }

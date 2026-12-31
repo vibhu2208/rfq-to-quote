@@ -3,6 +3,7 @@
 import { Trash2 } from "lucide-react";
 import { ModalField, modalFieldClass } from "@/components/telemarketing/telemarketing-modal";
 import { telemarketingNewContactRowFieldErrors } from "@/lib/telemarketing/new-contact-validation";
+import { useCrmPermissions } from "@/lib/access/client";
 
 export type NewContactDraft = {
   name: string;
@@ -41,6 +42,7 @@ export function NewContactCard({
   onChange: (field: keyof NewContactDraft, next: string) => void;
   onRemove?: () => void;
 }) {
+  const perms = useCrmPermissions();
   const fieldErrors = telemarketingNewContactRowFieldErrors(value);
   const field = (key: "name" | "company" | "role" | "phone" | "email", label: string, extra?: { type?: string; inputMode?: "tel" | "email"; placeholder?: string }) => {
     const err =
@@ -85,20 +87,22 @@ export function NewContactCard({
         {field("name", "Name", { placeholder: "Contact person" })}
         {field("company", "Company")}
         {field("role", "Role / board")}
-        <ModalField label="Assign to">
-          <select
-            className={modalFieldClass}
-            value={value.assignedToUserId}
-            onChange={(e) => onChange("assignedToUserId", e.target.value)}
-          >
-            <option value="">Unassigned</option>
-            {users.map((u) => (
-              <option key={u.id} value={u.id}>
-                {u.name || u.email}
-              </option>
-            ))}
-          </select>
-        </ModalField>
+        {perms.canAssignTelemarketing ? (
+          <ModalField label="Assign to">
+            <select
+              className={modalFieldClass}
+              value={value.assignedToUserId}
+              onChange={(e) => onChange("assignedToUserId", e.target.value)}
+            >
+              <option value="">Unassigned</option>
+              {users.map((u) => (
+                <option key={u.id} value={u.id}>
+                  {u.name || u.email}
+                </option>
+              ))}
+            </select>
+          </ModalField>
+        ) : null}
         {field("phone", "Phone", { inputMode: "tel", placeholder: "10-digit mobile" })}
         {field("email", "Email", { type: "email", inputMode: "email", placeholder: "name@company.com" })}
       </div>

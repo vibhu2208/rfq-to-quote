@@ -13,13 +13,16 @@ import {
   Zap,
 } from "lucide-react";
 import type { LeadRow } from "@/components/leads/types";
+import { LeadOwnerPicker } from "@/components/leads/lead-owner-picker";
 import {
   COLUMN_CELL_CLASS,
   continueQuoteTarget,
   formatLeadCompactTimestamp,
+  leadOwnerLabel,
   money,
   relativeTime,
   slaLabel,
+  type LeadOwnerOption,
 } from "@/components/leads/leads-workbench-helpers";
 import { formatLeadExtractedRfqLineCount } from "@/lib/leads/extracted-rfq-display";
 import { formatLeadQuotePillSubtitle } from "@/lib/leads/quote-pill-label";
@@ -48,6 +51,9 @@ export type LeadsTableRowProps = {
   onToggleContact: () => void;
   onStageChange: (toStage: string) => void;
   onPriorityChange: (priority: string) => void;
+  canAssign?: boolean;
+  ownerUsers?: LeadOwnerOption[];
+  onAssignChange?: (userId: string | null) => void;
   onPromote: () => void;
   onCreateQuote: () => void;
   onRemind: () => void;
@@ -72,6 +78,9 @@ export const LeadsTableRow = memo(function LeadsTableRow({
   onToggleContact,
   onStageChange,
   onPriorityChange,
+  canAssign = false,
+  ownerUsers = [],
+  onAssignChange,
   onPromote,
   onCreateQuote,
   onRemind,
@@ -407,14 +416,23 @@ export const LeadsTableRow = memo(function LeadsTableRow({
             )
           ) : null}
           {col === "assignedTo" ? (
-            <span className="inline-flex max-w-full items-center gap-1 overflow-hidden">
-              <UserRound className="h-3 w-3 shrink-0 text-mid-green" />
-              <span className="truncate text-[11px]">
-                {row.assignedTo?.name ||
-                  row.assignedTo?.email ||
-                  "Unassigned"}
+            canAssign && onAssignChange ? (
+              <LeadOwnerPicker
+                value={row.assignedTo?.id || ""}
+                users={ownerUsers}
+                current={row.assignedTo}
+                onChange={onAssignChange}
+                ariaLabel={`Owner for ${row.leadNumber}`}
+                variant="compact"
+              />
+            ) : (
+              <span className="inline-flex max-w-full items-center gap-1 overflow-hidden">
+                <UserRound className="h-3 w-3 shrink-0 text-mid-green" />
+                <span className="truncate text-[11px]">
+                  {leadOwnerLabel(row.assignedTo)}
+                </span>
               </span>
-            </span>
+            )
           ) : null}
           {col === "createdAt" ? (
             <span className="block truncate text-[11px] text-mid-green">

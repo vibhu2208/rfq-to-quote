@@ -3,6 +3,8 @@ import { mkdir, writeFile } from "fs/promises";
 import path from "path";
 import { prisma } from "@/lib/prisma";
 import { requireSession } from "@/lib/api";
+import { getAccessScope } from "@/lib/access/scope";
+import { invoiceScopeWhere } from "@/lib/access/where";
 import { buildInvoicePdfBuffer } from "@/lib/pdf/render-invoice-buffer";
 
 type Params = { params: Promise<{ id: string }> };
@@ -10,13 +12,15 @@ type Params = { params: Promise<{ id: string }> };
 export const dynamic = "force-dynamic";
 
 export async function GET(_req: NextRequest, { params }: Params) {
-  const { error } = await requireSession();
+  const { session, error } = await requireSession();
   if (error) return error;
+  const scope = await getAccessScope(session);
+  if (!scope) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const { id } = await params;
   try {
-    const invoice = await prisma.invoice.findUnique({
-      where: { id },
+    const invoice = await prisma.invoice.findFirst({
+      where: { id, ...invoiceScopeWhere(scope) },
       include: {
         party: true,
         lines: {

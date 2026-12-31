@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ensureRequestDbTarget } from "@/lib/auth-session";
+import { ensureRequestDbTarget, getCachedServerSession } from "@/lib/auth-session";
+import { getAccessScope } from "@/lib/access/scope";
+import { invoiceScopeWhere } from "@/lib/access/where";
 import { prisma } from "@/lib/prisma";
 import { Money, StatusBadge } from "@/components/ui";
 import { decimalToNumber } from "@/lib/quotes";
@@ -25,9 +27,11 @@ type Props = { params: Promise<{ id: string }> };
 
 export default async function InvoiceDetailPage({ params }: Props) {
   await ensureRequestDbTarget();
+  const session = await getCachedServerSession();
+  const scope = await getAccessScope(session);
   const { id } = await params;
-  const invoice = await prisma.invoice.findUnique({
-    where: { id },
+  const invoice = await prisma.invoice.findFirst({
+    where: { id, ...(scope ? invoiceScopeWhere(scope) : { id: "__none__" }) },
     include: {
       party: true,
       lines: { include: { product: true }, orderBy: { lineNumber: "asc" } },

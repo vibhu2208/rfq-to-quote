@@ -91,6 +91,11 @@ vi.mock("@/lib/prisma", () => ({
   prisma: {
     rfq: {
       findUnique,
+      findFirst: vi.fn(async () => ({
+        id: "rfq-snapshot-route",
+        assignedToUserId: "u1",
+        organisationId: "org-1",
+      })),
       update: vi.fn(async () => ({})),
     },
     $executeRaw: (...args: unknown[]) => executeRaw(...args),
@@ -120,6 +125,15 @@ vi.mock("@/lib/rfq-product-selections-persist", () => ({
 vi.mock("@/lib/quotes", () => ({
   nextQuoteNumber: vi.fn(async () => "Q-AFTER-MATCHES"),
   decimalToNumber: (value: unknown) => Number(value),
+}));
+
+vi.mock("@/lib/access/scope", () => ({
+  getAccessScope: vi.fn(async () => ({
+    userId: "u1",
+    organisationId: "org-1",
+    canViewAllLeads: true,
+    canAssignLeads: true,
+  })),
 }));
 
 vi.mock("@/lib/api", () => ({

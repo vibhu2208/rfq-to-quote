@@ -3,6 +3,9 @@ import { z } from "zod";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { requireSession } from "@/lib/api";
+import { getAccessScope } from "@/lib/access/scope";
+import { findPartyForScope, notFoundJson } from "@/lib/access/guards";
+import { andWhere, partyScopeWhere } from "@/lib/access/where";
 import { requireUserId } from "@/lib/api/session-user";
 import { getDefaultOrgContext, getDefaultOrganisationId } from "@/lib/accounting/context";
 import { verifyAndStorePartyGstin } from "@/lib/accounting/gstin";
@@ -237,8 +240,12 @@ function serializeParty(
 }
 
 export async function GET(req: NextRequest) {
-  const { error } = await requireSession();
+  const { session, error } = await requireSession();
   if (error) return error;
+  const scope = await getAccessScope(session);
+  if (!scope) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
 
   const t0 = performance.now();
   const url = new URL(req.url);
@@ -263,46 +270,49 @@ export async function GET(req: NextRequest) {
         : Promise.resolve([] as string[]),
     ]);
     const parties = await prisma.party.findMany({
-      where: {
-        organisationId,
-        type: { not: "OTHER" },
-        ...(activeParam === "true"
-          ? { active: true }
-          : activeParam === "false"
-            ? { active: false }
-            : {}),
-        ...(q
-          ? {
-              OR: appendLinkedBuyerMatchToOr(
-                appendPhoneMatchToOr(
-                  [
-                    { legalName: prismaIlikeStartsWith(q) },
-                    { tradeName: prismaIlikeStartsWith(q) },
-                    { code: prismaIlikeStartsWith(q) },
-                    { gstin: prismaIlikeStartsWith(q) },
-                    { sourceClientId: prismaIlikeStartsWith(q) },
-                    { managedByName: prismaIlikeContains(q) },
-                    { email: prismaIlikeContains(q) },
-                    { phone: prismaIlikeContains(q) },
-                    {
-                      contacts: {
-                        some: {
-                          OR: [
-                            { name: prismaIlikeContains(q) },
-                            { email: prismaIlikeContains(q) },
-                            { phone: prismaIlikeContains(q) },
-                          ],
+      where: andWhere(
+        {
+          organisationId,
+          type: { not: "OTHER" },
+          ...(activeParam === "true"
+            ? { active: true }
+            : activeParam === "false"
+              ? { active: false }
+              : {}),
+          ...(q
+            ? {
+                OR: appendLinkedBuyerMatchToOr(
+                  appendPhoneMatchToOr(
+                    [
+                      { legalName: prismaIlikeStartsWith(q) },
+                      { tradeName: prismaIlikeStartsWith(q) },
+                      { code: prismaIlikeStartsWith(q) },
+                      { gstin: prismaIlikeStartsWith(q) },
+                      { sourceClientId: prismaIlikeStartsWith(q) },
+                      { managedByName: prismaIlikeContains(q) },
+                      { email: prismaIlikeContains(q) },
+                      { phone: prismaIlikeContains(q) },
+                      {
+                        contacts: {
+                          some: {
+                            OR: [
+                              { name: prismaIlikeContains(q) },
+                              { email: prismaIlikeContains(q) },
+                              { phone: prismaIlikeContains(q) },
+                            ],
+                          },
                         },
                       },
-                    },
-                  ],
-                  phoneMatchIds
+                    ],
+                    phoneMatchIds
+                  ),
+                  linkedBuyerIds
                 ),
-                linkedBuyerIds
-              ),
-            }
-          : {}),
-      },
+              }
+            : {}),
+        },
+        partyScopeWhere(scope)
+      ),
       select: {
         id: true,
         code: true,
@@ -350,11 +360,14 @@ export async function GET(req: NextRequest) {
       : Promise.resolve([] as string[]),
     typeParam
       ? prisma.party.findFirst({
-          where: {
-            organisationId,
-            type: { not: "OTHER" as const },
-            clientTypeName: typeParam,
-          },
+          where: andWhere(
+            {
+              organisationId,
+              type: { not: "OTHER" as const },
+              clientTypeName: typeParam,
+            },
+            partyScopeWhere(scope)
+          ),
           select: { id: true },
         })
       : Promise.resolve(null),
@@ -432,8 +445,10 @@ export async function GET(req: NextRequest) {
     extraFilters.push({ OR: [{ gstin: null }, { gstin: "" }] });
   }
   if (vendorParam === "1") extraFilters.push({ isVendor: true });
-  const where: Prisma.PartyWhereInput =
-    extraFilters.length > 0 ? { ...baseWhere, AND: extraFilters } : baseWhere;
+  const where = andWhere<Prisma.PartyWhereInput>(
+    extraFilters.length > 0 ? { ...baseWhere, AND: extraFilters } : baseWhere,
+    partyScopeWhere(scope)
+  );
   const listSelect = {
     id: true,
     code: true,
@@ -488,11 +503,14 @@ export async function GET(req: NextRequest) {
       prisma.party.count({ where }),
       prisma.party.groupBy({
         by: ["clientTypeName"],
-        where: {
-          organisationId,
-          type: { not: "OTHER" as const },
-          clientTypeName: { not: null },
-        },
+        where: andWhere(
+          {
+            organisationId,
+            type: { not: "OTHER" as const },
+            clientTypeName: { not: null },
+          },
+          partyScopeWhere(scope)
+        ),
         orderBy: { clientTypeName: "asc" },
       }),
     ]);
@@ -580,11 +598,29 @@ const onboardFullSchema = z.object({
   fields: z.record(z.string(), z.union([z.string(), z.boolean(), z.number(), z.null()])).default({}),
 });
 
+async function rejectOutOfScopeGstinParty(
+  gstin: string,
+  scope: NonNullable<Awaited<ReturnType<typeof getAccessScope>>>
+) {
+  const organisationId = await getDefaultOrganisationId();
+  const existing = await prisma.party.findFirst({
+    where: { organisationId, gstin: gstin.toUpperCase() },
+    select: { id: true },
+  });
+  if (!existing) return null;
+  if (await findPartyForScope(existing.id, scope)) return null;
+  return notFoundJson();
+}
+
 export async function POST(req: NextRequest) {
   const { session, error } = await requireSession();
   if (error) return error;
   const { userId, error: userError } = requireUserId(session);
   if (userError) return userError;
+  const scope = await getAccessScope(session);
+  if (!scope) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
 
   const body = await req.json();
   const mode =
@@ -635,6 +671,10 @@ export async function POST(req: NextRequest) {
 
       let partyId: string | undefined;
       const gstin = payload.gstin?.toUpperCase() || "";
+      if (gstin.length === 15) {
+        const blocked = await rejectOutOfScopeGstinParty(gstin, scope);
+        if (blocked) return blocked;
+      }
       if (parsed.data.verifyGstin && gstin.length === 15) {
         const result = await verifyAndStorePartyGstin({
           gstin,
@@ -657,7 +697,7 @@ export async function POST(req: NextRequest) {
       }
 
       if (!partyId) {
-        partyId = await createPartyFromOnboard(payload);
+        partyId = await createPartyFromOnboard(payload, userId);
       } else {
         await applyPartyOnboardPayload(partyId, payload);
       }
@@ -671,6 +711,9 @@ export async function POST(req: NextRequest) {
       if (!parsed.success) {
         return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
       }
+
+      const blocked = await rejectOutOfScopeGstinParty(parsed.data.gstin, scope);
+      if (blocked) return blocked;
 
       const result = await verifyAndStorePartyGstin({
         gstin: parsed.data.gstin.toUpperCase(),
@@ -719,6 +762,10 @@ export async function POST(req: NextRequest) {
     }
 
     const data = parsed.data;
+    if (data.gstin) {
+      const blocked = await rejectOutOfScopeGstinParty(data.gstin, scope);
+      if (blocked) return blocked;
+    }
     if (data.verifyGstin && data.gstin) {
       const result = await verifyAndStorePartyGstin({
         gstin: data.gstin.toUpperCase(),
@@ -764,6 +811,7 @@ export async function POST(req: NextRequest) {
     const party = await prisma.party.create({
       data: {
         organisationId: ctx.organisationId,
+        createdByUserId: userId,
         code: `C-${String(count + 1).padStart(4, "0")}`,
         type: "CUSTOMER",
         legalName: data.legalName,

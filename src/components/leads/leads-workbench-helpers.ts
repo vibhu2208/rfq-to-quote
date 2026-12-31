@@ -73,7 +73,7 @@ export const COLUMN_CELL_CLASS: Record<LeadColumnId, string> = {
   priority:
     "hidden min-w-0 overflow-hidden sm:table-cell sm:min-w-[5.25rem] sm:w-[10%] lg:w-[8%]",
   quoteDetails: "hidden min-w-0 overflow-visible sm:table-cell sm:w-[15%] lg:w-[12%]",
-  assignedTo: "hidden min-w-0 overflow-hidden lg:table-cell lg:w-[9%]",
+  assignedTo: "hidden min-w-0 overflow-hidden md:table-cell md:w-[12%] lg:w-[11%]",
   createdAt: "min-w-0 w-[12%] overflow-hidden sm:w-[10%] lg:w-[8%]",
   updatedAt: "hidden min-w-0 overflow-hidden xl:table-cell xl:w-[8%]",
   expected:
@@ -205,6 +205,40 @@ export function customDateRangeError(from: string, to: string): string | null {
 export function visibleLeadColumns(selected: readonly string[]): LeadColumnId[] {
   const allowed = new Set(selected);
   return LEAD_COLUMNS.filter((col) => allowed.has(col));
+}
+
+export type LeadOwnerOption = {
+  id: string;
+  name: string;
+  email: string;
+};
+
+export function leadOwnerLabel(
+  user?: { name?: string | null; email?: string | null } | null
+) {
+  return user?.name?.trim() || user?.email?.trim() || "Unassigned";
+}
+
+export function leadOwnerInitials(
+  user?: { name?: string | null; email?: string | null } | null
+) {
+  const label = leadOwnerLabel(user);
+  if (label === "Unassigned") return "";
+  const parts = label.split(/\s+/).filter(Boolean);
+  if (parts.length >= 2) {
+    return `${parts[0][0] || ""}${parts[1][0] || ""}`.toUpperCase();
+  }
+  return label.slice(0, 2).toUpperCase();
+}
+
+/** Keep the current owner selectable even if they are missing from the org list. */
+export function leadOwnerOptions(
+  users: readonly LeadOwnerOption[],
+  current?: LeadOwnerOption | null
+): LeadOwnerOption[] {
+  if (!current?.id) return [...users];
+  if (users.some((user) => user.id === current.id)) return [...users];
+  return [current, ...users];
 }
 
 const SAVED_VIEW_FILTER_KEYS = [

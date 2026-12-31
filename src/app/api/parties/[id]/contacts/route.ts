@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { requireSession } from "@/lib/api";
+import { getAccessScope } from "@/lib/access/scope";
+import { findPartyForScope, notFoundJson } from "@/lib/access/guards";
 import {
   partyContactOrderBy,
   partyContactSelect,
@@ -20,14 +22,12 @@ const contactSchema = z.object({
 });
 
 export async function GET(_req: NextRequest, { params }: Params) {
-  const { error } = await requireSession();
+  const { session, error } = await requireSession();
   if (error) return error;
+  const scope = await getAccessScope(session);
+  if (!scope) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const { id } = await params;
-  const party = await prisma.party.findUnique({
-    where: { id },
-    select: { id: true },
-  });
-  if (!party) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (!(await findPartyForScope(id, scope))) return notFoundJson();
   const contacts = await prisma.partyContact.findMany({
     where: { partyId: id },
     select: partyContactSelect,
@@ -37,14 +37,12 @@ export async function GET(_req: NextRequest, { params }: Params) {
 }
 
 export async function POST(req: NextRequest, { params }: Params) {
-  const { error } = await requireSession();
+  const { session, error } = await requireSession();
   if (error) return error;
+  const scope = await getAccessScope(session);
+  if (!scope) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const { id } = await params;
-  const party = await prisma.party.findUnique({
-    where: { id },
-    select: { id: true },
-  });
-  if (!party) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (!(await findPartyForScope(id, scope))) return notFoundJson();
 
   const parsed = contactSchema.safeParse(await req.json());
   if (!parsed.success) {

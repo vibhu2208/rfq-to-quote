@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireSession } from "@/lib/api";
+import { getAccessScope } from "@/lib/access/scope";
+import { findQuoteForScope, notFoundJson } from "@/lib/access/guards";
 import { parseQuoteAttachmentApiPath } from "@/lib/quote-attachments";
 import {
   deleteQuoteAttachmentFile,
@@ -23,10 +25,13 @@ async function idsForRequest(req: NextRequest, params: Params["params"]) {
 }
 
 export async function GET(req: NextRequest, { params }: Params) {
-  const { error } = await requireSession();
+  const { session, error } = await requireSession();
   if (error) return error;
+  const scope = await getAccessScope(session);
+  if (!scope) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const { quoteId, attachmentId } = await idsForRequest(req, params);
+  if (!(await findQuoteForScope(quoteId, scope))) return notFoundJson();
   const inline = req.nextUrl.searchParams.get("inline") === "1";
   const row = await prisma.quoteAttachment.findFirst({
     where: { id: attachmentId, quoteId },
@@ -67,10 +72,13 @@ export async function GET(req: NextRequest, { params }: Params) {
 }
 
 export async function DELETE(req: NextRequest, { params }: Params) {
-  const { error } = await requireSession();
+  const { session, error } = await requireSession();
   if (error) return error;
+  const scope = await getAccessScope(session);
+  if (!scope) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const { quoteId, attachmentId } = await idsForRequest(req, params);
+  if (!(await findQuoteForScope(quoteId, scope))) return notFoundJson();
   const row = await prisma.quoteAttachment.findUnique({
     where: { id: attachmentId },
     select: { id: true, quoteId: true },

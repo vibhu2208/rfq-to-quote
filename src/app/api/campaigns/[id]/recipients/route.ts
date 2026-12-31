@@ -1,6 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { requireSession } from "@/lib/api";
+import { getAccessScope } from "@/lib/access/scope";
+import { findCampaignForScope, forbiddenJson, notFoundJson } from "@/lib/access/guards";
+import {
+  andWhere,
+  leadScopeWhere,
+  telemarketingScopeWhere,
+} from "@/lib/access/where";
 import { prisma } from "@/lib/prisma";
 import {
   fetchLeadsForCampaign,
@@ -36,13 +43,16 @@ const schema = z.object({
 });
 
 export async function POST(req: NextRequest, { params }: Params) {
-  const { error } = await requireSession();
+  const { session, error } = await requireSession();
   if (error) return error;
+  const scope = await getAccessScope(session);
+  if (!scope) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const { id: campaignId } = await params;
 
+  if (!(await findCampaignForScope(campaignId, scope))) return notFoundJson();
   const campaign = await prisma.campaign.findUnique({ where: { id: campaignId } });
   if (!campaign) {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+    return notFoundJson();
   }
   if (!["DRAFT", "SCHEDULED", "PAUSED"].includes(campaign.status)) {
     return NextResponse.json({ error: "Campaign is not editable" }, { status: 400 });
@@ -66,14 +76,58 @@ export async function POST(req: NextRequest, { params }: Params) {
       .filter((r) => r.phone);
   }
 
+  const telemarketingPickerWhere = andWhere(
+    telemarketingScopeWhere(scope),
+    scope.canAssignTelemarketing ? {} : { assignedToUserId: scope.userId }
+  );
+  const leadPickerWhere = andWhere(
+    leadScopeWhere(scope),
+    scope.canAssignTelemarketing ? {} : { assignedToUserId: scope.userId }
+  );
+
+  if (
+    parsed.data.mode === "TELEMARKETING" &&
+    parsed.data.selectedIds?.length &&
+    !scope.canAssignTelemarketing
+  ) {
+    const others = await prisma.telemarketingContact.count({
+      where: {
+        id: { in: parsed.data.selectedIds },
+        NOT: { assignedToUserId: scope.userId },
+      },
+    });
+    if (others > 0) {
+      return forbiddenJson("Cannot assign campaign recipients to others");
+    }
+  }
+  if (
+    parsed.data.mode === "LEADS" &&
+    parsed.data.selectedIds?.length &&
+    !scope.canAssignTelemarketing
+  ) {
+    const others = await prisma.rfq.count({
+      where: {
+        id: { in: parsed.data.selectedIds },
+        NOT: { assignedToUserId: scope.userId },
+      },
+    });
+    if (others > 0) {
+      return forbiddenJson("Cannot assign campaign recipients to others");
+    }
+  }
+
   const telemarketingContacts =
     parsed.data.mode === "TELEMARKETING"
-      ? await fetchTelemarketingContactsForCampaign(prisma, parsed.data.selectedIds)
+      ? await fetchTelemarketingContactsForCampaign(
+          prisma,
+          parsed.data.selectedIds,
+          telemarketingPickerWhere
+        )
       : [];
 
   const leads =
     parsed.data.mode === "LEADS"
-      ? await fetchLeadsForCampaign(prisma, parsed.data.selectedIds)
+      ? await fetchLeadsForCampaign(prisma, parsed.data.selectedIds, leadPickerWhere)
       : [];
 
   const built = buildCampaignRecipients({

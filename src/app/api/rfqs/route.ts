@@ -2,7 +2,11 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { requireSession } from "@/lib/api";
+import { getAccessScope, type AccessScope } from "@/lib/access/scope";
+import { forbiddenJson } from "@/lib/access/guards";
+import { andWhere, leadScopeWhere } from "@/lib/access/where";
 import { createRfqWithMessage } from "@/lib/rfq";
+import { assignLead } from "@/lib/leads/assignment";
 import type { RfqChannel, RfqStatus } from "@prisma/client";
 
 const CHANNELS = new Set([
@@ -20,9 +24,27 @@ const STATUSES = new Set([
   "CLOSED",
 ]);
 
+async function claimCreatedLeadIfUnassigned(rfqId: string, scope: AccessScope) {
+  if (scope.canAssignLeads) return;
+  const created = await prisma.rfq.findUnique({
+    where: { id: rfqId },
+    select: { assignedToUserId: true },
+  });
+  if (created && !created.assignedToUserId) {
+    await assignLead({
+      rfqId,
+      toUserId: scope.userId,
+      actorId: scope.userId,
+      reason: "Assigned to creator",
+    });
+  }
+}
+
 export async function GET(req: NextRequest) {
-  const { error } = await requireSession();
+  const { session, error } = await requireSession();
   if (error) return error;
+  const scope = await getAccessScope(session);
+  if (!scope) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const { searchParams } = new URL(req.url);
   const channelParam = searchParams.get("channel") || "";
@@ -37,23 +59,26 @@ export async function GET(req: NextRequest) {
       ? (statusParam as RfqStatus)
       : null;
 
-  const where = {
-    AND: [
-      channel ? { channel } : {},
-      status ? { status } : {},
-      q
-        ? {
-            OR: [
-              { customerName: { contains: q, mode: "insensitive" as const } },
-              { customerEmail: { contains: q, mode: "insensitive" as const } },
-              { customerCompany: { contains: q, mode: "insensitive" as const } },
-              { subject: { contains: q, mode: "insensitive" as const } },
-              { parsedCategory: { contains: q, mode: "insensitive" as const } },
-            ],
-          }
-        : {},
-    ],
-  };
+  const where = andWhere(
+    {
+      AND: [
+        channel ? { channel } : {},
+        status ? { status } : {},
+        q
+          ? {
+              OR: [
+                { customerName: { contains: q, mode: "insensitive" as const } },
+                { customerEmail: { contains: q, mode: "insensitive" as const } },
+                { customerCompany: { contains: q, mode: "insensitive" as const } },
+                { subject: { contains: q, mode: "insensitive" as const } },
+                { parsedCategory: { contains: q, mode: "insensitive" as const } },
+              ],
+            }
+          : {},
+      ],
+    },
+    leadScopeWhere(scope)
+  );
 
   const [rfqs, statusGroups, total] = await Promise.all([
     prisma.rfq.findMany({
@@ -76,6 +101,7 @@ export async function GET(req: NextRequest) {
     }),
     prisma.rfq.groupBy({
       by: ["status"],
+      where: leadScopeWhere(scope),
       _count: { _all: true },
     }),
     prisma.rfq.count({ where }),
@@ -106,14 +132,30 @@ const createSchema = z.object({
 
 /** Team capture — authenticated MANUAL RFQ (live client / desk intake). */
 export async function POST(req: NextRequest) {
-  const { error } = await requireSession();
+  const { session, error } = await requireSession();
   if (error) return error;
+  const scope = await getAccessScope(session);
+  if (!scope) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   try {
     const body = await req.json();
     const parsed = createSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
+    }
+
+    const requestedAssignee =
+      body && typeof body === "object" && "assignedToUserId" in body
+        ? (body as { assignedToUserId?: unknown }).assignedToUserId
+        : undefined;
+    if (
+      requestedAssignee !== undefined &&
+      requestedAssignee !== null &&
+      requestedAssignee !== "" &&
+      requestedAssignee !== scope.userId &&
+      !scope.canAssignLeads
+    ) {
+      return forbiddenJson("You cannot assign leads");
     }
 
     const d = parsed.data;
@@ -134,6 +176,10 @@ export async function POST(req: NextRequest) {
       d.subject.trim() ||
       `Team RFQ: ${d.productNeeded.slice(0, 80)}${d.company ? ` — ${d.company}` : ""}`;
 
+    const explicitAssignee =
+      typeof requestedAssignee === "string" && requestedAssignee.trim()
+        ? requestedAssignee.trim()
+        : null;
     const rfq = await createRfqWithMessage({
       channel: "MANUAL",
       sourceRef: `manual-${Date.now()}`,
@@ -143,7 +189,13 @@ export async function POST(req: NextRequest) {
       customerEmail: d.email || "",
       customerPhone: d.phone || "",
       customerCompany: d.company || "",
+      assignedToUserId: scope.canAssignLeads
+        ? explicitAssignee
+        : explicitAssignee === scope.userId
+          ? scope.userId
+          : undefined,
     });
+    await claimCreatedLeadIfUnassigned(rfq.id, scope);
 
     return NextResponse.json(
       {

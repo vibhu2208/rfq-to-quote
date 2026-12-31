@@ -1,6 +1,8 @@
 import { after, NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { requireSession } from "@/lib/api";
+import { getAccessScope } from "@/lib/access/scope";
+import { findLeadForScope, notFoundJson } from "@/lib/access/guards";
 import {
   createQuoteFromRfq,
   logQuoteGeneratedActivity,
@@ -53,11 +55,14 @@ const bodySchema = z.object({
 export async function POST(req: NextRequest, { params }: Params) {
   const requestT0 = performance.now();
   const authT0 = performance.now();
-  const { error } = await requireSession();
+  const { session, error } = await requireSession();
   const authMs = performance.now() - authT0;
   if (error) return error;
+  const scope = await getAccessScope(session);
+  if (!scope) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const { id } = await params;
+  if (!(await findLeadForScope(id, scope))) return notFoundJson();
 
   let productIds: string[] = [];
   let quantities: Record<string, number> = {};
@@ -108,6 +113,7 @@ export async function POST(req: NextRequest, { params }: Params) {
   try {
     const createInput = {
       rfqId: id,
+      createdByUserId: session?.user?.id || null,
       productIds,
       quantities,
       productSelectionsOverlay: productSelections,

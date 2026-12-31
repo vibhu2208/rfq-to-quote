@@ -10,14 +10,19 @@ import {
 } from "@/lib/quotes-list-stats-cache";
 
 /** Global assist KPI — cached so sort-only navigations skip an extra DB round trip. */
-export async function getQuotesNeedsHelpCount(): Promise<number> {
+export async function getQuotesNeedsHelpCount(
+  scopeWhere: Prisma.QuoteWhereInput = {}
+): Promise<number> {
   const target = getDbTarget();
+  const scopeKey = JSON.stringify(scopeWhere);
   return unstable_cache(
     () =>
       runWithDbTarget(target, () =>
-        prisma.quote.count({ where: { needsAssistance: true } })
+        prisma.quote.count({
+          where: { AND: [{ needsAssistance: true }, scopeWhere] },
+        })
       ),
-    ["quotes-needs-help-count", target],
+    ["quotes-needs-help-count", target, scopeKey],
     { revalidate: 30, tags: [QUOTE_ASSIST_KPI_TAG] }
   )();
 }

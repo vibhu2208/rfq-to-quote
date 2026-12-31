@@ -1,5 +1,7 @@
 import { prisma } from "@/lib/prisma";
-import type { QuoteStatus } from "@prisma/client";
+import type { Prisma, QuoteStatus } from "@prisma/client";
+import { getAccessScopeForUserId } from "@/lib/access/scope";
+import { invoiceScopeWhere, quoteScopeWhere } from "@/lib/access/where";
 import { decimalToNumber } from "@/lib/quotes";
 import { toNumber } from "@/lib/accounting/money";
 import { getArAgeing, getStockBalances, getTrialBalance } from "@/lib/accounting/reports";
@@ -204,9 +206,20 @@ function parseArgs(raw: string): Record<string, unknown> {
   }
 }
 
-async function assistanceQueue(take: number): Promise<AdminToolResult> {
+async function quoteAccessWhere(
+  userId?: string
+): Promise<Prisma.QuoteWhereInput | null> {
+  const scope = await getAccessScopeForUserId(userId);
+  if (!scope) return null;
+  return quoteScopeWhere(scope);
+}
+
+async function assistanceQueue(
+  take: number,
+  quoteWhere: Prisma.QuoteWhereInput
+): Promise<AdminToolResult> {
   const quotes = await prisma.quote.findMany({
-    where: { needsAssistance: true },
+    where: { needsAssistance: true, ...quoteWhere },
     orderBy: { lastBuyerReplyAt: "desc" },
     take,
     select: {
@@ -240,7 +253,10 @@ async function assistanceQueue(take: number): Promise<AdminToolResult> {
   };
 }
 
-async function quoteLookup(args: Record<string, unknown>): Promise<AdminToolResult> {
+async function quoteLookup(
+  args: Record<string, unknown>,
+  quoteWhere: Prisma.QuoteWhereInput
+): Promise<AdminToolResult> {
   const quoteNumber =
     typeof args.quoteNumber === "string" ? args.quoteNumber.trim().toUpperCase() : "";
   const buyerEmail = typeof args.buyerEmail === "string" ? args.buyerEmail.trim() : "";
@@ -249,9 +265,12 @@ async function quoteLookup(args: Record<string, unknown>): Promise<AdminToolResu
   }
 
   const quote = await prisma.quote.findFirst({
-    where: quoteNumber
-      ? { quoteNumber: { equals: quoteNumber, mode: "insensitive" } }
-      : { buyerEmail: { equals: buyerEmail, mode: "insensitive" } },
+    where: {
+      ...(quoteNumber
+        ? { quoteNumber: { equals: quoteNumber, mode: "insensitive" as const } }
+        : { buyerEmail: { equals: buyerEmail, mode: "insensitive" as const } }),
+      ...quoteWhere,
+    },
     include: {
       lineItems: { orderBy: { sortOrder: "asc" } },
     },
@@ -291,9 +310,15 @@ async function quoteLookup(args: Record<string, unknown>): Promise<AdminToolResu
   };
 }
 
-async function invoiceLookup(invoiceNumber: string): Promise<AdminToolResult> {
+async function invoiceLookup(
+  invoiceNumber: string,
+  invoiceWhere: Prisma.InvoiceWhereInput
+): Promise<AdminToolResult> {
   const invoice = await prisma.invoice.findFirst({
-    where: { number: { equals: invoiceNumber.trim(), mode: "insensitive" } },
+    where: {
+      number: { equals: invoiceNumber.trim(), mode: "insensitive" },
+      ...invoiceWhere,
+    },
     include: {
       party: { select: { legalName: true, gstin: true } },
       lines: true,
@@ -320,14 +345,17 @@ async function invoiceLookup(invoiceNumber: string): Promise<AdminToolResult> {
   };
 }
 
-async function quoteStats(): Promise<AdminToolResult> {
+async function quoteStats(
+  quoteWhere: Prisma.QuoteWhereInput
+): Promise<AdminToolResult> {
   const [byStatus, assistCount, total] = await Promise.all([
     prisma.quote.groupBy({
       by: ["status"],
+      where: quoteWhere,
       _count: { _all: true },
     }),
-    prisma.quote.count({ where: { needsAssistance: true } }),
-    prisma.quote.count(),
+    prisma.quote.count({ where: { needsAssistance: true, ...quoteWhere } }),
+    prisma.quote.count({ where: quoteWhere }),
   ]);
   return {
     source: "Quote counts",
@@ -367,7 +395,10 @@ function normalizeQuoteStatus(raw: string): QuoteStatus | null {
   return aliases[compact] ?? null;
 }
 
-async function quoteList(args: Record<string, unknown>): Promise<AdminToolResult> {
+async function quoteList(
+  args: Record<string, unknown>,
+  quoteWhere: Prisma.QuoteWhereInput
+): Promise<AdminToolResult> {
   const take = Math.min(40, Math.max(1, Number(args.take) || 20));
   const statusRaw = typeof args.status === "string" ? args.status.trim() : "";
   const status = statusRaw ? normalizeQuoteStatus(statusRaw) : null;
@@ -383,6 +414,7 @@ async function quoteList(args: Record<string, unknown>): Promise<AdminToolResult
   const where = {
     ...(status ? { status } : {}),
     ...(typeof args.needsAssistance === "boolean" ? { needsAssistance: args.needsAssistance } : {}),
+    ...quoteWhere,
   };
 
   const [quotes, totalMatching] = await Promise.all([
@@ -431,14 +463,23 @@ async function quoteList(args: Record<string, unknown>): Promise<AdminToolResult
   };
 }
 
-async function findQuoteByNumber(quoteNumber: string) {
+async function findQuoteByNumber(
+  quoteNumber: string,
+  quoteWhere: Prisma.QuoteWhereInput
+) {
   return prisma.quote.findFirst({
-    where: { quoteNumber: { equals: quoteNumber.trim(), mode: "insensitive" } },
+    where: {
+      quoteNumber: { equals: quoteNumber.trim(), mode: "insensitive" },
+      ...quoteWhere,
+    },
   });
 }
 
-async function draftQuoteEmail(quoteNumber: string): Promise<AdminToolResult> {
-  const quote = await findQuoteByNumber(quoteNumber);
+async function draftQuoteEmail(
+  quoteNumber: string,
+  quoteWhere: Prisma.QuoteWhereInput
+): Promise<AdminToolResult> {
+  const quote = await findQuoteByNumber(quoteNumber, quoteWhere);
   if (!quote) {
     return { source: "draft_quote_email", data: { found: false, quoteNumber } };
   }
@@ -501,7 +542,11 @@ async function sendQuoteEmail(
       data: { sent: false, error: "quoteNumber and body are required." },
     };
   }
-  const quote = await findQuoteByNumber(quoteNumber);
+  const quoteWhere = await quoteAccessWhere(userId);
+  if (!quoteWhere) {
+    return { source: "send_quote_email", data: { sent: false, error: "Unauthorized" } };
+  }
+  const quote = await findQuoteByNumber(quoteNumber, quoteWhere);
   if (!quote) {
     return { source: "send_quote_email", data: { sent: false, found: false, quoteNumber } };
   }
@@ -617,24 +662,42 @@ export async function executeAdminTool(
 ): Promise<AdminToolResult> {
   const args = parseArgs(rawArgs);
   try {
+    const quoteTools = new Set([
+      "assistance_queue",
+      "quote_lookup",
+      "quote_stats",
+      "quote_list",
+      "draft_quote_email",
+    ]);
+    const quoteWhere = quoteTools.has(name)
+      ? await quoteAccessWhere(options?.userId)
+      : {};
+    if (quoteTools.has(name) && !quoteWhere) {
+      return { source: name, data: { error: "Unauthorized" } };
+    }
+
     switch (name) {
       case "assistance_queue": {
         const take = Math.min(30, Math.max(1, Number(args.take) || 15));
-        return assistanceQueue(take);
+        return assistanceQueue(take, quoteWhere || {});
       }
       case "quote_lookup":
-        return quoteLookup(args);
+        return quoteLookup(args, quoteWhere || {});
       case "invoice_lookup": {
         const num = typeof args.invoiceNumber === "string" ? args.invoiceNumber : "";
         if (!num.trim()) {
           return { source: "invoice_lookup", data: { error: "invoiceNumber is required" } };
         }
-        return invoiceLookup(num);
+        const invoiceScope = await getAccessScopeForUserId(options?.userId);
+        if (!invoiceScope) {
+          return { source: "invoice_lookup", data: { error: "Unauthorized" } };
+        }
+        return invoiceLookup(num, invoiceScopeWhere(invoiceScope));
       }
       case "quote_stats":
-        return quoteStats();
+        return quoteStats(quoteWhere || {});
       case "quote_list":
-        return quoteList(args);
+        return quoteList(args, quoteWhere || {});
       case "trial_balance": {
         const asOf =
           typeof args.asOf === "string" && args.asOf.trim()
@@ -687,7 +750,7 @@ export async function executeAdminTool(
         if (!num.trim()) {
           return { source: "draft_quote_email", data: { error: "quoteNumber is required" } };
         }
-        return draftQuoteEmail(num);
+        return draftQuoteEmail(num, quoteWhere || {});
       }
       case "send_quote_email":
         return sendQuoteEmail(args, options?.userId);

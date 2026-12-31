@@ -98,6 +98,7 @@ export type QuotesListRow = {
   issuedAt: string | null;
   updatedAt: string;
   grandTotal: number;
+  ownerName?: string;
   createdAt: string;
   attachmentCount: number;
   lines: Array<{
@@ -599,6 +600,11 @@ function QuotesTableBody({
                       {q.quoteName?.trim() ? (
                         <span className="mt-0.5 block truncate text-xs text-mid-green">
                           {q.quoteName}
+                        </span>
+                      ) : null}
+                      {q.ownerName ? (
+                        <span className="mt-0.5 block truncate text-[11px] text-mid-green">
+                          {q.ownerName}
                         </span>
                       ) : null}
                     </Link>

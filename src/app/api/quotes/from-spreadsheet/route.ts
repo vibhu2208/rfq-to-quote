@@ -1,6 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireSession } from "@/lib/api";
+import { getAccessScope } from "@/lib/access/scope";
+import {
+  findLeadForScope,
+  findPartyForScope,
+  notFoundJson,
+} from "@/lib/access/guards";
+import { andWhere, partyScopeWhere } from "@/lib/access/where";
 import { getCompanyConfig } from "@/lib/company";
 import { calculateQuoteTotals } from "@/lib/tax";
 import { nextQuoteNumber, decimalToNumber } from "@/lib/quotes";
@@ -25,8 +32,10 @@ function quoteNameFromFile(filename: string, company: string): string {
 }
 
 export async function POST(req: NextRequest) {
-  const { error } = await requireSession();
+  const { session, error } = await requireSession();
   if (error) return error;
+  const scope = await getAccessScope(session);
+  if (!scope) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   try {
     const form = await req.formData();
@@ -83,16 +92,20 @@ export async function POST(req: NextRequest) {
       }))
     );
 
-    const party = parsed.company
+    const partyIdField = form.get("partyId");
+    const rfqIdField = form.get("rfqId");
+    const partyId = typeof partyIdField === "string" ? partyIdField.trim() : "";
+    const rfqId = typeof rfqIdField === "string" ? rfqIdField.trim() : "";
+    const scopedLead = rfqId ? await findLeadForScope(rfqId, scope) : null;
+    if (rfqId && !scopedLead) return notFoundJson();
+    if (partyId && !(await findPartyForScope(partyId, scope))) return notFoundJson();
+
+    const party = partyId
       ? await prisma.party.findFirst({
-          where: {
-            active: true,
-            type: { not: "OTHER" },
-            OR: [
-              { legalName: { contains: parsed.company, mode: "insensitive" } },
-              { tradeName: { contains: parsed.company, mode: "insensitive" } },
-            ],
-          },
+          where: andWhere(
+            { id: partyId, active: true, type: { not: "OTHER" } },
+            partyScopeWhere(scope)
+          ),
           include: {
             addresses: {
               where: { type: "BILLING" },
@@ -101,7 +114,29 @@ export async function POST(req: NextRequest) {
             },
           },
         })
-      : null;
+      : parsed.company
+        ? await prisma.party.findFirst({
+            where: andWhere(
+              {
+                active: true,
+                type: { not: "OTHER" },
+                OR: [
+                  { legalName: { contains: parsed.company, mode: "insensitive" } },
+                  { tradeName: { contains: parsed.company, mode: "insensitive" } },
+                ],
+              },
+              partyScopeWhere(scope)
+            ),
+            include: {
+              addresses: {
+                where: { type: "BILLING" },
+                orderBy: { isDefault: "desc" },
+                take: 1,
+              },
+            },
+          })
+        : null;
+    if (partyId && !party) return notFoundJson();
     const billing = party?.addresses[0];
     const company = getCompanyConfig();
 
@@ -137,6 +172,8 @@ export async function POST(req: NextRequest) {
     const quote = await prisma.quote.create({
       data: {
         quoteNumber,
+        ownerUserId: scopedLead?.assignedToUserId || scope.userId,
+        ...(rfqId ? { rfqId } : {}),
         quoteName: quoteNameFromFile(filename, buyerCompany),
         source: "IMPORT",
         status: "DRAFT",

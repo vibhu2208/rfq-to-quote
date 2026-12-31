@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import Papa from "papaparse";
 import { z } from "zod";
 import { requireSession } from "@/lib/api";
+import { getAccessScope } from "@/lib/access/scope";
+import { forbiddenJson } from "@/lib/access/guards";
 import { prisma } from "@/lib/prisma";
 import { mapRowToContact, type ImportRow } from "@/lib/telemarketing/import";
 import { logTelemarketingTimeline } from "@/lib/telemarketing/timeline";
@@ -21,6 +23,10 @@ const importSchema = z.object({
 export async function POST(req: NextRequest) {
   const { session, error } = await requireSession();
   if (error) return error;
+  const scope = await getAccessScope(session);
+  if (!scope) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
 
   const contentType = req.headers.get("content-type") || "";
 
@@ -62,6 +68,13 @@ export async function POST(req: NextRequest) {
     rows = parsed.data.rows || [];
     mapping = parsed.data.mapping;
     assignedToUserId = parsed.data.assignedToUserId ?? null;
+  }
+
+  if (!scope.canAssignTelemarketing) {
+    if (assignedToUserId && assignedToUserId !== scope.userId) {
+      return forbiddenJson("Cannot assign telemarketing contacts to others");
+    }
+    assignedToUserId = scope.userId;
   }
 
   const created: string[] = [];

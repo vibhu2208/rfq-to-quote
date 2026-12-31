@@ -1,11 +1,12 @@
 import type { Prisma } from "@prisma/client";
+import { andWhere } from "@/lib/access/where";
 import { prisma } from "@/lib/prisma";
-
-type DuplicateDb = typeof prisma | Prisma.TransactionClient;
 import {
   normalizeLeadEmailNorm,
   normalizeLeadPhoneNorm,
 } from "@/lib/leads/contact-norm";
+
+type DuplicateDb = typeof prisma | Prisma.TransactionClient;
 
 function normalizeCompany(company: string) {
   return company.trim().toLowerCase().replace(/\s+/g, " ");
@@ -46,20 +47,25 @@ export async function findDuplicateLeads(input: {
   excludeId?: string;
   take?: number;
   client?: DuplicateDb;
+  /** Restrict matches to leads the actor can see (`leadScopeWhere`). */
+  scopeWhere?: Prisma.RfqWhereInput;
 }) {
   const db = input.client ?? prisma;
   const emailNorm = normalizeLeadEmailNorm(input.email);
   const phoneNorm = normalizeLeadPhoneNorm(input.phone);
   const take = Math.min(input.take ?? 3, 10);
-  const baseWhere = {
-    archivedAt: null,
-    ...(input.excludeId ? { id: { not: input.excludeId } } : {}),
-  };
+  const baseWhere = andWhere(
+    {
+      archivedAt: null,
+      ...(input.excludeId ? { id: { not: input.excludeId } } : {}),
+    },
+    input.scopeWhere
+  );
 
   const indexed = await Promise.all([
     phoneNorm
       ? db.rfq.findMany({
-          where: { ...baseWhere, customerPhoneNorm: phoneNorm },
+          where: andWhere(baseWhere, { customerPhoneNorm: phoneNorm }),
           orderBy: { createdAt: "asc" },
           take,
           select: duplicateSelect,
@@ -67,7 +73,7 @@ export async function findDuplicateLeads(input: {
       : Promise.resolve([] as DuplicateRow[]),
     emailNorm
       ? db.rfq.findMany({
-          where: { ...baseWhere, customerEmailNorm: emailNorm },
+          where: andWhere(baseWhere, { customerEmailNorm: emailNorm }),
           orderBy: { createdAt: "asc" },
           take,
           select: duplicateSelect,
@@ -85,12 +91,14 @@ export async function findDuplicateLeads(input: {
   }
 
   const companyNorm = normalizeCompany(input.company);
-  const companyHits = await db.rfq.findMany({
-    where: {
-      ...baseWhere,
+  const companyWhere: Prisma.RfqWhereInput = andWhere(
+    andWhere(baseWhere, {
       customerCompany: { equals: companyNorm, mode: "insensitive" },
-      ...(byId.size ? { id: { notIn: [...byId.keys()] } } : {}),
-    },
+    }),
+    byId.size ? { id: { notIn: [...byId.keys()] } } : undefined
+  );
+  const companyHits = await db.rfq.findMany({
+    where: companyWhere,
     take,
     orderBy: { createdAt: "asc" },
     select: duplicateSelect,

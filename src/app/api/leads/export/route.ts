@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireSession } from "@/lib/api";
+import { getAccessScope } from "@/lib/access/scope";
+import { andWhere, leadScopeWhere } from "@/lib/access/where";
 import { prisma } from "@/lib/prisma";
 import {
   buildLeadWhere,
@@ -16,13 +18,21 @@ import {
 export async function GET(req: NextRequest) {
   const { session, error } = await requireSession();
   if (error) return error;
+  const scope = await getAccessScope(session);
+  if (!scope) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
 
   const { searchParams } = new URL(req.url);
   const filters = parseLeadFiltersFromSearchParams(
     searchParams,
     session?.user?.id
   );
-  const where = buildLeadWhere(filters);
+  if (!scope.canViewAllLeads) {
+    filters.assignedToUserId = "me";
+    filters.mineUserId = scope.userId;
+  }
+  const where = andWhere(buildLeadWhere(filters), leadScopeWhere(scope));
 
   const items = await prisma.rfq.findMany({
     where,

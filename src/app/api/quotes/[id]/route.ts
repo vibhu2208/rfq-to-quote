@@ -2,6 +2,9 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { requireSession } from "@/lib/api";
+import { getAccessScope } from "@/lib/access/scope";
+import { findQuoteForScope, notFoundJson } from "@/lib/access/guards";
+import { quoteScopeWhere } from "@/lib/access/where";
 import { decimalToNumber } from "@/lib/quotes";
 import {
   quoteUpdateBodyNeedsLegacyTextLookup,
@@ -108,15 +111,17 @@ function serializeQuote(quote: {
 type Params = { params: Promise<{ id: string }> };
 
 export async function GET(req: NextRequest, { params }: Params) {
-  const { error } = await requireSession();
+  const { session, error } = await requireSession();
   if (error) return error;
+  const scope = await getAccessScope(session);
+  if (!scope) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const { id } = await params;
   const slim =
     req.nextUrl.searchParams.get("slim") === "1" ||
     req.nextUrl.searchParams.get("slim") === "true";
-  const quote = await prisma.quote.findUnique({
-    where: { id },
+  const quote = await prisma.quote.findFirst({
+    where: { id, ...quoteScopeWhere(scope) },
     include: {
       lineItems: slim
         ? { orderBy: [{ sortOrder: "asc" }, { id: "asc" }] }
@@ -149,12 +154,15 @@ async function parseQuoteUpdateBody(
 }
 
 export async function PUT(req: NextRequest, { params }: Params) {
-  const [{ error }, { id }, body] = await Promise.all([
+  const [{ session, error }, { id }, body] = await Promise.all([
     requireSession(),
     params,
     req.json(),
   ]);
   if (error) return error;
+  const scope = await getAccessScope(session);
+  if (!scope) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!(await findQuoteForScope(id, scope))) return notFoundJson();
 
   const parsed = await parseQuoteUpdateBody(
     id,
@@ -169,13 +177,16 @@ export async function PUT(req: NextRequest, { params }: Params) {
 
 export async function PATCH(req: NextRequest, { params }: Params) {
   const timer = createQuotePatchTimer();
-  const [{ error }, { id }, body] = await Promise.all([
+  const [{ session, error }, { id }, body] = await Promise.all([
     requireSession(),
     params,
     req.json(),
   ]);
   timer.mark("auth");
   if (error) return error;
+  const scope = await getAccessScope(session);
+  if (!scope) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!(await findQuoteForScope(id, scope))) return notFoundJson();
 
   const parsed = await parseQuoteUpdateBody(
     id,
@@ -215,10 +226,13 @@ export async function PATCH(req: NextRequest, { params }: Params) {
 }
 
 export async function DELETE(_req: NextRequest, { params }: Params) {
-  const { error } = await requireSession();
+  const { session, error } = await requireSession();
   if (error) return error;
+  const scope = await getAccessScope(session);
+  if (!scope) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const { id } = await params;
+  if (!(await findQuoteForScope(id, scope))) return notFoundJson();
   await prisma.quote.delete({ where: { id } });
   invalidateQuoteListCaches();
   return NextResponse.json({ ok: true });

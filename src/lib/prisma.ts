@@ -8,7 +8,7 @@ if (typeof window !== "undefined") {
 }
 
 /** Bump when schema relations or the runtime database URL change so dev HMR drops a stale PrismaClient. */
-const PRISMA_CLIENT_VERSION = "quote-source-v1";
+const PRISMA_CLIENT_VERSION = "quote-source-v2-local-pool-5";
 
 type PrismaGlobal = {
   main?: PrismaClient;

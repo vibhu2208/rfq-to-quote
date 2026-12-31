@@ -2,6 +2,9 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { requireSession } from "@/lib/api";
+import { getAccessScope } from "@/lib/access/scope";
+import { findPartyForScope, notFoundJson } from "@/lib/access/guards";
+import { partyScopeWhere } from "@/lib/access/where";
 import { requireUserId } from "@/lib/api/session-user";
 import { verifyAndStorePartyGstin } from "@/lib/accounting/gstin";
 import { getStateCode } from "@/lib/accounting/states";
@@ -135,14 +138,16 @@ function serializeParty(party: {
 }
 
 export async function GET(_req: NextRequest, { params }: Params) {
-  const { error } = await requireSession();
+  const { session, error } = await requireSession();
   if (error) return error;
+  const scope = await getAccessScope(session);
+  if (!scope) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const { id } = await params;
-  const party = await prisma.party.findUnique({
-    where: { id },
+  const party = await prisma.party.findFirst({
+    where: { id, ...partyScopeWhere(scope) },
     include: { addresses: true, contacts: { orderBy: partyContactOrderBy } },
   });
-  if (!party) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (!party) return notFoundJson();
   return NextResponse.json(serializeParty(party));
 }
 
@@ -167,6 +172,8 @@ export async function PATCH(req: NextRequest, { params }: Params) {
   if (error) return error;
   const { userId, error: userError } = requireUserId(session);
   if (userError) return userError;
+  const scope = await getAccessScope(session);
+  if (!scope) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const { id } = await params;
   const body = await req.json();
@@ -175,8 +182,9 @@ export async function PATCH(req: NextRequest, { params }: Params) {
     return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
   }
 
+  if (!(await findPartyForScope(id, scope))) return notFoundJson();
   const existing = await prisma.party.findUnique({ where: { id } });
-  if (!existing) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (!existing) return notFoundJson();
 
   const data = parsed.data;
   if (data.reverifyGstin && existing.gstin) {
@@ -246,9 +254,12 @@ export async function PATCH(req: NextRequest, { params }: Params) {
 }
 
 export async function DELETE(_req: NextRequest, { params }: Params) {
-  const { error } = await requireSession();
+  const { session, error } = await requireSession();
   if (error) return error;
+  const scope = await getAccessScope(session);
+  if (!scope) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const { id } = await params;
+  if (!(await findPartyForScope(id, scope))) return notFoundJson();
   const party = await prisma.party.update({
     where: { id },
     data: { active: false },

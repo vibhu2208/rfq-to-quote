@@ -1,6 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { requireSession } from "@/lib/api";
+import { getAccessScope } from "@/lib/access/scope";
+import {
+  findTelemarketingContactForScope,
+  forbiddenJson,
+  notFoundJson,
+} from "@/lib/access/guards";
+import { quoteScopeWhere, telemarketingScopeWhere } from "@/lib/access/where";
 import { prisma } from "@/lib/prisma";
 import { logTelemarketingTimeline } from "@/lib/telemarketing/timeline";
 import { moveContactToLead } from "@/lib/telemarketing/move-to-lead";
@@ -26,12 +33,14 @@ import {
 type Params = { params: Promise<{ id: string }> };
 
 export async function GET(_req: NextRequest, { params }: Params) {
-  const { error } = await requireSession();
+  const { session, error } = await requireSession();
   if (error) return error;
+  const scope = await getAccessScope(session);
+  if (!scope) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const { id } = await params;
 
-  const contact = await prisma.telemarketingContact.findUnique({
-    where: { id },
+  const contact = await prisma.telemarketingContact.findFirst({
+    where: { id, ...telemarketingScopeWhere(scope) },
     include: {
       assignedTo: { select: { id: true, name: true, email: true } },
       calls: {
@@ -73,6 +82,7 @@ export async function GET(_req: NextRequest, { params }: Params) {
           customerName: true,
           customerCompany: true,
           quotes: {
+            where: quoteScopeWhere(scope),
             select: {
               id: true,
               quoteNumber: true,
@@ -89,7 +99,7 @@ export async function GET(_req: NextRequest, { params }: Params) {
   });
 
   if (!contact) {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+    return notFoundJson();
   }
 
   const tags = parseTagsJson(contact.tags as unknown);
@@ -124,6 +134,8 @@ const patchSchema = z.object({
 export async function PATCH(req: NextRequest, { params }: Params) {
   const { session, error } = await requireSession();
   if (error) return error;
+  const scope = await getAccessScope(session);
+  if (!scope) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const { id } = await params;
 
   const body = await req.json();
@@ -132,9 +144,21 @@ export async function PATCH(req: NextRequest, { params }: Params) {
     return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
   }
 
+  if (!(await findTelemarketingContactForScope(id, scope))) return notFoundJson();
   const existing = await prisma.telemarketingContact.findUnique({ where: { id } });
   if (!existing) {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+    return notFoundJson();
+  }
+
+  if (parsed.data.assignedToUserId !== undefined) {
+    const next = parsed.data.assignedToUserId;
+    if (
+      !scope.canAssignTelemarketing &&
+      next !== existing.assignedToUserId &&
+      next !== scope.userId
+    ) {
+      return forbiddenJson("Cannot assign telemarketing contacts to others");
+    }
   }
 
   if (parsed.data.note) {

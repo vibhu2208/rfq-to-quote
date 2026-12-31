@@ -54,6 +54,16 @@ export const getCachedServerSession = cache(async (): Promise<Session | null> =>
       email: token.email ?? null,
       name: token.name ?? null,
       dbTarget,
+      organisationId:
+        typeof token.organisationId === "string" ? token.organisationId : "",
+      roleCodes: Array.isArray(token.roleCodes)
+        ? token.roleCodes.filter((code): code is string => typeof code === "string")
+        : undefined,
+      permissions: Array.isArray(token.permissions)
+        ? token.permissions.filter((code): code is string => typeof code === "string")
+        : undefined,
+      accessVersion:
+        typeof token.accessVersion === "number" ? token.accessVersion : undefined,
     },
     expires:
       typeof token.exp === "number"

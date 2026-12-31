@@ -3,6 +3,14 @@ import { istDayBounds } from "@/lib/datetime/ist-day-bounds";
 export const FOLLOW_UP_SCOPES = ["pending", "today", "overdue", "all"] as const;
 export type FollowUpScope = (typeof FOLLOW_UP_SCOPES)[number];
 
+/** Client/list cache identity so one actor never reuses another actor's follow-up rows. */
+export function followUpAccessCacheKey(
+  userId: string,
+  canViewAllLeads: boolean
+): string {
+  return `${userId}:${canViewAllLeads ? "all" : "own"}`;
+}
+
 export function parseFollowUpScope(
   scope: string | null | undefined
 ): FollowUpScope {

@@ -25,6 +25,15 @@ vi.mock("@/lib/api", () => ({
   })),
 }));
 
+vi.mock("@/lib/access/scope", () => ({
+  getAccessScope: vi.fn(async () => ({
+    userId: "test-user",
+    organisationId: "org-1",
+    canViewAllLeads: true,
+    canAssignLeads: true,
+  })),
+}));
+
 vi.mock("@/lib/leads/activity", () => ({
   logLeadActivity: vi.fn(async () => {}),
 }));
@@ -80,6 +89,11 @@ vi.mock("@/lib/prisma", () => ({
   prisma: {
     rfq: {
       findUnique: vi.fn(),
+      findFirst: vi.fn(async () => ({
+        id: "cmx65zu2o0001fm3kgu558kha",
+        assignedToUserId: "test-user",
+        organisationId: "org-1",
+      })),
       update: vi.fn(async () => ({})),
     },
     $transaction: vi.fn(),

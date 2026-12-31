@@ -1,4 +1,8 @@
+import { redirect } from "next/navigation";
+import { ensureRequestDbTarget, getCachedServerSession } from "@/lib/auth-session";
+import { getAccessScope } from "@/lib/access/scope";
 import {
+  followUpAccessCacheKey,
   followUpItemsForScope,
   followUpListQueryForScope,
   parseFollowUpScope,
@@ -45,12 +49,19 @@ function serializeListFollowUps(
 }
 
 export default async function FollowUpsPage({ searchParams }: Props) {
+  await ensureRequestDbTarget();
+  const session = await getCachedServerSession();
+  const access = await getAccessScope(session);
+  if (!access) redirect("/login");
+
   const scope = parseFollowUpScope(scopeFromSearchParams(await searchParams));
+  const ownerUserId = access.canViewAllLeads ? undefined : access.userId;
+  const cacheKey = followUpAccessCacheKey(access.userId, access.canViewAllLeads);
 
   const listQuery = followUpListQueryForScope(scope);
   const [rawItems, counts] = await Promise.all([
-    listFollowUps({ ...listQuery, take: 200 }),
-    followUpScopeCounts(),
+    listFollowUps({ ...listQuery, ownerUserId, take: 200 }),
+    followUpScopeCounts(ownerUserId ? { ownerUserId } : undefined),
     ensureOverdueFollowUpsFresh({ force: true }),
   ]).then(([items, scopeCounts]) => [items, scopeCounts] as const);
   const items = followUpItemsForScope(rawItems, scope);
@@ -60,6 +71,7 @@ export default async function FollowUpsPage({ searchParams }: Props) {
       initialScope={scope}
       initialItems={serializeListFollowUps(items)}
       initialCounts={counts as FollowUpScopeCounts}
+      cacheKey={cacheKey}
     />
   );
 }

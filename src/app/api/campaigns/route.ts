@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import type { CampaignStatus, Prisma } from "@prisma/client";
 import { requireSession } from "@/lib/api";
+import { getAccessScope } from "@/lib/access/scope";
+import { andWhere, campaignScopeWhere } from "@/lib/access/where";
 import { resolveWriteScheduledAt } from "@/lib/campaigns/campaign-scheduled-at";
 import { prisma } from "@/lib/prisma";
 
@@ -15,11 +17,16 @@ function buildWhere(params: URLSearchParams): Prisma.CampaignWhereInput {
 }
 
 export async function GET(req: NextRequest) {
-  const { error } = await requireSession();
+  const { session, error } = await requireSession();
   if (error) return error;
+  const scope = await getAccessScope(session);
+  if (!scope) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
 
   const { searchParams } = new URL(req.url);
-  const where = buildWhere(searchParams);
+  const scopeWhere = campaignScopeWhere(scope);
+  const where = andWhere(buildWhere(searchParams), scopeWhere);
 
   const [items, summary] = await Promise.all([
     prisma.campaign.findMany({
@@ -31,6 +38,7 @@ export async function GET(req: NextRequest) {
       },
     }),
     prisma.campaign.aggregate({
+      where: scopeWhere,
       _count: { _all: true },
       _sum: {
         totalRecipients: true,
@@ -43,6 +51,7 @@ export async function GET(req: NextRequest) {
   const delivered = await prisma.campaignRecipient.count({
     where: {
       status: { in: ["SENT", "DELIVERED", "READ", "QUEUED"] },
+      campaign: scopeWhere,
     },
   });
 

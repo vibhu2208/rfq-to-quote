@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { requireSession } from "@/lib/api";
+import { getAccessScope } from "@/lib/access/scope";
+import { findLeadForScope, notFoundJson } from "@/lib/access/guards";
 import { sendVendorNegotiation } from "@/lib/vendor-outreach";
 
 type Params = { params: Promise<{ id: string; vendorId: string }> };
@@ -41,10 +43,13 @@ const bodySchema = z
 
 /** AI-format or manually send a negotiation email on the same Recore thread. */
 export async function POST(request: NextRequest, { params }: Params) {
-  const { error } = await requireSession();
+  const { session, error } = await requireSession();
   if (error) return error;
+  const scope = await getAccessScope(session);
+  if (!scope) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const { id, vendorId } = await params;
+  if (!(await findLeadForScope(id, scope))) return notFoundJson();
   const json = await request.json().catch(() => null);
   if (json == null || typeof json !== "object") {
     return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });

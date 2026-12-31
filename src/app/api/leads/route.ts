@@ -1,6 +1,8 @@
 import { after, NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { requireSession } from "@/lib/api";
+import { getAccessScope } from "@/lib/access/scope";
+import { andWhere, leadScopeWhere } from "@/lib/access/where";
 import { prisma } from "@/lib/prisma";
 import { findDuplicateLeads } from "@/lib/leads/duplicates";
 import { nextLeadNumber } from "@/lib/leads/numbers";
@@ -30,6 +32,10 @@ import {
 export async function GET(req: NextRequest) {
   const { session, error } = await requireSession();
   if (error) return error;
+  const scope = await getAccessScope(session);
+  if (!scope) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
 
   const { searchParams } = new URL(req.url);
   const filters = parseLeadFiltersFromSearchParams(
@@ -40,34 +46,48 @@ export async function GET(req: NextRequest) {
     filters.assignedToUserId = "me";
     filters.mineUserId = session.user.id;
   }
+  if (!scope.canViewAllLeads) {
+    filters.assignedToUserId = "me";
+    filters.mineUserId = scope.userId;
+  }
 
   const take = Math.min(Number(searchParams.get("take") || 100) || 100, 500);
   const skip = Math.max(Number(searchParams.get("skip") || 0) || 0, 0);
   const sort = parseLeadListSort(searchParams.get("sort"));
   const sortDir = parseLeadListSortDir(searchParams.get("dir"));
-  const where = buildLeadWhere(filters);
+  const scopeWhere = leadScopeWhere(scope);
+  const where = andWhere(buildLeadWhere(filters), scopeWhere);
   const countsOnly = searchParams.get("countsOnly") === "1";
   const includeCounts =
     !countsOnly && searchParams.get("includeCounts") !== "0";
 
-  const intakeBase = buildLeadWhere({
-    ...filters,
-    intakeKind: undefined,
-    stage: undefined,
-    wonOnly: false,
-    lostOnly: false,
-    hotOnly: false,
-  });
+  const intakeBase = andWhere(
+    buildLeadWhere({
+      ...filters,
+      intakeKind: undefined,
+      stage: undefined,
+      wonOnly: false,
+      lostOnly: false,
+      hotOnly: false,
+    }),
+    scopeWhere
+  );
 
-  const stageWhere = buildLeadWhere({
-    ...filters,
-    stage: undefined,
-  });
+  const stageWhere = andWhere(
+    buildLeadWhere({
+      ...filters,
+      stage: undefined,
+    }),
+    scopeWhere
+  );
 
-  const categoryFacetWhere = buildLeadWhere({
-    ...filters,
-    category: undefined,
-  });
+  const categoryFacetWhere = andWhere(
+    buildLeadWhere({
+      ...filters,
+      category: undefined,
+    }),
+    scopeWhere
+  );
 
   const {
     items,
@@ -152,6 +172,10 @@ export async function POST(req: NextRequest) {
   const { session, error } = await requireSession();
   timings.authMs = performance.now() - authT0;
   if (error) return error;
+  const scope = await getAccessScope(session);
+  if (!scope) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
 
   const bodyT0 = performance.now();
   const body = await req.json();
@@ -204,7 +228,9 @@ export async function POST(req: NextRequest) {
     expectedClosureAt: d.expectedClosureAt
       ? new Date(d.expectedClosureAt)
       : null,
-    assignedToUserId: d.assignedToUserId || null,
+    assignedToUserId: scope.canAssignLeads
+      ? d.assignedToUserId || null
+      : scope.userId,
   };
 
   const shouldAutoParse = Boolean(
@@ -223,6 +249,7 @@ export async function POST(req: NextRequest) {
             phone: d.customerPhone,
             take: 3,
             client: tx,
+            scopeWhere: leadScopeWhere(scope),
           }),
           nextLeadNumber(tx),
         ]);
@@ -282,7 +309,9 @@ export async function POST(req: NextRequest) {
     rawText: d.requirement,
     intakeKind: created.intakeKind,
     junkReason: created.junkReason ?? "",
-    assignedToUserId: d.assignedToUserId || null,
+    assignedToUserId: scope.canAssignLeads
+      ? d.assignedToUserId || null
+      : scope.userId,
   };
 
   after(() => {

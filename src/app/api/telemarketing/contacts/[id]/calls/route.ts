@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { requireSession } from "@/lib/api";
+import { getAccessScope } from "@/lib/access/scope";
+import { findTelemarketingContactForScope, notFoundJson } from "@/lib/access/guards";
 import { prisma } from "@/lib/prisma";
 import { moveContactToLead } from "@/lib/telemarketing/move-to-lead";
 import { logTelemarketingTimeline } from "@/lib/telemarketing/timeline";
@@ -29,7 +31,10 @@ const schema = z.object({
 export async function POST(req: NextRequest, { params }: Params) {
   const { session, error } = await requireSession();
   if (error) return error;
+  const scope = await getAccessScope(session);
+  if (!scope) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const { id } = await params;
+  if (!(await findTelemarketingContactForScope(id, scope))) return notFoundJson();
 
   const body = await req.json();
   const parsed = schema.safeParse(body);
@@ -39,7 +44,7 @@ export async function POST(req: NextRequest, { params }: Params) {
 
   const contact = await prisma.telemarketingContact.findUnique({ where: { id } });
   if (!contact) {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+    return notFoundJson();
   }
 
   const followUpAt = parsed.data.followUpAt ? new Date(parsed.data.followUpAt) : null;

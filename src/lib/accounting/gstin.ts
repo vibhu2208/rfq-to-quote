@@ -293,6 +293,7 @@ export async function verifyAndStorePartyGstin(input: {
       const created = await prisma.party.create({
         data: {
           organisationId: ctx.organisationId,
+          createdByUserId: input.userId || null,
           code: `C-${String(count + 1).padStart(4, "0")}`,
           type: "CUSTOMER",
           legalName: verification.legalName || input.legalNameHint || verification.gstin,

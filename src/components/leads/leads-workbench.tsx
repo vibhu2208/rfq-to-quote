@@ -14,6 +14,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useCrmPermissions } from "@/lib/access/client";
 import { format } from "date-fns";
 import {
   ArrowUpDown,
@@ -45,9 +46,12 @@ import {
 } from "@/components/leads/lead-detail-drawer";
 import { LeadProcessBar } from "@/components/leads/lead-process-bar";
 import { LeadsPagination } from "@/components/leads/leads-pagination";
+import { LeadBulkActionsMenu } from "@/components/leads/lead-bulk-actions-menu";
 import { LeadsTableRow } from "@/components/leads/leads-table-row";
 import {
   COLUMN_CELL_CLASS,
+  leadOwnerLabel,
+  leadOwnerOptions,
   COLUMN_HEADER_TOOLTIPS,
   COLUMN_LABELS,
   leadsTableMinWidthClass,
@@ -250,6 +254,7 @@ function LeadsWorkbenchInner({
   initialCategoryOptions,
 }: Props) {
   const pathname = usePathname();
+  const perms = useCrmPermissions();
   const router = useRouter();
   const searchParams = useSearchParams();
   const queryClient = useQueryClient();
@@ -402,6 +407,7 @@ function LeadsWorkbenchInner({
   ]);
   const [prefsReady, setPrefsReady] = useState(false);
   const [showColumns, setShowColumns] = useState(false);
+  const [showBulkActions, setShowBulkActions] = useState(false);
   const [bulkBusy, setBulkBusy] = useState(false);
   const [saveViewName, setSaveViewName] = useState("");
   const [saveViewError, setSaveViewError] = useState("");
@@ -1086,15 +1092,32 @@ function LeadsWorkbenchInner({
     extra: Record<string, unknown> = {}
   ) {
     if (!selected.size) return;
+    const ids = [...selected];
+    if (action === "assign") {
+      const toUserId =
+        typeof extra.assignedToUserId === "string"
+          ? extra.assignedToUserId
+          : null;
+      const nextUser = toUserId
+        ? users.find((u) => u.id === toUserId) || {
+            id: toUserId,
+            name: "",
+            email: "",
+          }
+        : null;
+      for (const id of ids) patchRow(id, { assignedTo: nextUser });
+    }
     setBulkBusy(true);
     try {
-      await fetch("/api/leads/bulk", {
+      const res = await fetch("/api/leads/bulk", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ids: [...selected], action, ...extra }),
+        body: JSON.stringify({ ids, action, ...extra }),
       });
       setSelected(new Set());
-      await load();
+      if (!res.ok || action !== "assign" || assignee) await load();
+    } catch {
+      if (action === "assign") await load();
     } finally {
       setBulkBusy(false);
     }
@@ -1151,6 +1174,36 @@ function LeadsWorkbenchInner({
       await load();
       return;
     }
+  }
+
+  async function changeRowAssign(
+    id: string,
+    nextUserId: string | null,
+    currentUserId: string | null
+  ) {
+    if ((nextUserId || null) === (currentUserId || null)) return;
+    const nextUser = nextUserId
+      ? users.find((u) => u.id === nextUserId) || {
+          id: nextUserId,
+          name: "",
+          email: "",
+        }
+      : null;
+    patchRow(id, { assignedTo: nextUser });
+    const res = await fetch(`/api/leads/${id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ assignedToUserId: nextUserId }),
+    });
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      window.alert(
+        typeof data.error === "string" ? data.error : "Owner update failed"
+      );
+      await load();
+      return;
+    }
+    if (assignee) await load();
   }
 
   async function promoteRow(id: string) {
@@ -1837,6 +1890,7 @@ function LeadsWorkbenchInner({
       !activityPopover &&
       !headerFilter &&
       !showImportExport &&
+      !showBulkActions &&
       !showCustomRange
     )
       return;
@@ -1846,6 +1900,7 @@ function LeadsWorkbenchInner({
         dismissActivityPopover();
         setHeaderFilter(null);
         setShowImportExport(false);
+        setShowBulkActions(false);
         setShowCustomRange(false);
       }
     }
@@ -1869,6 +1924,9 @@ function LeadsWorkbenchInner({
       if (showImportExport && !target.closest("[data-import-export]")) {
         setShowImportExport(false);
       }
+      if (showBulkActions && !target.closest("[data-bulk-actions]")) {
+        setShowBulkActions(false);
+      }
       if (showCustomRange && !target.closest("[data-custom-range]")) {
         setShowCustomRange(false);
       }
@@ -1879,7 +1937,7 @@ function LeadsWorkbenchInner({
       window.removeEventListener("keydown", onKey);
       window.removeEventListener("mousedown", onPointer);
     };
-  }, [quotesPopover, activityPopover, headerFilter, showImportExport, showCustomRange]);
+  }, [quotesPopover, activityPopover, headerFilter, showImportExport, showBulkActions, showCustomRange]);
 
   async function saveCurrentView() {
     const name = saveViewName.trim();
@@ -2511,6 +2569,7 @@ function LeadsWorkbenchInner({
           />
         </div>
 
+        <div className="flex shrink-0 items-center gap-2">
         <button
           type="button"
           onClick={() => setShowColumns((v) => !v)}
@@ -2522,6 +2581,43 @@ function LeadsWorkbenchInner({
         >
           <Columns3 className="h-3.5 w-3.5" strokeWidth={1.75} />
         </button>
+
+        <LeadBulkActionsMenu
+          open={showBulkActions}
+          selectedCount={selected.size}
+          busy={bulkBusy}
+          canAssign={perms.canAssignLeads}
+          users={users}
+          onToggle={() => {
+            setShowImportExport(false);
+            setShowBulkActions((v) => !v);
+          }}
+          onAssign={(userId) => {
+            setShowBulkActions(false);
+            void runBulk("assign", { assignedToUserId: userId });
+          }}
+          onStage={(toStage) => {
+            const needsReason =
+              toStage === "DISQUALIFIED" || toStage === "DEAL_LOST";
+            const reason = needsReason
+              ? window.prompt("Reason (required):") || ""
+              : "";
+            if (needsReason && !reason.trim()) return;
+            setShowBulkActions(false);
+            void runBulk("stage", { toStage, reason });
+          }}
+          onPriority={(priority) => {
+            setShowBulkActions(false);
+            void runBulk("priority", { priority });
+          }}
+          onDelete={() => {
+            if (window.confirm(`Archive ${selected.size} leads?`)) {
+              setShowBulkActions(false);
+              void runBulk("archive");
+            }
+          }}
+        />
+        </div>
 
         <div className="relative" data-import-export="">
           <button
@@ -2556,6 +2652,7 @@ function LeadsWorkbenchInner({
           ) : null}
         </div>
 
+        {perms.canManageAssignmentRules ? (
         <Link
           href="/leads/assignment-rules"
           className="inline-flex h-9 items-center gap-1.5 rounded-full border border-dark-primary/10 bg-white px-3 text-sm font-medium text-dark-primary hover:bg-dark-secondary/[0.04]"
@@ -2563,6 +2660,7 @@ function LeadsWorkbenchInner({
           <CalendarDays className="h-3.5 w-3.5" strokeWidth={1.75} />
           Assignment Rules
         </Link>
+        ) : null}
 
         <button
           type="button"
@@ -2706,83 +2804,6 @@ function LeadsWorkbenchInner({
               {COLUMN_LABELS[col] || col}
             </label>
           ))}
-        </div>
-      ) : null}
-
-      {selected.size > 0 ? (
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-xs text-mid-green">{selected.size} selected</span>
-          <select
-            disabled={bulkBusy}
-            className="h-8 rounded-full bg-dark-secondary/[0.05] px-2 text-xs"
-            defaultValue=""
-            onChange={(e) => {
-              if (!e.target.value) return;
-              void runBulk("assign", { assignedToUserId: e.target.value });
-              e.target.value = "";
-            }}
-          >
-            <option value="">Bulk assign…</option>
-            {users.map((u) => (
-              <option key={u.id} value={u.id}>
-                {u.name || u.email}
-              </option>
-            ))}
-          </select>
-          <select
-            disabled={bulkBusy}
-            className="h-8 rounded-full bg-dark-secondary/[0.05] px-2 text-xs"
-            defaultValue=""
-            onChange={(e) => {
-              if (!e.target.value) return;
-              const toStage = e.target.value;
-              const needsReason =
-                toStage === "DISQUALIFIED" || toStage === "DEAL_LOST";
-              const reason = needsReason
-                ? window.prompt("Reason (required):") || ""
-                : "";
-              if (needsReason && !reason.trim()) return;
-              void runBulk("stage", { toStage, reason });
-              e.target.value = "";
-            }}
-          >
-            <option value="">Bulk stage…</option>
-            {LEAD_STAGES.map((s) => (
-              <option key={s} value={s}>
-                {LEAD_STAGE_LABELS[s]}
-              </option>
-            ))}
-          </select>
-          <select
-            disabled={bulkBusy}
-            className="h-8 rounded-full bg-dark-secondary/[0.05] px-2 text-xs"
-            defaultValue=""
-            onChange={(e) => {
-              if (!e.target.value) return;
-              void runBulk("priority", { priority: e.target.value });
-              e.target.value = "";
-            }}
-          >
-            <option value="">Bulk priority…</option>
-            {LEAD_PRIORITIES.map((p) => (
-              <option key={p} value={p}>
-                {LEAD_PRIORITY_LABELS[p]}
-              </option>
-            ))}
-          </select>
-          <button
-            type="button"
-            disabled={bulkBusy}
-            onClick={() => {
-              if (window.confirm(`Archive ${selected.size} leads?`)) {
-                void runBulk("archive");
-              }
-            }}
-            className="inline-flex h-8 items-center gap-1 rounded-full bg-red-50 px-3 text-xs text-red-700"
-          >
-            <Trash2 className="h-3 w-3" />
-            Delete
-          </button>
         </div>
       ) : null}
 
@@ -2982,6 +3003,15 @@ function LeadsWorkbenchInner({
                   }
                   onPriorityChange={(priority) =>
                     void changeRowPriority(row.id, priority, row.priority)
+                  }
+                  canAssign={perms.canAssignLeads}
+                  ownerUsers={users}
+                  onAssignChange={(userId) =>
+                    void changeRowAssign(
+                      row.id,
+                      userId,
+                      row.assignedTo?.id || null
+                    )
                   }
                   onPromote={() => void promoteRow(row.id)}
                   onCreateQuote={() => void createQuoteFromLead(row.id)}
@@ -4215,7 +4245,7 @@ function LeadsWorkbenchInner({
                 </div>
               ) : null}
 
-              {headerFilter.col === "assignedTo" ? (
+              {headerFilter.col === "assignedTo" && perms.canViewAllLeads ? (
                 <div className="max-h-56 space-y-0.5 overflow-y-auto">
                   <button
                     type="button"
@@ -4247,7 +4277,7 @@ function LeadsWorkbenchInner({
                   >
                     Me
                   </button>
-                  {users.map((u) => (
+                  {leadOwnerOptions(users).map((u) => (
                     <button
                       key={u.id}
                       type="button"
@@ -4257,7 +4287,7 @@ function LeadsWorkbenchInner({
                       }}
                       className={`${filterOptionClass(assignee === u.id)} truncate`}
                     >
-                      {u.name || u.email}
+                      {leadOwnerLabel(u)}
                     </button>
                   ))}
                 </div>

@@ -18,7 +18,17 @@ vi.mock("@/lib/api", () => ({
   })),
 }));
 
+vi.mock("@/lib/access/scope", () => ({
+  getAccessScope: vi.fn(async () => ({
+    userId: "user-1",
+    organisationId: "org-1",
+    canViewAllLeads: true,
+    canAssignLeads: true,
+  })),
+}));
+
 const findUnique = vi.fn();
+const findFirst = vi.fn();
 const update = vi.fn();
 const logLeadActivity = vi.fn();
 
@@ -26,6 +36,7 @@ vi.mock("@/lib/prisma", () => ({
   prisma: {
     rfq: {
       findUnique: (...args: unknown[]) => findUnique(...args),
+      findFirst: (...args: unknown[]) => findFirst(...args),
       update: (...args: unknown[]) => update(...args),
     },
   },
@@ -44,6 +55,11 @@ vi.mock("@/lib/dashboard/stats-cache", () => ({
 describe("PATCH /api/leads/[id] customerName", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    findFirst.mockResolvedValue({
+      id: "lead-1",
+      assignedToUserId: "user-1",
+      organisationId: "org-1",
+    });
     findUnique.mockResolvedValue({
       id: "lead-1",
       customerName: "Ada",
@@ -77,7 +93,6 @@ describe("PATCH /api/leads/[id] customerName", () => {
     const body = await res.json();
     expect(body.error).toBe("Contact name cannot be empty");
     expect(body.fieldErrors.customerName).toEqual(["Contact name cannot be empty"]);
-    expect(findUnique).not.toHaveBeenCalled();
     expect(update).not.toHaveBeenCalled();
   });
 

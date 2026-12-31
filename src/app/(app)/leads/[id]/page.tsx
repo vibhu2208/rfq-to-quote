@@ -6,7 +6,11 @@ import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { format, formatDistanceToNowStrict } from "date-fns";
 import type { LeadStage } from "@prisma/client";
-import { continueQuoteTarget } from "@/components/leads/leads-workbench-helpers";
+import { LeadOwnerPicker } from "@/components/leads/lead-owner-picker";
+import {
+  continueQuoteTarget,
+  leadOwnerLabel,
+} from "@/components/leads/leads-workbench-helpers";
 import {
   parseLocalDateTimeValue,
   toLocalDateTimeValue,
@@ -14,6 +18,7 @@ import {
 import { LeadStageProcess } from "@/components/leads/lead-stage-process";
 import { parseLeadExpectedValueInput } from "@/lib/leads/expected-value";
 import { useToast } from "@/components/app-toast";
+import { useCrmPermissions } from "@/lib/access/client";
 import {
   LEAD_CHANNEL_LABELS,
   LEAD_INTAKE_LABELS,
@@ -169,6 +174,7 @@ function money(v: string | number | null | undefined) {
 
 export default function LeadDetailPage() {
   const params = useParams<{ id: string }>();
+  const perms = useCrmPermissions();
   const router = useRouter();
   const id = params.id;
   const [lead, setLead] = useState<LeadDetail | null>(null);
@@ -238,7 +244,23 @@ export default function LeadDetailPage() {
   }, [load]);
 
   async function patch(body: Record<string, unknown>) {
-    setSaving(true);
+    const assignmentOnly =
+      Object.keys(body).length === 1 && "assignedToUserId" in body;
+    const previousAssignedTo = lead?.assignedTo ?? null;
+    if (assignmentOnly) {
+      const nextId =
+        typeof body.assignedToUserId === "string" ? body.assignedToUserId : null;
+      const nextUser = nextId
+        ? users.find((u) => u.id === nextId) || {
+            id: nextId,
+            name: "",
+            email: "",
+          }
+        : null;
+      setLead((prev) => (prev ? { ...prev, assignedTo: nextUser } : prev));
+    } else {
+      setSaving(true);
+    }
     try {
       const res = await fetch(`/api/leads/${id}`, {
         method: "PATCH",
@@ -246,6 +268,11 @@ export default function LeadDetailPage() {
         body: JSON.stringify(body),
       });
       if (!res.ok) {
+        if (assignmentOnly) {
+          setLead((prev) =>
+            prev ? { ...prev, assignedTo: previousAssignedTo } : prev
+          );
+        }
         const data = (await res.json().catch(() => ({}))) as {
           error?: string | { fieldErrors?: Record<string, string[]> };
           fieldErrors?: Record<string, string[]>;
@@ -278,9 +305,26 @@ export default function LeadDetailPage() {
         }
         return;
       }
+      if (assignmentOnly) {
+        const updated = (await res.json()) as {
+          assignedTo?: User | null;
+        };
+        if (updated.assignedTo !== undefined) {
+          setLead((prev) =>
+            prev ? { ...prev, assignedTo: updated.assignedTo ?? null } : prev
+          );
+        }
+        return;
+      }
       await load();
+    } catch {
+      if (assignmentOnly) {
+        setLead((prev) =>
+          prev ? { ...prev, assignedTo: previousAssignedTo } : prev
+        );
+      }
     } finally {
-      setSaving(false);
+      if (!assignmentOnly) setSaving(false);
     }
   }
 
@@ -639,6 +683,22 @@ export default function LeadDetailPage() {
             <span className="rounded-full bg-mid-green/15 px-2 py-0.5 text-xs text-mid-green">
               {LEAD_STAGE_LABELS[lead.leadStage as keyof typeof LEAD_STAGE_LABELS]}
             </span>
+            {perms.canAssignLeads ? (
+              <LeadOwnerPicker
+                value={lead.assignedTo?.id || ""}
+                users={users}
+                current={lead.assignedTo}
+                ariaLabel="Owner"
+                variant="header"
+                onChange={(userId) =>
+                  void patch({ assignedToUserId: userId })
+                }
+              />
+            ) : (
+              <span className="rounded-full bg-dark-secondary/8 px-2 py-0.5 text-xs text-dark-primary">
+                {leadOwnerLabel(lead.assignedTo)}
+              </span>
+            )}
             {lead.intakeKind && lead.intakeKind !== "REQUIREMENT" ? (
               <span
                 className={`rounded-full px-2 py-0.5 text-xs font-medium ${
@@ -1018,6 +1078,25 @@ export default function LeadDetailPage() {
             <h2 className="text-sm font-semibold">Sales information</h2>
             <div className="mt-3 grid gap-3 sm:grid-cols-2">
               <label className="text-xs text-mid-green">
+                Owner
+                {perms.canAssignLeads ? (
+                  <LeadOwnerPicker
+                    value={lead.assignedTo?.id || ""}
+                    users={users}
+                    current={lead.assignedTo}
+                    ariaLabel="Owner"
+                    variant="panel"
+                    onChange={(userId) =>
+                      void patch({ assignedToUserId: userId })
+                    }
+                  />
+                ) : (
+                  <p className="mt-1 text-sm text-dark-primary">
+                    {leadOwnerLabel(lead.assignedTo)}
+                  </p>
+                )}
+              </label>
+              <label className="text-xs text-mid-green">
                 Priority
                 <select
                   value={lead.priority}
@@ -1027,25 +1106,6 @@ export default function LeadDetailPage() {
                   {LEAD_PRIORITIES.map((p) => (
                     <option key={p} value={p}>
                       {LEAD_PRIORITY_LABELS[p]}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="text-xs text-mid-green">
-                Assigned to
-                <select
-                  value={lead.assignedTo?.id || ""}
-                  onChange={(e) =>
-                    void patch({
-                      assignedToUserId: e.target.value || null,
-                    })
-                  }
-                  className="mt-1 h-9 w-full rounded-lg bg-dark-secondary/[0.05] px-3 text-sm"
-                >
-                  <option value="">Unassigned</option>
-                  {users.map((u) => (
-                    <option key={u.id} value={u.id}>
-                      {u.name || u.email}
                     </option>
                   ))}
                 </select>

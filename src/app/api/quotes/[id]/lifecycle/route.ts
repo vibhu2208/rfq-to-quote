@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { requireSession } from "@/lib/api";
 import { requireUserId } from "@/lib/api/session-user";
+import { getAccessScope } from "@/lib/access/scope";
+import { findQuoteForScope, notFoundJson } from "@/lib/access/guards";
 import { prisma } from "@/lib/prisma";
 import { checkQuoteEmailThread } from "@/lib/gmail-imap";
 import { getQuoteLifecycle, sendQuoteFollowUpEmail } from "@/lib/quote-thread";
@@ -12,10 +14,13 @@ type Params = { params: Promise<{ id: string }> };
 export const dynamic = "force-dynamic";
 
 export async function GET(_req: NextRequest, { params }: Params) {
-  const { error } = await requireSession();
+  const { session, error } = await requireSession();
   if (error) return error;
+  const scope = await getAccessScope(session);
+  if (!scope) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const { id } = await params;
+  if (!(await findQuoteForScope(id, scope))) return notFoundJson();
   const lifecycle = await getQuoteLifecycle(id);
   if (!lifecycle) {
     return NextResponse.json({ error: "Quote not found" }, { status: 404 });
@@ -32,9 +37,12 @@ const assistSchema = z.object({
 export async function POST(req: NextRequest, { params }: Params) {
   const { session, error } = await requireSession();
   if (error) return error;
+  const scope = await getAccessScope(session);
+  if (!scope) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const { userId } = requireUserId(session);
 
   const { id } = await params;
+  if (!(await findQuoteForScope(id, scope))) return notFoundJson();
   const quote = await prisma.quote.findUnique({ where: { id } });
   if (!quote) {
     return NextResponse.json({ error: "Quote not found" }, { status: 404 });

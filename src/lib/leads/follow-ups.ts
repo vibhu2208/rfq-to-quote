@@ -104,11 +104,16 @@ export function dashboardFollowUpKpisFromStatusCounts(
 /** Counts for /leads/follow-ups filter pills (open statuses refreshed by caller). */
 export async function followUpScopeCounts(input?: {
   assignedToId?: string;
+  /** When set, count only follow-ups on leads owned by this user. */
+  ownerUserId?: string;
 }): Promise<FollowUpScopeCountRow> {
   const now = new Date();
   const { startOfDayUtc, endOfDayUtc } = istDayBounds(now);
   const assigneeFilter = input?.assignedToId
-    ? Prisma.sql`AND "assignedToId" = ${input.assignedToId}`
+    ? Prisma.sql`AND fu."assignedToId" = ${input.assignedToId}`
+    : Prisma.empty;
+  const ownerFilter = input?.ownerUserId
+    ? Prisma.sql`AND rfq."assignedToUserId" = ${input.ownerUserId}`
     : Prisma.empty;
 
   const rows = await prisma.$queryRaw<
@@ -121,24 +126,26 @@ export async function followUpScopeCounts(input?: {
   >`
     SELECT
       COUNT(*) FILTER (
-        WHERE status IN ('PENDING'::"FollowUpStatus", 'OVERDUE'::"FollowUpStatus")
+        WHERE fu.status IN ('PENDING'::"FollowUpStatus", 'OVERDUE'::"FollowUpStatus")
       ) AS pending,
       COUNT(*) FILTER (
-        WHERE status IN ('PENDING'::"FollowUpStatus", 'OVERDUE'::"FollowUpStatus")
-          AND "dueAt" >= ${startOfDayUtc}
-          AND "dueAt" <= ${endOfDayUtc}
+        WHERE fu.status IN ('PENDING'::"FollowUpStatus", 'OVERDUE'::"FollowUpStatus")
+          AND fu."dueAt" >= ${startOfDayUtc}
+          AND fu."dueAt" <= ${endOfDayUtc}
       ) AS today,
       COUNT(*) FILTER (
-        WHERE status = 'OVERDUE'::"FollowUpStatus"
+        WHERE fu.status = 'OVERDUE'::"FollowUpStatus"
           OR (
-            status = 'PENDING'::"FollowUpStatus"
-            AND "dueAt" < ${now}
+            fu.status = 'PENDING'::"FollowUpStatus"
+            AND fu."dueAt" < ${now}
           )
       ) AS overdue,
       COUNT(*) AS all
-    FROM "LeadFollowUp"
+    FROM "LeadFollowUp" AS fu
+    INNER JOIN "Rfq" AS rfq ON rfq.id = fu."rfqId"
     WHERE 1 = 1
     ${assigneeFilter}
+    ${ownerFilter}
   `;
 
   return followUpScopeCountsFromRow(
@@ -553,6 +560,8 @@ export function resetOverdueFollowUpRefreshThrottleForTest() {
 
 export async function listFollowUps(input: {
   assignedToId?: string;
+  /** When set, list only follow-ups on leads owned by this user. */
+  ownerUserId?: string;
   status?: FollowUpStatus | FollowUpStatus[];
   dueBefore?: Date;
   dueAfter?: Date;
@@ -567,6 +576,9 @@ export async function listFollowUps(input: {
   return prisma.leadFollowUp.findMany({
     where: {
       ...(input.assignedToId ? { assignedToId: input.assignedToId } : {}),
+      ...(input.ownerUserId
+        ? { rfq: { is: { assignedToUserId: input.ownerUserId } } }
+        : {}),
       ...(statuses ? { status: { in: statuses } } : {}),
       ...(input.dueBefore || input.dueAfter
         ? {

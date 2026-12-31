@@ -31,6 +31,7 @@ import {
   type QuoteListDatePreset,
   type QuoteListFilters,
 } from "@/lib/quote-list";
+import { useCrmPermissions } from "@/lib/access/client";
 import {
   QUOTE_TEXT_FILTER_DEBOUNCE_MS,
   quoteListHrefForTextFilters,
@@ -39,6 +40,7 @@ import {
 } from "@/lib/quote-list-debounced-nav";
 import { stabilizeIntakeFile } from "@/lib/intake-file";
 import { apiFetch, parseApiJson, userFacingFetchError } from "@/lib/fetch-error";
+import { QuotesDateRangePanel } from "@/components/quotes-date-range-panel";
 
 const fieldClass =
   "h-9 shrink-0 rounded-full border-0 bg-dark-secondary/[0.05] px-3 text-[13px] text-dark-primary outline-none placeholder:text-mid-green/65 focus:bg-white focus:ring-1 focus:ring-mid-green/30";
@@ -297,11 +299,26 @@ export function QuotesFilters({
   needsHelpCount: number;
 }) {
   const router = useRouter();
+  const perms = useCrmPermissions();
+  const [ownerUsers, setOwnerUsers] = useState<
+    Array<{ id: string; name: string; email: string }>
+  >([]);
+  useEffect(() => {
+    if (!perms.canViewAllQuotes) return;
+    const ac = new AbortController();
+    void fetch("/api/leads/users", { signal: ac.signal })
+      .then((res) => (res.ok ? res.json() : { items: [] }))
+      .then((data) => {
+        if (!ac.signal.aborted) setOwnerUsers(data.items || []);
+      })
+      .catch(() => {
+        if (!ac.signal.aborted) setOwnerUsers([]);
+      });
+    return () => ac.abort();
+  }, [perms.canViewAllQuotes]);
   const [q, setQ] = useState(filters.q);
   const [dates, setDates] = useState({ from: filters.from, to: filters.to });
   const [customOpen, setCustomOpen] = useState(false);
-  const [draftFrom, setDraftFrom] = useState(filters.from);
-  const [draftTo, setDraftTo] = useState(filters.to);
   const filtered = quoteListHasFilters({
     ...filters,
     q,
@@ -313,6 +330,12 @@ export function QuotesFilters({
   const filtersRef = useRef(filters);
   const qInputRef = useRef<HTMLInputElement>(null);
   const customRangeRef = useRef<HTMLDivElement>(null);
+  const customPanelRef = useRef<HTMLDivElement>(null);
+  const [customPanelPos, setCustomPanelPos] = useState({
+    top: 0,
+    left: 0,
+    ready: false,
+  });
   const textRef = useRef({ q, client: filters.client, min: filters.min, max: filters.max });
   const navGenerationRef = useRef(0);
   const pendingNavRef = useRef<PendingQuoteListNav | null>(null);
@@ -420,6 +443,7 @@ export function QuotesFilters({
       status: next.status ?? base.filters.status,
       gst: next.gst ?? base.filters.gst,
       assist: next.assist ?? base.filters.assist,
+      owner: next.owner ?? base.filters.owner,
       sort: next.sort ?? base.filters.sort,
       dir: next.dir ?? base.filters.dir,
       page: 1,
@@ -452,8 +476,6 @@ export function QuotesFilters({
 
   function selectDatePreset(preset: QuoteListDatePreset) {
     if (preset === "custom") {
-      setDraftFrom(dates.from);
-      setDraftTo(dates.to);
       setCustomOpen((open) => !open);
       return;
     }
@@ -461,15 +483,60 @@ export function QuotesFilters({
     commitDates(range.from, range.to);
   }
 
+  useLayoutEffect(() => {
+    if (!customOpen) {
+      setCustomPanelPos({ top: 0, left: 0, ready: false });
+      return;
+    }
+    const place = () => {
+      const anchor = customRangeRef.current;
+      if (!anchor) return;
+      const box = anchor.getBoundingClientRect();
+      const width = Math.min(640, window.innerWidth - 16);
+      const left = Math.max(8, Math.min(box.left, window.innerWidth - width - 8));
+      const height = customPanelRef.current?.getBoundingClientRect().height ?? 0;
+      let top = box.bottom + 8;
+      if (height > 0 && top + height > window.innerHeight - 8) {
+        top = Math.max(8, window.innerHeight - height - 8);
+      }
+      setCustomPanelPos({ top, left, ready: height > 0 });
+    };
+    place();
+    let observer: ResizeObserver | null = null;
+    const frame = window.requestAnimationFrame(() => {
+      place();
+      const panel = customPanelRef.current;
+      if (!panel || typeof ResizeObserver === "undefined") return;
+      observer = new ResizeObserver(place);
+      observer.observe(panel);
+    });
+    window.addEventListener("resize", place);
+    window.addEventListener("scroll", place, true);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      observer?.disconnect();
+      window.removeEventListener("resize", place);
+      window.removeEventListener("scroll", place, true);
+    };
+  }, [customOpen]);
+
   useEffect(() => {
     if (!customOpen) return;
     const onDown = (event: MouseEvent) => {
-      if (!customRangeRef.current?.contains(event.target as Node)) {
-        setCustomOpen(false);
-      }
+      const target = event.target as Node;
+      if (customRangeRef.current?.contains(target)) return;
+      if (customPanelRef.current?.contains(target)) return;
+      setCustomOpen(false);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setCustomOpen(false);
     };
     document.addEventListener("mousedown", onDown);
-    return () => document.removeEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
   }, [customOpen]);
 
   return (
@@ -521,35 +588,23 @@ export function QuotesFilters({
               </div>
             );
           })}
-          {customOpen ? (
-            <div className="absolute left-0 top-full z-40 mt-2 flex w-[17rem] flex-col gap-2 rounded-xl border border-dark-primary/10 bg-white p-3 shadow-[0_12px_28px_rgba(11,43,38,0.14)]">
-              <label className="space-y-1 text-xs">
-                <span className="font-medium text-mid-green">From</span>
-                <input
-                  type="date"
-                  value={draftFrom}
-                  onChange={(e) => setDraftFrom(e.target.value)}
-                  className="h-8 w-full rounded-lg bg-dark-secondary/[0.05] px-2 text-sm"
-                />
-              </label>
-              <label className="space-y-1 text-xs">
-                <span className="font-medium text-mid-green">To</span>
-                <input
-                  type="date"
-                  value={draftTo}
-                  onChange={(e) => setDraftTo(e.target.value)}
-                  className="h-8 w-full rounded-lg bg-dark-secondary/[0.05] px-2 text-sm"
-                />
-              </label>
-              <button
-                type="button"
-                onClick={() => commitDates(draftFrom, draftTo)}
-                className="h-8 rounded-full bg-dark-primary text-xs font-medium text-background"
-              >
-                Apply range
-              </button>
-            </div>
-          ) : null}
+          {customOpen
+            ? createPortal(
+                <QuotesDateRangePanel
+                  panelRef={customPanelRef}
+                  style={{
+                    top: customPanelPos.top,
+                    left: customPanelPos.left,
+                    opacity: customPanelPos.ready ? 1 : 0,
+                  }}
+                  from={dates.from}
+                  to={dates.to}
+                  onApply={commitDates}
+                  onCancel={() => setCustomOpen(false)}
+                />,
+                document.body
+              )
+            : null}
         </div>
 
         <div className="relative min-w-[12rem] flex-1">
@@ -574,6 +629,24 @@ export function QuotesFilters({
             className="h-9 w-full rounded-full border border-dark-primary/10 bg-white pl-9 pr-3 text-sm outline-none placeholder:text-mid-green/60 focus:ring-1 focus:ring-mid-green/30"
           />
         </div>
+
+        {perms.canViewAllQuotes ? (
+        <select
+          name="owner"
+          value={filters.owner}
+          onChange={(e) => navigate({ owner: e.target.value, q })}
+          aria-label="Owner"
+          className={`${fieldClass} w-auto min-w-[8rem] shrink-0 pr-8`}
+        >
+          <option value="">All owners</option>
+          <option value="unassigned">Unassigned</option>
+          {ownerUsers.map((u) => (
+            <option key={u.id} value={u.id}>
+              {u.name || u.email}
+            </option>
+          ))}
+        </select>
+        ) : null}
 
         <select
           name="gst"

@@ -1,5 +1,7 @@
 import { after, NextRequest, NextResponse } from "next/server";
 import { requireSession } from "@/lib/api";
+import { getAccessScope } from "@/lib/access/scope";
+import { findLeadForScope, notFoundJson } from "@/lib/access/guards";
 import { loadRfqForWorkspaceMatch } from "@/lib/rfq-workspace-load";
 import {
   catalogWarmReady,
@@ -30,11 +32,14 @@ export const runtime = "nodejs";
 
 /** Weighted catalog retrieval (top 20) + optional AI re-rank. */
 export async function GET(req: NextRequest, { params }: Params) {
-  const { error } = await requireSession();
+  const { session, error } = await requireSession();
   if (error) return error;
+  const scope = await getAccessScope(session);
+  if (!scope) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const t0 = performance.now();
   const { id } = await params;
+  if (!(await findLeadForScope(id, scope))) return notFoundJson();
   const skipAi = req.nextUrl.searchParams.get("skipAi") === "1";
   const refresh = req.nextUrl.searchParams.get("refresh") === "1";
   if (refresh) invalidateWorkspaceMatchCache(id);

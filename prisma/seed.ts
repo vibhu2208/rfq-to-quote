@@ -304,7 +304,9 @@ async function main() {
 
   const roleDefs = [
     { code: "ADMIN", name: "Administrator", description: "Full organisation administration" },
-    { code: "OWNER", name: "Owner", description: "Business owner" },
+    { code: "OWNER", name: "Owner", description: "Sees everything, assigns leads, manages users and roles" },
+    { code: "MANAGER", name: "Manager", description: "Sees everything and can assign leads" },
+    { code: "SALES_REP", name: "Sales Rep", description: "Sees only owned leads, quotes, and downstream documents" },
     { code: "ACCOUNTANT", name: "Accountant", description: "Journals, GST, payments" },
     { code: "SALES", name: "Sales", description: "Quotes, proformas, invoices" },
     { code: "INVENTORY", name: "Inventory Manager", description: "Stock movements and warehouses" },
@@ -359,6 +361,18 @@ async function main() {
     create: { membershipId: membership.id, roleId: adminRole.id },
   });
 
+  const ownerRole = roles.OWNER;
+  await prisma.membershipRole.upsert({
+    where: {
+      membershipId_roleId: {
+        membershipId: membership.id,
+        roleId: ownerRole.id,
+      },
+    },
+    update: {},
+    create: { membershipId: membership.id, roleId: ownerRole.id },
+  });
+
   const permissionDefs = [
     ["organisation.manage", "Manage all organisation settings and transactions"],
     ["invoice.issue", "Issue and cancel tax invoices"],
@@ -366,14 +380,28 @@ async function main() {
     ["inventory.adjust", "Post inventory adjustments"],
     ["journal.post", "Post and reverse journals"],
     ["reports.read", "Read financial and GST reports"],
+    ["leads.view_all", "View all leads in the organisation"],
+    ["leads.assign", "Assign or reassign leads"],
+    ["quotes.view_all", "View all quotes in the organisation"],
+    ["proformas.view_all", "View all proforma invoices"],
+    ["invoices.view_all", "View all tax invoices"],
+    ["parties.view_all", "View all clients"],
+    ["telemarketing.view_all", "View all telemarketing contacts"],
+    ["telemarketing.assign", "Assign telemarketing contacts and campaign recipients"],
+    ["campaigns.view_all", "View all campaigns"],
+    ["users.manage", "Invite and manage organisation users"],
+    ["roles.manage", "Change user roles"],
+    ["assignment_rules.manage", "Manage lead auto-assignment rules"],
   ] as const;
 
+  const permissionIds: Record<string, string> = {};
   for (const [code, description] of permissionDefs) {
     const permission = await prisma.permission.upsert({
       where: { code },
       update: { description },
       create: { code, description },
     });
+    permissionIds[code] = permission.id;
     await prisma.rolePermission.upsert({
       where: {
         roleId_permissionId: {
@@ -385,6 +413,54 @@ async function main() {
       create: {
         roleId: adminRole.id,
         permissionId: permission.id,
+        effect: "ALLOW",
+      },
+    });
+  }
+
+  const ownerPerms = permissionDefs.map(([code]) => code);
+  for (const code of ownerPerms) {
+    await prisma.rolePermission.upsert({
+      where: {
+        roleId_permissionId: {
+          roleId: ownerRole.id,
+          permissionId: permissionIds[code],
+        },
+      },
+      update: { effect: "ALLOW" },
+      create: {
+        roleId: ownerRole.id,
+        permissionId: permissionIds[code],
+        effect: "ALLOW",
+      },
+    });
+  }
+
+  const managerPerms = [
+    "leads.view_all",
+    "leads.assign",
+    "quotes.view_all",
+    "proformas.view_all",
+    "invoices.view_all",
+    "parties.view_all",
+    "telemarketing.view_all",
+    "telemarketing.assign",
+    "campaigns.view_all",
+    "assignment_rules.manage",
+    "reports.read",
+  ] as const;
+  for (const code of managerPerms) {
+    await prisma.rolePermission.upsert({
+      where: {
+        roleId_permissionId: {
+          roleId: roles.MANAGER.id,
+          permissionId: permissionIds[code],
+        },
+      },
+      update: { effect: "ALLOW" },
+      create: {
+        roleId: roles.MANAGER.id,
+        permissionId: permissionIds[code],
         effect: "ALLOW",
       },
     });

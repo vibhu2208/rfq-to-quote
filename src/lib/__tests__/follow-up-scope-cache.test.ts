@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { istDayBounds } from "@/lib/datetime/ist-day-bounds";
 import {
   filterFollowUpsByScope,
+  followUpAccessCacheKey,
   followUpItemsForScope,
   followUpListQueryForScope,
   followUpScopeUrlNeedsNormalize,
@@ -94,6 +95,16 @@ describe("followUpListQueryForScope (IST today)", () => {
     const bounds = istDayBounds(now);
     expect(query.dueAfter?.toISOString()).toBe(bounds.startOfDayUtc.toISOString());
     expect(query.dueBefore?.toISOString()).toBe(bounds.endOfDayUtc.toISOString());
+  });
+});
+
+describe("followUpAccessCacheKey", () => {
+  it("keys by userId and canViewAll so actors do not share follow-up caches", () => {
+    expect(followUpAccessCacheKey("rep-1", false)).toBe("rep-1:own");
+    expect(followUpAccessCacheKey("mgr-1", true)).toBe("mgr-1:all");
+    expect(followUpAccessCacheKey("rep-1", false)).not.toBe(
+      followUpAccessCacheKey("rep-2", false)
+    );
   });
 });
 

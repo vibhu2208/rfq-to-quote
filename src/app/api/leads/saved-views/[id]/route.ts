@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import type { Prisma } from "@prisma/client";
 import { requireSession } from "@/lib/api";
+import { getAccessScope } from "@/lib/access/scope";
 import { prisma } from "@/lib/prisma";
 
 type Params = { params: Promise<{ id: string }> };
@@ -16,13 +17,14 @@ const patchSchema = z.object({
 export async function PATCH(req: NextRequest, { params }: Params) {
   const { session, error } = await requireSession();
   if (error) return error;
-  if (!session?.user?.id) {
+  const scope = await getAccessScope(session);
+  if (!scope) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
   const { id } = await params;
   const existing = await prisma.savedLeadView.findFirst({
-    where: { id, userId: session.user.id },
+    where: { id, userId: scope.userId },
   });
   if (!existing) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
@@ -34,7 +36,7 @@ export async function PATCH(req: NextRequest, { params }: Params) {
 
   if (parsed.data.isDefault) {
     await prisma.savedLeadView.updateMany({
-      where: { userId: session.user.id, isDefault: true },
+      where: { userId: scope.userId, isDefault: true },
       data: { isDefault: false },
     });
   }
@@ -61,13 +63,14 @@ export async function PATCH(req: NextRequest, { params }: Params) {
 export async function DELETE(_req: NextRequest, { params }: Params) {
   const { session, error } = await requireSession();
   if (error) return error;
-  if (!session?.user?.id) {
+  const scope = await getAccessScope(session);
+  if (!scope) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
   const { id } = await params;
   const existing = await prisma.savedLeadView.findFirst({
-    where: { id, userId: session.user.id },
+    where: { id, userId: scope.userId },
   });
   if (!existing) return NextResponse.json({ error: "Not found" }, { status: 404 });
 

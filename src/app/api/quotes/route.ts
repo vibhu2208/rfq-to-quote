@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { requireSession } from "@/lib/api";
+import { getAccessScope } from "@/lib/access/scope";
+import { quoteScopeWhere } from "@/lib/access/where";
 import { getCompanyConfig } from "@/lib/company";
 import {
   calculateQuoteTotals,
@@ -162,12 +164,19 @@ function serializeQuote(quote: {
 }
 
 export async function GET(req: NextRequest) {
-  const { error } = await requireSession();
+  const { session, error } = await requireSession();
   if (error) return error;
+  const scope = await getAccessScope(session);
+  if (!scope) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
 
   const status = new URL(req.url).searchParams.get("status");
   const quotes = await prisma.quote.findMany({
-    where: status ? { status: status as "DRAFT" } : undefined,
+    where: {
+      ...(status ? { status: status as "DRAFT" } : {}),
+      ...quoteScopeWhere(scope),
+    },
     include: {
       lineItems: {
         include: { product: { select: { id: true, code: true, name: true } } },
@@ -181,8 +190,12 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  const { error } = await requireSession();
+  const { session, error } = await requireSession();
   if (error) return error;
+  const scope = await getAccessScope(session);
+  if (!scope) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
 
   const body = await req.json();
   const parsed = quoteSchema.safeParse(body);
@@ -227,6 +240,7 @@ export async function POST(req: NextRequest) {
     data: {
       quoteNumber,
       quoteName: data.quoteName.trim(),
+      ownerUserId: scope.userId,
       source: "MANUAL_ENTRY",
       status: data.status,
       buyerName: data.buyerName,

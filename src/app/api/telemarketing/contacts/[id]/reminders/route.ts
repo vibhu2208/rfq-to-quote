@@ -1,15 +1,24 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { requireSession } from "@/lib/api";
+import { getAccessScope } from "@/lib/access/scope";
+import {
+  findTelemarketingContactForScope,
+  forbiddenJson,
+  notFoundJson,
+} from "@/lib/access/guards";
 import { prisma } from "@/lib/prisma";
 import { logTelemarketingTimeline } from "@/lib/telemarketing/timeline";
 
 type Params = { params: Promise<{ id: string }> };
 
 export async function GET(_req: NextRequest, { params }: Params) {
-  const { error } = await requireSession();
+  const { session, error } = await requireSession();
   if (error) return error;
+  const scope = await getAccessScope(session);
+  if (!scope) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const { id } = await params;
+  if (!(await findTelemarketingContactForScope(id, scope))) return notFoundJson();
 
   const reminders = await prisma.telemarketingReminder.findMany({
     where: { contactId: id },
@@ -32,7 +41,10 @@ const createSchema = z.object({
 export async function POST(req: NextRequest, { params }: Params) {
   const { session, error } = await requireSession();
   if (error) return error;
+  const scope = await getAccessScope(session);
+  if (!scope) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const { id } = await params;
+  if (!(await findTelemarketingContactForScope(id, scope))) return notFoundJson();
 
   const body = await req.json();
   const parsed = createSchema.safeParse(body);
@@ -42,7 +54,17 @@ export async function POST(req: NextRequest, { params }: Params) {
 
   const contact = await prisma.telemarketingContact.findUnique({ where: { id } });
   if (!contact) {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+    return notFoundJson();
+  }
+
+  const reminderAssignee =
+    parsed.data.assignedToUserId ?? contact.assignedToUserId ?? null;
+  if (
+    !scope.canAssignTelemarketing &&
+    reminderAssignee &&
+    reminderAssignee !== scope.userId
+  ) {
+    return forbiddenJson("Cannot assign telemarketing contacts to others");
   }
 
   const reminder = await prisma.telemarketingReminder.create({
@@ -51,8 +73,7 @@ export async function POST(req: NextRequest, { params }: Params) {
       type: parsed.data.type,
       dueAt: new Date(parsed.data.dueAt),
       notes: parsed.data.notes,
-      assignedToUserId:
-        parsed.data.assignedToUserId ?? contact.assignedToUserId ?? null,
+      assignedToUserId: reminderAssignee,
       createdById: session?.user?.id || null,
     },
     include: {

@@ -1,5 +1,6 @@
 import type { Prisma, TelemarketingCallStatus } from "@prisma/client";
 import type { PrismaClient } from "@prisma/client";
+import { andWhere } from "@/lib/access/where";
 import {
   buildTelemarketingListWhere,
   mergeTelemarketingTextSearch,
@@ -92,7 +93,8 @@ export function telemarketingStatusCountsFromGroups(
 
 export async function fetchTelemarketingContactsListGet(
   prisma: PrismaClient,
-  searchParams: URLSearchParams
+  searchParams: URLSearchParams,
+  scopeWhere: Prisma.TelemarketingContactWhereInput = {}
 ): Promise<{
   items: Prisma.TelemarketingContactGetPayload<{
     select: typeof telemarketingContactListSelect & {
@@ -121,10 +123,13 @@ export async function fetchTelemarketingContactsListGet(
   const { sort, sortBy, take, skip, status, remindersDueBefore } =
     parseTelemarketingContactsListParams(searchParams);
 
-  let where = buildTelemarketingListWhere(searchParams);
-  let countsWhere = buildTelemarketingListWhere(searchParams, {
-    omitCallStatus: true,
-  });
+  let where = andWhere(buildTelemarketingListWhere(searchParams), scopeWhere);
+  let countsWhere = andWhere(
+    buildTelemarketingListWhere(searchParams, {
+      omitCallStatus: true,
+    }),
+    scopeWhere
+  );
   const q = searchParams.get("q")?.trim();
   if (q) {
     where = mergeTelemarketingTextSearch(where, q);
@@ -161,7 +166,7 @@ export async function fetchTelemarketingContactsListGet(
       where: {
         status: "PENDING",
         dueAt: { lte: new Date() },
-        contact: { archivedAt: null },
+        contact: andWhere({ archivedAt: null }, scopeWhere),
       },
       take: 20,
       orderBy: { dueAt: "asc" },

@@ -8,6 +8,15 @@ vi.mock("@/lib/api", () => ({
   })),
 }));
 
+vi.mock("@/lib/access/scope", () => ({
+  getAccessScope: vi.fn(async () => ({
+    userId: "user-1",
+    organisationId: "org-1",
+    canViewAllTelemarketing: true,
+    canAssignTelemarketing: true,
+  })),
+}));
+
 const findUnique = vi.fn();
 const update = vi.fn();
 const logTelemarketingTimeline = vi.fn();
@@ -16,6 +25,7 @@ vi.mock("@/lib/prisma", () => ({
   prisma: {
     telemarketingContact: {
       findUnique: (...args: unknown[]) => findUnique(...args),
+      findFirst: vi.fn(async () => ({ id: "contact-1", assignedToUserId: null })),
       update: (...args: unknown[]) => update(...args),
     },
   },

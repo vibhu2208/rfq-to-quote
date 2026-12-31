@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { requireSession } from "@/lib/api";
+import { getAccessScope } from "@/lib/access/scope";
+import { quoteScopeWhere } from "@/lib/access/where";
 import {
   getProductPriceHistory,
   recordProductLastPrice,
@@ -16,12 +18,14 @@ const bodySchema = z.object({
 
 /** Current last price + recent quote history for the product. */
 export async function GET(_req: NextRequest, { params }: Params) {
-  const { error } = await requireSession();
+  const { session, error } = await requireSession();
   if (error) return error;
+  const scope = await getAccessScope(session);
+  if (!scope) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const { id } = await params;
   try {
-    const data = await getProductPriceHistory(id, 4);
+    const data = await getProductPriceHistory(id, 4, quoteScopeWhere(scope));
     return NextResponse.json(data);
   } catch (e) {
     const message = e instanceof Error ? e.message : "Could not load price history";

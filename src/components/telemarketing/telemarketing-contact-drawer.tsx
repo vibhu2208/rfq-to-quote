@@ -45,6 +45,7 @@ import {
   telemarketingPatchSuccessMessage,
 } from "@/lib/telemarketing/constants";
 import { useToast } from "@/components/app-toast";
+import { useCrmPermissions } from "@/lib/access/client";
 import type { TelemarketingCallStatus } from "@prisma/client";
 import { CallbackDueModal } from "@/components/telemarketing/callback-due-modal";
 import { ConfirmModal } from "@/components/telemarketing/confirm-modal";
@@ -169,6 +170,7 @@ export function TelemarketingContactDrawer({
   onUpdated?: (info: TelemarketingDrawerRowUpdate) => void;
 }) {
   const { toast } = useToast();
+  const perms = useCrmPermissions();
   const [contact, setContact] = useState<ContactDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -865,6 +867,7 @@ export function TelemarketingContactDrawer({
                   />
                 </MetaCell>
                 <MetaCell label="Assigned to">
+                  {perms.canAssignTelemarketing ? (
                   <div className="relative">
                     <select
                       className="w-full appearance-none bg-transparent pr-5 text-sm font-semibold text-dark-primary outline-none"
@@ -881,6 +884,11 @@ export function TelemarketingContactDrawer({
                     </select>
                     <ChevronDown className="pointer-events-none absolute right-0 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-mid-green" />
                   </div>
+                  ) : (
+                    <span className="text-sm font-semibold text-dark-primary">
+                      {contact.assignedTo?.name || contact.assignedTo?.email || "Unassigned"}
+                    </span>
+                  )}
                 </MetaCell>
                 <MetaCell label="Source">
                   <span className="font-semibold capitalize text-dark-primary">

@@ -109,6 +109,8 @@ function FilterPanel({
   top,
   left,
   width = PANEL_WIDTH,
+  scrollable = true,
+  layoutKey,
   onClear,
   onClose,
   children,
@@ -117,6 +119,8 @@ function FilterPanel({
   top: number;
   left: number;
   width?: number;
+  scrollable?: boolean;
+  layoutKey?: string;
   onClear: () => void;
   onClose: () => void;
   children: ReactNode;
@@ -156,13 +160,17 @@ function FilterPanel({
     }
     if (nextTop !== top) el.style.top = `${nextTop}px`;
     if (nextLeft !== left) el.style.left = `${nextLeft}px`;
-  }, [top, left, width]);
+  }, [top, left, width, layoutKey]);
 
   return createPortal(
     <div
       ref={panelRef}
       data-quote-column-filter=""
-      className="fixed z-[10000] max-h-[min(32rem,calc(100vh-16px))] overflow-x-hidden overflow-y-auto rounded-xl border border-dark-primary/10 bg-white p-2.5 shadow-[0_16px_40px_rgba(11,43,38,0.2)]"
+      className={`fixed z-[10000] rounded-xl border border-dark-primary/10 bg-white p-2 shadow-[0_16px_40px_rgba(11,43,38,0.2)] ${
+        scrollable
+          ? "max-h-[min(32rem,calc(100vh-16px))] overflow-x-hidden overflow-y-auto"
+          : "overflow-visible"
+      }`}
       style={{ top, left, width }}
     >
       <div className="mb-2 flex items-center justify-between gap-2 px-0.5">
@@ -203,10 +211,8 @@ export function QuotesStatusColumnFilter({
   function toggle(button: HTMLButtonElement) {
     triggerRef.current = button;
     setRect(panelPosition(button, PANEL_WIDTH, 220));
-    setOpen((v) => {
-      if (!v) announceFilterOpen("status");
-      return !v;
-    });
+    setOpen((v) => !v);
+    if (!open) announceFilterOpen("status");
   }
 
   useEffect(() => {
@@ -314,8 +320,8 @@ function MiniMonthCalendar({
   const today = new Date();
 
   return (
-    <div className="rounded-xl bg-dark-secondary/[0.04] p-2">
-      <div className="mb-2 flex items-center justify-between gap-2">
+    <div className="rounded-xl bg-dark-secondary/[0.04] p-1.5">
+      <div className="mb-1.5 flex items-center justify-between gap-2">
         <p className="text-sm font-semibold text-dark-primary">
           {format(viewMonth, "MMMM yyyy")}
         </p>
@@ -323,7 +329,7 @@ function MiniMonthCalendar({
           <button
             type="button"
             onClick={() => setViewMonth((month) => addMonths(month, -1))}
-            className="inline-flex h-7 w-7 items-center justify-center rounded-full text-mid-green hover:bg-white"
+            className="inline-flex h-6 w-6 items-center justify-center rounded-full text-mid-green hover:bg-white"
             aria-label="Previous month"
           >
             <ChevronLeft className="h-3.5 w-3.5" />
@@ -331,14 +337,14 @@ function MiniMonthCalendar({
           <button
             type="button"
             onClick={() => setViewMonth((month) => addMonths(month, 1))}
-            className="inline-flex h-7 w-7 items-center justify-center rounded-full text-mid-green hover:bg-white"
+            className="inline-flex h-6 w-6 items-center justify-center rounded-full text-mid-green hover:bg-white"
             aria-label="Next month"
           >
             <ChevronRight className="h-3.5 w-3.5" />
           </button>
         </div>
       </div>
-      <div className="mb-1 grid grid-cols-7 gap-0.5 text-center text-[10px] font-medium text-mid-green">
+      <div className="mb-0.5 grid grid-cols-7 gap-0.5 text-center text-[10px] font-medium text-mid-green">
         {WEEKDAYS.map((day) => (
           <span key={day}>{day}</span>
         ))}
@@ -354,7 +360,7 @@ function MiniMonthCalendar({
               key={iso}
               type="button"
               onClick={() => onPick(iso)}
-              className={`h-7 rounded-md text-[11px] ${
+              className={`h-6 rounded-md text-[11px] ${
                 active
                   ? "bg-dark-primary font-semibold text-background"
                   : inMonth
@@ -371,49 +377,73 @@ function MiniMonthCalendar({
   );
 }
 
-function TimeGrid({
+function TimeChip({
   label,
-  heading,
+  value,
+  open,
+  onToggle,
+}: {
+  label: string;
+  value: string;
+  open: boolean;
+  onToggle: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      aria-expanded={open}
+      aria-haspopup="listbox"
+      onClick={onToggle}
+      className={`inline-flex h-8 min-w-[2.75rem] items-center justify-center rounded-lg px-2.5 text-sm font-semibold tabular-nums shadow-sm transition ${
+        open
+          ? "bg-dark-primary text-background"
+          : "bg-white text-dark-primary ring-1 ring-dark-primary/10 hover:bg-mid-green/10"
+      }`}
+    >
+      {value}
+    </button>
+  );
+}
+
+function TimeOptions({
+  label,
   values,
   value,
+  columns,
   onPick,
 }: {
   label: string;
-  heading: string;
   values: string[];
   value: string;
+  columns: string;
   onPick: (value: string) => void;
 }) {
   return (
-    <div>
-      <p className="mb-1.5 text-[10px] font-semibold uppercase tracking-wide text-mid-green">
-        {heading}
-      </p>
-      <div
-        role="listbox"
-        aria-label={label}
-        className="grid grid-cols-6 gap-1"
-      >
-        {values.map((item) => {
-          const active = item === value;
-          return (
-            <button
-              key={item}
-              type="button"
-              role="option"
-              aria-selected={active}
-              onClick={() => onPick(item)}
-              className={`flex h-7 items-center justify-center rounded-md text-xs tabular-nums transition ${
-                active
-                  ? "bg-dark-primary font-semibold text-background"
-                  : "bg-white text-dark-primary hover:bg-mid-green/10"
-              }`}
-            >
-              {item}
-            </button>
-          );
-        })}
-      </div>
+    <div
+      role="listbox"
+      aria-label={label}
+      className={`absolute bottom-[calc(100%+6px)] left-0 right-0 z-20 grid ${columns} gap-1 rounded-xl border border-dark-primary/10 bg-white p-1.5 shadow-[0_12px_28px_rgba(11,43,38,0.16)]`}
+    >
+      {values.map((item) => {
+        const active = item === value;
+        return (
+          <button
+            key={item}
+            type="button"
+            role="option"
+            aria-selected={active}
+            onClick={() => onPick(item)}
+            className={`flex h-7 items-center justify-center rounded-md text-xs tabular-nums transition ${
+              active
+                ? "bg-dark-primary font-semibold text-background"
+                : "text-dark-primary hover:bg-mid-green/10"
+            }`}
+          >
+            {item}
+          </button>
+        );
+      })}
     </div>
   );
 }
@@ -433,27 +463,30 @@ export function QuotesDateTimeColumnFilter({
   const initial = splitDateTime(value);
   const [draftDate, setDraftDate] = useState(initial.date);
   const [draftTime, setDraftTime] = useState(initial.time || "00:00");
+  const [openSegment, setOpenSegment] = useState<"hour" | "minute" | null>(null);
   const [hour = "00", minute = "00"] = draftTime.split(":");
-  const close = () => setOpen(false);
+  const close = () => {
+    setOpen(false);
+    setOpenSegment(null);
+  };
   useCloseWhenOtherFilterOpens(column.toLowerCase(), close);
 
   function toggle(button: HTMLButtonElement) {
     triggerRef.current = button;
-    setRect(panelPosition(button, DATETIME_PANEL_WIDTH, 620));
+    setRect(panelPosition(button, DATETIME_PANEL_WIDTH, 460));
     const next = splitDateTime(value);
     setDraftDate(next.date);
     setDraftTime(next.time || "00:00");
-    setOpen((v) => {
-      if (!v) announceFilterOpen(column.toLowerCase());
-      return !v;
-    });
+    setOpenSegment(null);
+    setOpen((v) => !v);
+    if (!open) announceFilterOpen(column.toLowerCase());
   }
 
   useEffect(() => {
     if (!open) return;
     const onResize = () => {
       if (!triggerRef.current) return;
-      setRect(panelPosition(triggerRef.current, DATETIME_PANEL_WIDTH, 620));
+      setRect(panelPosition(triggerRef.current, DATETIME_PANEL_WIDTH, 460));
     };
     window.addEventListener("resize", onResize);
     return () => window.removeEventListener("resize", onResize);
@@ -476,14 +509,20 @@ export function QuotesDateTimeColumnFilter({
           top={rect.top}
           left={rect.left}
           width={DATETIME_PANEL_WIDTH}
+          scrollable={false}
+          layoutKey={openSegment || "closed"}
           onClear={() => {
             onChange("");
             setOpen(false);
+            setOpenSegment(null);
           }}
-          onClose={() => setOpen(false)}
+          onClose={() => {
+            setOpen(false);
+            setOpenSegment(null);
+          }}
         >
           <MiniMonthCalendar selectedDate={draftDate} onPick={setDraftDate} />
-          <div className="mt-2 flex items-center justify-between gap-2">
+          <div className="mt-1.5 flex items-center justify-between gap-2">
             <p className="text-[11px] text-mid-green">
               {selected ? format(selected, "dd MMM yyyy") : "Pick a date"}
             </p>
@@ -502,31 +541,68 @@ export function QuotesDateTimeColumnFilter({
             aria-label={`${column} date`}
             className="sr-only"
           />
-          <div className="mt-2 space-y-2.5 rounded-xl bg-dark-secondary/[0.04] p-2.5">
-            <div className="flex items-center justify-between gap-2 px-0.5">
-              <span className="text-[11px] font-medium text-mid-green">Time</span>
-              <span className="rounded-full bg-white px-2.5 py-0.5 text-sm font-semibold tabular-nums text-dark-primary shadow-sm">
-                {`${hour || "00"}:${(minute || "00").padStart(2, "0")}`}
+          <div
+            role="group"
+            aria-label={`${column} time picker`}
+            className="relative mt-1.5 overflow-visible rounded-xl bg-dark-secondary/[0.04] px-3 py-1.5"
+          >
+            <div
+              data-quote-time-row=""
+              className="flex items-center justify-between gap-3"
+            >
+              <span className="text-[11px] font-medium tracking-wide text-mid-green">
+                Time
               </span>
+              <div className="flex items-center gap-1.5">
+                <TimeChip
+                  label={`${column} hour`}
+                  value={hour || "00"}
+                  open={openSegment === "hour"}
+                  onToggle={() =>
+                    setOpenSegment((current) =>
+                      current === "hour" ? null : "hour"
+                    )
+                  }
+                />
+                <span className="text-base font-semibold text-mid-green">:</span>
+                <TimeChip
+                  label={`${column} minute`}
+                  value={(minute || "00").padStart(2, "0")}
+                  open={openSegment === "minute"}
+                  onToggle={() =>
+                    setOpenSegment((current) =>
+                      current === "minute" ? null : "minute"
+                    )
+                  }
+                />
+              </div>
             </div>
-            <TimeGrid
-              label={`${column} hour`}
-              heading="Hour"
-              values={HOURS}
-              value={hour || "00"}
-              onPick={(nextHour) =>
-                setDraftTime(`${nextHour}:${(minute || "00").padStart(2, "0")}`)
-              }
-            />
-            <TimeGrid
-              label={`${column} minute`}
-              heading="Minute"
-              values={MINUTES}
-              value={(minute || "00").padStart(2, "0")}
-              onPick={(nextMinute) =>
-                setDraftTime(`${hour || "00"}:${nextMinute}`)
-              }
-            />
+            {openSegment === "hour" ? (
+              <TimeOptions
+                label={`${column} hour`}
+                values={HOURS}
+                value={hour || "00"}
+                columns="grid-cols-6"
+                onPick={(nextHour) => {
+                  setDraftTime(
+                    `${nextHour}:${(minute || "00").padStart(2, "0")}`
+                  );
+                  setOpenSegment(null);
+                }}
+              />
+            ) : null}
+            {openSegment === "minute" ? (
+              <TimeOptions
+                label={`${column} minute`}
+                values={MINUTES}
+                value={(minute || "00").padStart(2, "0")}
+                columns="grid-cols-10"
+                onPick={(nextMinute) => {
+                  setDraftTime(`${hour || "00"}:${nextMinute}`);
+                  setOpenSegment(null);
+                }}
+              />
+            ) : null}
             <input
               type="time"
               value={draftTime}
@@ -535,7 +611,7 @@ export function QuotesDateTimeColumnFilter({
               className="sr-only"
             />
           </div>
-          <p className="mt-2 px-0.5 text-[11px] text-mid-green">
+          <p className="mt-1.5 px-0.5 text-[11px] text-mid-green">
             {draftDate
               ? `From ${format(parseIsoDate(draftDate) || new Date(), "dd MMM yyyy")}, ${draftTime || "00:00"} IST`
               : "Shows quotes from this time onward"}
@@ -546,7 +622,7 @@ export function QuotesDateTimeColumnFilter({
               onChange(draftDate ? `${draftDate}T${draftTime || "00:00"}` : "");
               setOpen(false);
             }}
-            className="mt-2 h-9 w-full rounded-full bg-dark-primary text-xs font-medium text-background"
+            className="mt-1.5 h-8 w-full rounded-full bg-dark-primary text-xs font-medium text-background"
           >
             Apply {column} filter
           </button>
@@ -587,10 +663,8 @@ export function QuotesSourceColumnFilter({
           .filter(Boolean)
       )
     );
-    setOpen((v) => {
-      if (!v) announceFilterOpen("source");
-      return !v;
-    });
+    setOpen((v) => !v);
+    if (!open) announceFilterOpen("source");
   }
 
   useEffect(() => {

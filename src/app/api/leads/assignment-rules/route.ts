@@ -1,12 +1,19 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { requireSession } from "@/lib/api";
+import { getAccessScope } from "@/lib/access/scope";
+import { forbiddenJson } from "@/lib/access/guards";
 import { prisma } from "@/lib/prisma";
 import { upsertAssignmentRule } from "@/lib/leads/assignment";
 
 export async function GET() {
-  const { error } = await requireSession();
+  const { session, error } = await requireSession();
   if (error) return error;
+  const scope = await getAccessScope(session);
+  if (!scope) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+  if (!scope.canManageAssignmentRules) return forbiddenJson();
 
   const items = await prisma.leadAssignmentRule.findMany({
     orderBy: [{ priority: "asc" }, { createdAt: "asc" }],
@@ -45,6 +52,11 @@ const schema = z.object({
 export async function POST(req: NextRequest) {
   const { session, error } = await requireSession();
   if (error) return error;
+  const scope = await getAccessScope(session);
+  if (!scope) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+  if (!scope.canManageAssignmentRules) return forbiddenJson();
 
   const body = await req.json();
   const parsed = schema.safeParse(body);
@@ -61,8 +73,13 @@ export async function POST(req: NextRequest) {
 }
 
 export async function DELETE(req: NextRequest) {
-  const { error } = await requireSession();
+  const { session, error } = await requireSession();
   if (error) return error;
+  const scope = await getAccessScope(session);
+  if (!scope) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+  if (!scope.canManageAssignmentRules) return forbiddenJson();
 
   const id = new URL(req.url).searchParams.get("id");
   if (!id) return NextResponse.json({ error: "id required" }, { status: 400 });

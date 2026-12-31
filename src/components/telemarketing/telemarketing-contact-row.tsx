@@ -8,6 +8,7 @@ import { CallStatusDropdown } from "@/components/telemarketing/call-status-dropd
 import { InlineEditableCell } from "@/components/telemarketing/inline-editable-cell";
 import { CallbackDueBadge } from "@/components/telemarketing/status-chip";
 import type { CallbackBadge } from "@/lib/telemarketing/callback-badge";
+import { useCrmPermissions } from "@/lib/access/client";
 
 export type TelemarketingUserRef = { id: string; name: string; email: string };
 
@@ -205,6 +206,7 @@ export function TelemarketingContactRow({
           users={users}
           label={`Assignee for ${label}`}
           onChange={(id) => handlers.onAssign(row.id, id)}
+          displayName={row.assignedTo?.name || row.assignedTo?.email || "Unassigned"}
         />
       </td>
       <td className="whitespace-nowrap px-2 py-2 text-[11px] text-mid-green">
@@ -239,12 +241,22 @@ export function AssigneeSelect({
   users,
   label,
   onChange,
+  displayName,
 }: {
   value: string;
   users: TelemarketingUserRef[];
   label: string;
   onChange: (userId: string | null) => void;
+  displayName?: string;
 }) {
+  const perms = useCrmPermissions();
+  if (!perms.canAssignTelemarketing) {
+    return (
+      <span className="block truncate text-[11px] font-medium text-dark-primary">
+        {displayName || "Unassigned"}
+      </span>
+    );
+  }
   return (
     <div className="relative w-full min-w-[7.5rem] max-w-[9.5rem]">
       <select

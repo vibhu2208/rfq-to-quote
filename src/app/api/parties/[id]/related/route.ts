@@ -1,6 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireSession } from "@/lib/api";
+import { getAccessScope } from "@/lib/access/scope";
+import { findPartyForScope, notFoundJson } from "@/lib/access/guards";
+import {
+  andWhere,
+  invoiceScopeWhere,
+  leadScopeWhere,
+  partyScopeWhere,
+  quoteScopeWhere,
+} from "@/lib/access/where";
 import { withServerTiming } from "@/lib/server-timing";
 import { decimalToNumber } from "@/lib/quotes";
 import { CLIENT_BOOKS_BALANCE_NOTE } from "@/lib/client-related";
@@ -16,13 +25,18 @@ import {
 type Params = { params: Promise<{ id: string }> };
 
 export async function GET(_request: NextRequest, { params }: Params) {
-  const { error } = await requireSession();
+  const { session, error } = await requireSession();
   if (error) return error;
+  const scope = await getAccessScope(session);
+  if (!scope) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
 
   const t0 = performance.now();
   const { id } = await params;
-  const party = await prisma.party.findUnique({
-    where: { id },
+  if (!(await findPartyForScope(id, scope))) return notFoundJson();
+  const party = await prisma.party.findFirst({
+    where: { id, ...partyScopeWhere(scope) },
     select: {
       id: true,
       legalName: true,
@@ -35,11 +49,12 @@ export async function GET(_request: NextRequest, { params }: Params) {
     },
   });
   if (!party) {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+    return notFoundJson();
   }
 
-  const quoteWhere = buildPartyQuoteWhere(party);
-  const leadWhere = buildPartyLeadWhere(party);
+  const quoteWhere = andWhere(buildPartyQuoteWhere(party), quoteScopeWhere(scope));
+  const leadWhere = andWhere(buildPartyLeadWhere(party), leadScopeWhere(scope));
+  const invoiceWhere = andWhere({ partyId: party.id }, invoiceScopeWhere(scope));
 
   const [quotes, quoteCount, leads, leadCount, invoiceRows, invoiceCount] =
     await Promise.all([
@@ -74,7 +89,7 @@ export async function GET(_request: NextRequest, { params }: Params) {
       }),
       prisma.rfq.count({ where: leadWhere }),
       prisma.invoice.findMany({
-        where: { partyId: party.id },
+        where: invoiceWhere,
         orderBy: { issueDate: "desc" },
         take: 10,
         select: {
@@ -88,14 +103,17 @@ export async function GET(_request: NextRequest, { params }: Params) {
           proformaInvoice: { select: { amountPaid: true } },
         },
       }),
-      prisma.invoice.count({ where: { partyId: party.id } }),
+      prisma.invoice.count({ where: invoiceWhere }),
     ]);
 
   const unpaidInvoices = await prisma.invoice.findMany({
-    where: {
-      partyId: party.id,
-      status: { in: ["ISSUED", "PARTIALLY_PAID"] },
-    },
+    where: andWhere(
+      {
+        partyId: party.id,
+        status: { in: ["ISSUED", "PARTIALLY_PAID"] },
+      },
+      invoiceScopeWhere(scope)
+    ),
     select: {
       total: true,
       balanceDue: true,

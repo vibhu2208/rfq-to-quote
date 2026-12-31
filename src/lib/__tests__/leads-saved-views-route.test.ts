@@ -8,6 +8,13 @@ vi.mock("@/lib/api", () => ({
   })),
 }));
 
+vi.mock("@/lib/access/scope", () => ({
+  getAccessScope: vi.fn(async () => ({
+    userId: "user-1",
+    organisationId: "org-1",
+  })),
+}));
+
 const findFirst = vi.fn();
 const create = vi.fn();
 const update = vi.fn();

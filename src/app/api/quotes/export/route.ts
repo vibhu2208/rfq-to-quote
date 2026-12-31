@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireSession } from "@/lib/api";
+import { getAccessScope } from "@/lib/access/scope";
+import { andWhere, quoteScopeWhere } from "@/lib/access/where";
 import { prisma } from "@/lib/prisma";
 import { decimalToNumber } from "@/lib/quotes";
 import { formatQuoteInstant } from "@/lib/quote-format";
@@ -14,8 +16,12 @@ import {
 export const dynamic = "force-dynamic";
 
 export async function GET(req: NextRequest) {
-  const { error } = await requireSession();
+  const { session, error } = await requireSession();
   if (error) return error;
+  const scope = await getAccessScope(session);
+  if (!scope) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
 
   const params = Object.fromEntries(req.nextUrl.searchParams.entries());
   const filters = parseQuoteListFilters(params);
@@ -25,10 +31,10 @@ export async function GET(req: NextRequest) {
     .filter(Boolean)
     .slice(0, 500);
   const quotes = await prisma.quote.findMany({
-    where:
-      idList.length > 0
-        ? { id: { in: idList } }
-        : quoteListWhere(filters),
+    where: andWhere(
+      idList.length > 0 ? { id: { in: idList } } : quoteListWhere(filters),
+      quoteScopeWhere(scope)
+    ),
     orderBy: quoteListOrderBy(filters),
     take: QUOTE_LIST_EXPORT_LIMIT + 1,
     select: {

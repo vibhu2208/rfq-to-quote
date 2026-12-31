@@ -1,6 +1,8 @@
 import { after, NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { requireSession } from "@/lib/api";
+import { getAccessScope } from "@/lib/access/scope";
+import { findLeadForScope, notFoundJson } from "@/lib/access/guards";
 import { prisma } from "@/lib/prisma";
 import {
   FollowUpClosedError,
@@ -18,9 +20,12 @@ import { validateFutureDateTime } from "@/lib/datetime/future-datetime";
 type Params = { params: Promise<{ id: string }> };
 
 export async function GET(_req: NextRequest, { params }: Params) {
-  const { error } = await requireSession();
+  const { session, error } = await requireSession();
   if (error) return error;
+  const scope = await getAccessScope(session);
+  if (!scope) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const { id } = await params;
+  if (!(await findLeadForScope(id, scope))) return notFoundJson();
 
   const items = await prisma.leadFollowUp.findMany({
     where: { rfqId: id },
@@ -50,7 +55,10 @@ const createSchema = z.object({
 export async function POST(req: NextRequest, { params }: Params) {
   const { session, error } = await requireSession();
   if (error) return error;
+  const scope = await getAccessScope(session);
+  if (!scope) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const { id } = await params;
+  if (!(await findLeadForScope(id, scope))) return notFoundJson();
 
   const body = await req.json();
   const parsed = createSchema.safeParse(body);
@@ -137,7 +145,10 @@ const patchSchema = z.object({
 export async function PATCH(req: NextRequest, { params }: Params) {
   const { session, error } = await requireSession();
   if (error) return error;
+  const scope = await getAccessScope(session);
+  if (!scope) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const { id: leadId } = await params;
+  if (!(await findLeadForScope(leadId, scope))) return notFoundJson();
 
   const body = await req.json();
   const parsed = patchSchema.safeParse(body);

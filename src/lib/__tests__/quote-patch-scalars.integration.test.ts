@@ -95,10 +95,15 @@ describe.runIf(hasDatabase)("patchQuoteScalarsOnly integration", () => {
       delivery: "",
       extra: [],
     });
-    await patchScalar(
+    const dbBefore = await prisma.quote.findUniqueOrThrow({
+      where: { id: quoteId },
+      select: { termsText: true },
+    });
+    const reset = await patchScalar(
       { termsText: base },
-      { termsText: base }
+      { termsText: dbBefore.termsText }
     );
+    expect(reset.status).toBe(200);
 
     const paymentTerms = composeCommercialTerms({
       paymentTerms: "Net 152",

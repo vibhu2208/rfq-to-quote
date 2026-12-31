@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ensureRequestDbTarget } from "@/lib/auth-session";
+import { ensureRequestDbTarget, getCachedServerSession } from "@/lib/auth-session";
+import { getAccessScope } from "@/lib/access/scope";
+import { proformaScopeWhere } from "@/lib/access/where";
 import { prisma } from "@/lib/prisma";
 import { Money, StatusBadge } from "@/components/ui";
 import { decimalToNumber } from "@/lib/quotes";
@@ -16,9 +18,11 @@ type Props = { params: Promise<{ id: string }> };
 
 export default async function ProformaDetailPage({ params }: Props) {
   await ensureRequestDbTarget();
+  const session = await getCachedServerSession();
+  const scope = await getAccessScope(session);
   const { id } = await params;
-  const proforma = await prisma.proformaInvoice.findUnique({
-    where: { id },
+  const proforma = await prisma.proformaInvoice.findFirst({
+    where: { id, ...(scope ? proformaScopeWhere(scope) : { id: "__none__" }) },
     include: {
       party: true,
       quote: true,

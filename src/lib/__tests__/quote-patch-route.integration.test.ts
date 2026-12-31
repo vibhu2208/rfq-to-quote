@@ -17,6 +17,14 @@ vi.mock("@/lib/api", () => ({
   })),
 }));
 
+vi.mock("@/lib/access/scope", () => ({
+  getAccessScope: vi.fn(async () => ({
+    userId: "integration-user",
+    organisationId: "org-1",
+    canViewAllQuotes: true,
+  })),
+}));
+
 import { prisma } from "@/lib/prisma";
 import { PATCH } from "@/app/api/quotes/[id]/route";
 import {

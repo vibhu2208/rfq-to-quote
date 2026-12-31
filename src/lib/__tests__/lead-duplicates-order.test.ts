@@ -33,8 +33,10 @@ describe("findDuplicateLeads", () => {
       customerName: "New",
       createdAt: new Date("2026-02-01"),
     };
-    findMany.mockImplementation(async (args: { where: { customerEmailNorm?: string } }) => {
-      if (args.where.customerEmailNorm) return [old, newer];
+    findMany.mockImplementation(async (args: { where: unknown }) => {
+      if (JSON.stringify(args.where).includes("customerEmailNorm")) {
+        return [old, newer];
+      }
       return [];
     });
 
@@ -43,5 +45,15 @@ describe("findDuplicateLeads", () => {
     expect(findMany).toHaveBeenCalledWith(
       expect.objectContaining({ orderBy: { createdAt: "asc" } })
     );
+  });
+
+  it("threads owner scope into duplicate lookups", async () => {
+    findMany.mockResolvedValue([]);
+    await findDuplicateLeads({
+      email: "x@y.z",
+      take: 3,
+      scopeWhere: { assignedToUserId: "rep-1" },
+    });
+    expect(JSON.stringify(findMany.mock.calls)).toContain("rep-1");
   });
 });

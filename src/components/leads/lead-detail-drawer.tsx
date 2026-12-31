@@ -4,9 +4,11 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import { useCrmPermissions } from "@/lib/access/client";
 import { format, formatDistanceToNowStrict } from "date-fns";
 import { shouldShowLeadRequirementSubject } from "@/lib/lead-requirement-display";
 import { ChevronDown, X } from "lucide-react";
+import { LeadOwnerPicker } from "@/components/leads/lead-owner-picker";
 import { DateTimePicker } from "@/components/ui/date-time-picker";
 import { useLeadDetail } from "@/hooks/use-lead-detail";
 import {
@@ -20,6 +22,7 @@ import {
 import {
   continueQuoteTarget,
   formatLeadCompactTimestamp,
+  leadOwnerLabel,
 } from "@/components/leads/leads-workbench-helpers";
 import { validateFutureDateTime } from "@/lib/datetime/future-datetime";
 import {
@@ -308,6 +311,7 @@ export function LeadDetailDrawer({
 }: Props) {
   const router = useRouter();
   const queryClient = useQueryClient();
+  const perms = useCrmPermissions();
   const { toast } = useToast();
   const [saving, setSaving] = useState(false);
   const [creatingQuote, setCreatingQuote] = useState(false);
@@ -416,7 +420,24 @@ export function LeadDetailDrawer({
   async function patch(body: Record<string, unknown>) {
     if (!leadId) return;
     const seq = ++patchSeqRef.current;
-    setSaving(true);
+    const assignmentOnly =
+      Object.keys(body).length === 1 && "assignedToUserId" in body;
+    const previousAssignedTo = lead?.assignedTo ?? null;
+    if (assignmentOnly) {
+      const nextId =
+        typeof body.assignedToUserId === "string" ? body.assignedToUserId : null;
+      const nextUser = nextId
+        ? users.find((u) => u.id === nextId) || {
+            id: nextId,
+            name: "",
+            email: "",
+          }
+        : null;
+      setLead((prev) => (prev ? { ...prev, assignedTo: nextUser } : prev));
+      onChanged?.({ assignedTo: nextUser });
+    } else {
+      setSaving(true);
+    }
     try {
       const res = await fetch(`/api/leads/${leadId}`, {
         method: "PATCH",
@@ -425,6 +446,12 @@ export function LeadDetailDrawer({
       });
       if (!res.ok) {
         if (seq !== patchSeqRef.current) return;
+        if (assignmentOnly) {
+          setLead((prev) =>
+            prev ? { ...prev, assignedTo: previousAssignedTo } : prev
+          );
+          onChanged?.({ assignedTo: previousAssignedTo });
+        }
         const data = (await res.json().catch(() => ({}))) as {
           error?: string | { fieldErrors?: Record<string, string[]> };
           fieldErrors?: Record<string, string[]>;
@@ -500,8 +527,16 @@ export function LeadDetailDrawer({
       if (updated.assignedTo !== undefined)
         rowPatch.assignedTo = updated.assignedTo;
       onChanged?.(rowPatch);
+    } catch {
+      if (seq !== patchSeqRef.current) return;
+      if (assignmentOnly) {
+        setLead((prev) =>
+          prev ? { ...prev, assignedTo: previousAssignedTo } : prev
+        );
+        onChanged?.({ assignedTo: previousAssignedTo });
+      }
     } finally {
-      if (seq === patchSeqRef.current) {
+      if (!assignmentOnly && seq === patchSeqRef.current) {
         setSaving(false);
       }
     }
@@ -1107,6 +1142,8 @@ export function LeadDetailDrawer({
                 {LEAD_PRIORITY_LABELS[
                   lead.priority as keyof typeof LEAD_PRIORITY_LABELS
                 ] || lead.priority}
+                {" · "}
+                {leadOwnerLabel(lead.assignedTo)}
                 {lead.intakeKind !== "REQUIREMENT"
                   ? ` · ${LEAD_INTAKE_LABELS[lead.intakeKind]}`
                   : ""}
@@ -1169,7 +1206,30 @@ export function LeadDetailDrawer({
             </button>
           </div>
 
-          <div className="mt-3 grid grid-cols-2 gap-x-4 gap-y-1 border-t border-dark-primary/8 pt-3">
+          <div className="mt-3 grid grid-cols-3 gap-x-3 gap-y-1 border-t border-dark-primary/8 pt-3">
+            <div className="min-w-0">
+              <p className="text-[11px] uppercase tracking-wide text-mid-green/80">
+                Owner
+              </p>
+              {perms.canAssignLeads ? (
+                <div className="mt-1">
+                  <LeadOwnerPicker
+                    value={lead.assignedTo?.id || ""}
+                    users={users}
+                    current={lead.assignedTo}
+                    ariaLabel="Owner"
+                    variant="meta"
+                    onChange={(userId) =>
+                      void patch({ assignedToUserId: userId })
+                    }
+                  />
+                </div>
+              ) : (
+                <p className="mt-1 truncate text-base font-semibold text-dark-primary">
+                  {leadOwnerLabel(lead.assignedTo)}
+                </p>
+              )}
+            </div>
             <div className="min-w-0">
               <p className="text-[11px] uppercase tracking-wide text-mid-green/80">
                 Quotation
@@ -1535,6 +1595,25 @@ export function LeadDetailDrawer({
                     ) : null}
                   </label>
                   <label className="text-sm text-mid-green">
+                    Owner
+                    {perms.canAssignLeads ? (
+                      <LeadOwnerPicker
+                        value={lead.assignedTo?.id || ""}
+                        users={users}
+                        current={lead.assignedTo}
+                        ariaLabel="Owner"
+                        variant="field"
+                        onChange={(userId) =>
+                          void patch({ assignedToUserId: userId })
+                        }
+                      />
+                    ) : (
+                      <p className="mt-1 text-base text-dark-primary">
+                        {leadOwnerLabel(lead.assignedTo)}
+                      </p>
+                    )}
+                  </label>
+                  <label className="text-sm text-mid-green">
                     Stage
                     <select
                       value={lead.leadStage}
@@ -1560,26 +1639,6 @@ export function LeadDetailDrawer({
                       {LEAD_PRIORITIES.map((p) => (
                         <option key={p} value={p}>
                           {LEAD_PRIORITY_LABELS[p]}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <label className="text-sm text-mid-green sm:col-span-2">
-                    Owner
-                    <select
-                      value={lead.assignedTo?.id || ""}
-                      disabled={saving}
-                      onChange={(e) =>
-                        void patch({
-                          assignedToUserId: e.target.value || null,
-                        })
-                      }
-                      className="mt-1 h-11 w-full border-0 border-b border-dark-primary/15 bg-transparent px-0 text-base outline-none focus:border-mid-green"
-                    >
-                      <option value="">Unassigned</option>
-                      {users.map((u) => (
-                        <option key={u.id} value={u.id}>
-                          {u.name || u.email}
                         </option>
                       ))}
                     </select>

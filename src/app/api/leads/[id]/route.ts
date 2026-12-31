@@ -3,6 +3,8 @@ import { withServerTiming } from "@/lib/server-timing";
 import { fetchDrawerLeadDetail } from "@/lib/leads/drawer-detail";
 import { z } from "zod";
 import { requireSession } from "@/lib/api";
+import { getAccessScope } from "@/lib/access/scope";
+import { findLeadForScope, forbiddenJson, notFoundJson } from "@/lib/access/guards";
 import { prisma } from "@/lib/prisma";
 import { assignLead } from "@/lib/leads/assignment";
 import { logLeadActivity } from "@/lib/leads/activity";
@@ -293,10 +295,13 @@ async function backfillIdentityWithGemini(lead: {
 export async function GET(req: NextRequest, { params }: Params) {
   const started = performance.now();
   const authStarted = performance.now();
-  const { error } = await requireSession();
+  const { session, error } = await requireSession();
   const authMs = performance.now() - authStarted;
   if (error) return error;
+  const scope = await getAccessScope(session);
+  if (!scope) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const { id } = await params;
+  if (!(await findLeadForScope(id, scope))) return notFoundJson();
   const view = req.nextUrl.searchParams.get("view");
 
   let dbMs = 0;
@@ -324,7 +329,10 @@ export async function GET(req: NextRequest, { params }: Params) {
 export async function PATCH(req: NextRequest, { params }: Params) {
   const { session, error } = await requireSession();
   if (error) return error;
+  const scope = await getAccessScope(session);
+  if (!scope) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const { id } = await params;
+  if (!(await findLeadForScope(id, scope))) return notFoundJson();
 
   const body = await req.json();
   const parsed = patchSchema.safeParse(body);
@@ -347,12 +355,32 @@ export async function PATCH(req: NextRequest, { params }: Params) {
     return NextResponse.json({ error: flat }, { status: 400 });
   }
 
+  const d = parsed.data;
+  const assignmentOnly =
+    d.assignedToUserId !== undefined &&
+    Object.keys(d).every((key) => key === "assignedToUserId");
+
+  if (assignmentOnly) {
+    if (!scope.canAssignLeads) return forbiddenJson("You cannot reassign leads");
+    const assigned = await assignLead({
+      rfqId: id,
+      toUserId: d.assignedToUserId ?? null,
+      actorId: session?.user?.id,
+      reason: "Manual assignment",
+    });
+    revalidateDashboardStats();
+    return NextResponse.json({
+      id,
+      assignedToUserId: assigned.assignedToUserId,
+      assignedTo: assigned.assignedTo,
+    });
+  }
+
   const existing = await prisma.rfq.findUnique({ where: { id } });
   if (!existing) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
-  const d = parsed.data;
-
   if (d.assignedToUserId !== undefined) {
+    if (!scope.canAssignLeads) return forbiddenJson("You cannot reassign leads");
     await assignLead({
       rfqId: id,
       toUserId: d.assignedToUserId,
@@ -451,7 +479,10 @@ export async function PATCH(req: NextRequest, { params }: Params) {
 export async function DELETE(_req: NextRequest, { params }: Params) {
   const { session, error } = await requireSession();
   if (error) return error;
+  const scope = await getAccessScope(session);
+  if (!scope) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const { id } = await params;
+  if (!(await findLeadForScope(id, scope))) return notFoundJson();
 
   const existing = await prisma.rfq.findUnique({ where: { id } });
   if (!existing) return NextResponse.json({ error: "Not found" }, { status: 404 });

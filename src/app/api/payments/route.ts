@@ -2,6 +2,13 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { requireSession } from "@/lib/api";
+import { getAccessScope } from "@/lib/access/scope";
+import {
+  findInvoiceForScope,
+  findPartyForScope,
+  notFoundJson,
+} from "@/lib/access/guards";
+import { invoiceScopeWhere, partyScopeWhere } from "@/lib/access/where";
 import { requireUserId } from "@/lib/api/session-user";
 import { createReceipt, serializePayment } from "@/lib/accounting/payments";
 import { isAccountingError } from "@/lib/accounting/errors";
@@ -25,20 +32,30 @@ const createSchema = z.object({
 });
 
 export async function GET(req: NextRequest) {
-  const { error } = await requireSession();
+  const { session, error } = await requireSession();
   if (error) return error;
+  const scope = await getAccessScope(session);
+  if (!scope) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
 
   const partyId = new URL(req.url).searchParams.get("partyId");
+  if (partyId && !(await findPartyForScope(partyId, scope))) {
+    return notFoundJson();
+  }
 
   const payments = await prisma.payment.findMany({
     where: {
       direction: "RECEIPT",
       ...(partyId ? { partyId } : {}),
+      party: partyScopeWhere(scope),
+      allocations: { some: { invoice: invoiceScopeWhere(scope) } },
     },
     include: {
       party: { select: { id: true, code: true, legalName: true } },
       account: { select: { id: true, code: true, name: true } },
       allocations: {
+        where: { invoice: invoiceScopeWhere(scope) },
         include: { invoice: { select: { id: true, number: true, status: true } } },
       },
     },
@@ -53,11 +70,24 @@ export async function POST(req: NextRequest) {
   if (error) return error;
   const { userId, error: userError } = requireUserId(session);
   if (userError) return userError;
+  const scope = await getAccessScope(session);
+  if (!scope) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
 
   const body = await req.json();
   const parsed = createSchema.safeParse(body);
   if (!parsed.success) {
     return NextResponse.json({ error: parsed.error.flatten() }, { status: 400 });
+  }
+
+  if (!(await findPartyForScope(parsed.data.partyId, scope))) {
+    return notFoundJson();
+  }
+  for (const allocation of parsed.data.allocations) {
+    if (!(await findInvoiceForScope(allocation.invoiceId, scope))) {
+      return notFoundJson();
+    }
   }
 
   try {

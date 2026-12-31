@@ -196,6 +196,173 @@ describe("QuotesFilters search", () => {
     expect(classes).not.toContain("w-[6.5rem]");
   });
 
+  it("opens a date-range panel with quick selection, calendar, and apply", () => {
+    render(
+      <QuotesFilters filters={baseFilters()} total={0} needsHelpCount={0} />
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Custom range" }));
+
+    const dialog = screen.getByRole("dialog", { name: "Date range" });
+    expect(dialog).toBeTruthy();
+    expect(screen.getByRole("button", { name: "This week" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Last week" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Last 7 days" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Last 15 days" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Last 30 days" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "This month" })).toBeTruthy();
+    expect(screen.getByLabelText("Range start")).toBeTruthy();
+    expect(screen.getByLabelText("Range end")).toBeTruthy();
+    expect(screen.getByLabelText("Set Time")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Apply range" })).toBeTruthy();
+    expect(screen.queryByLabelText("From")).toBeNull();
+    expect(screen.queryByLabelText("To")).toBeNull();
+    expect(screen.getByText("Date Range")).toBeTruthy();
+
+    fireEvent.click(screen.getByLabelText("Set Time"));
+    expect(screen.queryByLabelText("Range start time")).toBeNull();
+    expect(screen.queryByLabelText("Range end time")).toBeNull();
+    expect(screen.getByRole("listbox", { name: "Start hour" })).toBeTruthy();
+    expect(screen.getByRole("listbox", { name: "Start minute" })).toBeTruthy();
+    expect(screen.getByRole("listbox", { name: "Start period" })).toBeTruthy();
+    expect(screen.getByRole("listbox", { name: "End hour" })).toBeTruthy();
+    expect(screen.getByRole("listbox", { name: "End minute" })).toBeTruthy();
+    expect(screen.getByRole("listbox", { name: "End period" })).toBeTruthy();
+    expect(
+      screen.getByRole("option", { name: "Start hour 12" }).getAttribute("aria-selected")
+    ).toBe("true");
+    expect(
+      screen.getByRole("option", { name: "Start minute 00" }).getAttribute("aria-selected")
+    ).toBe("true");
+    expect(
+      screen.getByRole("option", { name: "Start period AM" }).getAttribute("aria-selected")
+    ).toBe("true");
+    expect(
+      screen.getByRole("option", { name: "End hour 11" }).getAttribute("aria-selected")
+    ).toBe("true");
+    expect(
+      screen.getByRole("option", { name: "End minute 59" }).getAttribute("aria-selected")
+    ).toBe("true");
+    expect(
+      screen.getByRole("option", { name: "End period PM" }).getAttribute("aria-selected")
+    ).toBe("true");
+  });
+
+  it("updates the range times from the set-time wheels", () => {
+    render(
+      <QuotesFilters filters={baseFilters()} total={0} needsHelpCount={0} />
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Custom range" }));
+    fireEvent.click(screen.getByLabelText("Set Time"));
+    fireEvent.click(screen.getByRole("option", { name: "Start hour 04" }));
+    fireEvent.click(screen.getByRole("option", { name: "Start minute 30" }));
+    fireEvent.click(screen.getByRole("option", { name: "End hour 05" }));
+    fireEvent.click(screen.getByRole("option", { name: "End minute 15" }));
+    fireEvent.click(screen.getByRole("option", { name: "End period AM" }));
+
+    expect(screen.getByLabelText("Range start").textContent).toContain("04:30");
+    expect(screen.getByLabelText("Range end").textContent).toContain("05:15");
+  });
+
+  it("lets the set-time wheels be edited by typing", () => {
+    render(
+      <QuotesFilters filters={baseFilters()} total={0} needsHelpCount={0} />
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Custom range" }));
+    fireEvent.click(screen.getByLabelText("Set Time"));
+
+    const startHour = screen.getByLabelText("Start hour value") as HTMLInputElement;
+    fireEvent.change(startHour, { target: { value: "4" } });
+    fireEvent.blur(startHour);
+
+    const startMinute = screen.getByLabelText("Start minute value") as HTMLInputElement;
+    fireEvent.change(startMinute, { target: { value: "30" } });
+    fireEvent.blur(startMinute);
+
+    const endHour = screen.getByLabelText("End hour value") as HTMLInputElement;
+    fireEvent.change(endHour, { target: { value: "5" } });
+    fireEvent.blur(endHour);
+
+    const endMinute = screen.getByLabelText("End minute value") as HTMLInputElement;
+    fireEvent.change(endMinute, { target: { value: "15" } });
+    fireEvent.blur(endMinute);
+
+    const endPeriod = screen.getByLabelText("End period value") as HTMLInputElement;
+    fireEvent.change(endPeriod, { target: { value: "am" } });
+    fireEvent.blur(endPeriod);
+
+    expect(screen.getByLabelText("Range start").textContent).toContain("04:30");
+    expect(screen.getByLabelText("Range end").textContent).toContain("05:15");
+    expect(
+      screen.getByRole("option", { name: "Start hour 04" }).getAttribute("aria-selected")
+    ).toBe("true");
+  });
+
+  it("commits a typed set-time hour when focus moves to the minute field", () => {
+    render(
+      <QuotesFilters filters={baseFilters()} total={0} needsHelpCount={0} />
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Custom range" }));
+    fireEvent.click(screen.getByLabelText("Set Time"));
+
+    const startHour = screen.getByLabelText("Start hour value") as HTMLInputElement;
+    startHour.focus();
+    fireEvent.change(startHour, { target: { value: "4" } });
+    fireEvent.focusIn(screen.getByLabelText("Start minute value"));
+
+    expect(screen.getByLabelText("Range start").textContent).toContain("04:00");
+    expect(
+      screen.getByRole("option", { name: "Start hour 04" }).getAttribute("aria-selected")
+    ).toBe("true");
+  });
+
+  it("applies last 7 days from the date-range panel", () => {
+    vi.setSystemTime(new Date("2026-12-24T10:00:00+05:30"));
+    render(
+      <QuotesFilters filters={baseFilters()} total={0} needsHelpCount={0} />
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Custom range" }));
+    fireEvent.click(screen.getByRole("button", { name: "Last 7 days" }));
+    fireEvent.click(screen.getByRole("button", { name: "Apply range" }));
+
+    expect(replace).toHaveBeenCalledWith(
+      "/quotes?from=2026-12-18&to=2026-12-24"
+    );
+  });
+
+  it("cancels the date-range panel without changing filters", () => {
+    render(
+      <QuotesFilters filters={baseFilters()} total={0} needsHelpCount={0} />
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Custom range" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+
+    expect(screen.queryByRole("dialog", { name: "Date range" })).toBeNull();
+    expect(replace).not.toHaveBeenCalled();
+  });
+
+  it("applies a calendar start and end date from the date-range panel", () => {
+    vi.setSystemTime(new Date("2026-12-24T10:00:00+05:30"));
+    render(
+      <QuotesFilters filters={baseFilters()} total={0} needsHelpCount={0} />
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Custom range" }));
+    fireEvent.click(screen.getByRole("button", { name: "December 14, 2026" }));
+    fireEvent.click(screen.getByRole("button", { name: "December 20, 2026" }));
+    fireEvent.click(screen.getByRole("button", { name: "Apply range" }));
+
+    expect(replace).toHaveBeenCalledWith(
+      "/quotes?from=2026-12-14&to=2026-12-20"
+    );
+  });
+
   it("navigates when GST filter changes to without GST", () => {
     render(
       <QuotesFilters filters={baseFilters()} total={0} needsHelpCount={0} />

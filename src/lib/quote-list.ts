@@ -82,6 +82,8 @@ export type QuoteListFilters = {
   created: string;
   /** Inclusive IST datetime lower bound for updatedAt (`YYYY-MM-DDTHH:mm`). */
   updatedAt: string;
+  /** Owner user id, or `unassigned` for quotes with no owner. */
+  owner: string;
   page: number;
 };
 
@@ -225,6 +227,7 @@ export function parseQuoteListFilters(
     source: normalizeQuoteListSourceParam(one(sp.source)),
     created: parseQuoteListDateTimeParam(one(sp.created)),
     updatedAt: parseQuoteListDateTimeParam(one(sp.updatedAt)),
+    owner: one(sp.owner),
     page,
   };
 }
@@ -321,7 +324,8 @@ export function quoteListHasFilters(f: QuoteListFilters): boolean {
       f.updatedFrom ||
       f.source ||
       f.created ||
-      f.updatedAt
+      f.updatedAt ||
+      f.owner
   );
 }
 
@@ -352,6 +356,7 @@ export function quoteListQuery(f: Partial<QuoteListFilters>, page?: number): str
   set("source", f.source);
   set("created", f.created);
   set("updatedAt", f.updatedAt);
+  set("owner", f.owner);
   const p = page ?? f.page ?? 1;
   if (p > 1) params.set("page", String(p));
   const qs = params.toString();
@@ -669,6 +674,8 @@ export function quoteListWhere(f: QuoteListFilters): Prisma.QuoteWhereInput {
   if (f.gst === "yes") and.push({ withGst: true });
   if (f.gst === "no") and.push({ withGst: false });
   if (f.assist === "1") and.push({ needsAssistance: true });
+  if (f.owner === "unassigned") and.push({ ownerUserId: null });
+  else if (f.owner) and.push({ ownerUserId: f.owner });
 
   const min = moneyBound(f.min);
   const max = moneyBound(f.max);

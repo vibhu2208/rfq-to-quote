@@ -3,6 +3,9 @@ import { NextRequest, NextResponse } from "next/server";
 export const dynamic = "force-dynamic";
 import { z } from "zod";
 import { requireSession } from "@/lib/api";
+import { getAccessScope } from "@/lib/access/scope";
+import { findTelemarketingContactForScope, forbiddenJson } from "@/lib/access/guards";
+import { telemarketingScopeWhere } from "@/lib/access/where";
 import { prisma } from "@/lib/prisma";
 import { logTelemarketingTimeline } from "@/lib/telemarketing/timeline";
 import { parseTagsJson } from "@/lib/telemarketing/contact-update";
@@ -25,8 +28,12 @@ import {
 const listSelect = telemarketingContactListSelect;
 
 export async function GET(req: NextRequest) {
-  const { error } = await requireSession();
+  const { session, error } = await requireSession();
   if (error) return error;
+  const scope = await getAccessScope(session);
+  if (!scope) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
 
   const { searchParams } = new URL(req.url);
   const {
@@ -37,7 +44,11 @@ export async function GET(req: NextRequest) {
     skip,
     take,
     hasMore,
-  } = await fetchTelemarketingContactsListGet(prisma, searchParams);
+  } = await fetchTelemarketingContactsListGet(
+    prisma,
+    searchParams,
+    telemarketingScopeWhere(scope)
+  );
 
   const normalized = items.map((row) => ({
     ...row,
@@ -73,6 +84,10 @@ const createSchema = z.object({
 export async function POST(req: NextRequest) {
   const { session, error } = await requireSession();
   if (error) return error;
+  const scope = await getAccessScope(session);
+  if (!scope) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
 
   const body = await req.json();
   const parsed = createSchema.safeParse(body);
@@ -139,7 +154,10 @@ export async function POST(req: NextRequest) {
         }
         const existing = await findTelemarketingContactWithPhoneKey(prisma, phone);
         if (existing) {
-          const dupErr = telemarketingDuplicatePhoneMessage(existing.name);
+          const inScope = await findTelemarketingContactForScope(existing.id, scope);
+          const dupErr = inScope
+            ? telemarketingDuplicatePhoneMessage(existing.name)
+            : "Phone number already in use";
           errors.push({ index: i, error: dupErr });
           if (parsed.data.contacts.length === 1) {
             return NextResponse.json({ error: dupErr, index: i }, { status: 409 });
@@ -160,6 +178,14 @@ export async function POST(req: NextRequest) {
       email = emailResult.value;
     }
 
+    let assignedToUserId = row.assignedToUserId || null;
+    if (!scope.canAssignTelemarketing) {
+      if (assignedToUserId && assignedToUserId !== scope.userId) {
+        return forbiddenJson("Cannot assign telemarketing contacts to others");
+      }
+      assignedToUserId = scope.userId;
+    }
+
     const contact = await prisma.telemarketingContact.create({
       data: {
         name: nameResult.value,
@@ -168,7 +194,7 @@ export async function POST(req: NextRequest) {
         phone,
         email,
         source: "MANUAL",
-        assignedToUserId: row.assignedToUserId || null,
+        assignedToUserId,
       },
       select: listSelect,
     });

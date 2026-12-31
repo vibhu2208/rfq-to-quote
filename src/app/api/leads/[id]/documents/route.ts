@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireSession } from "@/lib/api";
+import { getAccessScope } from "@/lib/access/scope";
+import { findLeadForScope, notFoundJson } from "@/lib/access/guards";
 import {
   filenameFromUpload,
   formatAttachmentSize,
@@ -46,15 +48,13 @@ function asUploadedFile(value: FormDataEntryValue | null): File | null {
 }
 
 export async function GET(_req: NextRequest, { params }: Params) {
-  const { error } = await requireSession();
+  const { session, error } = await requireSession();
   if (error) return error;
+  const scope = await getAccessScope(session);
+  if (!scope) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const { id } = await params;
-  const lead = await prisma.rfq.findUnique({
-    where: { id },
-    select: { id: true },
-  });
-  if (!lead) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (!(await findLeadForScope(id, scope))) return notFoundJson();
 
   const rows = await prisma.leadAttachment.findMany({
     where: { rfqId: id },
@@ -75,13 +75,11 @@ export async function GET(_req: NextRequest, { params }: Params) {
 export async function POST(req: NextRequest, { params }: Params) {
   const { session, error } = await requireSession();
   if (error) return error;
+  const scope = await getAccessScope(session);
+  if (!scope) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const { id } = await params;
-  const lead = await prisma.rfq.findUnique({
-    where: { id },
-    select: { id: true, leadNumber: true },
-  });
-  if (!lead) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (!(await findLeadForScope(id, scope))) return notFoundJson();
 
   const contentType = req.headers.get("content-type") || "";
   if (!contentType.includes("multipart/form-data")) {

@@ -1,10 +1,19 @@
+import { redirect } from "next/navigation";
 import { AssignmentRulesWorkbench } from "@/components/leads/assignment-rules-workbench";
 import { loadAssignmentRulesPageData } from "@/lib/leads/assignment-rules-page-data";
+import { ensureRequestDbTarget, getCachedServerSession } from "@/lib/auth-session";
+import { getAccessScope } from "@/lib/access/scope";
 
 export const dynamic = "force-dynamic";
 
 export default async function AssignmentRulesPage() {
-  const { rules, users } = await loadAssignmentRulesPageData();
+  await ensureRequestDbTarget();
+  const session = await getCachedServerSession();
+  const scope = await getAccessScope(session);
+  if (!scope) redirect("/login");
+  if (!scope.canManageAssignmentRules) redirect("/leads");
+
+  const { rules, users } = await loadAssignmentRulesPageData(scope.organisationId);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-4">

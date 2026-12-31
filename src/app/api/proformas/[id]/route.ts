@@ -2,6 +2,9 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { requireSession } from "@/lib/api";
+import { getAccessScope } from "@/lib/access/scope";
+import { findProformaForScope, notFoundJson } from "@/lib/access/guards";
+import { proformaScopeWhere } from "@/lib/access/where";
 import { requireUserId } from "@/lib/api/session-user";
 import {
   convertProformaToTaxInvoice,
@@ -33,12 +36,14 @@ const actionSchema = z.discriminatedUnion("action", [
 type Params = { params: Promise<{ id: string }> };
 
 export async function GET(_req: NextRequest, { params }: Params) {
-  const { error } = await requireSession();
+  const { session, error } = await requireSession();
   if (error) return error;
+  const scope = await getAccessScope(session);
+  if (!scope) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const { id } = await params;
-  const proforma = await prisma.proformaInvoice.findUnique({
-    where: { id },
+  const proforma = await prisma.proformaInvoice.findFirst({
+    where: { id, ...proformaScopeWhere(scope) },
     include: {
       lines: { include: { product: { select: { id: true, code: true, name: true } } } },
       party: true,
@@ -59,8 +64,11 @@ export async function POST(req: NextRequest, { params }: Params) {
   if (error) return error;
   const { userId, error: userError } = requireUserId(session);
   if (userError) return userError;
+  const scope = await getAccessScope(session);
+  if (!scope) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const { id } = await params;
+  if (!(await findProformaForScope(id, scope))) return notFoundJson();
   const body = await req.json();
   const parsed = actionSchema.safeParse(body);
   if (!parsed.success) {

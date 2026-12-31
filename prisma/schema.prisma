@@ -163,6 +163,8 @@ model User {
   email        String   @unique
   passwordHash String
   name         String
+  /// Bumped when roles or membership status change so JWTs can refresh claims.
+  accessVersion Int     @default(0)
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
@@ -186,6 +188,8 @@ model User {
   telemarketingRemindersCreated  TelemarketingReminder[] @relation("TelemarketingReminderCreator")
   telemarketingTimeline TelemarketingTimelineEvent[] @relation("TelemarketingTimelineActor")
   campaignsCreated      Campaign[]               @relation("CampaignCreator")
+  ownedQuotes           Quote[]                  @relation("QuoteOwner")
+  createdParties        Party[]                  @relation("PartyCreator")
 }
 
 model Product {
@@ -485,6 +489,8 @@ model Quote {
   status      QuoteStatus @default(DRAFT)
   version     Int         @default(1)
   rfqId       String?
+  /// Sales owner; defaults to the lead assignee or the creating user.
+  ownerUserId String?
   /// Lead channel, Manual Entry, or Import
   source      QuoteSource @default(MANUAL_ENTRY)
 
@@ -548,11 +554,13 @@ model Quote {
   attachments      QuoteAttachment[]
   knowledgeEntries KnowledgeEntry[]
   rfq              Rfq?              @relation(fields: [rfqId], references: [id], onDelete: SetNull)
+  owner            User?             @relation("QuoteOwner", fields: [ownerUserId], references: [id], onDelete: SetNull)
   proformaInvoices ProformaInvoice[]
 
   @@index([status])
   @@index([createdAt])
   @@index([rfqId])
+  @@index([ownerUserId])
   @@index([rfqId, status, createdAt(sort: Desc)])
   @@index([outboundMsgId])
   @@index([threadRef])
@@ -1411,10 +1419,13 @@ model Party {
   /// Full ClientMaster row
   masterData        Json      @default("{}")
   active            Boolean   @default(true)
+  /// User who created this client; used for sales-rep visibility.
+  createdByUserId   String?
   createdAt         DateTime  @default(now())
   updatedAt         DateTime  @updatedAt
 
   organisation      Organisation       @relation(fields: [organisationId], references: [id], onDelete: Restrict)
+  createdBy         User?              @relation("PartyCreator", fields: [createdByUserId], references: [id], onDelete: SetNull)
   gstRegistration   GSTRegistration?   @relation(fields: [gstRegistrationId], references: [id], onDelete: SetNull)
   addresses         Address[]
   contacts          PartyContact[]
@@ -1432,6 +1443,7 @@ model Party {
   @@index([gstin])
   @@index([ledgerGroup])
   @@index([isVendor])
+  @@index([createdByUserId])
 }
 
 model Address {

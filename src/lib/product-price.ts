@@ -1,3 +1,4 @@
+import type { Prisma } from "@prisma/client";
 import { preTaxUnitPrice } from "@/lib/quote-discount";
 import { prisma } from "@/lib/prisma";
 import { decimalToNumber } from "@/lib/decimal-to-number";
@@ -60,7 +61,8 @@ export async function recordProductLastPrice(productId: string, price: number) {
 /** Recent sell prices for a catalog product from past quotes (newest first). */
 export async function getProductPriceHistory(
   productId: string,
-  limit = 4
+  limit = 4,
+  quoteWhere?: Prisma.QuoteWhereInput
 ): Promise<{
   productId: string;
   code: string;
@@ -89,6 +91,9 @@ export async function getProductPriceHistory(
     where: {
       productId,
       unitPrice: { gt: 0 },
+      ...(quoteWhere && Object.keys(quoteWhere).length > 0
+        ? { quote: { is: quoteWhere } }
+        : {}),
     },
     orderBy: [{ quote: { updatedAt: "desc" } }, { sortOrder: "asc" }],
     take: 40,

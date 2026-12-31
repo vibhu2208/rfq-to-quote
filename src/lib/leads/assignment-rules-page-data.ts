@@ -19,7 +19,9 @@ export type AssignmentRulesPageUser = {
   email: string;
 };
 
-export async function loadAssignmentRulesPageData(): Promise<{
+export async function loadAssignmentRulesPageData(
+  organisationId?: string | null
+): Promise<{
   rules: AssignmentRuleListItem[];
   users: AssignmentRulesPageUser[];
 }> {
@@ -36,6 +38,13 @@ export async function loadAssignmentRulesPageData(): Promise<{
       },
     }),
     prisma.user.findMany({
+      where: organisationId
+        ? {
+            memberships: {
+              some: { organisationId, status: "ACTIVE" },
+            },
+          }
+        : { id: "__none__" },
       orderBy: { name: "asc" },
       select: { id: true, name: true, email: true },
     }),

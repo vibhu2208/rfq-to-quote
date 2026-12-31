@@ -9,6 +9,10 @@ declare module "next-auth" {
       email?: string | null;
       image?: string | null;
       dbTarget?: "main" | "demo";
+      organisationId?: string;
+      roleCodes?: string[];
+      permissions?: string[];
+      accessVersion?: number;
     };
   }
 }
@@ -17,5 +21,10 @@ declare module "next-auth/jwt" {
   interface JWT {
     id?: string;
     dbTarget?: "main" | "demo";
+    organisationId?: string;
+    roleCodes?: string[];
+    permissions?: string[];
+    accessVersion?: number;
+    claimsLoadedAt?: number;
   }
 }

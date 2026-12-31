@@ -1,4 +1,6 @@
-import { ensureRequestDbTarget } from "@/lib/auth-session";
+import { ensureRequestDbTarget, getCachedServerSession } from "@/lib/auth-session";
+import { getAccessScope } from "@/lib/access/scope";
+import { invoiceScopeWhere } from "@/lib/access/where";
 import { prisma } from "@/lib/prisma";
 import { decimalToNumber } from "@/lib/quotes";
 import { invoicePartyDisplayName } from "@/lib/invoice-display";
@@ -7,7 +9,10 @@ import { InvoicesListTable } from "@/components/invoices-list-table";
 
 export default async function InvoicesPage() {
   await ensureRequestDbTarget();
+  const session = await getCachedServerSession();
+  const scope = await getAccessScope(session);
   const invoices = await prisma.invoice.findMany({
+    where: scope ? invoiceScopeWhere(scope) : { id: "__none__" },
     include: {
       party: true,
       proformaInvoice: { include: { quote: true } },

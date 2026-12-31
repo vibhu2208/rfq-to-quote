@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { requireSession } from "@/lib/api";
+import { getAccessScope } from "@/lib/access/scope";
+import { findTelemarketingContactForScope, notFoundJson } from "@/lib/access/guards";
 import { prisma } from "@/lib/prisma";
 import { logTelemarketingTimeline } from "@/lib/telemarketing/timeline";
 
@@ -13,6 +15,8 @@ const patchSchema = z.object({
 export async function PATCH(req: NextRequest, { params }: Params) {
   const { session, error } = await requireSession();
   if (error) return error;
+  const scope = await getAccessScope(session);
+  if (!scope) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const { id } = await params;
 
   const body = await req.json();
@@ -23,7 +27,10 @@ export async function PATCH(req: NextRequest, { params }: Params) {
 
   const existing = await prisma.telemarketingReminder.findUnique({ where: { id } });
   if (!existing) {
-    return NextResponse.json({ error: "Not found" }, { status: 404 });
+    return notFoundJson();
+  }
+  if (!(await findTelemarketingContactForScope(existing.contactId, scope))) {
+    return notFoundJson();
   }
 
   const reminder = await prisma.telemarketingReminder.update({

@@ -19,7 +19,11 @@ export type { LeadKpis } from "@/lib/leads/kpis-types";
 
 export async function computeLeadKpis(
   filters: LeadFilters = {},
-  options: { refreshOverdue?: boolean; profile?: "full" | "dashboard" } = {}
+  options: {
+    refreshOverdue?: boolean;
+    profile?: "full" | "dashboard";
+    scopeWhere?: Prisma.RfqWhereInput;
+  } = {}
 ): Promise<LeadKpis> {
   const dashboard = options.profile === "dashboard";
   // Dashboard reads must not wait on a write that flips overdue rows.
@@ -32,11 +36,20 @@ export async function computeLeadKpis(
     ...filters,
     intakeKind: filters.intakeKind ?? "REQUIREMENT",
   };
-  const filteredWhere = buildLeadWhere(kpiFilters);
-  const totalWhere: Prisma.RfqWhereInput = {
-    archivedAt: null,
-    intakeKind: "REQUIREMENT",
-  };
+  const scopeWhere = options.scopeWhere && Object.keys(options.scopeWhere).length
+    ? options.scopeWhere
+    : undefined;
+  const filteredWhere: Prisma.RfqWhereInput = scopeWhere
+    ? { AND: [buildLeadWhere(kpiFilters), scopeWhere] }
+    : buildLeadWhere(kpiFilters);
+  const totalWhere: Prisma.RfqWhereInput = scopeWhere
+    ? {
+        AND: [{ archivedAt: null, intakeKind: "REQUIREMENT" }, scopeWhere],
+      }
+    : {
+        archivedAt: null,
+        intakeKind: "REQUIREMENT",
+      };
   const followUpKpiNow = new Date();
 
   const [
@@ -110,14 +123,35 @@ export async function computeLeadKpis(
         }),
     prisma.leadFollowUp.groupBy({
       by: ["status"],
-      where: { status: { in: ["PENDING", "OVERDUE"] } },
+      where: scopeWhere
+        ? {
+            AND: [
+              { status: { in: ["PENDING", "OVERDUE"] } },
+              { rfq: { is: scopeWhere } },
+            ],
+          }
+        : { status: { in: ["PENDING", "OVERDUE"] } },
       _count: { _all: true },
     }),
     prisma.leadFollowUp.count({
-      where: { status: "PENDING", dueAt: { lt: followUpKpiNow } },
+      where: scopeWhere
+        ? {
+            AND: [
+              { status: "PENDING", dueAt: { lt: followUpKpiNow } },
+              { rfq: { is: scopeWhere } },
+            ],
+          }
+        : { status: "PENDING", dueAt: { lt: followUpKpiNow } },
     }),
     prisma.rfq.count({
-      where: { archivedAt: null, intakeKind: { in: ["JUNK", "SKIPPED"] } },
+      where: scopeWhere
+        ? {
+            AND: [
+              { archivedAt: null, intakeKind: { in: ["JUNK", "SKIPPED"] } },
+              scopeWhere,
+            ],
+          }
+        : { archivedAt: null, intakeKind: { in: ["JUNK", "SKIPPED"] } },
     }),
   ]);
 

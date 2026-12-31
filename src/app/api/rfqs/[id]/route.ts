@@ -2,6 +2,9 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { requireSession } from "@/lib/api";
+import { getAccessScope } from "@/lib/access/scope";
+import { findLeadForScope, notFoundJson } from "@/lib/access/guards";
+import { leadScopeWhere } from "@/lib/access/where";
 import { leadContactNormPatch } from "@/lib/leads/contact-norm";
 import { normalizeStoredRfqCategories } from "@/lib/categories";
 import { normalizeStoredCustomerIdentity } from "@/lib/email-text";
@@ -73,13 +76,16 @@ async function withNormalizedCustomerIdentity<
 }
 
 export async function GET(_req: NextRequest, { params }: Params) {
-  const { error } = await requireSession();
+  const { session, error } = await requireSession();
   if (error) return error;
+  const scope = await getAccessScope(session);
+  if (!scope) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const t0 = performance.now();
   const { id } = await params;
-  const rfq = await prisma.rfq.findUnique({
-    where: { id },
+  if (!(await findLeadForScope(id, scope))) return notFoundJson();
+  const rfq = await prisma.rfq.findFirst({
+    where: { id, ...leadScopeWhere(scope) },
     include: {
       messages: {
         orderBy: { createdAt: "asc" },
@@ -168,10 +174,13 @@ const patchSchema = z.object({
 });
 
 export async function PATCH(req: NextRequest, { params }: Params) {
-  const { error } = await requireSession();
+  const { session, error } = await requireSession();
   if (error) return error;
+  const scope = await getAccessScope(session);
+  if (!scope) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const { id } = await params;
+  if (!(await findLeadForScope(id, scope))) return notFoundJson();
   const body = await req.json().catch(() => null);
   if (body == null || typeof body !== "object") {
     return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });

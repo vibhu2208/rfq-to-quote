@@ -92,12 +92,16 @@ export async function applyPartyOnboardPayload(partyId: string, payload: PartyOn
   await syncVendorsFromIsVendorParties({ partyId });
 }
 
-export async function createPartyFromOnboard(payload: PartyOnboardPayload) {
+export async function createPartyFromOnboard(
+  payload: PartyOnboardPayload,
+  createdByUserId?: string | null
+) {
   const ctx = await getDefaultOrgContext();
   const count = await prisma.party.count({ where: { organisationId: ctx.organisationId } });
   const created = await prisma.party.create({
     data: {
       organisationId: ctx.organisationId,
+      createdByUserId: createdByUserId || null,
       code: `C-${String(count + 1).padStart(4, "0")}`,
       type: "CUSTOMER",
       legalName: payload.legalName,

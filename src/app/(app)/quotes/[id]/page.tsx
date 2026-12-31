@@ -3,7 +3,9 @@ import { QuoteBuilder, type QuoteFormState } from "@/components/quote-builder";
 import { QuoteLifecyclePanel } from "@/components/quote-lifecycle-panel";
 import { QuoteAccountingActions } from "@/components/quote-accounting-actions";
 import type { QuoteRequirementContext } from "@/components/quote-requirement-sidebar";
-import { ensureRequestDbTarget } from "@/lib/auth-session";
+import { ensureRequestDbTarget, getCachedServerSession } from "@/lib/auth-session";
+import { getAccessScope } from "@/lib/access/scope";
+import { quoteScopeWhere } from "@/lib/access/where";
 import { getCompanyConfig } from "@/lib/company";
 import { prisma } from "@/lib/prisma";
 import { productCatalogMrpValue } from "@/lib/product-list-display";
@@ -21,22 +23,25 @@ type Props = { params: Promise<{ id: string }> };
 
 export default async function EditQuotePage({ params }: Props) {
   await ensureRequestDbTarget();
+  const session = await getCachedServerSession();
+  const scope = await getAccessScope(session);
+  if (!scope) redirect("/login");
   const { id } = await params;
   if (id === "new") {
     const company = getCompanyConfig();
     return <QuoteBuilder sellerState={company.sellerState} company={company} />;
   }
   if (/^Q-\d{4}-/i.test(id)) {
-    const byNumber = await prisma.quote.findUnique({
-      where: { quoteNumber: id },
+    const byNumber = await prisma.quote.findFirst({
+      where: { quoteNumber: id, ...quoteScopeWhere(scope) },
       select: { id: true },
     });
     if (byNumber && byNumber.id !== id) {
       redirect(`/quotes/${byNumber.id}`);
     }
   }
-  const quote = await prisma.quote.findUnique({
-    where: { id },
+  const quote = await prisma.quote.findFirst({
+    where: { id, ...quoteScopeWhere(scope) },
     include: {
       lineItems: {
         orderBy: { sortOrder: "asc" },

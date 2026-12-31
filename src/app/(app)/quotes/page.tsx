@@ -1,6 +1,8 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { ensureRequestDbTarget } from "@/lib/auth-session";
+import { ensureRequestDbTarget, getCachedServerSession } from "@/lib/auth-session";
+import { getAccessScope } from "@/lib/access/scope";
+import { andWhere, quoteScopeWhere } from "@/lib/access/where";
 import { prisma } from "@/lib/prisma";
 import { QuotesFilters } from "@/components/quotes-filters";
 import { QuotesListTable, type QuotesListRow } from "@/components/quotes-list-table";
@@ -41,15 +43,19 @@ function oneQueryValue(
 
 export default async function QuotesPage({ searchParams }: Props) {
   await ensureRequestDbTarget();
+  const session = await getCachedServerSession();
+  const scope = await getAccessScope(session);
   const sp = await searchParams;
   const rawFilters = parseQuoteListFilters(sp);
-  const where = quoteListWhere(rawFilters);
-  const statsKey = quoteListFilterStatsKey(rawFilters);
+  const where = scope
+    ? andWhere(quoteListWhere(rawFilters), quoteScopeWhere(scope))
+    : { id: "__none__" };
+  const statsKey = `${quoteListFilterStatsKey(rawFilters)}:${scope?.userId || "anon"}:${scope?.canViewAllQuotes ? "all" : "own"}`;
 
   const [{ total, filteredTotal: filteredTotalFromStats }, needsHelpCount] =
     await Promise.all([
       getQuoteListFilteredStats(where, statsKey),
-      getQuotesNeedsHelpCount(),
+      getQuotesNeedsHelpCount(scope ? quoteScopeWhere(scope) : { id: "__none__" }),
     ]);
 
   const page = clampQuoteListPage(
@@ -117,6 +123,7 @@ export default async function QuotesPage({ searchParams }: Props) {
       createdAt: true,
       updatedAt: true,
       grandTotal: true,
+      owner: { select: { id: true, name: true, email: true } },
       _count: { select: { attachments: true } },
       lineItems: {
         orderBy: { sortOrder: "asc" },
@@ -166,6 +173,7 @@ export default async function QuotesPage({ searchParams }: Props) {
     createdAt: q.createdAt.toISOString(),
     updatedAt: q.updatedAt.toISOString(),
     grandTotal: decimalToNumber(q.grandTotal),
+    ownerName: q.owner?.name || q.owner?.email || "",
     attachmentCount: q._count.attachments,
     lines: q.lineItems.map((line) => ({
       aliasName: line.aliasName,

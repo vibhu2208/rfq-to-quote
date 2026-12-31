@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import Papa from "papaparse";
 import { requireSession } from "@/lib/api";
+import { getAccessScope } from "@/lib/access/scope";
+import { leadScopeWhere } from "@/lib/access/where";
 import { findDuplicateLeads } from "@/lib/leads/duplicates";
 import { createRfqWithMessage } from "@/lib/rfq";
 import { prisma } from "@/lib/prisma";
@@ -21,6 +23,10 @@ function pick(row: Row, keys: string[]) {
 export async function POST(req: NextRequest) {
   const { session, error } = await requireSession();
   if (error) return error;
+  const scope = await getAccessScope(session);
+  if (!scope) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
 
   const form = await req.formData();
   const file = form.get("file");
@@ -76,6 +82,7 @@ export async function POST(req: NextRequest) {
         email: customerEmail,
         phone: customerPhone,
         company: customerCompany,
+        scopeWhere: leadScopeWhere(scope),
       });
       if (dupes.length) {
         duplicates.push({
@@ -96,6 +103,7 @@ export async function POST(req: NextRequest) {
         customerEmail,
         customerPhone,
         autoParse: false,
+        assignedToUserId: scope.canAssignLeads ? null : scope.userId,
       });
 
       await prisma.rfq.update({

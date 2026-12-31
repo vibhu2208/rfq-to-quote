@@ -184,6 +184,21 @@ describe("QuotesListTable column filters", () => {
     expect(screen.queryByText("Under negotiation")).toBeNull();
   });
 
+  it("does not update another datetime filter while opening one", () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    renderTable();
+
+    fireEvent.click(screen.getByRole("button", { name: "Filter Created" }));
+    fireEvent.click(screen.getByRole("button", { name: "Filter Updated" }));
+
+    expect(
+      error.mock.calls.some((args) =>
+        String(args[0]).includes("Cannot update a component")
+      )
+    ).toBe(false);
+    error.mockRestore();
+  });
+
   it("closes the status menu when the created calendar opens", () => {
     renderTable();
 
@@ -199,18 +214,17 @@ describe("QuotesListTable column filters", () => {
     renderTable();
 
     fireEvent.click(screen.getByRole("button", { name: "Filter Created" }));
-    expect(screen.queryByRole("combobox", { name: "Created hour" })).toBeNull();
-    expect(screen.queryByRole("combobox", { name: "Created minute" })).toBeNull();
-
     fireEvent.change(screen.getByLabelText("Created date"), {
       target: { value: "2026-12-24" },
     });
+    fireEvent.click(screen.getByRole("button", { name: "Created hour" }));
     fireEvent.click(
       within(screen.getByRole("listbox", { name: "Created hour" })).getByRole(
         "option",
         { name: "03" }
       )
     );
+    fireEvent.click(screen.getByRole("button", { name: "Created minute" }));
     fireEvent.click(
       within(screen.getByRole("listbox", { name: "Created minute" })).getByRole(
         "option",
@@ -224,52 +238,74 @@ describe("QuotesListTable column filters", () => {
     });
   });
 
-  it("shows created and updated time as complete hour and minute grids", () => {
+  it("keeps created and updated time on one line without vertical scroll", () => {
     renderTable();
 
     fireEvent.click(screen.getByRole("button", { name: "Filter Created" }));
+    const createdTime = screen.getByRole("group", { name: "Created time picker" });
+    const createdTimeRow = createdTime.querySelector("[data-quote-time-row]");
+    expect(createdTime.className).not.toMatch(/overflow-y-auto/);
+    expect(createdTimeRow?.className).toMatch(/flex/);
+    expect(createdTimeRow?.className).toMatch(/items-center/);
+    expect(createdTimeRow?.className).not.toMatch(/flex-col/);
+    expect(screen.getByRole("button", { name: "Created hour" }).textContent).toBe(
+      "00"
+    );
+    expect(
+      screen.getByRole("button", { name: "Created minute" }).textContent
+    ).toBe("00");
+    expect(screen.queryByRole("listbox", { name: "Created hour" })).toBeNull();
+    expect(screen.queryByRole("listbox", { name: "Created minute" })).toBeNull();
+    expect(screen.queryByText("Hour")).toBeNull();
+    expect(screen.queryByText("Minute")).toBeNull();
+
+    const createdPanel = document.querySelector("[data-quote-column-filter]");
+    expect(createdPanel?.className).not.toMatch(/overflow-y-auto/);
+
+    fireEvent.click(screen.getByRole("button", { name: "Created hour" }));
     const createdHour = screen.getByRole("listbox", { name: "Created hour" });
-    const createdMinute = screen.getByRole("listbox", { name: "Created minute" });
     expect(createdHour.className).toMatch(/grid/);
-    expect(createdMinute.className).toMatch(/grid/);
     expect(createdHour.className).not.toMatch(/overflow-y-auto/);
-    expect(createdMinute.className).not.toMatch(/overflow-y-auto/);
     expect(within(createdHour).getByRole("option", { name: "00" })).toBeTruthy();
     expect(within(createdHour).getByRole("option", { name: "23" })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Created minute" }));
+    const createdMinute = screen.getByRole("listbox", { name: "Created minute" });
+    expect(createdMinute.className).toMatch(/grid/);
+    expect(createdMinute.className).not.toMatch(/overflow-y-auto/);
     expect(within(createdMinute).getByRole("option", { name: "00" })).toBeTruthy();
     expect(within(createdMinute).getByRole("option", { name: "59" })).toBeTruthy();
-    expect(createdMinute.className).toMatch(/grid-cols-6/);
     expect(
       screen.getByLabelText("Created date").className
     ).toMatch(/sr-only/);
-    expect(
-      within(createdHour).getByRole("option", { name: "00" }).getAttribute("aria-selected")
-    ).toBe("true");
 
     fireEvent.click(screen.getByRole("button", { name: "Filter Updated" }));
-    const updatedHour = screen.getByRole("listbox", { name: "Updated hour" });
-    const updatedMinute = screen.getByRole("listbox", { name: "Updated minute" });
-    expect(updatedHour.className).toMatch(/grid/);
-    expect(updatedMinute.className).toMatch(/grid/);
-    expect(updatedHour.className).not.toMatch(/overflow-y-auto/);
-    expect(updatedMinute.className).not.toMatch(/overflow-y-auto/);
+    const updatedTime = screen.getByRole("group", { name: "Updated time picker" });
+    const updatedTimeRow = updatedTime.querySelector("[data-quote-time-row]");
+    expect(updatedTime.className).not.toMatch(/overflow-y-auto/);
+    expect(updatedTimeRow?.className).toMatch(/flex/);
+    expect(updatedTimeRow?.className).toMatch(/items-center/);
+    expect(screen.getByRole("button", { name: "Updated hour" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Updated minute" })).toBeTruthy();
+    const updatedPanel = document.querySelector("[data-quote-column-filter]");
+    expect(updatedPanel?.className).not.toMatch(/overflow-y-auto/);
   });
 
   it("lets updated time be picked with hour and minute lists", () => {
     renderTable();
 
     fireEvent.click(screen.getByRole("button", { name: "Filter Updated" }));
-    expect(screen.getByRole("listbox", { name: "Updated hour" })).toBeTruthy();
-    expect(screen.getByRole("listbox", { name: "Updated minute" })).toBeTruthy();
     fireEvent.change(screen.getByLabelText("Updated date"), {
       target: { value: "2026-12-24" },
     });
+    fireEvent.click(screen.getByRole("button", { name: "Updated hour" }));
     fireEvent.click(
       within(screen.getByRole("listbox", { name: "Updated hour" })).getByRole(
         "option",
         { name: "04" }
       )
     );
+    fireEvent.click(screen.getByRole("button", { name: "Updated minute" }));
     fireEvent.click(
       within(screen.getByRole("listbox", { name: "Updated minute" })).getByRole(
         "option",

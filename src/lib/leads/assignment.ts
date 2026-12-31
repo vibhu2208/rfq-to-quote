@@ -1,7 +1,10 @@
 import type { LeadAssignmentRuleType, Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { logLeadActivity } from "@/lib/leads/activity";
 import { OPEN_STAGES } from "@/lib/leads/constants";
+
+const assignedToSelect = {
+  assignedTo: { select: { id: true, name: true, email: true } },
+} as const;
 
 export async function assignLead(input: {
   rfqId: string;
@@ -9,13 +12,22 @@ export async function assignLead(input: {
   actorId?: string | null;
   reason?: string;
 }) {
-  const rfq = await prisma.rfq.findUniqueOrThrow({ where: { id: input.rfqId } });
-  if (rfq.assignedToUserId === input.toUserId) return rfq;
+  const rfq = await prisma.rfq.findUniqueOrThrow({
+    where: { id: input.rfqId },
+    select: { id: true, assignedToUserId: true },
+  });
+  if (rfq.assignedToUserId === input.toUserId) {
+    return prisma.rfq.findUniqueOrThrow({
+      where: { id: input.rfqId },
+      include: assignedToSelect,
+    });
+  }
 
-  const updated = await prisma.$transaction(async (tx) => {
+  return prisma.$transaction(async (tx) => {
     const next = await tx.rfq.update({
       where: { id: input.rfqId },
       data: { assignedToUserId: input.toUserId },
+      include: assignedToSelect,
     });
     await tx.leadOwnershipHistory.create({
       data: {
@@ -26,19 +38,88 @@ export async function assignLead(input: {
         reason: input.reason || "",
       },
     });
+    await tx.quote.updateMany({
+      where: { rfqId: input.rfqId },
+      data: { ownerUserId: input.toUserId },
+    });
+    await tx.leadFollowUp.updateMany({
+      where: {
+        rfqId: input.rfqId,
+        status: { in: ["PENDING", "OVERDUE"] },
+      },
+      data: { assignedToId: input.toUserId },
+    });
+    await tx.leadActivity.create({
+      data: {
+        rfqId: input.rfqId,
+        type: "ASSIGNMENT_CHANGED",
+        title: input.toUserId ? "Lead reassigned" : "Lead unassigned",
+        body: input.reason || "",
+        actorId: input.actorId || null,
+        meta: { fromUserId: rfq.assignedToUserId, toUserId: input.toUserId },
+      },
+    });
     return next;
   });
+}
 
-  await logLeadActivity({
-    rfqId: input.rfqId,
-    type: "ASSIGNMENT_CHANGED",
-    title: input.toUserId ? "Lead reassigned" : "Lead unassigned",
-    body: input.reason || "",
-    actorId: input.actorId,
-    meta: { fromUserId: rfq.assignedToUserId, toUserId: input.toUserId },
+export async function assignLeads(input: {
+  rfqIds: string[];
+  toUserId: string | null;
+  actorId?: string | null;
+  reason?: string;
+}) {
+  const uniqueIds = [...new Set(input.rfqIds.filter(Boolean))];
+  if (!uniqueIds.length) return;
+
+  const rows = await prisma.rfq.findMany({
+    where: { id: { in: uniqueIds } },
+    select: { id: true, assignedToUserId: true },
   });
+  const changing = rows.filter((row) => row.assignedToUserId !== input.toUserId);
+  if (!changing.length) return;
 
-  return updated;
+  const ids = changing.map((row) => row.id);
+  const title = input.toUserId ? "Lead reassigned" : "Lead unassigned";
+  await prisma.$transaction(async (tx) => {
+    await tx.rfq.updateMany({
+      where: { id: { in: ids } },
+      data: { assignedToUserId: input.toUserId },
+    });
+    await tx.leadOwnershipHistory.createMany({
+      data: changing.map((row) => ({
+        rfqId: row.id,
+        fromUserId: row.assignedToUserId,
+        toUserId: input.toUserId,
+        actorId: input.actorId || null,
+        reason: input.reason || "",
+      })),
+    });
+    await tx.quote.updateMany({
+      where: { rfqId: { in: ids } },
+      data: { ownerUserId: input.toUserId },
+    });
+    await tx.leadFollowUp.updateMany({
+      where: {
+        rfqId: { in: ids },
+        status: { in: ["PENDING", "OVERDUE"] },
+      },
+      data: { assignedToId: input.toUserId },
+    });
+    await tx.leadActivity.createMany({
+      data: changing.map((row) => ({
+        rfqId: row.id,
+        type: "ASSIGNMENT_CHANGED" as const,
+        title,
+        body: input.reason || "",
+        actorId: input.actorId || null,
+        meta: {
+          fromUserId: row.assignedToUserId,
+          toUserId: input.toUserId,
+        },
+      })),
+    });
+  });
 }
 
 type RuleConfig = {

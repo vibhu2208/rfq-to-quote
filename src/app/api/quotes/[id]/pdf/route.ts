@@ -3,6 +3,8 @@ import { mkdir, writeFile } from "fs/promises";
 import path from "path";
 import { prisma } from "@/lib/prisma";
 import { requireSession } from "@/lib/api";
+import { getAccessScope } from "@/lib/access/scope";
+import { quoteScopeWhere } from "@/lib/access/where";
 import { BuyerRequiredError } from "@/lib/quote-buyer-required";
 import { buildQuotePdfBuffer } from "@/lib/pdf/render-quote-buffer";
 import {
@@ -20,15 +22,17 @@ export const runtime = "nodejs";
 
 export async function GET(req: NextRequest, { params }: Params) {
   const started = performance.now();
-  const { error } = await requireSession();
+  const { session, error } = await requireSession();
   if (error) return error;
+  const scope = await getAccessScope(session);
+  if (!scope) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const preview = req.nextUrl.searchParams.get("preview") === "1";
 
   const { id } = await params;
   const dataStart = performance.now();
-  const quote = await prisma.quote.findUnique({
-    where: { id },
+  const quote = await prisma.quote.findFirst({
+    where: { id, ...quoteScopeWhere(scope) },
     include: {
       rfq: { select: { productSelections: true } },
       lineItems: {

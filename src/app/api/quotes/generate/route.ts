@@ -1,5 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireSession } from "@/lib/api";
+import { getAccessScope } from "@/lib/access/scope";
+import {
+  findLeadForScope,
+  findPartyForScope,
+  notFoundJson,
+} from "@/lib/access/guards";
+import { partyScopeWhere } from "@/lib/access/where";
+import { prisma } from "@/lib/prisma";
+import { assignLead } from "@/lib/leads/assignment";
 import { generateQuoteFromRequirement } from "@/lib/quote-generate";
 import type { ExtractedQuoteItem } from "@/lib/quote-from-rfq";
 import {
@@ -45,8 +54,10 @@ function filenameFromFile(file: File): string {
 }
 
 export async function POST(req: NextRequest) {
-  const { error } = await requireSession();
+  const { session, error } = await requireSession();
   if (error) return error;
+  const scope = await getAccessScope(session);
+  if (!scope) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   try {
     const contentType = req.headers.get("content-type") || "";
@@ -57,6 +68,7 @@ export async function POST(req: NextRequest) {
     let email = "";
     let phone = "";
     let partyId = "";
+    let requestedRfqId = "";
     let filename = "";
     let extractedItems: ExtractedQuoteItem[] = [];
 
@@ -67,6 +79,7 @@ export async function POST(req: NextRequest) {
       email = formString(form, "email");
       phone = formString(form, "phone");
       partyId = formString(form, "partyId");
+      requestedRfqId = formString(form, "rfqId");
       subject = formString(form, "subject");
       const pasted = formString(form, "text") || formString(form, "productNeeded");
       const file = form.get("file");
@@ -183,6 +196,14 @@ export async function POST(req: NextRequest) {
       email = String(body.email || "").trim();
       phone = String(body.phone || "").trim();
       partyId = String(body.partyId || "").trim();
+      requestedRfqId = String(body.rfqId || "").trim();
+    }
+
+    if (requestedRfqId && !(await findLeadForScope(requestedRfqId, scope))) {
+      return notFoundJson();
+    }
+    if (partyId && !(await findPartyForScope(partyId, scope))) {
+      return notFoundJson();
     }
 
     if (!rawText.trim()) {
@@ -200,9 +221,26 @@ export async function POST(req: NextRequest) {
       email,
       phone,
       partyId: partyId || undefined,
+      partyWhere: partyScopeWhere(scope),
       filename: filename || undefined,
       extractedItems: extractedItems.length > 0 ? extractedItems : undefined,
+      createdByUserId: scope.userId,
     });
+
+    if (!scope.canAssignLeads) {
+      const createdLead = await prisma.rfq.findUnique({
+        where: { id: rfqId },
+        select: { assignedToUserId: true },
+      });
+      if (createdLead && !createdLead.assignedToUserId) {
+        await assignLead({
+          rfqId,
+          toUserId: scope.userId,
+          actorId: scope.userId,
+          reason: "Assigned to creator",
+        });
+      }
+    }
 
     return NextResponse.json(
       {

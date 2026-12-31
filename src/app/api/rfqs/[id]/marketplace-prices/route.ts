@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { requireSession } from "@/lib/api";
+import { getAccessScope } from "@/lib/access/scope";
+import { findLeadForScope, notFoundJson } from "@/lib/access/guards";
 import { catalogBindingLooksMismatched } from "@/lib/product-match";
 import { buildMarketplaceLineQueries, buildMarketplaceQuery, extractBudget } from "@/lib/marketplace/query";
 import { searchMarketplaces } from "@/lib/marketplace/search";
@@ -34,11 +36,14 @@ function emptyComparison(query: string, rfq: {
 
 /** Load stored marketplace prices, or fetch + persist when refresh=true. */
 export async function GET(req: NextRequest, { params }: Params) {
-  const { error } = await requireSession();
+  const { session, error } = await requireSession();
   if (error) return error;
+  const scope = await getAccessScope(session);
+  if (!scope) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const t0 = performance.now();
   const { id } = await params;
+  if (!(await findLeadForScope(id, scope))) return notFoundJson();
   const refresh = req.nextUrl.searchParams.get("refresh") === "true";
 
   const rfq = await prisma.rfq.findUnique({ where: { id } });

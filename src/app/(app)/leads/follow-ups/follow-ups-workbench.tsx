@@ -72,12 +72,14 @@ type Props = {
   initialScope: FollowUpScope;
   initialItems: FollowUpRow[];
   initialCounts: FollowUpScopeCounts;
+  cacheKey: string;
 };
 
 export function FollowUpsWorkbench({
   initialScope,
   initialItems,
   initialCounts,
+  cacheKey,
 }: Props) {
   const searchParams = useSearchParams();
   const [items, setItems] = useState<FollowUpRow[]>(() =>
@@ -91,8 +93,16 @@ export function FollowUpsWorkbench({
   const scopeCacheRef = useRef<FollowUpScopeItemCache<FollowUpRow>>({
     [initialScope]: filterFollowUpsByScope(initialItems, initialScope),
   });
+  const cacheKeyRef = useRef(cacheKey);
   const hasCountsRef = useRef(true);
   const fetchGenRef = useRef(0);
+
+  useEffect(() => {
+    if (cacheKeyRef.current === cacheKey) return;
+    invalidateFollowUpScopeCache(scopeCacheRef.current);
+    cacheKeyRef.current = cacheKey;
+    hasCountsRef.current = false;
+  }, [cacheKey]);
 
   const applyScope = useCallback(
     (nextScope: FollowUpScope, cached: FollowUpRow[] | null) => {

@@ -2,7 +2,15 @@ import { NextRequest, NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { requireSession } from "@/lib/api";
+import { getAccessScope, type AccessScope } from "@/lib/access/scope";
+import {
+  findPartyForScope,
+  forbiddenJson,
+  notFoundJson,
+} from "@/lib/access/guards";
+import { andWhere, partyScopeWhere } from "@/lib/access/where";
 import { createRfqWithMessage } from "@/lib/rfq";
+import { assignLead } from "@/lib/leads/assignment";
 import {
   assertAllowedDocument,
   extractQuoteFieldsFromDocument,
@@ -47,9 +55,27 @@ export const maxDuration = 120;
  * Screenshot / document → OCR + extract line items → RFQ on the suggested
  * product / vendor page (same as typed capture). Does not auto-create a quote.
  */
+async function claimCreatedLeadIfUnassigned(rfqId: string, scope: AccessScope) {
+  if (scope.canAssignLeads) return;
+  const created = await prisma.rfq.findUnique({
+    where: { id: rfqId },
+    select: { assignedToUserId: true },
+  });
+  if (created && !created.assignedToUserId) {
+    await assignLead({
+      rfqId,
+      toUserId: scope.userId,
+      actorId: scope.userId,
+      reason: "Assigned to creator",
+    });
+  }
+}
+
 export async function POST(req: NextRequest) {
-  const { error } = await requireSession();
+  const { session, error } = await requireSession();
   if (error) return error;
+  const scope = await getAccessScope(session);
+  if (!scope) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   try {
     const form = await req.formData();
@@ -85,6 +111,11 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: phoneError }, { status: 400 });
     }
     const partyId = formString(form, "partyId");
+    const assignedToUserId = formString(form, "assignedToUserId");
+    if (assignedToUserId && assignedToUserId !== scope.userId && !scope.canAssignLeads) {
+      return forbiddenJson("You cannot assign leads");
+    }
+    if (partyId && !(await findPartyForScope(partyId, scope))) return notFoundJson();
     const subject = formString(form, "subject");
     const notes = formString(form, "notes");
     const pasted = formString(form, "text") || formString(form, "productNeeded");
@@ -206,20 +237,27 @@ export async function POST(req: NextRequest) {
 
     const party = partyId
       ? await prisma.party.findFirst({
-          where: { id: partyId, active: true, type: { not: "OTHER" } },
+          where: andWhere(
+            { id: partyId, active: true, type: { not: "OTHER" } },
+            partyScopeWhere(scope)
+          ),
         })
       : company
         ? await prisma.party.findFirst({
-            where: {
-              active: true,
-              type: { not: "OTHER" },
-              OR: [
-                { legalName: { contains: company, mode: "insensitive" } },
-                { tradeName: { contains: company, mode: "insensitive" } },
-              ],
-            },
+            where: andWhere(
+              {
+                active: true,
+                type: { not: "OTHER" },
+                OR: [
+                  { legalName: { contains: company, mode: "insensitive" } },
+                  { tradeName: { contains: company, mode: "insensitive" } },
+                ],
+              },
+              partyScopeWhere(scope)
+            ),
           })
         : null;
+    if (partyId && !party) return notFoundJson();
 
     if (party) {
       company = company || party.legalName;
@@ -248,7 +286,13 @@ export async function POST(req: NextRequest) {
       customerPhone: phone || "",
       customerCompany: company || "",
       autoParse: spreadsheet ? false : undefined,
+      assignedToUserId: scope.canAssignLeads
+        ? assignedToUserId || undefined
+        : assignedToUserId === scope.userId
+          ? scope.userId
+          : undefined,
     });
+    await claimCreatedLeadIfUnassigned(rfq.id, scope);
 
     if (extractedItems.length > 0) {
       const existing =

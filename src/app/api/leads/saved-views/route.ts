@@ -2,17 +2,19 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import type { Prisma } from "@prisma/client";
 import { requireSession } from "@/lib/api";
+import { getAccessScope } from "@/lib/access/scope";
 import { prisma } from "@/lib/prisma";
 
 export async function GET() {
   const { session, error } = await requireSession();
   if (error) return error;
-  if (!session?.user?.id) {
+  const scope = await getAccessScope(session);
+  if (!scope) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
   const items = await prisma.savedLeadView.findMany({
-    where: { userId: session.user.id },
+    where: { userId: scope.userId },
     orderBy: [{ isDefault: "desc" }, { name: "asc" }],
   });
 
@@ -33,7 +35,8 @@ function normalizeSavedViewName(name: string) {
 export async function POST(req: NextRequest) {
   const { session, error } = await requireSession();
   if (error) return error;
-  if (!session?.user?.id) {
+  const scope = await getAccessScope(session);
+  if (!scope) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
@@ -54,7 +57,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "View name is required" }, { status: 400 });
   }
 
-  const userId = session.user.id;
+  const userId = scope.userId;
   const viewData = {
     filters: parsed.data.filters as Prisma.InputJsonValue,
     columns: parsed.data.columns as Prisma.InputJsonValue,

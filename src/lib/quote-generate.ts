@@ -17,7 +17,9 @@ export type GenerateQuoteInput = {
   phone?: string;
   filename?: string;
   partyId?: string;
+  partyWhere?: Prisma.PartyWhereInput;
   extractedItems?: ExtractedQuoteItem[];
+  createdByUserId?: string | null;
 };
 
 const partyWithBilling = {
@@ -28,10 +30,21 @@ const partyWithBilling = {
   },
 };
 
-async function loadClient(partyId?: string, name?: string) {
+async function loadClient(
+  partyId?: string,
+  name?: string,
+  partyWhere?: Prisma.PartyWhereInput
+) {
+  const scoped =
+    partyWhere && Object.keys(partyWhere).length > 0 ? partyWhere : undefined;
   if (partyId?.trim()) {
     return prisma.party.findFirst({
-      where: { id: partyId.trim(), active: true, type: { not: "OTHER" } },
+      where: {
+        AND: [
+          { id: partyId.trim(), active: true, type: { not: "OTHER" } },
+          ...(scoped ? [scoped] : []),
+        ],
+      },
       include: partyWithBilling,
     });
   }
@@ -39,11 +52,16 @@ async function loadClient(partyId?: string, name?: string) {
   if (q.length < 2) return null;
   return prisma.party.findFirst({
     where: {
-      active: true,
-      type: { not: "OTHER" },
-      OR: [
-        { legalName: { contains: q, mode: "insensitive" } },
-        { tradeName: { contains: q, mode: "insensitive" } },
+      AND: [
+        {
+          active: true,
+          type: { not: "OTHER" },
+          OR: [
+            { legalName: { contains: q, mode: "insensitive" } },
+            { tradeName: { contains: q, mode: "insensitive" } },
+          ],
+        },
+        ...(scoped ? [scoped] : []),
       ],
     },
     include: partyWithBilling,
@@ -73,7 +91,7 @@ export async function generateQuoteFromRequirement(input: GenerateQuoteInput) {
   });
 
   const lookupName = input.company || rfq.customerCompany || rfq.customerName;
-  const party = await loadClient(input.partyId, lookupName);
+  const party = await loadClient(input.partyId, lookupName, input.partyWhere);
   const billing = party?.addresses[0];
 
   if (party || (input.extractedItems && input.extractedItems.length > 0)) {
@@ -116,6 +134,7 @@ export async function generateQuoteFromRequirement(input: GenerateQuoteInput) {
   const lines = await autoMatchQuoteLines(rfq.id);
   const quote = await createQuoteFromRfq({
     rfqId: rfq.id,
+    createdByUserId: input.createdByUserId || null,
     lines,
     buyerGstin: party?.gstin || "",
     buyerAddress: billing

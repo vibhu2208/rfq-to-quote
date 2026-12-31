@@ -6,6 +6,9 @@ import {
   isDatePresetFilterActive,
   LEADS_COLUMN_HEADER_MIN_WIDTH_REM,
   LEADS_TABLE_MIN_WIDTH_REM,
+  leadOwnerInitials,
+  leadOwnerLabel,
+  leadOwnerOptions,
   leadsListFiltersActive,
   leadsTableMinWidthClass,
 } from "@/components/leads/leads-workbench-helpers";
@@ -66,6 +69,7 @@ describe("leads table column layout", () => {
       "hidden overflow-hidden md:table-cell md:w-[7.25rem] md:min-w-[7.25rem]"
     );
     expect(COLUMN_CELL_CLASS.nextFollowUp).not.toContain("%");
+    expect(COLUMN_CELL_CLASS.assignedTo).toContain("md:table-cell");
   });
 
   it("exports table min-width class in sync with LEADS_TABLE_MIN_WIDTH_REM", () => {
@@ -75,5 +79,31 @@ describe("leads table column layout", () => {
     );
     expect(LEADS_COLUMN_HEADER_MIN_WIDTH_REM.expected).toBe(9.5);
     expect(LEADS_COLUMN_HEADER_MIN_WIDTH_REM.nextFollowUp).toBe(7.25);
+  });
+});
+
+describe("lead owner options", () => {
+  it("falls back to email and Unassigned", () => {
+    expect(leadOwnerLabel({ name: "Riya", email: "riya@example.com" })).toBe(
+      "Riya"
+    );
+    expect(leadOwnerLabel({ name: "  ", email: "riya@example.com" })).toBe(
+      "riya@example.com"
+    );
+    expect(leadOwnerLabel(null)).toBe("Unassigned");
+    expect(leadOwnerInitials({ name: "Riya Shah", email: "riya@example.com" })).toBe(
+      "RS"
+    );
+    expect(leadOwnerInitials(null)).toBe("");
+  });
+
+  it("keeps the current owner in the option list", () => {
+    const users = [{ id: "u1", name: "Asha", email: "asha@example.com" }];
+    const current = { id: "u2", name: "Old owner", email: "old@example.com" };
+    expect(leadOwnerOptions(users, current).map((user) => user.id)).toEqual([
+      "u2",
+      "u1",
+    ]);
+    expect(leadOwnerOptions(users, users[0])).toEqual(users);
   });
 });

@@ -22,6 +22,27 @@ vi.mock("@/lib/api", () => ({
   })),
 }));
 
+vi.mock("@/lib/access/scope", () => ({
+  getAccessScope: vi.fn(async () => ({
+    userId: "user-1",
+    organisationId: "org-1",
+    canViewAllLeads: true,
+    canAssignLeads: true,
+  })),
+}));
+
+vi.mock("@/lib/prisma", () => ({
+  prisma: {
+    rfq: {
+      findFirst: vi.fn(async () => ({
+        id: "lead-1",
+        assignedToUserId: "user-1",
+        organisationId: "org-1",
+      })),
+    },
+  },
+}));
+
 vi.mock("@/lib/leads/drawer-detail", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/leads/drawer-detail")>();
   return {

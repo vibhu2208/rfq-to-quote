@@ -163,6 +163,7 @@ CREATE TABLE "User" (
     "email" TEXT NOT NULL,
     "passwordHash" TEXT NOT NULL,
     "name" TEXT NOT NULL,
+    "accessVersion" INTEGER NOT NULL DEFAULT 0,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" TIMESTAMP(3) NOT NULL,
 
@@ -391,6 +392,7 @@ CREATE TABLE "Quote" (
     "status" "QuoteStatus" NOT NULL DEFAULT 'DRAFT',
     "version" INTEGER NOT NULL DEFAULT 1,
     "rfqId" TEXT,
+    "ownerUserId" TEXT,
     "source" "QuoteSource" NOT NULL DEFAULT 'MANUAL_ENTRY',
     "buyerName" TEXT NOT NULL DEFAULT '',
     "buyerCompany" TEXT NOT NULL DEFAULT '',
@@ -887,6 +889,7 @@ CREATE TABLE "Party" (
     "isVendor" BOOLEAN NOT NULL DEFAULT false,
     "masterData" JSONB NOT NULL DEFAULT '{}',
     "active" BOOLEAN NOT NULL DEFAULT true,
+    "createdByUserId" TEXT,
     "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" TIMESTAMP(3) NOT NULL,
 
@@ -1704,6 +1707,9 @@ CREATE INDEX "Quote_createdAt_idx" ON "Quote"("createdAt");
 CREATE INDEX "Quote_rfqId_idx" ON "Quote"("rfqId");
 
 -- CreateIndex
+CREATE INDEX "Quote_ownerUserId_idx" ON "Quote"("ownerUserId");
+
+-- CreateIndex
 CREATE INDEX "Quote_rfqId_status_createdAt_idx" ON "Quote"("rfqId", "status", "createdAt" DESC);
 
 -- CreateIndex
@@ -1936,6 +1942,9 @@ CREATE INDEX "Party_ledgerGroup_idx" ON "Party"("ledgerGroup");
 
 -- CreateIndex
 CREATE INDEX "Party_isVendor_idx" ON "Party"("isVendor");
+
+-- CreateIndex
+CREATE INDEX "Party_createdByUserId_idx" ON "Party"("createdByUserId");
 
 -- CreateIndex
 CREATE UNIQUE INDEX "Party_organisationId_code_key" ON "Party"("organisationId", "code");
@@ -2250,6 +2259,9 @@ ALTER TABLE "RfqMessage" ADD CONSTRAINT "RfqMessage_rfqId_fkey" FOREIGN KEY ("rf
 ALTER TABLE "Quote" ADD CONSTRAINT "Quote_rfqId_fkey" FOREIGN KEY ("rfqId") REFERENCES "Rfq"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 
 -- AddForeignKey
+ALTER TABLE "Quote" ADD CONSTRAINT "Quote_ownerUserId_fkey" FOREIGN KEY ("ownerUserId") REFERENCES "User"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+
+-- AddForeignKey
 ALTER TABLE "QuoteAttachment" ADD CONSTRAINT "QuoteAttachment_quoteId_fkey" FOREIGN KEY ("quoteId") REFERENCES "Quote"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 
 -- AddForeignKey
@@ -2353,6 +2365,9 @@ ALTER TABLE "Party" ADD CONSTRAINT "Party_organisationId_fkey" FOREIGN KEY ("org
 
 -- AddForeignKey
 ALTER TABLE "Party" ADD CONSTRAINT "Party_gstRegistrationId_fkey" FOREIGN KEY ("gstRegistrationId") REFERENCES "GSTRegistration"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+
+-- AddForeignKey
+ALTER TABLE "Party" ADD CONSTRAINT "Party_createdByUserId_fkey" FOREIGN KEY ("createdByUserId") REFERENCES "User"("id") ON DELETE SET NULL ON UPDATE CASCADE;
 
 -- AddForeignKey
 ALTER TABLE "Address" ADD CONSTRAINT "Address_partyId_fkey" FOREIGN KEY ("partyId") REFERENCES "Party"("id") ON DELETE CASCADE ON UPDATE CASCADE;
