@@ -21,8 +21,48 @@ type ProductSelectionsShape = {
   lineVendorSelection?: Record<string, string>;
   selectedIds?: string[];
   extras?: Array<{ lineNumber?: number; product: { id: string } }>;
-  addedLines?: Array<{ lineNumber: number; description: string }>;
+  addedLines?: Array<{
+    lineNumber: number;
+    description: string;
+    quantity?: number;
+    unit?: string;
+  }>;
 };
+
+export function reparseManualLinesAtRisk(
+  addedLines: ReadonlyArray<{ description: string }>,
+  nextItems: unknown[]
+): Array<{ description: string }> {
+  const nextKeys = new Set<string>();
+  nextItems.forEach((row) => {
+    const key = descriptionKey(
+      row && typeof row === "object"
+        ? (row as { description?: unknown }).description
+        : ""
+    );
+    if (key) nextKeys.add(key);
+  });
+  return addedLines.filter((line) => {
+    const key = descriptionKey(line.description);
+    return Boolean(key) && !nextKeys.has(key);
+  });
+}
+
+export function reparseManualLinesWarning(
+  addedLines: ReadonlyArray<{ description: string }>,
+  nextItems: unknown[]
+): string | null {
+  const atRisk = reparseManualLinesAtRisk(addedLines, nextItems);
+  if (atRisk.length === 0) return null;
+  const preview = atRisk
+    .slice(0, 3)
+    .map((line) => line.description.trim())
+    .filter(Boolean)
+    .join("; ");
+  const extra =
+    atRisk.length > 3 ? ` (+${atRisk.length - 3} more)` : "";
+  return `Re-parse can change how manual lines are matched. Manual line(s) at risk: ${preview}${extra}. Continue?`;
+}
 
 /** Carry catalog picks forward when requirement wording still matches after re-parse. */
 export function preserveProductSelectionsOnReparse(
@@ -71,13 +111,26 @@ export function preserveProductSelectionsOnReparse(
     if (newLine) lineVendorSelection[String(newLine)] = vendorId;
   }
 
-  const addedLines = (sel.addedLines || [])
+  const remapped = (sel.addedLines || [])
     .map((row) => {
       const key = descriptionKey(row.description);
       const lineNumber = key ? lineForDescription.get(key) : undefined;
       return lineNumber ? { ...row, lineNumber } : null;
     })
     .filter((row): row is NonNullable<typeof row> => row != null);
+
+  let nextLineNumber = nextItems.length;
+  const preservedManual = (sel.addedLines || [])
+    .filter((row) => {
+      const key = descriptionKey(row.description);
+      return Boolean(key) && !lineForDescription.has(key);
+    })
+    .map((row) => ({
+      ...row,
+      lineNumber: ++nextLineNumber,
+    }));
+
+  const addedLines = [...remapped, ...preservedManual];
 
   const productIds = new Set(Object.values(lineSelection));
   for (const extra of sel.extras || []) {

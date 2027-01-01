@@ -152,6 +152,7 @@ const styles = StyleSheet.create({
 });
 
 export type InvoicePdfData = {
+  documentTitle?: string;
   invoiceNumber: string;
   issueDate: string;
   status: string;
@@ -211,7 +212,7 @@ function InvoiceDocument({ data }: { data: InvoicePdfData }) {
             {data.company.phone ? <Text style={styles.muted}>{data.company.phone}</Text> : null}
           </View>
           <View>
-            <Text style={styles.title}>TAX INVOICE</Text>
+            <Text style={styles.title}>{data.documentTitle || "TAX INVOICE"}</Text>
             <Text style={styles.meta}>{data.invoiceNumber}</Text>
             <Text style={styles.meta}>Date: {data.issueDate}</Text>
             <Text style={styles.meta}>Place of Supply: {data.placeOfSupply} ({data.placeOfSupplyCode})</Text>

@@ -5,9 +5,26 @@ type CachedVendorPayload = {
   productKey?: string;
 };
 
+export function rfqVendorMatchClientCacheToken(
+  rfqUpdatedAt: string,
+  parsedCategory?: string | null
+): string {
+  const category = (parsedCategory || "").trim();
+  return category ? `${rfqUpdatedAt}\0${category}` : rfqUpdatedAt;
+}
+
+export function clearRfqVendorMatchClientCache(rfqId: string): void {
+  if (typeof sessionStorage === "undefined") return;
+  try {
+    sessionStorage.removeItem(`${CACHE_PREFIX}${rfqId}`);
+  } catch {
+    // ignore
+  }
+}
+
 export function readRfqVendorMatchClientCache(
   rfqId: string,
-  rfqUpdatedAt: string
+  cacheToken: string
 ): CachedVendorPayload | null {
   if (typeof sessionStorage === "undefined") return null;
   try {
@@ -18,7 +35,7 @@ export function readRfqVendorMatchClientCache(
       matches?: unknown[];
       productKey?: string;
     };
-    if (parsed.rfqUpdatedAt !== rfqUpdatedAt) return null;
+    if (parsed.rfqUpdatedAt !== cacheToken) return null;
     if (!Array.isArray(parsed.matches)) return null;
     return { matches: parsed.matches, productKey: parsed.productKey };
   } catch {
@@ -28,7 +45,7 @@ export function readRfqVendorMatchClientCache(
 
 export function writeRfqVendorMatchClientCache(
   rfqId: string,
-  rfqUpdatedAt: string,
+  cacheToken: string,
   payload: CachedVendorPayload
 ): void {
   if (typeof sessionStorage === "undefined") return;
@@ -36,7 +53,7 @@ export function writeRfqVendorMatchClientCache(
     sessionStorage.setItem(
       `${CACHE_PREFIX}${rfqId}`,
       JSON.stringify({
-        rfqUpdatedAt,
+        rfqUpdatedAt: cacheToken,
         matches: payload.matches,
         productKey: payload.productKey,
       })

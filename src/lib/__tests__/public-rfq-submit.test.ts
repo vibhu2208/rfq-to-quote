@@ -22,6 +22,17 @@ describe("publicRfqSubmitSchema", () => {
     expect(parsed.success).toBe(true);
   });
 
+  it("requires email or phone", () => {
+    expect(
+      publicRfqSubmitSchema.safeParse({
+        contactName: "Buyer",
+        productNeeded: "Switches",
+        email: "",
+        phone: "",
+      }).success
+    ).toBe(false);
+  });
+
   it("rejects invalid email or phone when provided", () => {
     expect(
       publicRfqSubmitSchema.safeParse({

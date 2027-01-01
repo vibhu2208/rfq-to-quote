@@ -140,11 +140,13 @@ export function FollowUpsWorkbench({
           serializeFollowUps(Array.isArray(data.items) ? data.items : []),
           targetScope
         );
-        scopeCacheRef.current[targetScope] = rows;
         if (targetScope === "all") {
+          scopeCacheRef.current.all = rows;
           scopeCacheRef.current.pending = undefined;
           scopeCacheRef.current.today = undefined;
           scopeCacheRef.current.overdue = undefined;
+        } else {
+          scopeCacheRef.current[targetScope] = rows;
         }
 
         setItems(rows);
@@ -208,6 +210,12 @@ export function FollowUpsWorkbench({
       setItems(cached);
       setScopeFetching(false);
       setInitialLoad(false);
+    } else {
+      setScopeFetching(true);
+      if (value === "all" && !scopeCacheRef.current.all) {
+        setItems([]);
+        setInitialLoad(true);
+      }
     }
     setScope(value);
     replaceFollowUpScopeHistory(value);

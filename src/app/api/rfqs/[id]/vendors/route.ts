@@ -114,7 +114,10 @@ export async function GET(_request: NextRequest, { params }: Params) {
 
   const matchStart = performance.now();
   type VendorMatchResult = Awaited<ReturnType<typeof matchVendorsToRfq>>;
-  let result = getWorkspaceVendorMatch<VendorMatchResult>(id, rfq.updatedAt);
+  const useVendorMatchCache = !normalized.changed;
+  let result = useVendorMatchCache
+    ? getWorkspaceVendorMatch<VendorMatchResult>(id, rfq.updatedAt)
+    : null;
   const vendorMatchCached = Boolean(result);
   if (!result) {
     result = await matchVendorsToRfq(vendorInput);
