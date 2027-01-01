@@ -12,6 +12,7 @@ import {
 } from "@/lib/quote-list";
 import { replaceQuoteListUrl } from "@/lib/quote-list";
 import type { QuotesListPagePayload } from "@/lib/quotes-list-page-data";
+import { useToast } from "@/components/app-toast";
 
 function serializeQuoteListPageFilters(filters: QuoteListFilters): string {
   return quoteListQuery(filters);
@@ -80,6 +81,7 @@ export function QuotesListClient({
 
   const quotes = payload.quotes as QuotesListRow[];
   const tableBusy = isFetching && isPlaceholderData;
+  const { toast } = useToast();
 
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden rounded-xl bg-white/80 shadow-[0_4px_16px_rgba(11,43,38,0.06)]">
@@ -106,6 +108,7 @@ export function QuotesListClient({
           toRow={payload.toRow}
           pageCount={payload.pageCount}
           onListNavigate={listNavigate}
+          onBulkSuccess={(message) => toast(message)}
           loading={tableBusy}
         />
       )}

@@ -55,7 +55,28 @@ describe("client related work matching", () => {
         },
         uni
       )
-    ).toBe(true);
+    ).toBe(false);
+  });
+
+  it("does not match quotes by buyer contact name when company differs (KAN-247)", () => {
+    expect(
+      quoteMatchesClient(
+        {
+          buyerCompany: "Bennett University",
+          buyerName: "JUHI AGARWAL",
+          buyerGstin: "",
+          buyerEmail: "",
+          rfqPartyId: null,
+        },
+        {
+          id: "party_juhi",
+          legalName: "JUHI AGARWAL",
+          tradeName: null,
+          gstin: null,
+          email: null,
+        }
+      )
+    ).toBe(false);
   });
 
   it("matches quotes and leads for that client and ignores other companies", () => {
