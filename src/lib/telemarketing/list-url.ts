@@ -1,4 +1,7 @@
 import { parseProductsPageParam } from "@/lib/products-list-url";
+import { TELEMARKETING_CALL_STATUSES } from "@/lib/telemarketing/constants";
+
+const TELEMARKETING_STATUS_SET = new Set<string>(TELEMARKETING_CALL_STATUSES);
 
 export function telemarketingAddressBarSearch(): string {
   if (typeof window === "undefined") return "";
@@ -57,6 +60,7 @@ export function shouldResetTelemarketingPageOnListQueryChange(
 export type TelemarketingListUrlFilters = {
   q: string;
   view: "active" | "archived";
+  status: string;
   source: string;
   assignee: string;
   districtTag: string;
@@ -80,6 +84,12 @@ function parseTelemarketingAssigneeParam(raw: string | null): string {
   return raw;
 }
 
+function parseTelemarketingStatusParam(raw: string | null): string {
+  if (!raw) return "ALL";
+  const upper = raw.toUpperCase();
+  return TELEMARKETING_STATUS_SET.has(upper) ? upper : "ALL";
+}
+
 export function parseTelemarketingListUrlState(
   params: URLSearchParams
 ): TelemarketingListUrlFilters {
@@ -89,6 +99,7 @@ export function parseTelemarketingListUrlState(
   return {
     q: params.get("q") || "",
     view: parseTelemarketingViewParam(params.get("view")),
+    status: parseTelemarketingStatusParam(params.get("status")),
     source: parseTelemarketingSourceParam(params.get("source")),
     assignee: parseTelemarketingAssigneeParam(params.get("assignee")),
     districtTag: district || "ALL",
@@ -105,6 +116,9 @@ export function telemarketingListUrlParamsFromFilters(
   const trimmedQ = input.q.trim();
   if (trimmedQ) params.set("q", trimmedQ);
   if (input.view === "archived") params.set("view", "archived");
+  if (input.status !== "ALL" && TELEMARKETING_STATUS_SET.has(input.status)) {
+    params.set("status", input.status);
+  }
   if (input.source === "MANUAL" || input.source === "IMPORTED") {
     params.set("source", input.source);
   }

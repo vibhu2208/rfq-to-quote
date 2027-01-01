@@ -29,6 +29,7 @@ export default async function InvoicesPage() {
       number: inv.number,
       partyName: invoicePartyDisplayName(party, inv.proformaInvoice?.quote),
       partyCode: party.code || party.sourceClientId || null,
+      partyGstin: party.gstin || null,
       displayStatus: ledger.status,
       quoteNumber: inv.proformaInvoice?.quote?.quoteNumber ?? null,
       proformaNumber: inv.proformaInvoice?.number ?? null,

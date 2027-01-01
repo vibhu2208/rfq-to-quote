@@ -17,6 +17,7 @@ import {
   getQuotesNeedsHelpCount,
   getQuotesScopeTotal,
 } from "@/lib/quotes-list-stats";
+import { quoteHeaderDisplayStatus } from "@/lib/invoice-detail-display";
 
 export type QuotesListPageRow = {
   id: string;
@@ -24,6 +25,7 @@ export type QuotesListPageRow = {
   quoteName: string;
   remarks: string;
   status: string;
+  displayStatus: string;
   source: string;
   lead: {
     id: string;
@@ -80,6 +82,7 @@ function mapQuoteRow(
     quoteName: q.quoteName,
     remarks: q.remarks,
     status: q.status,
+    displayStatus: quoteHeaderDisplayStatus(q.status, q.proformaInvoices),
     source: q.source,
     lead: q.rfq
       ? {
@@ -181,6 +184,19 @@ async function loadQuotesListPageUncached(
           qty: true,
           unitPrice: true,
           discountPercent: true,
+        },
+      },
+      proformaInvoices: {
+        select: {
+          amountPaid: true,
+          invoices: {
+            select: {
+              status: true,
+              total: true,
+              balanceDue: true,
+              proformaInvoiceId: true,
+            },
+          },
         },
       },
     },

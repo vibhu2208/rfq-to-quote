@@ -45,6 +45,7 @@ describe("telemarketing list url page", () => {
 
   const defaultFilters = {
     view: "active" as const,
+    status: "ALL",
     source: "ALL",
     assignee: "ALL",
     districtTag: "ALL",
@@ -91,22 +92,24 @@ describe("telemarketing list url filter round-trip", () => {
     const params = telemarketingListUrlParamsFromFilters({
       q: "wire",
       view: "archived",
+      status: "CONNECTED",
       source: "IMPORTED",
       assignee: "UNASSIGNED",
       districtTag: "north",
       boardTag: "ALL",
-      otherTag: "ALL",
+      otherTag: "qa-tag-1",
       page: 4,
     });
     const parsed = parseTelemarketingListUrlState(params);
     expect(parsed).toMatchObject({
       q: "wire",
       view: "archived",
+      status: "CONNECTED",
       source: "IMPORTED",
       assignee: "UNASSIGNED",
       districtTag: "north",
       boardTag: "ALL",
-      otherTag: "ALL",
+      otherTag: "qa-tag-1",
       page: 4,
     });
     expect(buildTelemarketingListCommittedSearch(parsed)).toBe(params.toString());

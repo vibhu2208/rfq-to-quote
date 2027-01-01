@@ -212,43 +212,106 @@ export function quotePreviewLineTaxAndAmount(
 }
 
 /** Layout units tuned to `@react-pdf/renderer` quote PDF (letterhead + fixed footer). */
-const QUOTE_PDF_FIRST_PAGE_BODY_UNITS = 12;
+const QUOTE_PDF_FIRST_PAGE_BODY_UNITS = 24;
 const QUOTE_PDF_NEXT_PAGE_BODY_UNITS = 20;
-const QUOTE_PDF_HEADER_INTRO_UNITS = 7;
+const QUOTE_PDF_HEADER_INTRO_UNITS = 5;
 /** Totals, amount in words, tax analysis (`wrap={false}`). */
 const QUOTE_PDF_TOTALS_BLOCK_UNITS = 5;
 /** Closing + signature + stamp kept together (`wrap={false}`). */
 const QUOTE_PDF_CLOSING_SIGNATURE_BLOCK_UNITS = 8;
+
+function quotePreviewTermsUnits(termsText?: string | null): number {
+  const termsLines = (termsText || "")
+    .split("\n")
+    .filter((line) => line.trim()).length;
+  return termsLines > 0 ? 2 + termsLines : 0;
+}
+
+function quotePreviewClosingUnits(closingText?: string | null): number {
+  const closing = (closingText || "").trim() || QUOTE_CLOSING;
+  const closingExtra = Math.ceil(closing.length / 360);
+  return QUOTE_PDF_CLOSING_SIGNATURE_BLOCK_UNITS + closingExtra;
+}
+
+function quotePreviewTotalsTermsUnits(termsText?: string | null): number {
+  return QUOTE_PDF_TOTALS_BLOCK_UNITS + quotePreviewTermsUnits(termsText);
+}
+
+export type QuotePreviewPaginationPlan = {
+  pageCount: number;
+  firstPageTableRowCount: number;
+  totalsOnFirstPage: boolean;
+  closingOnFirstPage: boolean;
+};
+
+/** Mirrors react-pdf flow: table rows, then totals block, then closing/signature (`wrap={false}`). */
+export function planQuotePreviewPagination(input: {
+  tableLineCount: number;
+  termsText?: string | null;
+  closingText?: string | null;
+}): QuotePreviewPaginationPlan {
+  const tableRows = Math.max(0, input.tableLineCount);
+  const totalsTermsUnits = quotePreviewTotalsTermsUnits(input.termsText);
+  const closingUnits = quotePreviewClosingUnits(input.closingText);
+  const headerIntro = QUOTE_PDF_HEADER_INTRO_UNITS;
+  const firstCap = QUOTE_PDF_FIRST_PAGE_BODY_UNITS;
+
+  const mainOnFirst = headerIntro + tableRows + totalsTermsUnits;
+  const allOnFirst = mainOnFirst + closingUnits;
+
+  if (allOnFirst <= firstCap) {
+    return {
+      pageCount: 1,
+      firstPageTableRowCount: tableRows,
+      totalsOnFirstPage: true,
+      closingOnFirstPage: true,
+    };
+  }
+  if (mainOnFirst <= firstCap) {
+    return {
+      pageCount: 2,
+      firstPageTableRowCount: tableRows,
+      totalsOnFirstPage: true,
+      closingOnFirstPage: false,
+    };
+  }
+  if (headerIntro + tableRows <= firstCap) {
+    const trailingUnits = totalsTermsUnits + closingUnits;
+    const pageCount =
+      trailingUnits <= QUOTE_PDF_NEXT_PAGE_BODY_UNITS ? 2 : 3;
+    return {
+      pageCount,
+      firstPageTableRowCount: tableRows,
+      totalsOnFirstPage: false,
+      closingOnFirstPage: false,
+    };
+  }
+
+  const firstPageTableRowCount = Math.max(0, firstCap - headerIntro);
+  let pageCount = 1;
+  let remainder = tableRows - firstPageTableRowCount + totalsTermsUnits + closingUnits;
+  let capacity = QUOTE_PDF_NEXT_PAGE_BODY_UNITS;
+  while (remainder > capacity) {
+    remainder -= capacity;
+    pageCount += 1;
+    capacity = QUOTE_PDF_NEXT_PAGE_BODY_UNITS;
+  }
+  if (remainder > 0) pageCount += 1;
+
+  return {
+    pageCount: Math.max(2, pageCount),
+    firstPageTableRowCount,
+    totalsOnFirstPage: false,
+    closingOnFirstPage: false,
+  };
+}
 
 export function estimateQuoteDocumentPageCount(input: {
   tableLineCount: number;
   termsText?: string | null;
   closingText?: string | null;
 }): number {
-  const termsLines = (input.termsText || "")
-    .split("\n")
-    .filter((line) => line.trim()).length;
-  const closing = (input.closingText || "").trim() || QUOTE_CLOSING;
-  const closingExtra = Math.ceil(closing.length / 360);
-  const tableRows = Math.max(0, input.tableLineCount);
-  const termsUnits = termsLines > 0 ? 2 + termsLines : 0;
-  const tailUnits =
-    QUOTE_PDF_TOTALS_BLOCK_UNITS +
-    termsUnits +
-    QUOTE_PDF_CLOSING_SIGNATURE_BLOCK_UNITS +
-    closingExtra;
-
-  let pages = 1;
-  let remaining = QUOTE_PDF_FIRST_PAGE_BODY_UNITS;
-  let used = QUOTE_PDF_HEADER_INTRO_UNITS + tableRows + tailUnits;
-
-  while (used > remaining) {
-    used -= remaining;
-    pages += 1;
-    remaining = QUOTE_PDF_NEXT_PAGE_BODY_UNITS;
-  }
-
-  return Math.max(1, pages);
+  return planQuotePreviewPagination(input).pageCount;
 }
 
 export function formatQuotePreviewPageLabel(pageCount: number): string {
@@ -261,46 +324,13 @@ export function formatQuotePreviewPageLabelAt(page: number, pageCount: number): 
   return `Page ${current} of ${total}`;
 }
 
-function quotePreviewTailUnits(input: {
-  termsText?: string | null;
-  closingText?: string | null;
-}): number {
-  const termsLines = (input.termsText || "")
-    .split("\n")
-    .filter((line) => line.trim()).length;
-  const closing = (input.closingText || "").trim() || QUOTE_CLOSING;
-  const closingExtra = Math.ceil(closing.length / 360);
-  const termsUnits = termsLines > 0 ? 2 + termsLines : 0;
-  return (
-    QUOTE_PDF_TOTALS_BLOCK_UNITS +
-    termsUnits +
-    QUOTE_PDF_CLOSING_SIGNATURE_BLOCK_UNITS +
-    closingExtra
-  );
-}
-
-/** Table rows rendered on PDF page 1 (matches `estimateQuoteDocumentPageCount`). */
+/** Table rows rendered on PDF page 1 (matches `planQuotePreviewPagination`). */
 export function quotePreviewTableRowsOnFirstPage(input: {
   tableLineCount: number;
   termsText?: string | null;
   closingText?: string | null;
 }): number {
-  const pages = estimateQuoteDocumentPageCount(input);
-  if (pages <= 1) return input.tableLineCount;
-
-  const tailUnits = quotePreviewTailUnits(input);
-  const headerIntro = QUOTE_PDF_HEADER_INTRO_UNITS;
-  const tableRows = Math.max(0, input.tableLineCount);
-  const firstCap = QUOTE_PDF_FIRST_PAGE_BODY_UNITS;
-
-  const rowsPlusHeader = headerIntro + tableRows;
-  if (rowsPlusHeader + tailUnits <= firstCap) {
-    return tableRows;
-  }
-  if (rowsPlusHeader <= firstCap) {
-    return tableRows;
-  }
-  return Math.max(0, firstCap - headerIntro);
+  return planQuotePreviewPagination(input).firstPageTableRowCount;
 }
 
 export function buildQuotePreviewTableLines(
