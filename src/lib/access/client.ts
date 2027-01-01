@@ -32,5 +32,6 @@ export function useCrmPermissions() {
     canAssignTelemarketing: can(PERMISSIONS.TELEMARKETING_ASSIGN, !known),
     canManageUsers: can(PERMISSIONS.USERS_MANAGE),
     canManageAssignmentRules: can(PERMISSIONS.ASSIGNMENT_RULES_MANAGE, !known),
+    canManageVendors: can(PERMISSIONS.VENDORS_MANAGE),
   };
 }

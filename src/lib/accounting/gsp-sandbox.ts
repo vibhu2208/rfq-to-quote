@@ -1,3 +1,4 @@
+import { GST_VERIFICATION_SERVICE_UNAVAILABLE } from "@/lib/accounting/gsp";
 import { getStateCode, getStateName } from "@/lib/accounting/states";
 import type {
   EInvoiceRequest,
@@ -89,10 +90,26 @@ async function sandboxHeaders(cfg: GspConfig): Promise<Record<string, string>> {
   };
 }
 
+function sandboxGstinServiceUnavailable(
+  local: GstinVerification,
+  raw?: Record<string, unknown>
+): GstinVerification {
+  return {
+    ...local,
+    valid: false,
+    source: "gsp",
+    message: GST_VERIFICATION_SERVICE_UNAVAILABLE,
+    raw,
+  };
+}
+
 export async function sandboxVerifyGstin(
   cfg: GspConfig,
   local: GstinVerification
 ): Promise<GstinVerification> {
+  if (!local.valid) {
+    return local;
+  }
   if (!cfg.enabled || !cfg.hasCredentials) {
     return {
       ...local,
@@ -131,6 +148,9 @@ export async function sandboxVerifyGstin(
     );
 
     if (!res.ok || Number(body.code) >= 400) {
+      if (res.status === 401 || res.status >= 500) {
+        return sandboxGstinServiceUnavailable(local, body);
+      }
       return {
         ...local,
         valid: false,
@@ -179,8 +199,17 @@ export async function sandboxVerifyGstin(
           : "GSTIN confirmed via Sandbox",
     };
   } catch (err) {
+    const authFailure =
+      err instanceof Error &&
+      /authenticate failed|401|unauthorized/i.test(err.message);
+    if (authFailure) {
+      return sandboxGstinServiceUnavailable(local, {
+        message: err instanceof Error ? err.message : String(err),
+      });
+    }
     return {
       ...local,
+      valid: false,
       source: "gsp",
       message: err instanceof Error ? err.message : "Sandbox GSTIN verify failed",
     };

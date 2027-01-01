@@ -35,7 +35,7 @@ import {
   normalizeClientListTypeFilter,
 } from "@/lib/clients-list-filters";
 import { clientsListTableMinWidthClass } from "@/lib/clients-list-table";
-import { normalizePartySearchQuery } from "@/lib/party-search";
+import { useClientsListDebouncedQuery } from "@/lib/use-clients-list-debounced-query";
 
 type BillingAddress = {
   id?: string;
@@ -115,10 +115,14 @@ export default function ClientsPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const [clients, setClients] = useState<Client[]>([]);
-  const [q, setQ] = useState(() => searchParams.get("q") || "");
-  const [debouncedQ, setDebouncedQ] = useState(() =>
-    normalizePartySearchQuery(searchParams.get("q") || "")
-  );
+  const {
+    q,
+    debouncedQ,
+    setQ,
+    applyFromUrl: applyClientsQueryFromUrl,
+    isDebounceActive: isClientsQueryDebounceActive,
+    debouncedQRef,
+  } = useClientsListDebouncedQuery(searchParams.get("q") || "");
   const [type, setType] = useState(() => searchParams.get("type") || "");
   const [gst, setGst] = useState(() => searchParams.get("gst") || "");
   const [vendor, setVendor] = useState(() => searchParams.get("vendor") || "");
@@ -143,19 +147,16 @@ export default function ClientsPage() {
   const detailOpenEpochRef = useRef(0);
   const [gstLookup, setGstLookup] = useState<Client | null>(null);
 
-  const debouncedQRef = useRef(debouncedQ);
   const searchParamsForQRef = useRef(searchParams);
   searchParamsForQRef.current = searchParams;
   const requestIdRef = useRef(0);
   const abortRef = useRef<AbortController | null>(null);
-  const qRef = useRef(q);
   const debouncedQForSyncRef = useRef(debouncedQ);
   const typeRef = useRef(type);
   const gstRef = useRef(gst);
   const vendorRef = useRef(vendor);
   const pageFromUrlRef = useRef(pageFromUrl);
 
-  qRef.current = q;
   debouncedQForSyncRef.current = debouncedQ;
   typeRef.current = type;
   gstRef.current = gst;
@@ -168,14 +169,11 @@ export default function ClientsPage() {
     searchParams,
     parseFromUrl: parseClientsListUrlState,
     applyFromUrl: useCallback((parsed: ReturnType<typeof parseClientsListUrlState>) => {
-      setQ(parsed.q);
-      const normalized = normalizePartySearchQuery(parsed.q);
-      setDebouncedQ(normalized);
-      debouncedQRef.current = normalized;
+      applyClientsQueryFromUrl(parsed.q);
       setType(parsed.type);
       setGst(parsed.gst);
       setVendor(parsed.vendor);
-    }, []),
+    }, [applyClientsQueryFromUrl]),
     buildCommittedSearch: useCallback(
       () =>
         buildClientsListCommittedSearch({
@@ -187,36 +185,27 @@ export default function ClientsPage() {
         }),
       []
     ),
-    isQueryDebounceActive: useCallback(
-      () => qRef.current.trim() !== debouncedQForSyncRef.current,
-      []
-    ),
+    isQueryDebounceActive: isClientsQueryDebounceActive,
   });
 
-  useEffect(() => {
-    debouncedQRef.current = debouncedQ;
-  }, [debouncedQ]);
+  const prevDebouncedRef = useRef(debouncedQ);
 
   useEffect(() => {
-    // Only the search box should schedule debounced `q`. Do not tie this effect to
-    // `searchParams` (type/gst/vendor/pager): that aborted in-flight loads without
-    // starting a replacement when filters changed while search was idle.
-    const timeout = setTimeout(() => {
-      const next = normalizePartySearchQuery(q);
-      const previous = debouncedQRef.current;
-      setDebouncedQ(next);
-      debouncedQRef.current = next;
-      if (shouldResetClientsPageOnSearch(previous, next)) {
-        const params = new URLSearchParams(searchParamsForQRef.current.toString());
-        if (next) params.set("q", next);
-        else params.delete("q");
-        params.delete("page");
-        noteListUrlWrite(params);
-        router.replace(clientsListUrlPath(params));
-      }
-    }, 250);
-    return () => clearTimeout(timeout);
-  }, [q, router, noteListUrlWrite]);
+    if (isClientsQueryDebounceActive()) return;
+    const previous = prevDebouncedRef.current;
+    if (previous === debouncedQ) return;
+    prevDebouncedRef.current = debouncedQ;
+    debouncedQRef.current = debouncedQ;
+
+    const params = new URLSearchParams(searchParamsForQRef.current.toString());
+    if (debouncedQ) params.set("q", debouncedQ);
+    else params.delete("q");
+    if (shouldResetClientsPageOnSearch(previous, debouncedQ)) {
+      params.delete("page");
+    }
+    noteListUrlWrite(params);
+    router.replace(clientsListUrlPath(params));
+  }, [debouncedQ, isClientsQueryDebounceActive, noteListUrlWrite, router]);
 
   const replaceListUrl = useCallback(
     (patch: Record<string, string | null | undefined>) => {

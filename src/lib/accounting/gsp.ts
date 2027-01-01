@@ -64,6 +64,23 @@ export function isValidGstinFormat(gstinRaw: string): boolean {
   return /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/.test(gstin);
 }
 
+export const GST_VERIFICATION_SERVICE_UNAVAILABLE =
+  "GST verification service unavailable. Please try again later.";
+
+/** Hide raw upstream GSP/Sandbox errors from GST verify UI. */
+export function formatGstVerificationClientError(message: string): string {
+  const trimmed = message.trim();
+  if (!trimmed) return "Verification failed";
+  if (/authenticate failed|401|unauthorized/i.test(trimmed)) {
+    return GST_VERIFICATION_SERVICE_UNAVAILABLE;
+  }
+  if (trimmed === GST_VERIFICATION_SERVICE_UNAVAILABLE) return trimmed;
+  if (/^Sandbox authenticate failed/i.test(trimmed)) {
+    return GST_VERIFICATION_SERVICE_UNAVAILABLE;
+  }
+  return trimmed;
+}
+
 /** GSTIN mod-36 checksum (last character). */
 export function hasValidGstinChecksum(gstinRaw: string): boolean {
   const gstin = gstinRaw.trim().toUpperCase();
@@ -94,16 +111,25 @@ function localVerifyGstin(gstinRaw: string): GstinVerification {
   }
   const stateCode = gstin.slice(0, 2);
   const checksumOk = hasValidGstinChecksum(gstin);
+  if (!checksumOk) {
+    return {
+      gstin,
+      valid: false,
+      source: "local",
+      stateCode,
+      stateName: getStateName(stateCode) || GST_STATE_CODES[stateCode],
+      status: "INVALID_CHECKSUM",
+      message: "Invalid GSTIN checksum.",
+    };
+  }
   return {
     gstin,
     valid: true,
     source: "local",
     stateCode,
     stateName: getStateName(stateCode) || GST_STATE_CODES[stateCode],
-    status: checksumOk ? "FORMAT_AND_CHECKSUM_VALID" : "FORMAT_VALID",
-    message: checksumOk
-      ? "GSTIN format and checksum are valid."
-      : "GSTIN format is valid but checksum does not match (common for dummy GSTINs).",
+    status: "FORMAT_AND_CHECKSUM_VALID",
+    message: "GSTIN format and checksum are valid.",
   };
 }
 

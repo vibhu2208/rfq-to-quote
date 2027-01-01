@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import { formatMoney } from "@/lib/accounting/money";
 import { useCrmPermissions } from "@/lib/access/client";
 import { format, formatDistanceToNowStrict } from "date-fns";
 import { shouldShowLeadRequirementSubject } from "@/lib/lead-requirement-display";
@@ -296,16 +297,6 @@ function leadQuoteLabel(q: { quoteNumber: string; quoteName?: string }) {
   return name ? `${q.quoteNumber} · ${name}` : q.quoteNumber;
 }
 
-function money(v: string | number | null | undefined) {
-  if (v == null || v === "") return "—";
-  const n = typeof v === "number" ? v : Number(v);
-  if (!Number.isFinite(n)) return "—";
-  return new Intl.NumberFormat("en-IN", {
-    style: "currency",
-    currency: "INR",
-    maximumFractionDigits: 0,
-  }).format(n);
-}
 
 export function LeadDetailDrawer({
   leadId,
@@ -1248,7 +1239,7 @@ export function LeadDetailDrawer({
                 }}
                 title={
                   latestQuote
-                    ? `${leadQuoteLabel(latestQuote)} · ${money(latestQuote.grandTotal)}`
+                    ? `${leadQuoteLabel(latestQuote)} · ${formatMoney(latestQuote.grandTotal)}`
                     : undefined
                 }
                 className={`mt-1 flex w-full items-start gap-1 text-left text-base font-semibold underline decoration-mid-green/40 underline-offset-4 transition hover:text-mid-green hover:decoration-mid-green ${
@@ -1260,7 +1251,7 @@ export function LeadDetailDrawer({
                     <>
                       <span className="block">{leadQuoteLabel(latestQuote)}</span>
                       <span className="mt-0.5 block text-sm font-medium text-mid-green">
-                        {money(latestQuote.grandTotal)}
+                        {formatMoney(latestQuote.grandTotal)}
                       </span>
                     </>
                   ) : (
@@ -1330,7 +1321,7 @@ export function LeadDetailDrawer({
                       </span>
                     </span>
                     <span className="shrink-0 text-mid-green">
-                      {money(q.grandTotal)}
+                      {formatMoney(q.grandTotal)}
                     </span>
                   </Link>
                 ))
@@ -1495,7 +1486,7 @@ export function LeadDetailDrawer({
                       requirementDisplayRawText
                     );
                   }}
-                  className="mt-3 w-full resize-y rounded-none border-0 border-b border-dark-primary/15 bg-transparent px-0 py-2 text-[15px] leading-relaxed text-dark-primary outline-none focus:border-mid-green"
+                  className="mt-3 w-full min-w-0 resize-y rounded-none border-0 border-b border-dark-primary/15 bg-transparent px-0 py-2 text-[15px] leading-relaxed break-words text-dark-primary [overflow-wrap:anywhere] outline-none focus:border-mid-green"
                   placeholder="Customer requirement…"
                 />
                 <p className="mt-1.5 text-xs text-mid-green/80">

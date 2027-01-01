@@ -11,6 +11,7 @@ export const PERMISSIONS = {
   USERS_MANAGE: "users.manage",
   ROLES_MANAGE: "roles.manage",
   ASSIGNMENT_RULES_MANAGE: "assignment_rules.manage",
+  VENDORS_MANAGE: "vendors.manage",
 } as const;
 
 export type PermissionCode = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];
@@ -28,6 +29,7 @@ export const MANAGER_CRM_PERMISSIONS: PermissionCode[] = [
   PERMISSIONS.TELEMARKETING_ASSIGN,
   PERMISSIONS.CAMPAIGNS_VIEW_ALL,
   PERMISSIONS.ASSIGNMENT_RULES_MANAGE,
+  PERMISSIONS.VENDORS_MANAGE,
 ];
 
 export function hasPermission(

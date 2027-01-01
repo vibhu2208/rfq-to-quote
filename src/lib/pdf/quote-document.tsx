@@ -12,6 +12,7 @@ import {
   quoteProductLinesForTotals,
 } from "@/lib/quote-preview-display";
 import { PDF_FONT_FAMILY, pdfFontBold } from "@/lib/pdf/fonts";
+import { PdfUnicodeText } from "@/lib/pdf/pdf-unicode-text";
 import {
   QUOTE_CLOSING,
   QUOTE_TEMPLATE_BLUE,
@@ -630,10 +631,12 @@ export function QuoteDocument({ data }: { data: QuotePdfData }) {
               <View key={i} style={styles.tableRow} wrap={false}>
                 <Text style={[styles.td, styles.colSn, styles.center]}>{i + 1}</Text>
                 <View style={[styles.td, descCol]}>
-                  <Text style={{ ...pdfFontBold, fontSize: 8 }}>
+                  <PdfUnicodeText bold style={{ ...pdfFontBold, fontSize: 8 }}>
                     {displayName || "—"}
-                  </Text>
-                  {detailBlock ? <Text style={styles.lineDetails}>{detailBlock}</Text> : null}
+                  </PdfUnicodeText>
+                  {detailBlock ? (
+                    <PdfUnicodeText style={styles.lineDetails}>{detailBlock}</PdfUnicodeText>
+                  ) : null}
                 </View>
                 {showHsn ? (
                   <Text style={[styles.td, styles.colHsn, styles.center]}>

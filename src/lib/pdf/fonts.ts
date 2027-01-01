@@ -4,6 +4,9 @@ import { Font } from "@react-pdf/renderer";
 /** Embedded Unicode TTF family (public/fonts/) used for Quote and Invoice PDFs. */
 export const PDF_FONT_FAMILY = "DejaVuSans";
 
+/** Devanagari glyphs for Hindi text in PDF line descriptions. */
+export const PDF_FONT_FAMILY_DEVANAGARI = "NotoSansDevanagari";
+
 /** Break overlong unbroken tokens so @react-pdf/textkit can wrap lines (avoids silent truncation). */
 export const PDF_LONG_TOKEN_CHUNK = 22;
 
@@ -44,12 +47,34 @@ export function registerPdfFonts(): void {
       },
     ],
   });
+  Font.register({
+    family: PDF_FONT_FAMILY_DEVANAGARI,
+    fonts: [
+      {
+        src: path.join(fontsDir, "NotoSansDevanagari-Regular.ttf"),
+        fontWeight: 400,
+        fontStyle: "normal",
+      },
+      {
+        src: path.join(fontsDir, "NotoSansDevanagari-Bold.ttf"),
+        fontWeight: 700,
+        fontStyle: "normal",
+      },
+    ],
+  });
   Font.registerHyphenationCallback(pdfHyphenationCallback);
 }
 
 /** Bold weight for inline styles (replaces legacy Helvetica-Bold). */
 export const pdfFontBold = {
   fontFamily: PDF_FONT_FAMILY,
+  fontWeight: 700 as const,
+};
+
+export const pdfFontBoldLatin = pdfFontBold;
+
+export const pdfFontBoldDevanagari = {
+  fontFamily: PDF_FONT_FAMILY_DEVANAGARI,
   fontWeight: 700 as const,
 };
 

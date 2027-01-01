@@ -5,6 +5,7 @@ import {
 } from "@/lib/calendar-date-param";
 import { todayQuoteDateIso } from "@/lib/quote-format";
 import { clampOneBasedListPage } from "@/lib/products-list-url";
+import { formatLedgerStatusLabel } from "@/lib/ledger-status-label";
 import { QUOTE_SOURCE_LABELS } from "@/lib/quote-source";
 
 /** Small enough that a few dozen quotes paginate instead of rendering the full set. */
@@ -33,11 +34,10 @@ export const QUOTE_LIST_STATUSES = [
 ] as const;
 
 /** Status choices shown in the quotes table Status column filter. */
-export const QUOTE_LIST_COLUMN_STATUSES = [
-  { value: "DRAFT", label: "Draft" },
-  { value: "SENT", label: "Sent" },
-  { value: "UNDER_NEGOTIATION", label: "Negotiation" },
-] as const;
+export const QUOTE_LIST_COLUMN_STATUSES = QUOTE_LIST_STATUSES.map((value) => ({
+  value,
+  label: formatLedgerStatusLabel(value),
+}));
 
 export const QUOTE_LIST_SOURCES = Object.keys(
   QUOTE_SOURCE_LABELS

@@ -392,6 +392,7 @@ async function main() {
     ["users.manage", "Invite and manage organisation users"],
     ["roles.manage", "Change user roles"],
     ["assignment_rules.manage", "Manage lead auto-assignment rules"],
+    ["vendors.manage", "Manage vendor category mapping and admin taxonomy"],
   ] as const;
 
   const permissionIds: Record<string, string> = {};
@@ -447,6 +448,7 @@ async function main() {
     "telemarketing.assign",
     "campaigns.view_all",
     "assignment_rules.manage",
+    "vendors.manage",
     "reports.read",
   ] as const;
   for (const code of managerPerms) {

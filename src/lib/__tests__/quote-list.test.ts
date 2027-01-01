@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  QUOTE_LIST_COLUMN_STATUSES,
+  QUOTE_LIST_STATUSES,
   normalizeQuoteListStatusParam,
   clampQuoteListPage,
   calendarDateQueryParamNeedsNormalize,
@@ -213,6 +215,15 @@ describe("quoteListWhere continued", () => {
     ).toBe("/api/quotes/export?q=x");
     const mixed = parseQuoteListFilters({ status: "SENT,INVALID,VIEWED" });
     expect(mixed.status).toBe("SENT,VIEWED");
+  });
+
+  it("exposes every quote status in the column filter (KAN-348)", () => {
+    const filterValues = new Set(QUOTE_LIST_COLUMN_STATUSES.map((row) => row.value));
+    for (const status of QUOTE_LIST_STATUSES) {
+      expect(filterValues.has(status)).toBe(true);
+    }
+    const invoice = QUOTE_LIST_COLUMN_STATUSES.find((r) => r.value === "INVOICE_GENERATED");
+    expect(invoice?.label).toBe("Invoice generated");
   });
 
   it("filters a comma-separated status list and an updated-from bound", () => {

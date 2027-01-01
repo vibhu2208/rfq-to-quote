@@ -180,6 +180,7 @@ export function TelemarketingContactDrawer({
   const [logOpen, setLogOpen] = useState(false);
   const [reminderOpen, setReminderOpen] = useState(false);
   const [noteDraft, setNoteDraft] = useState("");
+  const [discardNoteConfirmOpen, setDiscardNoteConfirmOpen] = useState(false);
   const [tagInput, setTagInput] = useState("");
   const [logStatus, setLogStatus] = useState<(typeof LOG_CALL_STATUSES)[number]>("CONNECTED");
   const [logNote, setLogNote] = useState("");
@@ -698,6 +699,14 @@ export function TelemarketingContactDrawer({
     ? contact?.reminders.find((r) => r.dueAt === dueBadge.dueAt && r.status === "PENDING")
     : undefined;
 
+  function requestClose() {
+    if (noteDraft.trim() && !noteSaving) {
+      setDiscardNoteConfirmOpen(true);
+      return;
+    }
+    onClose();
+  }
+
   const dismissBlocked = saving || noteSaving || leadConfirmBusy || linkSaving;
   const hasActiveInnerEscapeLayer = hasTelemarketingDrawerInnerEscapeLayer({
     editField,
@@ -708,8 +717,11 @@ export function TelemarketingContactDrawer({
     callbackOpen,
     leadConfirmOpen,
   });
-  const dismiss = dismissBlocked ? () => {} : onClose;
-  useDismissOnEscape(!dismissBlocked && !hasActiveInnerEscapeLayer, onClose);
+  const dismiss = dismissBlocked ? () => {} : requestClose;
+  useDismissOnEscape(
+    !dismissBlocked && !hasActiveInnerEscapeLayer && !discardNoteConfirmOpen,
+    requestClose
+  );
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end">
@@ -1544,6 +1556,19 @@ export function TelemarketingContactDrawer({
             if (!leadConfirmBusy) setLeadConfirmOpen(false);
           }}
           onConfirm={confirmMoveToLead}
+        />
+
+        <ConfirmModal
+          open={discardNoteConfirmOpen}
+          title="Discard unsaved note?"
+          description="You typed a note that was not saved. Close anyway?"
+          confirmLabel="Discard"
+          onClose={() => setDiscardNoteConfirmOpen(false)}
+          onConfirm={() => {
+            setDiscardNoteConfirmOpen(false);
+            setNoteDraft("");
+            onClose();
+          }}
         />
 
         {reminderOpen ? (

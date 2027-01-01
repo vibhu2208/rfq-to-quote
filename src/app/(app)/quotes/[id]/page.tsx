@@ -18,6 +18,7 @@ import {
   hydrateQuoteEditorLineDescriptionFromStored,
 } from "@/lib/quote-editor-initial-hydration";
 import { quoteCreateProformaBlocked } from "@/lib/invoice-detail-display";
+import { leadOwnerLabel } from "@/components/leads/leads-workbench-helpers";
 
 type Props = { params: Promise<{ id: string }> };
 
@@ -43,6 +44,7 @@ export default async function EditQuotePage({ params }: Props) {
   const quote = await prisma.quote.findFirst({
     where: { id, ...quoteScopeWhere(scope) },
     include: {
+      owner: { select: { id: true, name: true, email: true } },
       lineItems: {
         orderBy: { sortOrder: "asc" },
         include: {
@@ -242,6 +244,7 @@ export default async function EditQuotePage({ params }: Props) {
         sellerState={company.sellerState}
         company={company}
         quoteStatus={quote.status}
+        quoteOwnerLabel={leadOwnerLabel(quote.owner)}
         lastReplyIntent={quote.lastReplyIntent}
         rfqId={quote.rfqId || undefined}
         requirementContext={requirementContext}

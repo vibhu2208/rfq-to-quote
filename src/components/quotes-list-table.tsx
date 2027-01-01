@@ -586,7 +586,7 @@ function QuotesTableBody({
           </tr>
         </thead>
         <tbody
-          className={sortPending ? "opacity-50 transition-opacity duration-150" : undefined}
+          className={sortPending ? "opacity-50" : undefined}
         >
           {empty ? (
             <tr>

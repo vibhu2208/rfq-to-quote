@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { QuotesFilters } from "@/components/quotes-filters";
 import { QuotesListTable, type QuotesListRow } from "@/components/quotes-list-table";
 import {
@@ -47,7 +47,16 @@ export function QuotesListClient({
   const { data, isFetching, isPlaceholderData } = useQuery({
     queryKey: ["quotes", "list", serializeQuoteListPageFilters(filters)],
     queryFn: ({ signal }) => fetchQuotesListPage(filters, signal),
-    placeholderData: keepPreviousData,
+    placeholderData: (previousData, previousQuery) => {
+      if (!previousData || !previousQuery) return previousData;
+      const prevKey = String(previousQuery.queryKey[2] ?? "");
+      const prevQs = prevKey.startsWith("?") ? prevKey.slice(1) : prevKey;
+      const prevPage = parseQuoteListFilters(
+        Object.fromEntries(new URLSearchParams(prevQs))
+      ).page;
+      if (prevPage !== filters.page) return undefined;
+      return previousData;
+    },
     initialData: initial,
     staleTime: 0,
   });

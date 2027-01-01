@@ -20,6 +20,7 @@ export type AccessScope = {
   canManageUsers: boolean;
   canManageRoles: boolean;
   canManageAssignmentRules: boolean;
+  canManageVendors: boolean;
 };
 
 function scopeFromClaims(
@@ -59,6 +60,7 @@ function scopeFromClaims(
       permissions,
       PERMISSIONS.ASSIGNMENT_RULES_MANAGE
     ),
+    canManageVendors: hasPermission(permissions, PERMISSIONS.VENDORS_MANAGE),
   };
 }
 

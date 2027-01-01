@@ -19,6 +19,10 @@ export function forbiddenJson(message = "Forbidden") {
   return NextResponse.json({ error: message }, { status: 403 });
 }
 
+export function vendorsManageForbiddenJson() {
+  return forbiddenJson("Vendor mapping is restricted to managers and owners");
+}
+
 export async function findLeadForScope(id: string, scope: AccessScope) {
   return prisma.rfq.findFirst({
     where: { id, ...leadScopeWhere(scope) },

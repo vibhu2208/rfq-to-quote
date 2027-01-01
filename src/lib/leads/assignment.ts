@@ -1,6 +1,7 @@
 import type { LeadAssignmentRuleType, Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { OPEN_STAGES } from "@/lib/leads/constants";
+import { formatLeadAssignmentActivityBody } from "@/lib/leads/assignment-activity";
 
 const assignedToSelect = {
   assignedTo: { select: { id: true, name: true, email: true } },
@@ -24,6 +25,20 @@ export async function assignLead(input: {
   }
 
   return prisma.$transaction(async (tx) => {
+    const [fromUser, toUser] = await Promise.all([
+      rfq.assignedToUserId
+        ? tx.user.findUnique({
+            where: { id: rfq.assignedToUserId },
+            select: { name: true, email: true },
+          })
+        : Promise.resolve(null),
+      input.toUserId
+        ? tx.user.findUnique({
+            where: { id: input.toUserId },
+            select: { name: true, email: true },
+          })
+        : Promise.resolve(null),
+    ]);
     const next = await tx.rfq.update({
       where: { id: input.rfqId },
       data: { assignedToUserId: input.toUserId },
@@ -54,7 +69,11 @@ export async function assignLead(input: {
         rfqId: input.rfqId,
         type: "ASSIGNMENT_CHANGED",
         title: input.toUserId ? "Lead reassigned" : "Lead unassigned",
-        body: input.reason || "",
+        body: formatLeadAssignmentActivityBody({
+          fromUser,
+          toUser,
+          reason: input.reason,
+        }),
         actorId: input.actorId || null,
         meta: { fromUserId: rfq.assignedToUserId, toUserId: input.toUserId },
       },
@@ -81,6 +100,21 @@ export async function assignLeads(input: {
 
   const ids = changing.map((row) => row.id);
   const title = input.toUserId ? "Lead reassigned" : "Lead unassigned";
+  const userIds = [
+    ...new Set(
+      changing
+        .flatMap((row) => [row.assignedToUserId, input.toUserId])
+        .filter((id): id is string => Boolean(id))
+    ),
+  ];
+  const userRows = userIds.length
+    ? await prisma.user.findMany({
+        where: { id: { in: userIds } },
+        select: { id: true, name: true, email: true },
+      })
+    : [];
+  const userById = Object.fromEntries(userRows.map((u) => [u.id, u]));
+  const toUser = input.toUserId ? userById[input.toUserId] ?? null : null;
   await prisma.$transaction(async (tx) => {
     await tx.rfq.updateMany({
       where: { id: { in: ids } },
@@ -111,7 +145,13 @@ export async function assignLeads(input: {
         rfqId: row.id,
         type: "ASSIGNMENT_CHANGED" as const,
         title,
-        body: input.reason || "",
+        body: formatLeadAssignmentActivityBody({
+          fromUser: row.assignedToUserId
+            ? userById[row.assignedToUserId] ?? null
+            : null,
+          toUser,
+          reason: input.reason,
+        }),
         actorId: input.actorId || null,
         meta: {
           fromUserId: row.assignedToUserId,
