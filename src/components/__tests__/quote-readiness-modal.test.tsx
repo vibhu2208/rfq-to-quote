@@ -59,12 +59,45 @@ describe("QuoteReadinessModal", () => {
     ).toBeTruthy();
   });
 
+  it("offers Download anyway in one click when only optional gaps remain", () => {
+    cleanup();
+    const gaps = collectReadinessGaps({
+      buyerCompany: "Cafe",
+      buyerAddress: "1 Road",
+      buyerState: "Maharashtra",
+      lines: [{ name: "Switch", unitPrice: 100, hsnCode: "" }],
+    });
+    const onContinue = vi.fn();
+    const onClose = vi.fn();
+    const onWaivedChange = vi.fn();
+    render(
+      <QuoteReadinessModal
+        open
+        onClose={onClose}
+        readyToSend={false}
+        readinessGaps={gaps}
+        readinessWaived={false}
+        onWaivedChange={onWaivedChange}
+        onFixGap={() => {}}
+        continueAction={{
+          label: "Download anyway",
+          onContinue,
+        }}
+      />
+    );
+    fireEvent.click(screen.getByTestId("quote-readiness-download-anyway"));
+    expect(onWaivedChange).toHaveBeenCalledWith(true);
+    expect(onClose).toHaveBeenCalled();
+    expect(onContinue).toHaveBeenCalled();
+  });
+
   it("offers Continue & Download PDF after waiving optional gaps", () => {
     cleanup();
     const gaps = collectReadinessGaps({
       buyerCompany: "Cafe",
       buyerAddress: "1 Road",
       buyerState: "Maharashtra",
+      validity: "-5 days",
       lines: [{ name: "Switch", unitPrice: 100, hsnCode: "" }],
     });
     const onContinue = vi.fn();

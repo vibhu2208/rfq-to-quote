@@ -31,8 +31,12 @@ export async function fetchQuotePdfBlob(
   return res.blob();
 }
 
-export async function downloadQuotePdf(quoteId: string, filename: string) {
-  const blob = await fetchQuotePdfBlob(quoteId);
+export async function downloadQuotePdf(
+  quoteId: string,
+  filename: string,
+  options?: FetchQuotePdfOptions
+) {
+  const blob = await fetchQuotePdfBlob(quoteId, options);
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;

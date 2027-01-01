@@ -155,3 +155,23 @@ export function clientOnboardFieldsValid(
   if (clientGstinChecksumFieldError(fields.GSTIN ?? "")) return false;
   return Object.keys(clientOnboardFieldErrors(fields, contacts)).length === 0;
 }
+
+/** API validation for full client onboard — same rules as the modal. */
+export function clientOnboardServerReject(
+  fields: Record<string, string>,
+  contacts: ClientOnboardContactLike[] = []
+): { error: string; fieldErrors: Record<string, string> } | null {
+  const checksum = clientGstinChecksumFieldError(fields.GSTIN ?? "");
+  const fieldErrors = clientOnboardFieldErrors(fields, contacts);
+  if (checksum) {
+    fieldErrors.GSTIN = checksum;
+  }
+  if (Object.keys(fieldErrors).length === 0) return null;
+  const error =
+    fieldErrors.OpBal ||
+    fieldErrors.ClientIFSCCode ||
+    fieldErrors.GSTIN ||
+    Object.values(fieldErrors)[0] ||
+    "Invalid client fields";
+  return { error, fieldErrors };
+}

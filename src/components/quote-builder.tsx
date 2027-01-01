@@ -98,6 +98,7 @@ import {
   PRINT_BLOCKED_MESSAGE,
   printQuotePdf,
 } from "@/lib/quote-pdf-client";
+import { quotePdfVersionMs } from "@/lib/quote-pdf-version";
 import { confirmZeroPricedExport } from "@/lib/quote-zero-price";
 import { QuoteAttachmentsDialog } from "@/components/quote-attachments-dialog";
 import { QuoteCalculator } from "@/components/quote-calculator";
@@ -2072,6 +2073,12 @@ export function QuoteBuilder({
             setConflict(false);
             conflictHoldRef.current = false;
             if (!staleResponse) {
+              if (typeof saved.version === "number") {
+                versionRef.current = saved.version;
+              }
+              if (typeof saved.updatedAt === "string") {
+                updatedAtRef.current = saved.updatedAt;
+              }
               const nextVersion =
                 typeof saved.version === "number"
                   ? saved.version
@@ -2087,24 +2094,23 @@ export function QuoteBuilder({
                   saved.quoteNumber !== formRef.current.quoteNumber) ||
                 (saved.status === "SENT" &&
                   formRef.current.status !== "SENT");
-              if (serverChanged || nextVersion !== formRef.current.version) {
+              const prior = formRef.current;
+              if (
+                serverChanged ||
+                nextVersion !== prior.version ||
+                serverUpdatedAt !== prior.serverUpdatedAt
+              ) {
                 const next: QuoteFormState = {
-                  ...formRef.current,
-                  id: (saved.id as string) || formRef.current.id,
+                  ...prior,
+                  id: (saved.id as string) || prior.id,
                   quoteNumber:
-                    (saved.quoteNumber as string) || formRef.current.quoteNumber,
-                  status:
-                    saved.status === "SENT" ? "SENT" : formRef.current.status,
+                    (saved.quoteNumber as string) || prior.quoteNumber,
+                  status: saved.status === "SENT" ? "SENT" : prior.status,
                   version: nextVersion,
                   serverUpdatedAt,
                 };
                 formRef.current = next;
                 setForm(next);
-              } else if (serverUpdatedAt !== formRef.current.serverUpdatedAt) {
-                formRef.current = {
-                  ...formRef.current,
-                  serverUpdatedAt,
-                };
               }
             }
             const latest = JSON.stringify(
@@ -3283,8 +3289,15 @@ export function QuoteBuilder({
       setMsg("Could not save quote before PDF");
       return;
     }
+    const versionMs = quotePdfVersionMs(
+      updatedAtRef.current ||
+        formRef.current.serverUpdatedAt ||
+        new Date().toISOString()
+    );
     try {
-      await downloadQuotePdf(id, formRef.current.quoteNumber || "quote");
+      await downloadQuotePdf(id, formRef.current.quoteNumber || "quote", {
+        versionMs,
+      });
     } catch (e) {
       setMsg(e instanceof Error ? e.message : "PDF generation failed");
     }
@@ -4266,7 +4279,7 @@ export function QuoteBuilder({
         continueAction={
           readinessExportAction === "pdf"
             ? {
-                label: "Continue & Download PDF",
+                label: "Download anyway",
                 onContinue: () => {
                   setReadinessExportAction(null);
                   void (async () => {
