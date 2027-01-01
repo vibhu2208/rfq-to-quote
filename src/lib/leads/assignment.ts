@@ -1,7 +1,10 @@
 import type { LeadAssignmentRuleType, Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { OPEN_STAGES } from "@/lib/leads/constants";
-import { formatLeadAssignmentActivityBody } from "@/lib/leads/assignment-activity";
+import {
+  assignmentActivityMeta,
+  formatLeadAssignmentActivityBody,
+} from "@/lib/leads/assignment-activity";
 
 const assignedToSelect = {
   assignedTo: { select: { id: true, name: true, email: true } },
@@ -75,7 +78,12 @@ export async function assignLead(input: {
           reason: input.reason,
         }),
         actorId: input.actorId || null,
-        meta: { fromUserId: rfq.assignedToUserId, toUserId: input.toUserId },
+        meta: assignmentActivityMeta({
+          fromUserId: rfq.assignedToUserId,
+          toUserId: input.toUserId,
+          fromUser,
+          toUser,
+        }),
       },
     });
     return next;
@@ -153,10 +161,14 @@ export async function assignLeads(input: {
           reason: input.reason,
         }),
         actorId: input.actorId || null,
-        meta: {
+        meta: assignmentActivityMeta({
           fromUserId: row.assignedToUserId,
           toUserId: input.toUserId,
-        },
+          fromUser: row.assignedToUserId
+            ? userById[row.assignedToUserId] ?? null
+            : null,
+          toUser,
+        }),
       })),
     });
   });

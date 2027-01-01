@@ -9,7 +9,7 @@ describe("formatLeadAssignmentActivityBody", () => {
         toUser: { name: "Bob", email: "b@example.com" },
         reason: "Manual assignment",
       })
-    ).toBe("Alice → Bob — Manual assignment");
+    ).toBe("from Alice to Bob — Manual assignment");
   });
 
   it("uses Unassigned when there is no prior owner", () => {
@@ -19,6 +19,6 @@ describe("formatLeadAssignmentActivityBody", () => {
         toUser: { name: "Bob", email: null },
         reason: "",
       })
-    ).toBe("Unassigned → Bob");
+    ).toBe("from Unassigned to Bob");
   });
 });

@@ -240,6 +240,7 @@ export default function ClientsPage() {
       page: String(pageFromUrl),
       pageSize: String(PAGE_SIZE),
     });
+    if (types.length === 0) params.set("includeTypes", "1");
     if (debouncedQ) params.set("q", debouncedQ);
     if (effectiveType) params.set("type", effectiveType);
     if (gst) params.set("gst", gst);
@@ -273,7 +274,7 @@ export default function ClientsPage() {
         setLoading(false);
       }
     }
-  }, [debouncedQ, pageFromUrl, effectiveType, gst, vendor]);
+  }, [debouncedQ, pageFromUrl, effectiveType, gst, vendor, types.length]);
 
   useEffect(() => {
     void load();

@@ -9,6 +9,7 @@ import { prisma } from "@/lib/prisma";
 import { assignLead } from "@/lib/leads/assignment";
 import { logLeadActivity } from "@/lib/leads/activity";
 import { listLeadActivities } from "@/lib/leads/activity";
+import { enrichLeadActivitiesForDisplay } from "@/lib/leads/enrich-lead-activities";
 import { normalizeStoredCustomerIdentity } from "@/lib/email-text";
 import { resolveCustomerIdentityFromEmail } from "@/lib/ai/extract-signature-identity";
 import { revalidateDashboardStats } from "@/lib/dashboard/stats-cache";
@@ -149,7 +150,8 @@ async function getFullLead(id: string) {
       })
     : [];
 
-  return { ...lead, activities, invoices };
+  const enrichedActivities = await enrichLeadActivitiesForDisplay(activities);
+  return { ...lead, activities: enrichedActivities, invoices };
 }
 
 function applyIdentityHeuristicInMemory<

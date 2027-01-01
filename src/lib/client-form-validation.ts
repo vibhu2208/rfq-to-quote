@@ -1,3 +1,4 @@
+import { hasValidGstinChecksum } from "@/lib/accounting/gsp";
 import { leadEmailFieldError } from "@/lib/lead-email";
 import { phoneFieldError } from "@/lib/lead-phone";
 
@@ -19,6 +20,18 @@ export function clientGstinFieldError(value: string): string | null {
   if (!gstin) return null;
   if (!INDIAN_GSTIN_PATTERN.test(gstin)) {
     return "Enter a valid 15-character GSTIN";
+  }
+  return null;
+}
+
+/** GSTIN format + mod-36 check digit (used on blur and before save). */
+export function clientGstinChecksumFieldError(value: string): string | null {
+  const formatErr = clientGstinFieldError(value);
+  if (formatErr) return formatErr;
+  const gstin = String(value ?? "").trim().toUpperCase();
+  if (!gstin) return null;
+  if (!hasValidGstinChecksum(gstin)) {
+    return "GSTIN check digit is invalid";
   }
   return null;
 }
@@ -139,5 +152,6 @@ export function clientOnboardFieldsValid(
   fields: Record<string, string>,
   contacts: ClientOnboardContactLike[] = []
 ): boolean {
+  if (clientGstinChecksumFieldError(fields.GSTIN ?? "")) return false;
   return Object.keys(clientOnboardFieldErrors(fields, contacts)).length === 0;
 }

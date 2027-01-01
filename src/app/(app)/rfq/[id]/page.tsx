@@ -42,6 +42,10 @@ import { asAddedLinesFromSelections } from "@/lib/rfq-added-lines";
 import { buildRfqProductSelectionsPayload } from "@/lib/rfq-product-selections-payload";
 import { patchRfqProductSelections } from "@/lib/rfq-product-selections-save";
 import {
+  readRfqVendorMatchClientCache,
+  writeRfqVendorMatchClientCache,
+} from "@/lib/rfq-vendor-match-client-cache";
+import {
   reconcileHeuristicParseSummary,
   resolveRfqWorkspaceRequirementsForDisplay,
   rfqMatchesCardProductCount,
@@ -185,6 +189,7 @@ type ProductSelections = {
     quantity?: number;
     unit?: string;
   }>;
+  clearedLineNumbers?: number[];
 };
 
 type RfqDetail = {
@@ -205,6 +210,7 @@ type RfqDetail = {
   parseError: string | null;
   productSelections: ProductSelections | null;
   createdAt: string;
+  updatedAt: string;
   messages: Array<{
     id: string;
     direction: string;
@@ -2715,10 +2721,12 @@ export default function RfqDetailPage() {
     extraMatchesByLine: {} as Record<number, ProductMatch[]>,
     matches: [] as ProductMatch[],
     addedLines: [] as RfqRequirementItem[],
+    clearedLineNumbers: new Set<number>(),
   });
   const addedLinesRef = useRef<RfqRequirementItem[]>([]);
   const touchedLinesRef = useRef<Set<number>>(new Set());
   const confirmedLinesRef = useRef<Set<number>>(new Set());
+  const clearedLineNumbersRef = useRef<Set<number>>(new Set());
   const selectionSourceRef = useRef(selectionSource);
   const lineSelectionRef = useRef(lineSelection);
   const itemMatchesRef = useRef(itemMatches);
@@ -2760,6 +2768,7 @@ export default function RfqDetailPage() {
       extraMatchesByLine,
       matches,
       addedLines,
+      clearedLineNumbers: clearedLineNumbersRef.current,
     };
   }, [
     lineSelection,
@@ -2786,6 +2795,7 @@ export default function RfqDetailPage() {
         extraMatchesByLine: snap.extraMatchesByLine,
         matches: snap.matches,
         addedLines: snap.addedLines,
+        clearedLineNumbers: snap.clearedLineNumbers,
       });
       const result = await patchRfqProductSelections(id, payload, opts);
       if (result.ok) {
@@ -2843,7 +2853,8 @@ export default function RfqDetailPage() {
         Object.keys(saved!.lineSelection || {}).length > 0 ||
         Object.keys(saved!.lineVendorSelection || {}).length > 0 ||
         (saved!.extras?.length ?? 0) > 0 ||
-        (saved!.addedLines?.length ?? 0) > 0);
+        (saved!.addedLines?.length ?? 0) > 0 ||
+        (saved!.clearedLineNumbers?.length ?? 0) > 0);
     if (!hasSaved) {
       const autoLines = restoreVisibleLineSelection({
         saved: null,
@@ -2933,6 +2944,9 @@ export default function RfqDetailPage() {
       });
     }
 
+    clearedLineNumbersRef.current = new Set(
+      (saved!.clearedLineNumbers ?? []).filter((n) => Number.isFinite(n) && n > 0)
+    );
     const savedMap: Record<number, string> = {};
     for (const [k, v] of Object.entries(saved!.lineSelection || {})) {
       const n = Number(k);
@@ -2963,6 +2977,7 @@ export default function RfqDetailPage() {
       extraIdsByLine,
       autoWhenEmpty: true,
       confirmedLines: confirmed,
+      clearedLines: clearedLineNumbersRef.current,
       stockLookup: catalogStockLookup,
     });
     const nextSource: Record<number, LineSelectionSource> = {};
@@ -3021,6 +3036,7 @@ export default function RfqDetailPage() {
       extraIdsByLine,
       autoWhenEmpty: true,
       confirmedLines: confirmedLinesRef.current,
+      clearedLines: clearedLineNumbersRef.current,
       stockLookup: catalogStockLookup,
     });
     const same =
@@ -3156,6 +3172,24 @@ export default function RfqDetailPage() {
     const seq = ++vendorLoadSeqRef.current;
     if (!soft) setVendorsLoading(true);
     setVendorError("");
+  const rfqUpdatedAt = rfq?.updatedAt;
+  if (rfqUpdatedAt) {
+    const cached = readRfqVendorMatchClientCache(id, rfqUpdatedAt);
+    if (cached?.matches) {
+      const incoming = cached.matches as VendorMatch[];
+      setVendorProductKey(cached.productKey || "");
+      setVendorMatches((prev) => {
+        const ids = new Set(incoming.map((match) => match.vendor.id));
+        const keptManual = prev.filter(
+          (match) =>
+            manualVendorIdsRef.current.has(match.vendor.id) &&
+            !ids.has(match.vendor.id)
+        );
+        return [...incoming, ...keptManual];
+      });
+      if (!soft) setVendorsLoading(false);
+    }
+  }
     try {
       const response = await fetch(`/api/rfqs/${id}/vendors`);
       const data = await parseApiJson<{
@@ -3176,6 +3210,12 @@ export default function RfqDetailPage() {
           );
           return [...incoming, ...keptManual];
         });
+        if (rfqUpdatedAt) {
+          writeRfqVendorMatchClientCache(id, rfqUpdatedAt, {
+            matches: incoming,
+            productKey: data.productKey || "",
+          });
+        }
         setVendorError("");
       } else {
         setVendorError(
@@ -3192,7 +3232,7 @@ export default function RfqDetailPage() {
         setVendorsLoading(false);
       }
     }
-  }, [id]);
+  }, [id, rfq?.updatedAt]);
 
   useEffect(() => {
     if (!addVendorOpen) return;
@@ -4211,6 +4251,7 @@ export default function RfqDetailPage() {
               extraMatchesByLine,
               matches,
               addedLines,
+              clearedLineNumbers: clearedLineNumbersRef.current,
             })
           : undefined;
       if (dirtySelections) selectionDirtyRef.current = false;
@@ -4435,6 +4476,7 @@ export default function RfqDetailPage() {
     setLineSelection((prev) => {
       const current = prev[lineNumber];
       if (current === productId) {
+        clearedLineNumbersRef.current.add(lineNumber);
         setSelected((s) => {
           const next = new Set(s);
           next.delete(productId);
@@ -4461,6 +4503,7 @@ export default function RfqDetailPage() {
         });
         return rest;
       }
+      clearedLineNumbersRef.current.delete(lineNumber);
       setSelected((s) => {
         const next = new Set(s);
         if (current) next.delete(current);

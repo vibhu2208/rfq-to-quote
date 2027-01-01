@@ -161,6 +161,7 @@ const productSelectionsSchema = z.object({
     )
     .optional()
     .default([]),
+  clearedLineNumbers: z.array(z.number().int().positive()).optional().default([]),
 });
 
 const patchSchema = z.object({

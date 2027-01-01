@@ -359,6 +359,9 @@ export async function GET(req: NextRequest) {
   const typeParam = url.searchParams.get("type")?.trim() || "";
   const gstParam = url.searchParams.get("gst")?.trim() || "";
   const vendorParam = url.searchParams.get("vendor")?.trim() || "";
+  const includeTypes =
+    url.searchParams.get("includeTypes") === "1" ||
+    url.searchParams.get("types") === "1";
   const [phoneMatchIds, linkedBuyerIds, primarySearchIds, typeRow] = await Promise.all([
     q && phoneDigits
       ? findPartyIdsByNormalizedPhoneDigits(organisationId, phoneDigits)
@@ -452,11 +455,8 @@ export async function GET(req: NextRequest) {
     legalName: true,
     tradeName: true,
     gstin: true,
-    pan: true,
     email: true,
     phone: true,
-    phone2: true,
-    website: true,
     placeOfSupplyCode: true,
     gstinVerifiedAt: true,
     gstinLegalName: true,
@@ -497,15 +497,17 @@ export async function GET(req: NextRequest) {
   if (paginated) {
     const [totalCount, groupedTypes] = await Promise.all([
       prisma.party.count({ where }),
-      prisma.party.groupBy({
-        by: ["clientTypeName"],
-        where: withPartyScope({
-          organisationId,
-          type: { not: "OTHER" as const },
-          clientTypeName: { not: null },
-        }),
-        orderBy: { clientTypeName: "asc" },
-      }),
+      includeTypes
+        ? prisma.party.groupBy({
+            by: ["clientTypeName"],
+            where: withPartyScope({
+              organisationId,
+              type: { not: "OTHER" as const },
+              clientTypeName: { not: null },
+            }),
+            orderBy: { clientTypeName: "asc" },
+          })
+        : Promise.resolve([] as Array<{ clientTypeName: string | null }>),
     ]);
     total = totalCount;
     typeRows = groupedTypes;
@@ -524,7 +526,10 @@ export async function GET(req: NextRequest) {
     take: pageSize,
   });
 
-  const buyerAliases = await loadPartyBuyerAliases(organisationId, parties);
+  const buyerAliases =
+    q || linkedBuyerIds.length > 0
+      ? await loadPartyBuyerAliases(organisationId, parties)
+      : new Map<string, string>();
   const items = parties.map((party) =>
     serializePartyListItem(party, buyerAliases.get(party.id) ?? null)
   );
@@ -539,7 +544,10 @@ export async function GET(req: NextRequest) {
   }
 
   const ranked = q ? rankPartiesByQuery(parties, q) : parties;
-  const rankedAliases = await loadPartyBuyerAliases(organisationId, ranked);
+  const rankedAliases =
+    q || linkedBuyerIds.length > 0
+      ? await loadPartyBuyerAliases(organisationId, ranked)
+      : new Map<string, string>();
   return NextResponse.json(
     ranked.map((party) =>
       serializePartyListItem(party, rankedAliases.get(party.id) ?? null)
