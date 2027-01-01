@@ -38,3 +38,13 @@ export function hasPermission(
 ): boolean {
   return Boolean(permissions?.includes(code));
 }
+
+/** JWT-only check (no DB): vendors.manage or legacy assignment_rules.manage. */
+export function canManageVendorsPermissions(
+  permissions: readonly string[] | undefined
+): boolean {
+  return (
+    hasPermission(permissions, PERMISSIONS.VENDORS_MANAGE) ||
+    hasPermission(permissions, PERMISSIONS.ASSIGNMENT_RULES_MANAGE)
+  );
+}

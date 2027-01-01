@@ -1,7 +1,6 @@
 import { redirect } from "next/navigation";
 import { ensureRequestDbTarget, getCachedServerSession } from "@/lib/auth-session";
-import { getAccessScope } from "@/lib/access/scope";
-import { hasPermission, PERMISSIONS } from "@/lib/access/permissions";
+import { canManageVendors, getAccessScope } from "@/lib/access/scope";
 
 export const dynamic = "force-dynamic";
 
@@ -14,7 +13,7 @@ export default async function AdminVendorsLayout({
   const session = await getCachedServerSession();
   const scope = await getAccessScope(session);
   if (!scope) redirect("/login");
-  if (!hasPermission(scope.permissions, PERMISSIONS.VENDORS_MANAGE)) {
+  if (!canManageVendors(scope)) {
     redirect("/dashboard");
   }
   return children;

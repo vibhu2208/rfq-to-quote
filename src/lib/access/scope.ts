@@ -1,6 +1,15 @@
 import type { Session } from "next-auth";
 import { loadAccessClaims } from "@/lib/access/claims";
-import { hasPermission, PERMISSIONS } from "@/lib/access/permissions";
+import {
+  canManageVendorsPermissions,
+  hasPermission,
+  PERMISSIONS,
+} from "@/lib/access/permissions";
+
+/** Vendor mapping admin: explicit `vendors.manage` or legacy OWNER/MANAGER JWT with assignment rules only. */
+export function canManageVendors(scope: { permissions: readonly string[] }): boolean {
+  return canManageVendorsPermissions(scope.permissions);
+}
 
 export type AccessScope = {
   userId: string;
@@ -60,7 +69,7 @@ function scopeFromClaims(
       permissions,
       PERMISSIONS.ASSIGNMENT_RULES_MANAGE
     ),
-    canManageVendors: hasPermission(permissions, PERMISSIONS.VENDORS_MANAGE),
+    canManageVendors: canManageVendors({ permissions }),
   };
 }
 

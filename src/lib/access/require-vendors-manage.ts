@@ -1,7 +1,6 @@
 import type { Session } from "next-auth";
 import { NextResponse } from "next/server";
-import { getAccessScope } from "@/lib/access/scope";
-import { hasPermission, PERMISSIONS } from "@/lib/access/permissions";
+import { canManageVendors, getAccessScope } from "@/lib/access/scope";
 import { forbiddenJson } from "@/lib/access/guards";
 
 export async function requireVendorsManage(session: Session | null) {
@@ -12,7 +11,7 @@ export async function requireVendorsManage(session: Session | null) {
       error: NextResponse.json({ error: "Unauthorized" }, { status: 401 }),
     };
   }
-  if (!hasPermission(scope.permissions, PERMISSIONS.VENDORS_MANAGE)) {
+  if (!canManageVendors(scope)) {
     return { scope: null, error: forbiddenJson() };
   }
   return { scope, error: null };
