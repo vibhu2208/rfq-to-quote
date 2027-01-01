@@ -6,6 +6,24 @@ export function formatPercentInput(percent: number): string {
   return String(rounded);
 }
 
+/** Signed decimal while typing (whole-quote discount dialog). Keeps a single leading `-`. */
+export function sanitizeSignedDecimalDraft(raw: string): string {
+  if (/[^\d.\-]/.test(raw)) {
+    const body = raw.replace(/[^\d.\-]/g, "");
+    return sanitizeSignedDecimalDraft(body);
+  }
+  const minusCount = (raw.match(/-/g) || []).length;
+  if (minusCount > 1) return raw.slice(0, raw.lastIndexOf("-"));
+  if (minusCount === 1 && !raw.startsWith("-")) {
+    return sanitizeSignedDecimalDraft(raw.replace(/-/g, ""));
+  }
+  if (raw === "-") return "-";
+  const negative = raw.startsWith("-");
+  const unsigned = sanitizePercentDraft(negative ? raw.slice(1) : raw);
+  if (unsigned === "") return negative ? "-" : "";
+  return negative ? `-${unsigned}` : unsigned;
+}
+
 /** Keep digits and one decimal; drop a leading zero (`09` → `9`). */
 export function sanitizePercentDraft(raw: string): string {
   const cleaned = raw.replace(/[^\d.]/g, "");

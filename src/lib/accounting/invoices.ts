@@ -26,15 +26,9 @@ import {
   pickPrimaryLinkedInvoice,
 } from "@/lib/accounting/proforma-detail";
 import { resolveInvoiceLedgerDisplay } from "@/lib/accounting/invoice-ledger-balance";
+import { withProformaNumberCollisionRetry } from "@/lib/accounting/proforma-create-retry";
 
-export function isProformaGstNumberUniqueViolation(err: unknown): boolean {
-  if (!(err instanceof Prisma.PrismaClientKnownRequestError) || err.code !== "P2002") {
-    return false;
-  }
-  const target = err.meta?.target;
-  if (!Array.isArray(target)) return false;
-  return target.includes("number") && target.includes("gstRegistrationId");
-}
+export { isProformaGstNumberUniqueViolation } from "@/lib/accounting/proforma-number-violation";
 
 function mapUnitToUqc(unit: string): UqcCode {
   const u = unit.trim().toUpperCase();
@@ -111,6 +105,12 @@ async function findActiveTaxInvoiceForQuote(quoteId: string, exceptProformaId?: 
 }
 
 export async function createProformaFromQuote(quoteId: string, userId?: string) {
+  return withProformaNumberCollisionRetry(() =>
+    createProformaFromQuoteOnce(quoteId, userId)
+  );
+}
+
+async function createProformaFromQuoteOnce(quoteId: string, userId?: string) {
   const ctx = await getDefaultOrgContext();
   const [quote, existingProforma, existingTaxInvoice] = await Promise.all([
     loadQuote(quoteId),
@@ -262,49 +262,21 @@ export async function createProformaFromQuote(quoteId: string, userId?: string) 
         },
       });
 
-      const maxProformaNumberAttempts = 5;
-      let proforma;
-      for (let attempt = 0; attempt < maxProformaNumberAttempts; attempt++) {
-        const { number } = await allocateNextNumber(tx, {
-          organisationId: ctx.organisationId,
-          gstRegistrationId: ctx.gstRegistrationId,
-          documentType: "PROFORMA_INVOICE",
-          fiscalYearId: period.fiscalYearId,
-          fiscalYearLabel: period.fiscalYearLabel,
-          prefix: "PI",
-          sourceType: "Quote",
-          sourceId: `${quote.id}:${attempt}`,
-        });
-        try {
-          proforma = await tx.proformaInvoice.create({
-            data: proformaCreateData(number),
-            include: { lines: true, party: true },
-          });
-          break;
-        } catch (err) {
-          if (
-            isProformaGstNumberUniqueViolation(err) &&
-            attempt < maxProformaNumberAttempts - 1
-          ) {
-            continue;
-          }
-          if (isProformaGstNumberUniqueViolation(err)) {
-            throw new AccountingError(
-              "Could not assign a proforma number right now. Please try again in a moment.",
-              "PROFORMA_NUMBER_COLLISION",
-              409
-            );
-          }
-          throw err;
-        }
-      }
-      if (!proforma) {
-        throw new AccountingError(
-          "Could not assign a proforma number right now. Please try again in a moment.",
-          "PROFORMA_NUMBER_COLLISION",
-          409
-        );
-      }
+      const { number } = await allocateNextNumber(tx, {
+        organisationId: ctx.organisationId,
+        gstRegistrationId: ctx.gstRegistrationId,
+        documentType: "PROFORMA_INVOICE",
+        fiscalYearId: period.fiscalYearId,
+        fiscalYearLabel: period.fiscalYearLabel,
+        prefix: "PI",
+        sourceType: "Quote",
+        sourceId: quote.id,
+      });
+
+      const proforma = await tx.proformaInvoice.create({
+        data: proformaCreateData(number),
+        include: { lines: true, party: true },
+      });
 
       await writeAuditEvent({
         organisationId: ctx.organisationId,
