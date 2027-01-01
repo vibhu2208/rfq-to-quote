@@ -4,7 +4,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { QuotesListTable, type QuotesListRow } from "@/components/quotes-list-table";
-import { parseQuoteListFilters } from "@/lib/quote-list";
+import { parseQuoteListFilters, QUOTE_LIST_COLUMN_STATUSES } from "@/lib/quote-list";
 
 const replace = vi.fn();
 
@@ -99,14 +99,13 @@ describe("QuotesListTable column filters", () => {
     }
   });
 
-  it("filters status to Draft, Sent, Negotiation, or Assist", () => {
+  it("lists every quote status in the status filter plus Assist (KAN-348)", () => {
     renderTable();
 
     fireEvent.click(screen.getByRole("button", { name: "Filter Status" }));
-    expect(screen.getByRole("button", { name: "Draft" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Sent" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Negotiation" })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Under negotiation" })).toBeNull();
+    for (const { label } of QUOTE_LIST_COLUMN_STATUSES) {
+      expect(screen.getByRole("button", { name: label })).toBeTruthy();
+    }
     expect(screen.getByRole("button", { name: "Assist" })).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "Sent" }));

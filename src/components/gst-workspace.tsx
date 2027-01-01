@@ -5,6 +5,7 @@ import { useState } from "react";
 import { StatusBadge } from "@/components/ui";
 import { formatGstWorkflowPaymentRule } from "@/lib/accounting/gst-workflow-labels";
 import { isValidGstReturnPeriod } from "@/lib/accounting/gst-return-period";
+import { formatGstVerificationClientError } from "@/lib/accounting/gsp";
 import {
   sellerGstinStateMismatch,
   sellerGstinStateMismatchMessage,
@@ -99,7 +100,11 @@ export function GstWorkspace({
       });
       const data = await res.json();
       if (!res.ok) {
-        throw new Error(data.error || data.verification?.message || "Verification failed");
+        const raw =
+          typeof data.error === "string"
+            ? data.error
+            : data.verification?.message || "Verification failed";
+        throw new Error(formatGstVerificationClientError(raw));
       }
       const v = data.verification;
       if (!v) {

@@ -65,6 +65,7 @@ import {
   parseCampaignListStatusParam,
   parseCampaignListUrlState,
   patchCampaignListStatusParam,
+  replaceCampaignListHistory,
 } from "@/lib/campaigns/list-url";
 import { canonicalListSearch } from "@/lib/list-search-params-sync";
 import {
@@ -255,13 +256,17 @@ export function CampaignsWorkbench() {
   );
 
   const closeCampaignDrawer = useCallback(() => {
-    setDrawerId(null);
     const params = mergeCampaignListUrlParams(
       new URLSearchParams(searchParams.toString()),
       { q: qRef.current, status: statusRef.current, campaignId: null }
     );
-    replaceCampaignListUrl(params);
-  }, [replaceCampaignListUrl, searchParams]);
+    replaceCampaignListHistory(params);
+    noteListUrlWrite(params);
+    setDrawerId(null);
+    startTransition(() => {
+      router.replace(campaignsListUrlPath(params), { scroll: false });
+    });
+  }, [noteListUrlWrite, router, searchParams]);
 
   useEffect(() => {
     if (!drawerId) return;

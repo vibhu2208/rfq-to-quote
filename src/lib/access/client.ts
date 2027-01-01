@@ -1,7 +1,11 @@
 "use client";
 
 import { useSession } from "next-auth/react";
-import { hasPermission, PERMISSIONS } from "@/lib/access/permissions";
+import {
+  canManageVendorsPermissions,
+  hasPermission,
+  PERMISSIONS,
+} from "@/lib/access/permissions";
 
 function useOptionalSession() {
   try {
@@ -32,5 +36,6 @@ export function useCrmPermissions() {
     canAssignTelemarketing: can(PERMISSIONS.TELEMARKETING_ASSIGN, !known),
     canManageUsers: can(PERMISSIONS.USERS_MANAGE),
     canManageAssignmentRules: can(PERMISSIONS.ASSIGNMENT_RULES_MANAGE, !known),
+    canManageVendors: known ? canManageVendorsPermissions(permissions) : false,
   };
 }

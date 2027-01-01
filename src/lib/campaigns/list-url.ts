@@ -6,6 +6,13 @@ export function campaignsListUrlPath(params: URLSearchParams): string {
   return qs ? `/campaigns?${qs}` : "/campaigns";
 }
 
+/** Synchronous URL commit so drawer close (Escape) cannot leave stale ?id= before router.replace. */
+export function replaceCampaignListHistory(params: URLSearchParams): void {
+  if (typeof window === "undefined") return;
+  const href = campaignsListUrlPath(params);
+  window.history.replaceState(window.history.state, "", href);
+}
+
 export function parseCampaignListStatusParam(
   raw: string | null | undefined
 ): string {

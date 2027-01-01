@@ -68,10 +68,6 @@ const finance: NavItem[] = [
   { href: "/gst", label: "GST", icon: Landmark },
 ];
 
-const adminBase: NavItem[] = [
-  { href: "/admin/vendors", label: "Vendor mapping", icon: Settings2 },
-];
-
 const desktopNavLinks: NavItem[] = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
   { href: "/leads", label: "Leads", icon: Target },
@@ -85,9 +81,12 @@ const desktopNavLinks: NavItem[] = [
 function adminItemsFor(opts: {
   canManageUsers: boolean;
   canManageAssignmentRules: boolean;
+  canManageVendors: boolean;
 }): NavItem[] {
   return [
-    ...adminBase,
+    ...(opts.canManageVendors
+      ? [{ href: "/admin/vendors", label: "Vendor mapping", icon: Settings2 }]
+      : []),
     ...(opts.canManageUsers
       ? [{ href: "/admin/users", label: "Users", icon: Users }]
       : []),
@@ -384,6 +383,7 @@ export function AppNav({
   const admin = adminItemsFor({
     canManageUsers: perms.canManageUsers,
     canManageAssignmentRules: perms.canManageAssignmentRules,
+    canManageVendors: perms.canManageVendors,
   });
   const groups = [
     { title: "Overview", items: overview },
@@ -391,7 +391,7 @@ export function AppNav({
     { title: "Ledger", items: ledger },
     { title: "Operations", items: operations },
     { title: "Finance", items: finance },
-    { title: "Admin", items: admin },
+    ...(admin.length > 0 ? [{ title: "Admin", items: admin }] : []),
   ];
   const displayName = displayNameFrom(userName, userEmail);
   const initials = initialsFromIdentity(userName, userEmail);
@@ -575,13 +575,15 @@ export function AppNav({
               ) : null}
             </span>
           ))}
-          <NavDropdown
-            pathname={pathname}
-            label="Admin"
-            icon={Settings2}
-            items={admin}
-            active={isAdminActive(pathname, admin)}
-          />
+          {admin.length > 0 ? (
+            <NavDropdown
+              pathname={pathname}
+              label="Admin"
+              icon={Settings2}
+              items={admin}
+              active={isAdminActive(pathname, admin)}
+            />
+          ) : null}
         </nav>
 
         <div
@@ -597,13 +599,15 @@ export function AppNav({
               ) : null}
             </span>
           ))}
-          <NavDropdown
-            pathname={pathname}
-            label="Admin"
-            icon={Settings2}
-            items={admin}
-            active={isAdminActive(pathname, admin)}
-          />
+          {admin.length > 0 ? (
+            <NavDropdown
+              pathname={pathname}
+              label="Admin"
+              icon={Settings2}
+              items={admin}
+              active={isAdminActive(pathname, admin)}
+            />
+          ) : null}
         </div>
 
         <div

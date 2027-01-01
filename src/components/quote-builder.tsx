@@ -454,6 +454,7 @@ type Props = {
   attachmentCount?: number;
   /** Team-only; saved separately from the quote form. */
   remarks?: string;
+  quoteOwnerLabel?: string | null;
 };
 
 function newKey() {
@@ -910,6 +911,7 @@ export function QuoteBuilder({
   requirementContext,
   attachmentCount = 0,
   remarks = "",
+  quoteOwnerLabel,
 }: Props) {
   const router = useRouter();
   const { toast } = useToast();
@@ -977,7 +979,9 @@ export function QuoteBuilder({
   >(null);
   const [canUndo, setCanUndo] = useState(false);
   const undoStack = useRef<LineItem[][]>([]);
-  const catalogMismatchToastKeysRef = useRef<Set<string>>(new Set());
+  const catalogMismatchToastKeysRef = useRef<{ signature: string }>({
+    signature: "",
+  });
   const buyerDialogRef = useRef<HTMLDivElement>(null);
   const [stockByProductId, setStockByProductId] = useState<Record<string, number>>({});
   const [gstinTone, setGstinTone] = useState<"" | "ok" | "error">("");
@@ -2276,26 +2280,36 @@ export function QuoteBuilder({
   );
 
   useEffect(() => {
-    const shown = catalogMismatchToastKeysRef.current;
-    const activeKeys = new Set<string>();
-    for (const line of form.lineItems) {
-      if (!line.productId || !line.aliasName.trim()) continue;
+    const mismatchedLines: Array<{ lineNo: number; label: string }> = [];
+    form.lineItems.forEach((line, index) => {
+      if (!line.productId || !line.aliasName.trim()) return;
       const mismatched = catalogBindingLooksMismatched(
         line.aliasName,
         [line.catalogName, line.description].filter(Boolean).join(" ")
       );
-      if (!mismatched) continue;
-      activeKeys.add(line.key);
-      if (shown.has(line.key)) continue;
-      shown.add(line.key);
-      toast(
-        "Catalog mismatch — review suggestions; this SKU may not match the RFQ line.",
-        "info"
-      );
-    }
-    for (const key of [...shown]) {
-      if (!activeKeys.has(key)) shown.delete(key);
-    }
+      if (!mismatched) return;
+      const label =
+        line.aliasName.trim() ||
+        line.catalogName?.trim() ||
+        line.description?.trim() ||
+        `Line ${index + 1}`;
+      mismatchedLines.push({ lineNo: index + 1, label });
+    });
+    const signature = mismatchedLines.map((m) => `${m.lineNo}:${m.label}`).join("|");
+    if (signature === catalogMismatchToastKeysRef.current.signature) return;
+    catalogMismatchToastKeysRef.current.signature = signature;
+    if (!signature) return;
+    const lineNums = [...new Set(mismatchedLines.map((m) => m.lineNo))].join(", ");
+    const sample = mismatchedLines
+      .slice(0, 3)
+      .map((m) => `${m.lineNo} (${m.label})`)
+      .join("; ");
+    const more =
+      mismatchedLines.length > 3 ? ` (+${mismatchedLines.length - 3} more)` : "";
+    toast(
+      `Catalog mismatch on line${mismatchedLines.length > 1 ? "s" : ""} ${lineNums}: ${sample}${more}. Review catalog bindings.`,
+      "info"
+    );
   }, [form.lineItems, toast]);
 
   const quoteSaveStatus = deriveQuoteSaveStatus({
@@ -3979,6 +3993,14 @@ export function QuoteBuilder({
         <span className="rounded-full bg-dark-secondary/8 px-2 py-0.5 text-[11px] font-medium capitalize text-dark-secondary">
           {(quoteStatus || form.status).replaceAll("_", " ").toLowerCase()}
         </span>
+        {quoteOwnerLabel ? (
+          <span
+            className="rounded-full bg-mid-green/10 px-2 py-0.5 text-[11px] font-medium text-dark-primary"
+            title="Quote owner"
+          >
+            Owner: {quoteOwnerLabel}
+          </span>
+        ) : null}
         {showRetrySave ? (
           <button
             type="button"

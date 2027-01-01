@@ -15,5 +15,6 @@ describe("GSTIN helpers", () => {
   it("exposes checksum separately for production-grade GSTINs", () => {
     // Seed dummy GSTINs are format-valid but not checksum-valid
     expect(hasValidGstinChecksum("29AAAAA0000A1Z5")).toBe(false);
+    expect(hasValidGstinChecksum("09AALCT9919K1ZQ")).toBe(false);
   });
 });

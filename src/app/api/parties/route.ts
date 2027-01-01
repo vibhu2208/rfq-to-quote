@@ -39,6 +39,7 @@ import {
   findPartyIdsByLinkedBuyerSearch,
   loadPartyBuyerAliases,
 } from "@/lib/party-linked-buyer-search";
+import { findPartyPrimarySearchIds } from "@/lib/party-list-search";
 
 async function findPartyIdsByNormalizedPhoneDigits(
   organisationId: string,
@@ -358,13 +359,14 @@ export async function GET(req: NextRequest) {
   const typeParam = url.searchParams.get("type")?.trim() || "";
   const gstParam = url.searchParams.get("gst")?.trim() || "";
   const vendorParam = url.searchParams.get("vendor")?.trim() || "";
-  const [phoneMatchIds, linkedBuyerIds, typeRow] = await Promise.all([
+  const [phoneMatchIds, linkedBuyerIds, primarySearchIds, typeRow] = await Promise.all([
     q && phoneDigits
       ? findPartyIdsByNormalizedPhoneDigits(organisationId, phoneDigits)
       : Promise.resolve([] as string[]),
     q
       ? findPartyIdsByLinkedBuyerSearch(organisationId, q)
       : Promise.resolve([] as string[]),
+    q ? findPartyPrimarySearchIds(organisationId, q) : Promise.resolve([] as string[]),
     typeParam
       ? prisma.party.findFirst({
           where: withPartyScope({
@@ -392,51 +394,42 @@ export async function GET(req: NextRequest) {
         : {}),
   };
 
-  const nameFilter = q
-    ? {
-        OR: [
-          { legalName: prismaIlikeStartsWith(q) },
-          { tradeName: prismaIlikeStartsWith(q) },
-          { code: prismaIlikeStartsWith(q) },
-          { gstin: prismaIlikeStartsWith(q) },
-          { sourceClientId: prismaIlikeStartsWith(q) },
-          ...(q.length >= 3
-            ? [
-                { legalName: prismaIlikeContains(q) },
-                { tradeName: prismaIlikeContains(q) },
-              ]
-            : []),
-        ],
-      }
-    : {};
+  const primaryIdSet = new Set(primarySearchIds);
+  for (const id of phoneMatchIds) primaryIdSet.add(id);
+  for (const id of linkedBuyerIds) primaryIdSet.add(id);
+  const matchedIds = [...primaryIdSet];
 
-  const listFilter = q
-    ? {
-        OR: appendLinkedBuyerMatchToOr(
-          appendPhoneMatchToOr(
-            [
-              ...(nameFilter.OR || []),
+  const listFilterOr: Prisma.PartyWhereInput[] = [];
+  if (matchedIds.length > 0) {
+    listFilterOr.push({ id: { in: matchedIds } });
+  } else if (q) {
+    listFilterOr.push(
+      { legalName: prismaIlikeStartsWith(q) },
+      { tradeName: prismaIlikeStartsWith(q) },
+      { code: prismaIlikeStartsWith(q) },
+      { gstin: prismaIlikeStartsWith(q) },
+      { sourceClientId: prismaIlikeStartsWith(q) }
+    );
+  }
+  if (q.length >= 3) {
+    listFilterOr.push(
+      { email: prismaIlikeContains(q) },
+      { phone: prismaIlikeContains(q) },
+      { clientTypeName: prismaIlikeContains(q) },
+      {
+        contacts: {
+          some: {
+            OR: [
+              { name: prismaIlikeContains(q) },
               { email: prismaIlikeContains(q) },
               { phone: prismaIlikeContains(q) },
-              { clientTypeName: prismaIlikeContains(q) },
-              {
-                contacts: {
-                  some: {
-                    OR: [
-                      { name: prismaIlikeContains(q) },
-                      { email: prismaIlikeContains(q) },
-                      { phone: prismaIlikeContains(q) },
-                    ],
-                  },
-                },
-              },
             ],
-            phoneMatchIds
-          ),
-          linkedBuyerIds
-        ),
+          },
+        },
       }
-    : {};
+    );
+  }
+  const listFilter = q ? { OR: listFilterOr } : {};
 
   const extraFilters: Prisma.PartyWhereInput[] = [];
   if (q && "OR" in listFilter) extraFilters.push({ OR: listFilter.OR });

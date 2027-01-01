@@ -1946,6 +1946,16 @@ CREATE UNIQUE INDEX "Party_sourceClientId_key" ON "Party"("sourceClientId");
 -- CreateIndex
 CREATE INDEX "Party_organisationId_legalName_idx" ON "Party"("organisationId", "legalName");
 
+-- Party list prefix search (mirrors migration 20270101100000_party_list_search_prefix_indexes)
+CREATE INDEX "Party_org_lower_legalName_prefix_idx"
+  ON "Party" ("organisationId", (lower("legalName") text_pattern_ops));
+CREATE INDEX "Party_org_lower_tradeName_prefix_idx"
+  ON "Party" ("organisationId", (lower("tradeName") text_pattern_ops));
+CREATE INDEX "Party_org_code_prefix_idx"
+  ON "Party" ("organisationId", ("code" text_pattern_ops));
+CREATE INDEX "Party_org_gstin_prefix_idx"
+  ON "Party" ("organisationId", ("gstin" text_pattern_ops));
+
 -- CreateIndex
 CREATE INDEX "Party_gstin_idx" ON "Party"("gstin");
 

@@ -3,6 +3,8 @@ import { getDefaultOrgContext } from "@/lib/accounting/context";
 import {
   getGspConfig,
   getGspProvider,
+  hasValidGstinChecksum,
+  isValidGstinFormat,
   type GstinPanHit,
   type GstinVerification,
 } from "@/lib/accounting/gsp";
@@ -234,7 +236,21 @@ export async function verifyAndStorePartyGstin(input: {
   party?: Awaited<ReturnType<typeof loadParty>>;
 }> {
   const ctx = await getDefaultOrgContext();
-  const verification = await getGspProvider().verifyGstin(input.gstin);
+  const gstin = input.gstin.trim().toUpperCase();
+  if (!isValidGstinFormat(gstin) || !hasValidGstinChecksum(gstin)) {
+    return {
+      verification: {
+        gstin,
+        valid: false,
+        source: "local",
+        status: !isValidGstinFormat(gstin) ? "INVALID_FORMAT" : "INVALID_CHECKSUM",
+        message: !isValidGstinFormat(gstin)
+          ? "Invalid GSTIN format."
+          : "Invalid GSTIN checksum.",
+      },
+    };
+  }
+  const verification = await getGspProvider().verifyGstin(gstin);
   if (!verification.valid) {
     return { verification };
   }

@@ -44,6 +44,7 @@ import {
   type LeadFollowUpBusyState,
 } from "@/lib/leads/follow-up-action-ui";
 import { parseScheduleFollowUpDueInput, minLocalDateTimeInputValue } from "@/lib/leads/schedule-follow-up-input";
+import { formatMoney } from "@/lib/accounting/money";
 import { useFutureDateTimeField } from "@/lib/datetime/use-future-datetime-field";
 import { leadEmailFieldError } from "@/lib/lead-email";
 import { leadPhoneFieldError } from "@/lib/lead-phone";
@@ -161,16 +162,6 @@ type LeadDetail = {
 
 type User = { id: string; name: string; email: string };
 
-function money(v: string | number | null | undefined) {
-  if (v == null || v === "") return "—";
-  const n = typeof v === "number" ? v : Number(v);
-  if (!Number.isFinite(n)) return "—";
-  return new Intl.NumberFormat("en-IN", {
-    style: "currency",
-    currency: "INR",
-    maximumFractionDigits: 0,
-  }).format(n);
-}
 
 export default function LeadDetailPage() {
   const params = useParams<{ id: string }>();
@@ -602,7 +593,9 @@ export default function LeadDetailPage() {
           </span>
           <span>{format(new Date(f.dueAt), "dd MMM HH:mm")}</span>
         </div>
-        <p className="mt-1 text-mid-green">{f.title || f.notes}</p>
+        <p className="mt-1 min-w-0 break-words text-mid-green [overflow-wrap:anywhere]">
+          {f.title || f.notes}
+        </p>
         {open ? (
           <div className="mt-2 flex flex-wrap items-center gap-2">
             <button
@@ -857,7 +850,7 @@ export default function LeadDetailPage() {
                           ) : null}
                         </div>
                         <span className="text-sm font-medium text-dark-primary">
-                          {money(q.grandTotal)}
+                          {formatMoney(q.grandTotal)}
                         </span>
                       </div>
 
@@ -888,7 +881,7 @@ export default function LeadDetailPage() {
                           {analysis?.counterPrice != null &&
                           Number.isFinite(analysis.counterPrice) ? (
                             <p className="mt-1 text-xs font-medium text-mid-green">
-                              Counter: {money(analysis.counterPrice)}
+                              Counter: {formatMoney(analysis.counterPrice)}
                             </p>
                           ) : null}
                         </div>
@@ -922,8 +915,8 @@ export default function LeadDetailPage() {
         );
       })()}
 
-      <div className="grid gap-4 xl:grid-cols-[1.2fr_0.8fr]">
-        <div className="space-y-4">
+      <div className="grid min-w-0 gap-4 xl:grid-cols-[1.2fr_0.8fr]">
+        <div className="min-w-0 space-y-4">
           <section className="rounded-2xl border border-dark-primary/8 bg-white p-4">
             <h2 className="text-sm font-semibold">Customer / Company profile</h2>
             <div className="mt-3 grid gap-3 sm:grid-cols-2">
@@ -1173,7 +1166,7 @@ export default function LeadDetailPage() {
                       void patch({ rawText: e.target.value });
                     }
                   }}
-                  className="mt-1 w-full rounded-lg bg-dark-secondary/[0.05] px-3 py-2 text-sm"
+                  className="mt-1 w-full rounded-lg bg-dark-secondary/[0.05] px-3 py-2 text-sm break-words [overflow-wrap:anywhere]"
                 />
               </label>
             </div>
@@ -1184,7 +1177,7 @@ export default function LeadDetailPage() {
             <div className="mt-3 space-y-2">
               <div className="rounded-xl bg-dark-secondary/[0.04] p-3 text-sm">
                 <p className="font-medium">Original enquiry</p>
-                <p className="mt-1 text-xs text-mid-green line-clamp-4">
+                <p className="mt-1 min-w-0 text-xs text-mid-green break-words line-clamp-4 [overflow-wrap:anywhere]">
                   {lead.subject || lead.rawText || "—"}
                 </p>
               </div>
@@ -1199,7 +1192,7 @@ export default function LeadDetailPage() {
                     </Link>
                     <p className="text-xs text-mid-green">
                       {q.status.replaceAll("_", " ")} · v{q.version} ·{" "}
-                      {money(q.grandTotal)}
+                      {formatMoney(q.grandTotal)}
                       {q.needsAssistance ? " · needs reply" : ""}
                     </p>
                     {q.lastReplyIntent || q.lastAnalysisSummary ? (
@@ -1234,7 +1227,7 @@ export default function LeadDetailPage() {
                     Invoice {inv.number}
                   </Link>
                   <span className="text-xs text-mid-green">
-                    {inv.status} · {money(inv.total)}
+                    {inv.status} · {formatMoney(inv.total)}
                   </span>
                 </div>
               ))}
@@ -1245,7 +1238,7 @@ export default function LeadDetailPage() {
           </section>
         </div>
 
-        <div className="space-y-4">
+        <div className="min-w-0 space-y-4">
           <section className="rounded-2xl border border-dark-primary/8 bg-white p-4">
             <h2 className="text-sm font-semibold">Schedule follow-up</h2>
             <div className="mt-3 space-y-2">
@@ -1341,7 +1334,9 @@ export default function LeadDetailPage() {
                     {a.title || a.type}
                   </p>
                   {a.body ? (
-                    <p className="mt-0.5 text-mid-green">{a.body}</p>
+                    <p className="mt-0.5 min-w-0 break-words text-mid-green [overflow-wrap:anywhere]">
+                      {a.body}
+                    </p>
                   ) : null}
                   <p className="mt-1 text-[11px] text-mid-green/80">
                     {formatDistanceToNowStrict(new Date(a.createdAt), {

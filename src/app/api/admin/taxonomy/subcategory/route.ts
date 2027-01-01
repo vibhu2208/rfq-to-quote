@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { requireSession } from "@/lib/api";
+import { requireVendorsManage } from "@/lib/access/require-vendors-manage";
 import {
   addTaxonomySubcategory,
   removeTaxonomySubcategory,
@@ -18,8 +19,10 @@ const deleteBodySchema = z.object({
 
 /** Persist an admin-defined subcategory under a category. */
 export async function POST(request: NextRequest) {
-  const { error } = await requireSession();
+  const { session, error } = await requireSession();
   if (error) return error;
+  const gate = await requireVendorsManage(session);
+  if (gate.error) return gate.error;
 
   const json = await request.json().catch(() => null);
   const parsed = bodySchema.safeParse(json);
@@ -40,8 +43,10 @@ export async function POST(request: NextRequest) {
 
 /** Remove admin subcategory label and all vendor mappings for that pair. */
 export async function DELETE(request: NextRequest) {
-  const { error } = await requireSession();
+  const { session, error } = await requireSession();
   if (error) return error;
+  const gate = await requireVendorsManage(session);
+  if (gate.error) return gate.error;
 
   const json = await request.json().catch(() => null);
   const parsed = deleteBodySchema.safeParse(json);
