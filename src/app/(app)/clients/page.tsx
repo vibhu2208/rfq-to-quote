@@ -255,7 +255,7 @@ export default function ClientsPage() {
       } else {
         setClients(Array.isArray(data.items) ? data.items : []);
         setTotal(typeof data.total === "number" ? data.total : 0);
-        if (Array.isArray(data.types)) setTypes(data.types);
+        if ("types" in data && Array.isArray(data.types)) setTypes(data.types);
       }
       const loadedTotal =
         typeof data.total === "number" ? data.total : Array.isArray(data) ? data.length : 0;

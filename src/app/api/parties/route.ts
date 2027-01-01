@@ -40,6 +40,7 @@ import {
   loadPartyBuyerAliases,
 } from "@/lib/party-linked-buyer-search";
 import { findPartyPrimarySearchIds } from "@/lib/party-list-search";
+import { paginatedPartiesListJson } from "@/lib/parties-list-response";
 
 async function findPartyIdsByNormalizedPhoneDigits(
   organisationId: string,
@@ -534,11 +535,15 @@ export async function GET(req: NextRequest) {
     serializePartyListItem(party, buyerAliases.get(party.id) ?? null)
   );
   if (paginated) {
-    const types = typeRows
-      .map((row) => row.clientTypeName)
-      .filter((name): name is string => Boolean(name && name.trim()));
     return withServerTiming(
-      { items, total, page, pageSize, types },
+      paginatedPartiesListJson({
+        includeTypes,
+        items,
+        total,
+        page,
+        pageSize,
+        typeRows,
+      }),
       { total: performance.now() - t0, queries: 3 }
     );
   }
