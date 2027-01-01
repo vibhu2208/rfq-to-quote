@@ -67,6 +67,10 @@ describe("filterPipelineLeads", () => {
     const filtered = filterPipelineLeads(rows, {
       query: "beta",
       priority: "LOW",
+      assignee: "",
+      stage: "",
+      channel: "",
+      category: "",
     });
     expect(filtered).toHaveLength(1);
     expect(filtered[0]?.leadNumber).toBe("LD-2");
@@ -75,9 +79,17 @@ describe("filterPipelineLeads", () => {
 
 describe("pipelineFiltersActive", () => {
   it("is true when search or priority is set", () => {
-    expect(pipelineFiltersActive({ query: "", priority: "" })).toBe(false);
-    expect(pipelineFiltersActive({ query: "x", priority: "" })).toBe(true);
-    expect(pipelineFiltersActive({ query: "", priority: "HIGH" })).toBe(true);
+    const empty = {
+      query: "",
+      priority: "" as const,
+      assignee: "",
+      stage: "",
+      channel: "",
+      category: "",
+    };
+    expect(pipelineFiltersActive(empty)).toBe(false);
+    expect(pipelineFiltersActive({ ...empty, query: "x" })).toBe(true);
+    expect(pipelineFiltersActive({ ...empty, priority: "HIGH" })).toBe(true);
   });
 });
 

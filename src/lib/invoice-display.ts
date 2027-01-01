@@ -1,4 +1,5 @@
 import {
+  isClientCodePlaceholderName,
   legalNameLooksLikeGstin,
   partyDisplayName,
 } from "@/lib/party-display-name";
@@ -23,7 +24,7 @@ export function invoicePartyDisplayName(
   quote?: InvoiceQuoteBuyerLike
 ): string {
   const legal = party.legalName.trim();
-  if (legalNameLooksLikeGstin(legal)) {
+  if (legalNameLooksLikeGstin(legal) || isClientCodePlaceholderName(legal)) {
     const buyerCompany = quote?.buyerCompany?.trim() || "";
     const buyerName = quote?.buyerName?.trim() || "";
     for (const candidate of [

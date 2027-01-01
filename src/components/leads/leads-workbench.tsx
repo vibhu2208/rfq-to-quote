@@ -134,7 +134,8 @@ import {
 import { leadListRowToDrawerDetail } from "@/lib/leads/drawer-seed";
 import { leadListSortNext, type LeadListSort } from "@/lib/leads/sort";
 import {
-  leadsPipelineViewPathFromSearchParams,
+  buildLeadsWorkbenchSearchParamsAfterSavedView,
+  leadsPipelineViewPathFromWorkbench,
   leadsTableViewPathFromSearchParams,
   leadsWorkbenchPatchForSavedView,
 } from "@/lib/leads/leads-view-url";
@@ -2041,6 +2042,12 @@ function LeadsWorkbenchInner({
     setDraftDateTo(patch.dateTo);
     setShowCustomRange(false);
     setSlaStatus(patch.slaStatus);
+    const desired = buildLeadsWorkbenchSearchParamsAfterSavedView(
+      workbenchUrlSnapshot({ page: patch.page, leadId: null }),
+      view.filters || {},
+      presetQuery
+    ).toString();
+    syncWorkbenchHistory(desired);
   }
 
   function openHeaderFilter(col: HeaderFilterCol, anchor: HTMLElement) {
@@ -2326,11 +2333,9 @@ function LeadsWorkbenchInner({
 
   const pipelineViewHref = useMemo(
     () =>
-      leadsPipelineViewPathFromSearchParams(
-        buildLeadsWorkbenchSearchParams(
-          { ...workbenchUrlSnapshot(), q: debouncedQ },
-          presetQuery
-        )
+      leadsPipelineViewPathFromWorkbench(
+        { priority, assignee, stage, channel, category },
+        debouncedQ
       ),
     [
       presetQuery,

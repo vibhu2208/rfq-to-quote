@@ -4,6 +4,11 @@ export function legalNameLooksLikeGstin(name: string): boolean {
   return isValidGstinFormat(name.trim());
 }
 
+/** Auto-generated client label before a trade/legal name is captured (e.g. Client C-0003). */
+export function isClientCodePlaceholderName(name: string): boolean {
+  return /^Client\s+C-/i.test(name.trim());
+}
+
 export type PartyClientDisplay = {
   primary: string;
   secondary: string | null;
@@ -22,6 +27,18 @@ export function partyClientDisplay(input: {
   const gstLegal = input.gstinLegalName?.trim() || "";
   const clientId = (input.sourceClientId || input.code || "").trim();
   const gstin = input.gstin?.trim() || "";
+
+  if (isClientCodePlaceholderName(legal)) {
+    const nameCandidate = [trade, gstLegal].find(
+      (value) =>
+        value &&
+        !isClientCodePlaceholderName(value) &&
+        !legalNameLooksLikeGstin(value)
+    );
+    if (nameCandidate) {
+      return { primary: nameCandidate, secondary: legal || gstin || null };
+    }
+  }
 
   if (legalNameLooksLikeGstin(legal)) {
     const nameCandidate = [trade, gstLegal].find(

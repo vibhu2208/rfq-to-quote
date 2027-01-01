@@ -7,6 +7,10 @@ import { pipelineLeadsFetchUrl } from "@/lib/leads/pipeline-list-fetch";
 export const PIPELINE_LEADS_FETCH_URL = pipelineLeadsFetchUrl({
   query: "",
   priority: "",
+  assignee: "",
+  stage: "",
+  channel: "",
+  category: "",
 });
 
 export type PipelinePriorityFilter = "" | LeadPriority;
@@ -25,6 +29,10 @@ export const PIPELINE_PRIORITY_FILTER_OPTIONS: {
 export type PipelineFilterState = {
   query: string;
   priority: PipelinePriorityFilter;
+  assignee: string;
+  stage: string;
+  channel: string;
+  category: string;
 };
 
 export type PipelineLeadFilterFields = {
@@ -38,7 +46,14 @@ export type PipelineLeadFilterFields = {
 };
 
 export function pipelineFiltersActive(filters: PipelineFilterState): boolean {
-  return Boolean(filters.query.trim()) || Boolean(filters.priority);
+  return Boolean(
+    filters.query.trim() ||
+      filters.priority ||
+      filters.assignee ||
+      filters.stage ||
+      filters.channel ||
+      filters.category.trim()
+  );
 }
 
 export function pipelineLeadMatchesSearch(
@@ -68,14 +83,56 @@ export function pipelineLeadMatchesPriority(
   return leadPriority === filter;
 }
 
-export function filterPipelineLeads<T extends PipelineLeadFilterFields>(
-  leads: T[],
-  filters: PipelineFilterState
-): T[] {
+export function pipelineLeadMatchesAssignee(
+  assignedToUserId: string | null | undefined,
+  filter: string
+): boolean {
+  if (!filter) return true;
+  if (filter === "unassigned") return !assignedToUserId;
+  return assignedToUserId === filter;
+}
+
+export function pipelineLeadMatchesStage(
+  leadStage: string,
+  filter: string
+): boolean {
+  if (!filter) return true;
+  return leadStage === filter;
+}
+
+export function pipelineLeadMatchesChannel(
+  channel: string | null | undefined,
+  filter: string
+): boolean {
+  if (!filter) return true;
+  return (channel || "").toLowerCase() === filter.toLowerCase();
+}
+
+export function pipelineLeadMatchesCategory(
+  category: string | null | undefined,
+  filter: string
+): boolean {
+  const q = filter.trim().toLowerCase();
+  if (!q) return true;
+  return (category || "").toLowerCase().includes(q);
+}
+
+export function filterPipelineLeads<
+  T extends PipelineLeadFilterFields & {
+    leadStage?: string;
+    channel?: string | null;
+    parsedCategory?: string | null;
+    assignedTo?: { id: string } | null;
+  },
+>(leads: T[], filters: PipelineFilterState): T[] {
   return leads.filter(
     (lead) =>
       pipelineLeadMatchesSearch(lead, filters.query) &&
-      pipelineLeadMatchesPriority(lead.priority, filters.priority)
+      pipelineLeadMatchesPriority(lead.priority, filters.priority) &&
+      pipelineLeadMatchesAssignee(lead.assignedTo?.id, filters.assignee) &&
+      pipelineLeadMatchesStage(lead.leadStage || "", filters.stage) &&
+      pipelineLeadMatchesChannel(lead.channel, filters.channel) &&
+      pipelineLeadMatchesCategory(lead.parsedCategory, filters.category)
   );
 }
 

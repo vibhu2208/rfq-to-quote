@@ -124,19 +124,24 @@ export async function PATCH(req: NextRequest, { params }: Params) {
     return NextResponse.json({ error: scheduled.error }, { status: 400 });
   }
 
+  const data: Prisma.CampaignUpdateInput = {};
+  if (parsed.data.name !== undefined) data.name = parsed.data.name;
+  if (parsed.data.messageBody !== undefined) {
+    data.messageBody = parsed.data.messageBody;
+  }
+  if (parsed.data.launchMode !== undefined) data.launchMode = parsed.data.launchMode;
+  if (scheduled.scheduledAt !== undefined) data.scheduledAt = scheduled.scheduledAt;
+  if (parsed.data.recipientMode !== undefined) {
+    data.recipientMode = parsed.data.recipientMode;
+  }
+  if (parsed.data.recipientFilter !== undefined) {
+    data.recipientFilter = parsed.data.recipientFilter as Prisma.InputJsonValue;
+  }
+  if (parsed.data.status !== undefined) data.status = parsed.data.status;
+
   const campaign = await prisma.campaign.update({
     where: { id },
-    data: {
-      name: parsed.data.name,
-      messageBody: parsed.data.messageBody,
-      launchMode: parsed.data.launchMode,
-      ...(scheduled.scheduledAt !== undefined
-        ? { scheduledAt: scheduled.scheduledAt }
-        : {}),
-      recipientMode: parsed.data.recipientMode,
-      recipientFilter: parsed.data.recipientFilter as Prisma.InputJsonValue | undefined,
-      status: parsed.data.status,
-    },
+    data,
     include: campaignDetailInclude,
   });
 
