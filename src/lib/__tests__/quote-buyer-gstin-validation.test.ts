@@ -17,6 +17,7 @@ describe("KAN-303 buyer GSTIN validation", () => {
   it("allows blank GSTIN and rejects INVALID123", () => {
     expect(buyerGstinFormatError("")).toBeNull();
     expect(buyerGstinFormatError("INVALID123")).toMatch(/15-character/i);
+    expect(buyerGstinFormatError("27AAAAA0000A1Z5")).toMatch(/check digit/i);
     const errors = validateBuyerDetails({
       buyerCompany: "Acme",
       buyerState: "Uttar Pradesh",
@@ -51,7 +52,7 @@ describe("KAN-303 buyer GSTIN validation", () => {
   });
 
   it("flags GSTIN state vs buyer state mismatch and resolves align target", () => {
-    const gstin = "27AAAAA0000A1Z5";
+    const gstin = "27AABCU9603R1ZX";
     const mismatch = buyerGstinStateMismatch(gstin, "Uttar Pradesh");
     expect(mismatch).toEqual({
       gstinState: "Maharashtra",

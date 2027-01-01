@@ -15,6 +15,7 @@ import {
 import {
   getQuoteListFilteredStats,
   getQuotesNeedsHelpCount,
+  getQuotesScopeTotal,
 } from "@/lib/quotes-list-stats";
 
 export type QuotesListPageRow = {
@@ -59,6 +60,7 @@ export type QuotesListPagePayload = {
   quotes: QuotesListPageRow[];
   filters: QuoteListFilters;
   total: number;
+  scopeTotal: number;
   filteredTotal: number;
   fromRow: number;
   toRow: number;
@@ -120,10 +122,12 @@ async function loadQuotesListPageUncached(
   const where = andWhere(quoteListWhere(rawFilters), quoteScopeWhere(scope));
   const statsKey = `${quoteListFilterStatsKey(rawFilters)}:${scope.userId}:${scope.canViewAllQuotes ? "all" : "own"}`;
 
-  const [{ total, filteredTotal: filteredTotalFromStats }, needsHelpCount] =
+  const scopeWhere = quoteScopeWhere(scope);
+  const [{ total, filteredTotal: filteredTotalFromStats }, needsHelpCount, scopeTotal] =
     await Promise.all([
       getQuoteListFilteredStats(where, statsKey),
-      getQuotesNeedsHelpCount(quoteScopeWhere(scope)),
+      getQuotesNeedsHelpCount(scopeWhere),
+      getQuotesScopeTotal(scopeWhere),
     ]);
 
   const page = clampQuoteListPage(
@@ -186,6 +190,7 @@ async function loadQuotesListPageUncached(
     quotesRaw,
     rawFilters,
     total,
+    scopeTotal,
     filteredTotalFromStats,
     page,
     needsHelpCount,
@@ -199,6 +204,7 @@ export async function loadQuotesListPage(
   const {
     quotesRaw,
     total,
+    scopeTotal,
     filteredTotalFromStats,
     page,
     needsHelpCount,
@@ -215,6 +221,7 @@ export async function loadQuotesListPage(
     quotes,
     filters: { ...rawFilters, page },
     total,
+    scopeTotal,
     filteredTotal: filteredTotalFromStats,
     fromRow,
     toRow,

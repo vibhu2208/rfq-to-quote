@@ -86,6 +86,7 @@ export function QuotesListClient({
       <QuotesFilters
         filters={filters}
         total={payload.total}
+        scopeTotal={payload.scopeTotal}
         needsHelpCount={payload.needsHelpCount}
         onListNavigate={listNavigate}
       />

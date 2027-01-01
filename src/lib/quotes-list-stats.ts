@@ -27,6 +27,22 @@ export async function getQuotesNeedsHelpCount(
   )();
 }
 
+/** All quotes visible to the user (scope only, no list filters) — for “N of M quotes” header. */
+export async function getQuotesScopeTotal(
+  scopeWhere: Prisma.QuoteWhereInput
+): Promise<number> {
+  const target = getDbTarget();
+  const scopeKey = JSON.stringify(scopeWhere);
+  return unstable_cache(
+    () =>
+      runWithDbTarget(target, () =>
+        prisma.quote.count({ where: scopeWhere })
+      ),
+    ["quotes-scope-total", target, scopeKey],
+    { revalidate: 30, tags: [QUOTE_LIST_STATS_TAG] }
+  )();
+}
+
 /** Filtered match count and sum — keyed without sort/page so sort-only navigations reuse cache. */
 export async function getQuoteListFilteredStats(
   where: Prisma.QuoteWhereInput,

@@ -46,7 +46,12 @@ describe("QuotesFilters search", () => {
 
   it("keeps local search text after a late URL echo when clearing then typing", () => {
     const { rerender } = render(
-      <QuotesFilters filters={baseFilters()} total={0} needsHelpCount={0} />
+      <QuotesFilters
+        filters={baseFilters()}
+        total={0}
+        scopeTotal={0}
+        needsHelpCount={0}
+      />
     );
     const search = screen.getByLabelText("Search quotes") as HTMLInputElement;
 
@@ -62,6 +67,7 @@ describe("QuotesFilters search", () => {
       <QuotesFilters
         filters={parseQuoteListFilters({ q: "QA bugfinder" })}
         total={0}
+        scopeTotal={0}
         needsHelpCount={0}
       />
     );
@@ -74,6 +80,7 @@ describe("QuotesFilters search", () => {
       <QuotesFilters
         filters={parseQuoteListFilters({ q: "QA bugfinder" })}
         total={0}
+        scopeTotal={0}
         needsHelpCount={0}
       />
     );
@@ -88,6 +95,7 @@ describe("QuotesFilters search", () => {
       <QuotesFilters
         filters={parseQuoteListFilters({ q: "r87" })}
         total={0}
+        scopeTotal={0}
         needsHelpCount={0}
       />
     );
@@ -96,7 +104,12 @@ describe("QuotesFilters search", () => {
 
   it("survives a very late stale URL echo after clear then retype", () => {
     const { rerender } = render(
-      <QuotesFilters filters={baseFilters()} total={0} needsHelpCount={0} />
+      <QuotesFilters
+        filters={baseFilters()}
+        total={0}
+        scopeTotal={0}
+        needsHelpCount={0}
+      />
     );
     const search = screen.getByLabelText("Search quotes") as HTMLInputElement;
 
@@ -118,6 +131,7 @@ describe("QuotesFilters search", () => {
       <QuotesFilters
         filters={parseQuoteListFilters({ q: "QA bugfinder" })}
         total={0}
+        scopeTotal={0}
         needsHelpCount={0}
       />
     );
@@ -130,6 +144,7 @@ describe("QuotesFilters search", () => {
       <QuotesFilters
         filters={parseQuoteListFilters({ q: "QA bugfinder" })}
         total={0}
+        scopeTotal={0}
         needsHelpCount={0}
       />
     );
@@ -143,7 +158,12 @@ describe("QuotesFilters search", () => {
 
   it("uses date presets and hides client, min, max, status, and updated filters", () => {
     render(
-      <QuotesFilters filters={baseFilters()} total={0} needsHelpCount={0} />
+      <QuotesFilters
+        filters={baseFilters()}
+        total={0}
+        scopeTotal={0}
+        needsHelpCount={0}
+      />
     );
     expect(screen.getByRole("button", { name: "All time" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Today" })).toBeTruthy();
@@ -163,9 +183,37 @@ describe("QuotesFilters search", () => {
     expect(href).toContain("to=");
   });
 
+  it("shows filtered header count and only lists Assist in the status column filter", () => {
+    const { rerender } = render(
+      <QuotesFilters
+        filters={baseFilters()}
+        total={266}
+        scopeTotal={266}
+        needsHelpCount={0}
+      />
+    );
+    expect(screen.getByText("266 quotes")).toBeTruthy();
+    expect(screen.queryByRole("checkbox", { name: "Assist" })).toBeNull();
+
+    rerender(
+      <QuotesFilters
+        filters={parseQuoteListFilters({ q: "acme" })}
+        total={14}
+        scopeTotal={266}
+        needsHelpCount={0}
+      />
+    );
+    expect(screen.getByText("14 of 266 quotes")).toBeTruthy();
+  });
+
   it("offers all three creation flows from the single New button", () => {
     render(
-      <QuotesFilters filters={baseFilters()} total={0} needsHelpCount={0} />
+      <QuotesFilters
+        filters={baseFilters()}
+        total={0}
+        scopeTotal={0}
+        needsHelpCount={0}
+      />
     );
     expect(screen.queryByText("Generate")).toBeNull();
 
@@ -185,7 +233,12 @@ describe("QuotesFilters search", () => {
 
   it("does not use a fixed narrow width on the GST filter select", () => {
     render(
-      <QuotesFilters filters={baseFilters()} total={0} needsHelpCount={0} />
+      <QuotesFilters
+        filters={baseFilters()}
+        total={0}
+        scopeTotal={0}
+        needsHelpCount={0}
+      />
     );
     const gst = screen.getByLabelText("GST");
     expect(gst.className).toContain("w-auto");
@@ -198,7 +251,12 @@ describe("QuotesFilters search", () => {
 
   it("opens a date-range panel with quick selection, calendar, and apply", () => {
     render(
-      <QuotesFilters filters={baseFilters()} total={0} needsHelpCount={0} />
+      <QuotesFilters
+        filters={baseFilters()}
+        total={0}
+        scopeTotal={0}
+        needsHelpCount={0}
+      />
     );
 
     fireEvent.click(screen.getByRole("button", { name: "Custom range" }));
@@ -251,7 +309,12 @@ describe("QuotesFilters search", () => {
 
   it("updates the range times from the set-time wheels", () => {
     render(
-      <QuotesFilters filters={baseFilters()} total={0} needsHelpCount={0} />
+      <QuotesFilters
+        filters={baseFilters()}
+        total={0}
+        scopeTotal={0}
+        needsHelpCount={0}
+      />
     );
 
     fireEvent.click(screen.getByRole("button", { name: "Custom range" }));
@@ -268,7 +331,12 @@ describe("QuotesFilters search", () => {
 
   it("lets the set-time wheels be edited by typing", () => {
     render(
-      <QuotesFilters filters={baseFilters()} total={0} needsHelpCount={0} />
+      <QuotesFilters
+        filters={baseFilters()}
+        total={0}
+        scopeTotal={0}
+        needsHelpCount={0}
+      />
     );
 
     fireEvent.click(screen.getByRole("button", { name: "Custom range" }));
@@ -303,7 +371,12 @@ describe("QuotesFilters search", () => {
 
   it("commits a typed set-time hour when focus moves to the minute field", () => {
     render(
-      <QuotesFilters filters={baseFilters()} total={0} needsHelpCount={0} />
+      <QuotesFilters
+        filters={baseFilters()}
+        total={0}
+        scopeTotal={0}
+        needsHelpCount={0}
+      />
     );
 
     fireEvent.click(screen.getByRole("button", { name: "Custom range" }));
@@ -323,7 +396,12 @@ describe("QuotesFilters search", () => {
   it("applies last 7 days from the date-range panel", () => {
     vi.setSystemTime(new Date("2026-12-24T10:00:00+05:30"));
     render(
-      <QuotesFilters filters={baseFilters()} total={0} needsHelpCount={0} />
+      <QuotesFilters
+        filters={baseFilters()}
+        total={0}
+        scopeTotal={0}
+        needsHelpCount={0}
+      />
     );
 
     fireEvent.click(screen.getByRole("button", { name: "Custom range" }));
@@ -337,7 +415,12 @@ describe("QuotesFilters search", () => {
 
   it("cancels the date-range panel without changing filters", () => {
     render(
-      <QuotesFilters filters={baseFilters()} total={0} needsHelpCount={0} />
+      <QuotesFilters
+        filters={baseFilters()}
+        total={0}
+        scopeTotal={0}
+        needsHelpCount={0}
+      />
     );
 
     fireEvent.click(screen.getByRole("button", { name: "Custom range" }));
@@ -350,7 +433,12 @@ describe("QuotesFilters search", () => {
   it("applies a calendar start and end date from the date-range panel", () => {
     vi.setSystemTime(new Date("2026-12-24T10:00:00+05:30"));
     render(
-      <QuotesFilters filters={baseFilters()} total={0} needsHelpCount={0} />
+      <QuotesFilters
+        filters={baseFilters()}
+        total={0}
+        scopeTotal={0}
+        needsHelpCount={0}
+      />
     );
 
     fireEvent.click(screen.getByRole("button", { name: "Custom range" }));
@@ -365,7 +453,12 @@ describe("QuotesFilters search", () => {
 
   it("navigates when GST filter changes to without GST", () => {
     render(
-      <QuotesFilters filters={baseFilters()} total={0} needsHelpCount={0} />
+      <QuotesFilters
+        filters={baseFilters()}
+        total={0}
+        scopeTotal={0}
+        needsHelpCount={0}
+      />
     );
     fireEvent.change(screen.getByLabelText("GST"), { target: { value: "no" } });
     expect(replace).toHaveBeenCalledWith(expect.stringContaining("gst=no"));
@@ -376,6 +469,7 @@ describe("QuotesFilters search", () => {
       <QuotesFilters
         filters={parseQuoteListFilters({ q: "r87" })}
         total={0}
+        scopeTotal={0}
         needsHelpCount={0}
       />
     );
