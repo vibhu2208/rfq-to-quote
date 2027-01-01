@@ -6,7 +6,7 @@ import { proformaScopeWhere } from "@/lib/access/where";
 import { prisma } from "@/lib/prisma";
 import { Money, StatusBadge } from "@/components/ui";
 import { decimalToNumber } from "@/lib/quotes";
-import { partyDisplayName } from "@/lib/party-display-name";
+import { invoicePartyDisplayName } from "@/lib/invoice-display";
 import { format } from "date-fns";
 import { ProformaActions } from "@/components/proforma-actions";
 import {
@@ -35,7 +35,7 @@ export default async function ProformaDetailPage({ params }: Props) {
   });
   if (!proforma) notFound();
 
-  const clientName = partyDisplayName(proforma.party);
+  const clientName = invoicePartyDisplayName(proforma.party, proforma.quote);
   const primaryTaxInvoice = pickPrimaryLinkedInvoice(proforma.invoices);
 
   return (

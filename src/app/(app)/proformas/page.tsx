@@ -3,7 +3,7 @@ import { getAccessScope } from "@/lib/access/scope";
 import { proformaScopeWhere } from "@/lib/access/where";
 import { prisma } from "@/lib/prisma";
 import { decimalToNumber } from "@/lib/quotes";
-import { partyDisplayName } from "@/lib/party-display-name";
+import { invoicePartyDisplayName } from "@/lib/invoice-display";
 import { ProformasListTable } from "@/components/proformas-list-table";
 
 export default async function ProformasPage() {
@@ -20,7 +20,7 @@ export default async function ProformasPage() {
   const rows = proformas.map((p, i) => ({
     id: p.id,
     number: p.number,
-    partyName: partyDisplayName(p.party),
+    partyName: invoicePartyDisplayName(p.party, p.quote),
     partyCode: p.party.code || p.party.sourceClientId || null,
     status: p.status,
     displayStatus: p.status,

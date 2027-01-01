@@ -80,6 +80,7 @@ import {
   newCampaignFieldErrors,
   type NewCampaignTouched,
 } from "@/lib/campaigns/new-campaign-validation";
+import { useToast } from "@/components/app-toast";
 import {
   dialogBackdropDismissProps,
   useDismissOnEscape,
@@ -851,6 +852,7 @@ function CampaignDrawer({
   const [csvHeaders, setCsvHeaders] = useState<string[]>([]);
   const [phoneColumn, setPhoneColumn] = useState("");
   const [recipientTouched, setRecipientTouched] = useState(false);
+  const { toast } = useToast();
 
   useEffect(() => {
     if (!campaign) return;
@@ -978,7 +980,12 @@ function CampaignDrawer({
         name: editName.trim(),
         messageBody: editMessage.trim(),
       });
-      if (ok) setSaveNotice("Changes saved.");
+      if (ok) {
+        setSaveNotice("Changes saved.");
+        toast("Campaign changes saved.");
+      } else {
+        toast("Could not save campaign changes.", "error");
+      }
     } finally {
       setSaving(false);
     }
