@@ -270,7 +270,12 @@ import {
 } from "@/lib/quote-line-vendor-cost";
 import type { VendorPriceMatch } from "@/lib/vendor-line-price";
 import { productCatalogMrpValue } from "@/lib/product-list-display";
-import { buildCatalogPickLinePatch, type CatalogPickProduct } from "@/lib/quote-catalog-pick";
+import {
+  buildCatalogPickLinePatch,
+  catalogPickUnitPrice,
+  type CatalogPickProduct,
+} from "@/lib/quote-catalog-pick";
+import { quoteOtherTaxBlocksSave } from "@/lib/quote-other-tax-validation";
 
 type ProductHit = CatalogPickProduct & {
   code: string;
@@ -1514,11 +1519,16 @@ export function QuoteBuilder({
         );
         const data = await res.json();
         if (cancelled) return;
+        const normalizeHits = (rows: ProductHit[]) =>
+          rows.map((row) => ({
+            ...row,
+            offerPrice: catalogPickUnitPrice(row),
+          }));
         if (Array.isArray(data)) {
-          setHits(data);
+          setHits(normalizeHits(data));
           setSearchWeak(false);
         } else if (data && Array.isArray(data.products)) {
-          setHits(data.products);
+          setHits(normalizeHits(data.products));
           setSearchWeak(Boolean(data.weak));
         } else {
           setHits([]);
@@ -1626,7 +1636,14 @@ export function QuoteBuilder({
         );
         return;
       }
-      setHits(Array.isArray(data.products) ? data.products : []);
+      setHits(
+        Array.isArray(data.products)
+          ? data.products.map((row: ProductHit) => ({
+              ...row,
+              offerPrice: catalogPickUnitPrice(row),
+            }))
+          : []
+      );
       setSearchAiDone(true);
       setSearchWeak(false);
     } catch {
@@ -1987,6 +2004,18 @@ export function QuoteBuilder({
           if (block) {
             setNotice(block);
             setSaveError("");
+            return false;
+          }
+          if (
+            quoteOtherTaxBlocksSave(
+              snapshot.otherTaxAmount,
+              snapshot.otherTaxLabel
+            )
+          ) {
+            setSaveError(
+              "Enter a label for other tax when the amount is greater than zero."
+            );
+            setNotice("");
             return false;
           }
 
@@ -3242,6 +3271,13 @@ export function QuoteBuilder({
       setSendError("Enter who to send this quote to.");
       return;
     }
+    const sendForm = formRef.current;
+    if (quoteOtherTaxBlocksSave(sendForm.otherTaxAmount, sendForm.otherTaxLabel)) {
+      setSendError(
+        "Enter a label for other tax when the amount is greater than zero."
+      );
+      return;
+    }
     setSending(true);
     setSendError("");
     setMsg("");
@@ -3408,8 +3444,10 @@ export function QuoteBuilder({
     if (gap.fix === "buyer") openBuyerPanel("edit");
     else if (gap.fix === "price" && gap.lineIndex != null)
       focusLineField(gap.lineIndex, "price");
-    else if (gap.fix === "hsn" && gap.lineIndex != null)
-      focusLineField(gap.lineIndex, "hsn");
+    else if (gap.fix === "hsn" && gap.lineIndex != null) {
+      setForm((f) => ({ ...f, showHsn: true }));
+      window.requestAnimationFrame(() => focusLineField(gap.lineIndex!, "hsn"));
+    }
     else if (gap.fix === "stock" && gap.lineIndex != null)
       focusLineField(gap.lineIndex, "qty");
     else if (gap.fix === "qty" && gap.lineIndex != null)
@@ -3820,6 +3858,10 @@ export function QuoteBuilder({
     );
   }
 
+  useDismissOnEscape(searchIdx != null, () => {
+    resetCatalogSearch();
+  });
+
   function renderCatalogSearchPortal() {
     if (searchIdx == null || !catalogMenuRect || typeof document === "undefined") {
       return null;
@@ -3880,9 +3922,11 @@ export function QuoteBuilder({
               className="block w-full rounded px-2 py-1.5 text-left text-sm hover:bg-light-green/20"
             >
               <span className="font-medium">{h.code}</span> — {h.name}
-              <span className="ml-2 text-xs text-mid-green">
-                {formatMoney(h.offerPrice)}
-              </span>
+              {h.offerPrice > 0 ? (
+                <span className="ml-2 text-xs text-mid-green">
+                  {formatMoney(h.offerPrice)}
+                </span>
+              ) : null}
             </button>
           ))}
           {searchLoading || searchAiLoading ? (

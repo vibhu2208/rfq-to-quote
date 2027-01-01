@@ -98,10 +98,11 @@ describe("quote PDF page-break guards (KAN-203)", () => {
     ).toBe(true);
   });
 
-  it("keeps closing sign-off and signature block in one non-wrapping block", () => {
+  it("keeps closing paragraph, sign-off, and signature block in one non-wrapping block", () => {
     const tree = renderQuoteDocumentTree(minimalQuotePdfData());
     expect(
       hasWrapFalseBundle(tree, [
+        "Should you require",
         "With thanks and best regards,",
         "Yours sincerely",
         "Gopal Agrawal",

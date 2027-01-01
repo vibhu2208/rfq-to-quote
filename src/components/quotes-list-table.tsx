@@ -252,6 +252,7 @@ export function QuotesListTable({
   }
 
   function handleSort(column: QuoteListSort) {
+    setSelected(new Set());
     const { sort, dir } = quoteListNextSort(filters, column);
     setOptimisticSort({ sort, dir });
     const next = { ...filters, sort, dir, page: 1 };
@@ -259,6 +260,7 @@ export function QuotesListTable({
   }
 
   function handleFilter(patch: Partial<QuoteListFilters>) {
+    setSelected(new Set());
     const next = { ...filters, ...patch, page: 1 };
     if (typeof patch.created === "string") {
       next.created = patch.created.trim().slice(0, 16);
@@ -270,6 +272,7 @@ export function QuotesListTable({
   }
 
   function goToPage(page: number) {
+    setSelected(new Set());
     const next = { ...filters, page };
     applyListHref(quoteListQuery(next, page), next);
   }

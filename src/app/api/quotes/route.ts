@@ -22,6 +22,7 @@ import {
   quoteLineQtySchema,
   quoteLineSellPriceSchema,
 } from "@/lib/quote-line-zod";
+import { quoteOtherTaxLabelError } from "@/lib/quote-other-tax-validation";
 
 const moneyAmount = z.coerce.number().nonnegative().max(MAX_QUOTE_MONEY);
 
@@ -79,6 +80,15 @@ const quoteSchema = z.object({
   gstAmount: moneyAmount.optional(),
   grandTotal: moneyAmount.optional(),
   lineItems: z.array(lineSchema).default([]),
+}).superRefine((data, ctx) => {
+  const labelError = quoteOtherTaxLabelError(data.otherTaxAmount, data.otherTaxLabel);
+  if (labelError) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: labelError,
+      path: ["otherTaxLabel"],
+    });
+  }
 });
 
 function serializeQuote(quote: {

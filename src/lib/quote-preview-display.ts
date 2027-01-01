@@ -1,12 +1,17 @@
-import { round2 } from "@/lib/accounting/money";
+import { igstFromTaxable, intraStateGstFromTaxable, round2 } from "@/lib/accounting/money";
 import { quoteLineAmounts } from "@/lib/quote-discount";
 import { filterPlaceholderQuoteLines } from "@/lib/quote-line-content";
+import { QUOTE_CLOSING } from "@/lib/quote-format";
 import {
   formatQuoteUnit,
   normalizeQuoteUnit,
   quoteShowUnit,
 } from "@/lib/quote-format";
-import type { QuoteCalcResult } from "@/lib/tax";
+import {
+  quoteDocumentLineResults,
+  type QuoteCalcInput,
+  type QuoteCalcResult,
+} from "@/lib/tax";
 
 export const QUOTE_FREIGHT_ROW_DESCRIPTION = "Freight / forwarding charges";
 
@@ -154,6 +159,80 @@ export function freightTaxRateFromLines(
 ): number {
   if (lines.length === 0) return fallback;
   return Math.max(...lines.map((line) => Number(line.taxRate) || 0));
+}
+
+export type QuoteLineTaxAmountInput = Pick<
+  QuoteCalcInput,
+  | "lines"
+  | "withGst"
+  | "buyerState"
+  | "buyerGstin"
+  | "sellerState"
+  | "gstMode"
+  | "deliveryCharge"
+  | "discountPercent"
+  | "discountAmount"
+  | "overrides"
+  | "previous"
+>;
+
+/** Line tax + payable amount aligned with quote summary when header discount applies. */
+export function quotePreviewLineTaxAndAmount(
+  line: QuotePreviewDisplayLine,
+  lineIndex: number,
+  calcInput: QuoteLineTaxAmountInput,
+  documentLines?: ReturnType<typeof quoteDocumentLineResults>,
+  gstSplit: "CGST_SGST" | "IGST" | "NONE" = "CGST_SGST"
+): { tax: number; amount: number } {
+  if (isQuoteFreightDisplayLine(line)) {
+    if (!calcInput.withGst || (calcInput.deliveryCharge ?? 0) <= 0) {
+      return { tax: 0, amount: round2(calcInput.deliveryCharge ?? 0) };
+    }
+    const freightRate = freightTaxRateFromLines(
+      calcInput.lines.map((row) => ({ taxRate: row.taxRate }))
+    );
+    const freightAmount = round2(calcInput.deliveryCharge ?? 0);
+    const tax =
+      gstSplit === "IGST"
+        ? igstFromTaxable(freightAmount, freightRate)
+        : intraStateGstFromTaxable(freightAmount, freightRate).taxAmount;
+    return { tax: round2(tax), amount: round2(freightAmount + tax) };
+  }
+
+  const docLines = documentLines ?? quoteDocumentLineResults(calcInput);
+  const row = docLines[lineIndex];
+  if (!row) {
+    const fallback = quoteLineAmounts(line, calcInput.withGst);
+    return { tax: fallback.tax, amount: fallback.amount };
+  }
+  return {
+    tax: calcInput.withGst ? round2(row.taxAmount) : 0,
+    amount: round2(row.lineTotal),
+  };
+}
+
+export function estimateQuoteDocumentPageCount(input: {
+  tableLineCount: number;
+  termsText?: string | null;
+  closingText?: string | null;
+}): number {
+  const termsLines = (input.termsText || "")
+    .split("\n")
+    .filter((line) => line.trim()).length;
+  const closing = (input.closingText || "").trim() || QUOTE_CLOSING;
+  const closingWeight = Math.max(2, Math.ceil(closing.length / 420));
+  const tableWeight = Math.max(0, input.tableLineCount);
+  const tailWeight = 8 + termsLines + closingWeight;
+  const firstPageCapacity = 18;
+  const nextPageCapacity = 26;
+  const totalWeight = tableWeight + tailWeight;
+  if (totalWeight <= firstPageCapacity) return 1;
+  return 1 + Math.ceil((totalWeight - firstPageCapacity) / nextPageCapacity);
+}
+
+export function formatQuotePreviewPageLabel(pageCount: number): string {
+  const total = Math.max(1, pageCount);
+  return `Page 1 of ${total}`;
 }
 
 export function buildQuotePreviewTableLines(

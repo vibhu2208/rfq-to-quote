@@ -3,23 +3,18 @@ import {
   normalizeProductGstForSave,
   parseStandardGstCategoryCode,
 } from "@/lib/products/product-gst-sync";
-
-const GST_RATE_BOUNDS_MESSAGE =
-  "GST rate must be a number between 0 and 100 inclusive";
+import { productGstRateFieldError } from "@/lib/products/product-form-validation";
 
 /** Validates catalog GST rate % for POST/PATCH bodies (`taxRate` field). */
 export function productTaxRateBoundsError(value: unknown): string | null {
   if (value === undefined || value === null) return null;
-  const n = typeof value === "number" ? value : Number(value);
-  if (!Number.isFinite(n)) return GST_RATE_BOUNDS_MESSAGE;
-  if (n < 0 || n > 100) return GST_RATE_BOUNDS_MESSAGE;
-  return null;
+  return productGstRateFieldError(value as string | number);
 }
 
 const productTaxRateSchema = z.coerce
   .number()
   .superRefine((val, ctx) => {
-    const err = productTaxRateBoundsError(val);
+    const err = productGstRateFieldError(val);
     if (err) {
       ctx.addIssue({ code: z.ZodIssueCode.custom, message: err });
     }

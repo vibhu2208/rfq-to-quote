@@ -768,7 +768,7 @@ function CampaignRecipientEditor({
         Replaces the current recipient list. Messages are not sent until you launch.
       </p>
       <label className="mt-3 block text-xs text-mid-green">
-        Recipients from
+        Audience source
         <select
           className={`${fieldClass} mt-1 w-full`}
           value={recipientMode}
@@ -1484,7 +1484,7 @@ function CreateCampaignDrawer({
             </pre>
           </label>
           <label className="block text-xs text-mid-green">
-            Recipients from
+            Audience source
             <select
               className={`${fieldClass} mt-1 w-full`}
               value={draft.recipientMode}

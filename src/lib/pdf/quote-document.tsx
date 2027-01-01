@@ -720,9 +720,8 @@ export function QuoteDocument({ data }: { data: QuotePdfData }) {
             ))}
           </>
         ) : null}
-        <Text style={styles.closing}>{closing}</Text>
-
         <View wrap={false}>
+          <Text style={styles.closing}>{closing}</Text>
           <Text style={styles.regards}>With thanks and best regards,</Text>
           <Text style={styles.yours}>Yours sincerely</Text>
           <View style={styles.signBlock}>
