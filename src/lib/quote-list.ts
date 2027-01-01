@@ -296,6 +296,29 @@ export function quoteListDateRangeForPreset(
   return { from: shiftIsoMonths(today, -4), to: today };
 }
 
+/** Toolbar date chips: honor `updatedFrom` when from/to are unset (dashboard deep links). */
+export function quoteListDateToolbarRange(
+  f: Pick<QuoteListFilters, "from" | "to" | "updatedFrom">
+): { from: string; to: string } {
+  if (f.from || f.to) return { from: f.from, to: f.to };
+  if (f.updatedFrom) return { from: f.updatedFrom, to: "" };
+  return { from: "", to: "" };
+}
+
+export function quoteListStatusFilterIncludes(
+  value: string,
+  statusValue: string
+): boolean {
+  if (!value.trim() || !statusValue) return false;
+  const set = new Set(
+    value
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean)
+  );
+  return set.has(statusValue);
+}
+
 export function quoteListDatePresetFromRange(
   from: string,
   to: string,

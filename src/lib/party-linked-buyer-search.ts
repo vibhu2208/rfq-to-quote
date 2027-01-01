@@ -48,6 +48,7 @@ export async function findPartyIdsByLinkedBuyerSearch(
 
   const ids = new Set<string>();
   const gstins = new Set<string>();
+  const buyerLabels = new Set<string>();
 
   for (const quote of quotes) {
     const party = quote.rfq?.party;
@@ -56,6 +57,10 @@ export async function findPartyIdsByLinkedBuyerSearch(
     }
     const gstin = String(quote.buyerGstin || "").trim();
     if (gstin) gstins.add(gstin);
+    for (const label of [quote.buyerCompany, quote.buyerName]) {
+      const trimmed = String(label || "").trim();
+      if (trimmed.length >= 2) buyerLabels.add(trimmed);
+    }
   }
 
   if (gstins.size > 0) {
@@ -68,6 +73,24 @@ export async function findPartyIdsByLinkedBuyerSearch(
       select: { id: true },
     });
     for (const row of byGstin) ids.add(row.id);
+  }
+
+  if (buyerLabels.size > 0) {
+    const nameOr = [...buyerLabels].flatMap((name) => [
+      { legalName: { equals: name, mode: "insensitive" as const } },
+      { tradeName: { equals: name, mode: "insensitive" as const } },
+      { gstinLegalName: { equals: name, mode: "insensitive" as const } },
+    ]);
+    const byBuyerLabel = await prisma.party.findMany({
+      where: {
+        organisationId,
+        type: { not: "OTHER" },
+        OR: nameOr,
+      },
+      select: { id: true },
+      take: 120,
+    });
+    for (const row of byBuyerLabel) ids.add(row.id);
   }
 
   return [...ids];

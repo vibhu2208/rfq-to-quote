@@ -31,10 +31,22 @@ const styles = StyleSheet.create({
   header: {
     flexDirection: "row",
     justifyContent: "space-between",
+    alignItems: "flex-start",
     marginBottom: 24,
     paddingBottom: 16,
     borderBottomWidth: 2,
     borderBottomColor: colors.midGreen,
+  },
+  headerLeft: {
+    flexGrow: 1,
+    flexShrink: 1,
+    maxWidth: "58%",
+    paddingRight: 16,
+  },
+  headerRight: {
+    flexShrink: 0,
+    maxWidth: "40%",
+    alignItems: "flex-end",
   },
   companyName: {
     fontSize: 18,
@@ -88,14 +100,14 @@ const styles = StyleSheet.create({
   tableRowAlt: {
     backgroundColor: "rgba(142, 182, 155, 0.12)",
   },
-  colDesc: { width: "24%" },
-  colHsn: { width: "10%", textAlign: "center" },
-  colQty: { width: "8%", textAlign: "right" },
-  colUnit: { width: "8%", textAlign: "center" },
-  colPrice: { width: "12%", textAlign: "right" },
-  colTaxable: { width: "12%", textAlign: "right" },
-  colTax: { width: "8%", textAlign: "right" },
-  colTotal: { width: "18%", textAlign: "right" },
+  colDesc: { width: "22%" },
+  colHsn: { width: "9%", textAlign: "center" },
+  colQty: { width: "7%", textAlign: "right" },
+  colUnit: { width: "7%", textAlign: "center" },
+  colPrice: { width: "11%", textAlign: "right" },
+  colTaxable: { width: "13%", textAlign: "right" },
+  colTax: { width: "7%", textAlign: "right" },
+  colTotal: { width: "24%", textAlign: "right" },
   headerCell: {
     color: colors.white,
     fontFamily: PDF_FONT_FAMILY,
@@ -203,7 +215,7 @@ function InvoiceDocument({ data }: { data: InvoicePdfData }) {
     <Document>
       <Page size="A4" style={styles.page}>
         <View style={styles.header}>
-          <View>
+          <View style={styles.headerLeft}>
             <Text style={styles.companyName}>{data.company.name}</Text>
             {data.company.address ? <Text style={styles.muted}>{data.company.address}</Text> : null}
             {data.company.gstin ? <Text style={styles.muted}>GSTIN: {data.company.gstin}</Text> : null}
@@ -211,7 +223,7 @@ function InvoiceDocument({ data }: { data: InvoicePdfData }) {
             {data.company.email ? <Text style={styles.muted}>{data.company.email}</Text> : null}
             {data.company.phone ? <Text style={styles.muted}>{data.company.phone}</Text> : null}
           </View>
-          <View>
+          <View style={styles.headerRight}>
             <Text style={styles.title}>{data.documentTitle || "TAX INVOICE"}</Text>
             <Text style={styles.meta}>{data.invoiceNumber}</Text>
             <Text style={styles.meta}>Date: {data.issueDate}</Text>

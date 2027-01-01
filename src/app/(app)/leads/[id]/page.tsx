@@ -19,6 +19,8 @@ import { LeadStageProcess } from "@/components/leads/lead-stage-process";
 import { parseLeadExpectedValueInput } from "@/lib/leads/expected-value";
 import { useToast } from "@/components/app-toast";
 import { useCrmPermissions } from "@/lib/access/client";
+import { useSession } from "next-auth/react";
+import { leadActivityActorFromUser } from "@/lib/leads/activity-actor";
 import {
   LEAD_CHANNEL_LABELS,
   LEAD_INTAKE_LABELS,
@@ -167,6 +169,7 @@ type User = { id: string; name: string; email: string };
 export default function LeadDetailPage() {
   const params = useParams<{ id: string }>();
   const perms = useCrmPermissions();
+  const { data: session } = useSession();
   const router = useRouter();
   const id = params.id;
   const [lead, setLead] = useState<LeadDetail | null>(null);
@@ -478,7 +481,7 @@ export default function LeadDetailPage() {
                 ),
                 body: "",
                 createdAt: new Date().toISOString(),
-                actor: prev.assignedTo,
+                actor: leadActivityActorFromUser(session?.user),
               },
               ...prev.activities,
             ],

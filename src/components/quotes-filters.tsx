@@ -26,6 +26,7 @@ import {
   QUOTE_LIST_DATE_PRESETS,
   quoteListDatePresetFromRange,
   quoteListDateRangeForPreset,
+  quoteListDateToolbarRange,
   quoteListHasFilters,
   quoteListHeaderCountLabel,
   quoteListQuery,
@@ -338,7 +339,7 @@ export function QuotesFilters({
     return () => ac.abort();
   }, [perms.canViewAllQuotes]);
   const [q, setQ] = useState(filters.q);
-  const [dates, setDates] = useState({ from: filters.from, to: filters.to });
+  const [dates, setDates] = useState(() => quoteListDateToolbarRange(filters));
   const [customOpen, setCustomOpen] = useState(false);
   const filtered = quoteListHasFilters({
     ...filters,
@@ -372,8 +373,8 @@ export function QuotesFilters({
   });
 
   useEffect(() => {
-    setDates({ from: filters.from, to: filters.to });
-  }, [filters.from, filters.to]);
+    setDates(quoteListDateToolbarRange(filters));
+  }, [filters.from, filters.to, filters.updatedFrom]);
 
   function clearTextFilterDebounce() {
     if (debounceTimerRef.current !== null) {
@@ -475,6 +476,10 @@ export function QuotesFilters({
       max: next.max ?? base.filters.max,
       from: next.from ?? base.dates.from,
       to: next.to ?? base.dates.to,
+      updatedFrom:
+        next.from !== undefined || next.to !== undefined
+          ? ""
+          : base.filters.updatedFrom,
       product: base.filters.product,
       status: next.status ?? base.filters.status,
       gst: next.gst ?? base.filters.gst,

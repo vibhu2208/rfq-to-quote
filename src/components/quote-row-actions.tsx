@@ -48,10 +48,13 @@ export function QuoteRowActions({
   quote,
   lines = [],
   attachmentCount = 0,
+  onOpenPreview,
 }: {
   quote: QuoteRowActionQuote;
   lines?: ZeroPricedLineInput[];
   attachmentCount?: number;
+  /** When set, list PDF preview is owned by the quotes table (URL + single modal). */
+  onOpenPreview?: () => void;
 }) {
   const { toast } = useToast();
   const [busy, setBusy] = useState<"print" | "download" | "email" | null>(null);
@@ -60,6 +63,7 @@ export function QuoteRowActions({
   const [whatsAppOpen, setWhatsAppOpen] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
   const [previewUpdatedAt, setPreviewUpdatedAt] = useState(quote.updatedAt);
+  const listPreview = Boolean(onOpenPreview);
   const [attachOpen, setAttachOpen] = useState(false);
   const [attached, setAttached] = useState(attachmentCount);
   const [sendTo, setSendTo] = useState(quote.buyerEmail);
@@ -131,6 +135,10 @@ export function QuoteRowActions({
       }
     } catch {
       // Fall back to the list row timestamp.
+    }
+    if (listPreview) {
+      onOpenPreview?.();
+      return;
     }
     setPreviewOpen(true);
   }
@@ -319,7 +327,7 @@ export function QuoteRowActions({
         </div>
       ) : null}
 
-      {previewOpen ? (
+      {!listPreview && previewOpen ? (
         <QuotePdfPreviewModal
           quoteId={quote.id}
           quoteNumber={quote.quoteNumber}

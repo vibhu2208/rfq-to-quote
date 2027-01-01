@@ -13,6 +13,10 @@ import { LeadDetailFetchError } from "@/lib/leads/lead-detail-query";
 
 const refetch = vi.fn();
 
+vi.mock("next-auth/react", () => ({
+  useSession: () => ({ data: { user: { name: "Tester", email: "t@test.com" } } }),
+}));
+
 function minimalLeadRow(): LeadRow {
   return {
     id: "lead-1",

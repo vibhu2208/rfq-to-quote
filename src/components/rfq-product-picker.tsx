@@ -252,6 +252,18 @@ export function RfqProductSearch({
   const canSearch = open && q.trim().length >= 1;
 
   useEffect(() => {
+    if (!canSearch) {
+      setHits([]);
+      setLoading(false);
+      setSearchError("");
+      return;
+    }
+    setLoading(true);
+    setHits([]);
+    setSearchError("");
+  }, [q, canSearch]);
+
+  useEffect(() => {
     if (!canSearch) return;
     const t = setTimeout(() => {
       const requestId = ++searchRequestIdRef.current;

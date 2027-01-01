@@ -5653,8 +5653,8 @@ export function QuoteBuilder({
                   </button>
                 ) : null}
               </div>
-              <div className="flex flex-wrap items-end justify-between gap-3 border-t border-light-green/20 px-3 py-2">
-                <div className="flex min-w-0 flex-1 flex-col gap-2">
+              <div className="flex flex-col gap-4 border-t border-light-green/20 px-3 py-2 max-[480px]:overflow-x-hidden sm:flex-row sm:flex-wrap sm:items-end sm:justify-between sm:gap-3">
+                <div className="flex min-w-0 w-full max-w-full flex-col gap-2 sm:flex-1">
                   <QuoteProductPriceContext
                     key={priceContextProductId ?? "none"}
                     productId={priceContextProductId}
@@ -5911,7 +5911,7 @@ export function QuoteBuilder({
                   </div>
                   </div>
                 </div>
-                <div className="min-w-[18rem] flex-1 space-y-1.5 text-sm sm:max-w-md sm:flex-none">
+                <div className="w-full min-w-0 space-y-1.5 text-sm sm:min-w-[18rem] sm:max-w-md sm:flex-none">
                   <div className="mb-1 flex items-center justify-between">
                     <span className="text-xs font-semibold uppercase tracking-wide text-mid-green">Totals</span>
                     {hasOverrides ? (

@@ -24,6 +24,7 @@ import { Calendar, ChevronLeft, ChevronRight, Filter } from "lucide-react";
 import {
   QUOTE_LIST_COLUMN_STATUSES,
   QUOTE_LIST_SOURCES,
+  quoteListStatusFilterIncludes,
 } from "@/lib/quote-list";
 import { QUOTE_SOURCE_LABELS } from "@/lib/quote-source";
 
@@ -264,7 +265,9 @@ export function QuotesStatusColumnFilter({
                   onChange({ status: status.value, assist: "" });
                   setOpen(false);
                 }}
-                className={optionClass(!assistOn && value === status.value)}
+                className={optionClass(
+                  !assistOn && quoteListStatusFilterIncludes(value, status.value)
+                )}
               >
                 {status.label}
               </button>

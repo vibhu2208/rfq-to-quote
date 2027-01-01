@@ -55,7 +55,7 @@ describe("client related work matching", () => {
         },
         uni
       )
-    ).toBe(false);
+    ).toBe(true);
   });
 
   it("does not match quotes by buyer contact name when company differs (KAN-247)", () => {

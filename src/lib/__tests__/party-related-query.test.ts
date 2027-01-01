@@ -82,10 +82,31 @@ describe("party related quote query", () => {
       )
     ).toBe(false);
     const where = buildPartyQuoteWhere(juhiParty);
-    expect(where.OR).not.toEqual(
+    expect(where.OR).toEqual(
       expect.arrayContaining([
-        { buyerName: { equals: "JUHI AGARWAL", mode: "insensitive" } },
+        {
+          AND: [
+            { buyerName: { equals: "JUHI AGARWAL", mode: "insensitive" } },
+            expect.objectContaining({
+              OR: expect.arrayContaining([
+                { buyerCompany: { equals: "", mode: "insensitive" } },
+              ]),
+            }),
+          ],
+        },
       ])
     );
+    expect(
+      quoteMatchesClient(
+        {
+          buyerCompany: "",
+          buyerName: "JUHI AGARWAL",
+          buyerGstin: "",
+          buyerEmail: "",
+          rfqPartyId: null,
+        },
+        juhiParty
+      )
+    ).toBe(true);
   });
 });
