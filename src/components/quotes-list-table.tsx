@@ -34,6 +34,7 @@ import {
   type QuoteListSort,
 } from "@/lib/quote-list";
 import { quoteListBulkSelectionKey } from "@/lib/list-bulk-selection";
+import { useToast } from "@/components/app-toast";
 
 const QUOTE_PAGER_PREV =
   "inline-flex h-8 shrink-0 items-center gap-1 rounded-full border border-dark-primary/15 bg-white px-3 text-xs font-semibold text-dark-primary shadow-sm transition hover:border-dark-primary/30 hover:bg-dark-secondary/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dark-primary/25";
@@ -208,8 +209,10 @@ export function QuotesListTable({
 }) {
   const listValueLabel = quoteListFooterAggregateLabel(quoteListHasFilters(filters));
   const router = useRouter();
+  const { toast } = useToast();
   const [isSortNavPending, startRouterTransition] = useTransition();
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [statusPatches, setStatusPatches] = useState<Record<string, { status: string; displayStatus: string }>>({});
   const [bulkBusy, setBulkBusy] = useState(false);
   const [bulkError, setBulkError] = useState("");
   const [optimisticSort, setOptimisticSort] = useState<{
@@ -240,13 +243,23 @@ export function QuotesListTable({
     setSelected(new Set());
   }, [bulkSelectionKey]);
 
+  const patchedQuotes = useMemo(
+    () =>
+      quotes.map((q) => {
+        const patch = statusPatches[q.id];
+        if (!patch || patch.status === q.status) return q;
+        return { ...q, status: patch.status, displayStatus: patch.displayStatus };
+      }),
+    [quotes, statusPatches]
+  );
+
   const canClientSort = quoteListShouldClientSort(total, quotes.length);
 
   const displayQuotes = useMemo(() => {
-    if (!sortOverride) return quotes;
-    if (!canClientSort) return quotes;
-    return sortQuoteListRows(quotes, displayFilters);
-  }, [quotes, sortOverride, displayFilters, canClientSort]);
+    if (!sortOverride) return patchedQuotes;
+    if (!canClientSort) return patchedQuotes;
+    return sortQuoteListRows(patchedQuotes, displayFilters);
+  }, [patchedQuotes, sortOverride, displayFilters, canClientSort]);
 
   const sortPending = Boolean(sortOverride) && isSortNavPending && !canClientSort;
 
@@ -316,7 +329,26 @@ export function QuotesListTable({
       });
       const data = (await res.json().catch(() => ({}))) as { error?: string; updated?: number };
       if (!res.ok) throw new Error(data.error || "Bulk update failed");
-      window.location.reload();
+      const ids = [...selected];
+      setStatusPatches((prev) => {
+        const next = { ...prev };
+        for (const id of ids) {
+          next[id] = { status, displayStatus: status };
+        }
+        return next;
+      });
+      setSelected(new Set());
+      const label =
+        status === "UNDER_NEGOTIATION"
+          ? "Marked under negotiation"
+          : status === "DRAFT"
+            ? "Marked draft"
+            : "Quotes updated";
+      toast(
+        typeof data.updated === "number"
+          ? `${label} (${data.updated})`
+          : label
+      );
     } catch (err) {
       setBulkError(err instanceof Error ? err.message : "Bulk update failed");
     } finally {

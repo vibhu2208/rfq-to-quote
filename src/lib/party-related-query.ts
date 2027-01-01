@@ -29,10 +29,7 @@ export function buildPartyQuoteWhere(party: PartyForRelatedWork): Prisma.QuoteWh
   const leadWhere = buildPartyLeadWhere(party);
   const quoteOr: Prisma.QuoteWhereInput[] = [{ rfq: { is: leadWhere } }];
   for (const name of names) {
-    quoteOr.push(
-      { buyerCompany: { equals: name, mode: "insensitive" } },
-      { buyerName: { equals: name, mode: "insensitive" } }
-    );
+    quoteOr.push({ buyerCompany: { equals: name, mode: "insensitive" } });
   }
   if (party.gstin) {
     quoteOr.push({ buyerGstin: { equals: party.gstin, mode: "insensitive" } });

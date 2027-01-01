@@ -11,6 +11,7 @@ import {
 } from "@/lib/access/where";
 import { resolvePatchScheduledAt } from "@/lib/campaigns/campaign-scheduled-at";
 import { prisma } from "@/lib/prisma";
+import { CAMPAIGN_NAME_MAX_LENGTH } from "@/lib/campaigns/campaign-name";
 
 type Params = { params: Promise<{ id: string }> };
 
@@ -79,7 +80,7 @@ export async function GET(_req: NextRequest, { params }: Params) {
 }
 
 const patchSchema = z.object({
-  name: z.string().min(1).optional(),
+  name: z.string().min(1).max(CAMPAIGN_NAME_MAX_LENGTH).optional(),
   messageBody: z.string().min(1).optional(),
   launchMode: z.enum(["INSTANT", "SCHEDULED"]).optional(),
   scheduledAt: z.string().datetime().nullable().optional(),

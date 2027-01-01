@@ -69,10 +69,8 @@ export function quoteMatchesClient(
   if (quote.rfqPartyId && quote.rfqPartyId === client.id) return true;
   if (equalsFold(quote.buyerGstin, client.gstin)) return true;
   if (equalsFold(quote.buyerEmail, client.email)) return true;
-  return clientMatchNames(client).some(
-    (name) =>
-      buyerFieldMatchesName(quote.buyerCompany, name) ||
-      buyerFieldMatchesName(quote.buyerName, name)
+  return clientMatchNames(client).some((name) =>
+    buyerFieldMatchesName(quote.buyerCompany, name)
   );
 }
 

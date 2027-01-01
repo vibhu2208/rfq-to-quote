@@ -5931,13 +5931,12 @@ export default function RfqDetailPage() {
                           </Link>
                           <button
                             type="button"
-                            onClick={() =>
-                              openCatalogDraft({
-                                lineNumber: item.lineNumber,
-                                requirement: item.requirement,
-                                mode: "alternative",
-                              })
-                            }
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              setFocusedVendorLineNumber(item.lineNumber);
+                              setVendorListScope("line");
+                              setExpandedSearchLine(item.lineNumber);
+                            }}
                             className="rounded-full px-2 py-1 text-[11px] font-medium text-mid-green hover:bg-light-green/20"
                           >
                             <Plus className="mr-0.5 inline h-3 w-3" strokeWidth={1.75} />

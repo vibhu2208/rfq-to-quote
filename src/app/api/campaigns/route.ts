@@ -6,6 +6,7 @@ import { getAccessScope } from "@/lib/access/scope";
 import { andWhere, campaignScopeWhere } from "@/lib/access/where";
 import { resolveWriteScheduledAt } from "@/lib/campaigns/campaign-scheduled-at";
 import { prisma } from "@/lib/prisma";
+import { CAMPAIGN_NAME_MAX_LENGTH } from "@/lib/campaigns/campaign-name";
 
 function buildWhere(params: URLSearchParams): Prisma.CampaignWhereInput {
   const q = params.get("q")?.trim();
@@ -67,7 +68,7 @@ export async function GET(req: NextRequest) {
 }
 
 const createSchema = z.object({
-  name: z.string().min(1),
+  name: z.string().min(1).max(CAMPAIGN_NAME_MAX_LENGTH),
   messageBody: z.string().min(1),
   launchMode: z.enum(["INSTANT", "SCHEDULED"]).default("INSTANT"),
   scheduledAt: z.string().datetime().optional().nullable(),

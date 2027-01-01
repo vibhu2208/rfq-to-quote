@@ -4,6 +4,8 @@ import { useEffect, useState } from "react";
 import { X } from "lucide-react";
 import { fetchQuotePdfBlob } from "@/lib/quote-pdf-client";
 import { quotePdfVersionMs } from "@/lib/quote-pdf-version";
+import { dialogBackdropDismissProps, useDismissOnEscape } from "@/lib/dialog-dismiss";
+import { useQuoteListPreviewHistory } from "@/lib/quote-list-preview-url";
 
 export function QuotePdfPreviewModal({
   quoteId,
@@ -54,12 +56,15 @@ export function QuotePdfPreviewModal({
     };
   }, [open, quoteId, quoteUpdatedAt]);
 
+  const { dismiss } = useQuoteListPreviewHistory(open, quoteId, onClose);
+  useDismissOnEscape(open, dismiss);
+
   if (!open) return null;
 
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-dark-primary/45 px-3 py-4 sm:px-6"
-      onClick={onClose}
+      {...dialogBackdropDismissProps(dismiss)}
     >
       <div
         role="dialog"
@@ -80,7 +85,7 @@ export function QuotePdfPreviewModal({
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={dismiss}
             className="rounded-lg p-1.5 hover:bg-slate-200"
             aria-label="Close preview"
           >
