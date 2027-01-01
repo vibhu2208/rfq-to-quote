@@ -801,7 +801,7 @@ async function pollOutlookInbox(options?: {
   let vendorReplies = 0;
   let quoteReplies = 0;
   let initialized = false;
-  let lastSeenUid = 0;
+  const lastSeenUid = 0;
 
   let lastSeen = await getLastOutlookReceivedAt();
 
