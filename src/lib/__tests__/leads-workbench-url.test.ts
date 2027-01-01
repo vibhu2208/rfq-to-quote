@@ -71,6 +71,11 @@ describe("leads workbench URL state", () => {
     expect(params.toString()).toBe("");
   });
 
+  it("normalizes stage param case to canonical enum", () => {
+    expect(normalizeLeadsWorkbenchStageParam("Contacted")).toBe("CONTACTED");
+    expect(normalizeLeadsWorkbenchStageParam("new_lead")).toBe("NEW_LEAD");
+  });
+
   it("drops unknown stage and priority params from workbench state", () => {
     expect(normalizeLeadsWorkbenchStageParam("INVALID")).toBe("");
     expect(normalizeLeadsWorkbenchPriorityParam("INVALID")).toBe("");

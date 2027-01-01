@@ -1,3 +1,5 @@
+import { campaignNameFieldError } from "@/lib/campaigns/campaign-name";
+
 export type NewCampaignDraftInput = {
   name: string;
   launchMode: "INSTANT" | "SCHEDULED";
@@ -33,8 +35,9 @@ export function newCampaignFieldErrors(
 
   const errors: NewCampaignFieldErrors = {};
 
-  if (show("name") && !draft.name.trim()) {
-    errors.name = "Campaign name is required";
+  if (show("name")) {
+    const nameError = campaignNameFieldError(draft.name);
+    if (nameError) errors.name = nameError;
   }
 
   if (draft.launchMode === "SCHEDULED") {
@@ -61,7 +64,7 @@ export function newCampaignFieldErrors(
 }
 
 export function newCampaignCanSaveDraft(draft: NewCampaignDraftInput): boolean {
-  if (!draft.name.trim()) return false;
+  if (campaignNameFieldError(draft.name)) return false;
   if (draft.recipientMode === "CSV" && draft.csvRowCount === 0) return false;
   return true;
 }

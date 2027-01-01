@@ -18,6 +18,7 @@ import {
   getQuotesScopeTotal,
 } from "@/lib/quotes-list-stats";
 import { quoteHeaderDisplayStatus } from "@/lib/invoice-detail-display";
+import { quoteListDisplayGrandTotal } from "@/lib/quote-list-grand-total";
 
 export type QuotesListPageRow = {
   id: string;
@@ -105,7 +106,27 @@ function mapQuoteRow(
     issuedAt: q.issuedAt?.toISOString() ?? null,
     createdAt: q.createdAt.toISOString(),
     updatedAt: q.updatedAt.toISOString(),
-    grandTotal: decimalToNumber(q.grandTotal),
+    grandTotal: quoteListDisplayGrandTotal({
+      grandTotal: decimalToNumber(q.grandTotal),
+      withGst: q.withGst,
+      buyerState: q.buyerState,
+      buyerGstin: q.buyerGstin,
+      gstMode: (q.gstMode as "AUTO" | "CGST_SGST" | "IGST") || "AUTO",
+      deliveryCharge: decimalToNumber(q.deliveryCharge),
+      discountPercent: decimalToNumber(q.discountPercent),
+      discountAmount: decimalToNumber(q.discountAmount),
+      otherTaxAmount: decimalToNumber(q.otherTaxAmount),
+      manualOverrides: q.manualOverrides,
+      subtotal: decimalToNumber(q.subtotal),
+      gstAmount: decimalToNumber(q.gstAmount),
+      lineItems: q.lineItems.map((line) => ({
+        qty: decimalToNumber(line.qty),
+        unitPrice: decimalToNumber(line.unitPrice),
+        taxRate: decimalToNumber(line.taxRate),
+        discountPercent: decimalToNumber(line.discountPercent),
+        taxInclusive: line.taxInclusive,
+      })),
+    }),
     ownerName: q.owner?.name || q.owner?.email || "",
     attachmentCount: q._count.attachments,
     lines: q.lineItems.map((line) => ({
@@ -174,6 +195,16 @@ async function loadQuotesListPageUncached(
       createdAt: true,
       updatedAt: true,
       grandTotal: true,
+      withGst: true,
+      buyerGstin: true,
+      gstMode: true,
+      deliveryCharge: true,
+      discountPercent: true,
+      discountAmount: true,
+      otherTaxAmount: true,
+      manualOverrides: true,
+      subtotal: true,
+      gstAmount: true,
       owner: { select: { id: true, name: true, email: true } },
       _count: { select: { attachments: true } },
       lineItems: {
@@ -184,6 +215,8 @@ async function loadQuotesListPageUncached(
           qty: true,
           unitPrice: true,
           discountPercent: true,
+          taxRate: true,
+          taxInclusive: true,
         },
       },
       proformaInvoices: {

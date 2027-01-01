@@ -31,7 +31,6 @@ describe("party related quote query", () => {
           }),
         }),
         { buyerCompany: { equals: "GLA UNIVERSITY", mode: "insensitive" } },
-        { buyerName: { equals: "GLA UNIVERSITY", mode: "insensitive" } },
         { buyerGstin: { equals: glaParty.gstin, mode: "insensitive" } },
       ])
     );
@@ -59,5 +58,34 @@ describe("party related quote query", () => {
         glaParty
       )
     ).toBe(false);
+  });
+
+  it("does not attribute quotes by buyer contact name alone (Bennett / Juhi shape)", () => {
+    const juhiParty = {
+      id: "party_juhi",
+      legalName: "JUHI AGARWAL",
+      tradeName: null as string | null,
+      gstin: null as string | null,
+      gstinLegalName: null as string | null,
+      email: null as string | null,
+    };
+    expect(
+      quoteMatchesClient(
+        {
+          buyerCompany: "Bennett University",
+          buyerName: "JUHI AGARWAL",
+          buyerGstin: "",
+          buyerEmail: "",
+          rfqPartyId: null,
+        },
+        juhiParty
+      )
+    ).toBe(false);
+    const where = buildPartyQuoteWhere(juhiParty);
+    expect(where.OR).not.toEqual(
+      expect.arrayContaining([
+        { buyerName: { equals: "JUHI AGARWAL", mode: "insensitive" } },
+      ])
+    );
   });
 });

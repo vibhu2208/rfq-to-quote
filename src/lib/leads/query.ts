@@ -131,7 +131,9 @@ export function defaultWorkbenchIntakeKind(
 export function normalizeLeadsWorkbenchStageParam(raw: string): string {
   const t = raw.trim();
   if (!t) return "";
-  return LEAD_STAGES.includes(t as LeadStage) ? t : "";
+  if (LEAD_STAGES.includes(t as LeadStage)) return t;
+  const canonical = t.toUpperCase().replace(/[\s-]+/g, "_");
+  return LEAD_STAGES.includes(canonical as LeadStage) ? canonical : "";
 }
 
 export function leadsWorkbenchStageParamNeedsNormalize(

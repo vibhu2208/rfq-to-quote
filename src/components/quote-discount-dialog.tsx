@@ -16,7 +16,11 @@ import {
   type QuoteDiscountMethod,
   type QuoteDiscountMethods,
 } from "@/lib/quote-discount";
-import { formatPercentInput, sanitizePercentDraft } from "@/lib/percent-input";
+import {
+  formatPercentInput,
+  sanitizePercentDraft,
+  sanitizeSignedDecimalDraft,
+} from "@/lib/percent-input";
 
 type PricedLine = {
   qty: number;
@@ -61,16 +65,18 @@ export function QuoteDiscountDialog({
 }: Props) {
   const [focused, setFocused] = useState(false);
   const [percentText, setPercentText] = useState(formatPercentInput(percent));
-  const [amountText, setAmountText] = useState(amount > 0 ? String(amount) : "");
+  const [amountText, setAmountText] = useState(
+    amount === 0 ? "" : String(amount)
+  );
   const [seenPercent, setSeenPercent] = useState(percent);
   const [seenAmount, setSeenAmount] = useState(amount);
   if (!focused && percent !== seenPercent) {
     setSeenPercent(percent);
-    setPercentText(formatPercentInput(percent));
+    setPercentText(formatDiscountPercentField(percent));
   }
   if (!focused && amount !== seenAmount) {
     setSeenAmount(amount);
-    setAmountText(amount > 0 ? String(amount) : "");
+    setAmountText(amount === 0 ? "" : String(amount));
   }
 
   const gross = grossLineSubtotal(lines);
@@ -230,9 +236,15 @@ export function QuoteDiscountDialog({
               value={amountText}
               onFocus={() => setFocused(true)}
               onChange={(e) => {
-                const raw = sanitizePercentDraft(e.target.value);
+                const raw = sanitizeSignedDecimalDraft(e.target.value);
                 setAmountText(raw);
-                onAmountChange?.(raw.trim() === "" ? 0 : Number(raw) || 0);
+                if (raw.trim() === "" || raw === "-") {
+                  onAmountChange?.(0);
+                  return;
+                }
+                const next = Number(raw);
+                if (!Number.isFinite(next)) return;
+                onAmountChange?.(next);
               }}
               onBlur={() => setFocused(false)}
               className="h-9 w-36 rounded-lg border border-light-green/40 bg-white/60 px-3 text-right tabular-nums outline-none focus:border-mid-green"
@@ -250,9 +262,9 @@ export function QuoteDiscountDialog({
             value={percentText}
             onFocus={() => setFocused(true)}
             onChange={(e) => {
-              const raw = sanitizePercentDraft(e.target.value);
+              const raw = sanitizeSignedDecimalDraft(e.target.value);
               setPercentText(raw);
-              if (raw.trim() === "") {
+              if (raw.trim() === "" || raw === "-") {
                 onPercentChange(0);
                 return;
               }
@@ -379,6 +391,12 @@ export function QuoteDiscountDialog({
       </div>
     </div>
   );
+}
+
+function formatDiscountPercentField(percent: number): string {
+  if (!Number.isFinite(percent) || percent === 0) return "";
+  if (percent < 0) return String(percent);
+  return formatPercentInput(percent);
 }
 
 function displayPercent(percent: number) {

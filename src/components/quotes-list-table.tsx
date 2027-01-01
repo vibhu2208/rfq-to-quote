@@ -194,6 +194,7 @@ export function QuotesListTable({
   toRow,
   pageCount,
   onListNavigate,
+  onBulkSuccess,
   loading = false,
 }: {
   quotes: QuotesListRow[];
@@ -204,12 +205,14 @@ export function QuotesListTable({
   toRow: number;
   pageCount: number;
   onListNavigate?: (href: string, filters: QuoteListFilters) => void;
+  onBulkSuccess?: (message: string) => void;
   loading?: boolean;
 }) {
   const listValueLabel = quoteListFooterAggregateLabel(quoteListHasFilters(filters));
   const router = useRouter();
   const [isSortNavPending, startRouterTransition] = useTransition();
   const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [statusPatches, setStatusPatches] = useState<Record<string, { status: string; displayStatus: string }>>({});
   const [bulkBusy, setBulkBusy] = useState(false);
   const [bulkError, setBulkError] = useState("");
   const [optimisticSort, setOptimisticSort] = useState<{
@@ -240,13 +243,23 @@ export function QuotesListTable({
     setSelected(new Set());
   }, [bulkSelectionKey]);
 
+  const patchedQuotes = useMemo(
+    () =>
+      quotes.map((q) => {
+        const patch = statusPatches[q.id];
+        if (!patch || patch.status === q.status) return q;
+        return { ...q, status: patch.status, displayStatus: patch.displayStatus };
+      }),
+    [quotes, statusPatches]
+  );
+
   const canClientSort = quoteListShouldClientSort(total, quotes.length);
 
   const displayQuotes = useMemo(() => {
-    if (!sortOverride) return quotes;
-    if (!canClientSort) return quotes;
-    return sortQuoteListRows(quotes, displayFilters);
-  }, [quotes, sortOverride, displayFilters, canClientSort]);
+    if (!sortOverride) return patchedQuotes;
+    if (!canClientSort) return patchedQuotes;
+    return sortQuoteListRows(patchedQuotes, displayFilters);
+  }, [patchedQuotes, sortOverride, displayFilters, canClientSort]);
 
   const sortPending = Boolean(sortOverride) && isSortNavPending && !canClientSort;
 
@@ -316,7 +329,26 @@ export function QuotesListTable({
       });
       const data = (await res.json().catch(() => ({}))) as { error?: string; updated?: number };
       if (!res.ok) throw new Error(data.error || "Bulk update failed");
-      window.location.reload();
+      const ids = [...selected];
+      setStatusPatches((prev) => {
+        const next = { ...prev };
+        for (const id of ids) {
+          next[id] = { status, displayStatus: status };
+        }
+        return next;
+      });
+      setSelected(new Set());
+      const label =
+        status === "UNDER_NEGOTIATION"
+          ? "Marked under negotiation"
+          : status === "DRAFT"
+            ? "Marked draft"
+            : "Quotes updated";
+      onBulkSuccess?.(
+        typeof data.updated === "number"
+          ? `${label} (${data.updated})`
+          : label
+      );
     } catch (err) {
       setBulkError(err instanceof Error ? err.message : "Bulk update failed");
     } finally {

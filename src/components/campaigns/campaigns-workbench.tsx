@@ -80,6 +80,10 @@ import {
   newCampaignFieldErrors,
   type NewCampaignTouched,
 } from "@/lib/campaigns/new-campaign-validation";
+import {
+  CAMPAIGN_NAME_MAX_LENGTH,
+  truncateCampaignNameInput,
+} from "@/lib/campaigns/campaign-name";
 import { useToast } from "@/components/app-toast";
 import {
   dialogBackdropDismissProps,
@@ -1036,15 +1040,21 @@ function CampaignDrawer({
             ) : campaign ? (
               <>
                 {canEdit ? (
-                  <input
-                    className={`${fieldClass} w-full text-lg font-semibold`}
-                    value={editName}
-                    onChange={(e) => {
-                      setSaveNotice(null);
-                      setEditName(e.target.value);
-                    }}
-                    aria-label="Campaign name"
-                  />
+                  <>
+                    <input
+                      className={`${fieldClass} w-full text-lg font-semibold`}
+                      value={editName}
+                      maxLength={CAMPAIGN_NAME_MAX_LENGTH}
+                      onChange={(e) => {
+                        setSaveNotice(null);
+                        setEditName(truncateCampaignNameInput(e.target.value));
+                      }}
+                      aria-label="Campaign name"
+                    />
+                    <p className="mt-0.5 text-[11px] text-mid-green">
+                      {editName.length}/{CAMPAIGN_NAME_MAX_LENGTH}
+                    </p>
+                  </>
                 ) : (
                   <h2 className="text-lg font-semibold text-dark-primary">
                     {campaign.name}
@@ -1424,10 +1434,16 @@ function CreateCampaignDrawer({
                 fieldErrors.name ? " ring-1 ring-red-500/50" : ""
               }`}
               value={draft.name}
-              onChange={(e) => setDraft((d) => ({ ...d, name: e.target.value }))}
+              maxLength={CAMPAIGN_NAME_MAX_LENGTH}
+              onChange={(e) =>
+                setDraft((d) => ({ ...d, name: truncateCampaignNameInput(e.target.value) }))
+              }
               onBlur={() => setTouched((t) => ({ ...t, name: true }))}
               aria-invalid={Boolean(fieldErrors.name)}
             />
+            <span className="mt-0.5 block text-[11px] text-mid-green">
+              {draft.name.length}/{CAMPAIGN_NAME_MAX_LENGTH}
+            </span>
             {fieldErrors.name ? (
               <span className="mt-1 block text-[11px] text-red-600">
                 {fieldErrors.name}
