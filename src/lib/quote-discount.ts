@@ -197,6 +197,9 @@ export function validateFixedDiscountAmount(
   amount: number,
   gross: number
 ): DiscountValidation {
+  if (Number.isFinite(amount) && amount < 0) {
+    return { ok: false, reason: "Discount cannot be negative." };
+  }
   if (!Number.isFinite(amount) || amount <= 0) {
     return { ok: false, reason: "Enter a discount amount greater than 0." };
   }
@@ -360,6 +363,9 @@ export function validateDiscountApplication(input: {
   lines: PricedLine[];
 }): DiscountValidation {
   const raw = Number(input.percent);
+  if (Number.isFinite(raw) && raw < 0) {
+    return { ok: false, reason: "Discount cannot be negative." };
+  }
   if (Number.isFinite(raw) && raw > 100) {
     return {
       ok: false,

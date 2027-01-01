@@ -44,6 +44,20 @@ export const LEADS_COLUMN_HEADER_MIN_WIDTH_REM: Partial<
   nextFollowUp: 7.25,
 };
 
+/** Header label wrapping — wide titles (Expected revert / Follow-up) must not overlap neighbors. */
+export function leadColumnHeaderLabelClass(
+  col: LeadColumnId,
+  filterOn?: boolean
+): string {
+  const emphasis = filterOn
+    ? "font-bold text-dark-primary"
+    : "font-semibold text-dark-primary/80";
+  if (col === "expected" || col === "nextFollowUp") {
+    return `block min-w-0 flex-1 whitespace-normal break-words text-[10px] leading-snug sm:text-[11px] ${emphasis}`;
+  }
+  return `min-w-0 flex-1 truncate whitespace-nowrap leading-tight ${emphasis}`;
+}
+
 /** Compact IST timestamp for leads table cells. */
 export function formatLeadCompactTimestamp(
   value: string | null | undefined

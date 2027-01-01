@@ -121,6 +121,15 @@ describe("product MRP and offer persistence", () => {
     expect(productPatchPrismaData(parsed)).not.toHaveProperty("lastPricedAt");
   });
 
+  it("PATCH persists description in prisma data", () => {
+    const parsed = productPatchBodySchema.parse({
+      description: "Long-form product notes",
+    });
+    expect(productPatchPrismaData(parsed)).toMatchObject({
+      description: "Long-form product notes",
+    });
+  });
+
   it("PATCH with positive lastPrice syncs offer to last sold price", () => {
     const fixed = new Date("2026-06-01T12:00:00Z");
     const parsed = productPatchBodySchema.parse({ lastPrice: 1300 });

@@ -5,6 +5,7 @@ import {
   COLUMN_LABELS,
   isDatePresetFilterActive,
   LEADS_COLUMN_HEADER_MIN_WIDTH_REM,
+  leadColumnHeaderLabelClass,
   LEADS_TABLE_MIN_WIDTH_REM,
   leadOwnerInitials,
   leadOwnerLabel,
@@ -79,6 +80,12 @@ describe("leads table column layout", () => {
     );
     expect(LEADS_COLUMN_HEADER_MIN_WIDTH_REM.expected).toBe(9.5);
     expect(LEADS_COLUMN_HEADER_MIN_WIDTH_REM.nextFollowUp).toBe(7.25);
+  });
+
+  it("wraps Expected revert and Follow-up header labels", () => {
+    expect(leadColumnHeaderLabelClass("expected")).toContain("whitespace-normal");
+    expect(leadColumnHeaderLabelClass("nextFollowUp")).toContain("break-words");
+    expect(leadColumnHeaderLabelClass("stage")).toContain("truncate");
   });
 });
 

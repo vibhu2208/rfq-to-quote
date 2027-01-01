@@ -54,6 +54,7 @@ import {
   leadOwnerOptions,
   COLUMN_HEADER_TOOLTIPS,
   COLUMN_LABELS,
+  leadColumnHeaderLabelClass,
   leadsTableMinWidthClass,
   customDateRangeError,
   quotePopoverTitle,
@@ -2873,13 +2874,7 @@ function LeadsWorkbenchInner({
                         className="flex min-w-0 items-center gap-1"
                         data-header-filter={col}
                       >
-                        <span
-                          className={`min-w-0 flex-1 truncate whitespace-nowrap leading-tight ${
-                            filterOn
-                              ? "font-bold text-dark-primary"
-                              : "font-semibold text-dark-primary/80"
-                          }`}
-                        >
+                        <span className={leadColumnHeaderLabelClass(col, filterOn)}>
                           {COLUMN_LABELS[col]}
                         </span>
                         <button
@@ -2939,7 +2934,7 @@ function LeadsWorkbenchInner({
                         <ArrowUpDown className="h-3 w-3 shrink-0 opacity-70" />
                       </button>
                     ) : (
-                      <span className="block truncate whitespace-nowrap font-semibold leading-tight text-dark-primary/80">
+                      <span className={leadColumnHeaderLabelClass(col)}>
                         {COLUMN_LABELS[col]}
                       </span>
                     )}

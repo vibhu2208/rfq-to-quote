@@ -100,9 +100,9 @@ export function QuoteDiscountDialog({
   });
   const amountValidation = validateFixedDiscountAmount(amount, gross);
   const validation = usingAmount
-    ? amount > 0
-      ? amountValidation
-      : { ok: true as const }
+    ? amount === 0
+      ? { ok: true as const }
+      : amountValidation
     : percentValidation;
   const canApply = quoteDiscountApplyEnabled({
     clearing,
@@ -138,6 +138,11 @@ export function QuoteDiscountDialog({
     const next = Number(trimmed);
     if (!Number.isFinite(next)) {
       setPercentText(formatPercentInput(percent));
+      return;
+    }
+    if (next < 0) {
+      onPercentChange(next);
+      setPercentText(trimmed);
       return;
     }
     const clamped = clampDiscountPercent(next);
@@ -253,7 +258,7 @@ export function QuoteDiscountDialog({
               }
               const next = Number(raw);
               if (!Number.isFinite(next)) return;
-              onPercentChange(Math.max(0, next));
+              onPercentChange(next);
             }}
             onBlur={() => {
               setFocused(false);
