@@ -82,11 +82,17 @@ describe("publicRfqFormFieldErrors", () => {
 
 describe("publicRfqFormCanSubmit", () => {
   it("blocks submit when required fields or validation fail", () => {
-    expect(publicRfqFormCanSubmit(validDraft)).toBe(true);
+    expect(
+      publicRfqFormCanSubmit({ ...validDraft, phone: "9876543210" })
+    ).toBe(true);
     expect(publicRfqFormCanSubmit({ ...validDraft, contactName: "" })).toBe(
       false
     );
     expect(publicRfqFormCanSubmit({ ...validDraft, quantity: "0" })).toBe(false);
+  });
+
+  it("blocks submit when email and phone are both empty", () => {
+    expect(publicRfqFormCanSubmit(validDraft)).toBe(false);
   });
 
   it("allows phone-only and email-only contact when valid", () => {

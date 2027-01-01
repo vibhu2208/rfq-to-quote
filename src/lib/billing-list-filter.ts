@@ -9,6 +9,7 @@ export type BillingListSearchableRow = {
   number: string;
   partyName: string;
   partyCode?: string | null;
+  partyGstin?: string | null;
   quoteNumber?: string | null;
   proformaNumber?: string | null;
   displayStatus: string;
@@ -63,6 +64,7 @@ export function billingListSearchHaystack(row: BillingListSearchableRow): string
     row.number,
     row.partyName,
     row.partyCode,
+    row.partyGstin,
     row.quoteNumber,
     row.proformaNumber,
   ]

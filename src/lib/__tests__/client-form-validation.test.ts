@@ -5,6 +5,7 @@ import {
   clientIfscFieldError,
   clientOnboardFieldErrors,
   clientOnboardFieldsValid,
+  clientOnboardServerReject,
   clientOnboardTaxFieldErrors,
   clientOnboardTaxFieldsValid,
   clientOpeningBalanceFieldError,
@@ -173,5 +174,28 @@ describe("clientOnboardFieldErrors", () => {
         [{ email: "buyer@acme.test", phone: "9000000001" }]
       )
     ).toBe(true);
+  });
+});
+
+describe("clientOnboardServerReject", () => {
+  it("returns API errors for invalid opening balance and IFSC", () => {
+    const reject = clientOnboardServerReject({
+      OpBal: "abc",
+      ClientIFSCCode: "XX",
+    });
+    expect(reject).not.toBeNull();
+    expect(reject?.error).toMatch(/numeric|IFSC/i);
+    expect(reject?.fieldErrors.OpBal).toBeTruthy();
+    expect(reject?.fieldErrors.ClientIFSCCode).toBeTruthy();
+  });
+
+  it("accepts valid onboard fields", () => {
+    expect(
+      clientOnboardServerReject({
+        OpBal: "1250",
+        ClientIFSCCode: "HDFC0001234",
+        GSTIN: "09AAACL6442L1Z8",
+      })
+    ).toBeNull();
   });
 });

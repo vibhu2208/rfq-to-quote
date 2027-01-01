@@ -27,6 +27,7 @@ import {
   type PartyContactRecord,
 } from "@/lib/party-contacts";
 import { formToPartyPayload } from "@/lib/client-onboard";
+import { clientOnboardServerReject } from "@/lib/client-form-validation";
 import {
   applyPartyOnboardPayload,
   createPartyFromOnboard,
@@ -644,20 +645,28 @@ export async function POST(req: NextRequest) {
         else if (value == null) fields[key] = "";
         else fields[key] = String(value);
       }
+      const contacts =
+        parsed.data.contacts.length > 0
+          ? parsed.data.contacts
+          : [
+              {
+                name: parsed.data.contactName,
+                designation: parsed.data.designation,
+                email: "",
+                phone: "",
+                isPrimary: true,
+              },
+            ];
+      const onboardReject = clientOnboardServerReject(fields, contacts);
+      if (onboardReject) {
+        return NextResponse.json(
+          { error: onboardReject.error, fieldErrors: onboardReject.fieldErrors },
+          { status: 400 }
+        );
+      }
       const payload = formToPartyPayload({
         fields,
-        contacts:
-          parsed.data.contacts.length > 0
-            ? parsed.data.contacts
-            : [
-                {
-                  name: parsed.data.contactName,
-                  designation: parsed.data.designation,
-                  email: "",
-                  phone: "",
-                  isPrimary: true,
-                },
-              ],
+        contacts,
       });
       if (!payload.legalName) {
         return NextResponse.json({ error: "Enter the client name" }, { status: 400 });

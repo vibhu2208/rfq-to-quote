@@ -61,6 +61,12 @@ describe("billingListMatchesSearch", () => {
     expect(billingListMatchesSearch(sampleProformaRows[0], "acme")).toBe(true);
     expect(billingListMatchesSearch(sampleProformaRows[0], "q-42")).toBe(true);
     expect(billingListMatchesSearch(sampleProformaRows[2], "Q-99")).toBe(true);
+    expect(
+      billingListMatchesSearch(
+        { ...sampleProformaRows[0], partyGstin: "09AALCT9919K1ZR" },
+        "09aalct9919k1zr"
+      )
+    ).toBe(true);
     expect(billingListMatchesSearch(sampleProformaRows[0], "nomatch")).toBe(false);
   });
 

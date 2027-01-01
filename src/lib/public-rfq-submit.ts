@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { leadEmailFieldError } from "@/lib/lead-email";
 import { leadPhoneFieldError } from "@/lib/lead-phone";
+import { contactRequiresPhoneOrEmail } from "@/lib/telemarketing/validation";
 
 export const publicRfqSubmitSchema = z
   .object({
@@ -26,6 +27,11 @@ export const publicRfqSubmitSchema = z
       if (phoneErr) {
         ctx.addIssue({ code: z.ZodIssueCode.custom, message: phoneErr, path: ["phone"] });
       }
+    }
+    if (!contactRequiresPhoneOrEmail(phone, email)) {
+      const message = "Enter a phone number or email address";
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message, path: ["email"] });
+      ctx.addIssue({ code: z.ZodIssueCode.custom, message, path: ["phone"] });
     }
   });
 

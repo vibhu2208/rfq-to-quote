@@ -42,9 +42,12 @@ import { asAddedLinesFromSelections } from "@/lib/rfq-added-lines";
 import { buildRfqProductSelectionsPayload } from "@/lib/rfq-product-selections-payload";
 import { patchRfqProductSelections } from "@/lib/rfq-product-selections-save";
 import {
+  clearRfqVendorMatchClientCache,
   readRfqVendorMatchClientCache,
+  rfqVendorMatchClientCacheToken,
   writeRfqVendorMatchClientCache,
 } from "@/lib/rfq-vendor-match-client-cache";
+import { reparseManualLinesWarning } from "@/lib/rfq-reparse";
 import {
   reconcileHeuristicParseSummary,
   resolveRfqWorkspaceRequirementsForDisplay,
@@ -2689,6 +2692,8 @@ export default function RfqDetailPage() {
     existingLabel: string;
   } | null>(null);
   const [missingItemText, setMissingItemText] = useState("");
+  const [missingItemQty, setMissingItemQty] = useState("1");
+  const [missingItemUnit, setMissingItemUnit] = useState("pcs");
   const [missingItemError, setMissingItemError] = useState("");
 
   const rfqSimpleOverlayOpen =
@@ -3173,9 +3178,11 @@ export default function RfqDetailPage() {
     const seq = ++vendorLoadSeqRef.current;
     if (!soft) setVendorsLoading(true);
     setVendorError("");
-  const rfqUpdatedAt = rfq?.updatedAt;
-  if (rfqUpdatedAt) {
-    const cached = readRfqVendorMatchClientCache(id, rfqUpdatedAt);
+  const vendorCacheToken = rfq
+    ? rfqVendorMatchClientCacheToken(rfq.updatedAt, rfq.parsedCategory)
+    : "";
+  if (vendorCacheToken) {
+    const cached = readRfqVendorMatchClientCache(id, vendorCacheToken);
     if (cached?.matches) {
       const incoming = cached.matches as VendorMatch[];
       setVendorProductKey(cached.productKey || "");
@@ -3211,8 +3218,8 @@ export default function RfqDetailPage() {
           );
           return [...incoming, ...keptManual];
         });
-        if (rfqUpdatedAt) {
-          writeRfqVendorMatchClientCache(id, rfqUpdatedAt, {
+        if (vendorCacheToken) {
+          writeRfqVendorMatchClientCache(id, vendorCacheToken, {
             matches: incoming,
             productKey: data.productKey || "",
           });
@@ -3233,7 +3240,7 @@ export default function RfqDetailPage() {
         setVendorsLoading(false);
       }
     }
-  }, [id, rfq?.updatedAt]);
+  }, [id, rfq?.updatedAt, rfq?.parsedCategory]);
 
   useEffect(() => {
     if (!addVendorOpen) return;
@@ -4053,9 +4060,18 @@ export default function RfqDetailPage() {
   ]);
 
   async function reparse() {
+    const parsedItemsPreview = extractRfqItems(rfq?.parsedSpecs ?? null, rfq?.rawText ?? "");
+    const manualWarning = reparseManualLinesWarning(
+      addedLinesRef.current,
+      parsedItemsPreview
+    );
+    if (manualWarning && !window.confirm(manualWarning)) {
+      return;
+    }
     setBusy("parse");
     setMatchesLoading(true);
     setError("");
+    clearRfqVendorMatchClientCache(id);
     try {
       const res = await fetch(`/api/rfqs/${id}/parse`, { method: "POST" });
       const data = await parseApiJson<Partial<RfqDetail> & { error?: string }>(
@@ -4152,6 +4168,7 @@ export default function RfqDetailPage() {
       } finally {
         setMatchesLoading(false);
       }
+      clearRfqVendorMatchClientCache(id);
       void loadVendorMatches();
       setMarketplaceFetched(false);
       setMarketplace(null);
@@ -4860,6 +4877,9 @@ export default function RfqDetailPage() {
       setMissingItemError("Enter at least 2 characters");
       return false;
     }
+    const qtyParsed = Number(missingItemQty);
+    const qtyFromField =
+      Number.isFinite(qtyParsed) && qtyParsed > 0 ? qtyParsed : null;
     setMissingItemError("");
     const parsed = parseQuantityFromDescription(text);
     const lineNumber =
@@ -4872,8 +4892,9 @@ export default function RfqDetailPage() {
     const line: RfqRequirementItem = {
       lineNumber,
       description: parsed.description || text,
-      quantity: parsed.quantity > 0 ? parsed.quantity : 1,
-      unit: parsed.unit || "pcs",
+      quantity:
+        qtyFromField ?? (parsed.quantity > 0 ? parsed.quantity : 1),
+      unit: missingItemUnit.trim() || parsed.unit || "pcs",
     };
     const nextAdded = [...addedLines, line];
     addedLinesRef.current = nextAdded;
@@ -4885,6 +4906,8 @@ export default function RfqDetailPage() {
     ]);
     setExpandedSearchLine(lineNumber);
     setMissingItemText("");
+    setMissingItemQty("1");
+    setMissingItemUnit("pcs");
     touchedLinesRef.current.add(lineNumber);
     selectionDirtyRef.current = true;
     selectionPersistSnapshotRef.current = {
@@ -5705,7 +5728,7 @@ export default function RfqDetailPage() {
                 addMissingItem(missingItemText);
               }}
             >
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
                 <input
                   value={missingItemText}
                   onChange={(event) => {
@@ -5717,6 +5740,19 @@ export default function RfqDetailPage() {
                   aria-invalid={missingItemError ? true : undefined}
                   maxLength={300}
                   className="h-8 min-w-0 flex-1 rounded-full border border-light-green/40 bg-white px-3 text-xs text-dark-primary outline-none focus:border-mid-green"
+                />
+                <input
+                  value={missingItemQty}
+                  onChange={(event) => setMissingItemQty(event.target.value)}
+                  aria-label="Quantity for missing line"
+                  inputMode="numeric"
+                  className="h-8 w-16 rounded-full border border-light-green/40 bg-white px-2 text-center text-xs text-dark-primary outline-none focus:border-mid-green"
+                />
+                <input
+                  value={missingItemUnit}
+                  onChange={(event) => setMissingItemUnit(event.target.value)}
+                  aria-label="Unit for missing line"
+                  className="h-8 w-16 rounded-full border border-light-green/40 bg-white px-2 text-center text-xs text-dark-primary outline-none focus:border-mid-green"
                 />
                 <button
                   type="submit"

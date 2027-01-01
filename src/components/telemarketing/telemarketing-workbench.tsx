@@ -120,7 +120,7 @@ export function TelemarketingWorkbench() {
   const qInputRef = useRef(qInput);
   const qDebouncedForSyncRef = useRef(qDebounced);
   const pageFromUrlForSyncRef = useRef(initialUrlFilters.page);
-  const [status, setStatus] = useState<string>("ALL");
+  const [status, setStatus] = useState(() => initialUrlFilters.status);
   const [source, setSource] = useState(() => initialUrlFilters.source);
   const [view, setView] = useState<"active" | "archived">(() => initialUrlFilters.view);
   const [assignee, setAssignee] = useState(() => initialUrlFilters.assignee);
@@ -133,6 +133,7 @@ export function TelemarketingWorkbench() {
   const districtTagRef = useRef(districtTag);
   const boardTagRef = useRef(boardTag);
   const otherTagRef = useRef(otherTag);
+  const statusRef = useRef(status);
   const [altDraftErrors, setAltDraftErrors] = useState<Record<string, string>>({});
   const [sortBy, setSortBy] = useState<SortColumn>("createdAt");
   const [sortAsc, setSortAsc] = useState(false);
@@ -149,6 +150,7 @@ export function TelemarketingWorkbench() {
     districtTagRef.current = districtTag;
     boardTagRef.current = boardTag;
     otherTagRef.current = otherTag;
+    statusRef.current = status;
   });
 
   useEffect(() => {
@@ -170,6 +172,7 @@ export function TelemarketingWorkbench() {
       setDistrictTag(parsed.districtTag);
       setBoardTag(parsed.boardTag);
       setOtherTag(parsed.otherTag);
+      setStatus(parsed.status);
     }
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
@@ -203,6 +206,7 @@ export function TelemarketingWorkbench() {
       setDistrictTag(parsed.districtTag);
       setBoardTag(parsed.boardTag);
       setOtherTag(parsed.otherTag);
+      setStatus(parsed.status);
     }, []),
     buildCommittedSearch: useCallback(
       () =>
@@ -210,6 +214,7 @@ export function TelemarketingWorkbench() {
           q: qDebouncedForSyncRef.current,
           page: pageFromUrlForSyncRef.current,
           view: viewRef.current,
+          status: statusRef.current,
           source: sourceRef.current,
           assignee: assigneeRef.current,
           districtTag: districtTagRef.current,
@@ -229,6 +234,7 @@ export function TelemarketingWorkbench() {
       const params = telemarketingListUrlParamsFromFilters({
         q: qDebouncedRef.current,
         view: viewRef.current,
+        status: statusRef.current,
         source: sourceRef.current,
         assignee: assigneeRef.current,
         districtTag: districtTagRef.current,
@@ -244,7 +250,7 @@ export function TelemarketingWorkbench() {
   );
 
   const skipFilterUrlSyncRef = useRef(true);
-  const filterUrlSyncKey = `${view}|${source}|${assignee}|${districtTag}|${boardTag}|${otherTag}`;
+  const filterUrlSyncKey = `${view}|${status}|${source}|${assignee}|${districtTag}|${boardTag}|${otherTag}`;
   useEffect(() => {
     if (skipFilterUrlSyncRef.current) {
       skipFilterUrlSyncRef.current = false;
@@ -404,6 +410,7 @@ export function TelemarketingWorkbench() {
       const params = telemarketingListUrlParamsFromFilters({
         q: qDebouncedRef.current,
         view: viewRef.current,
+        status: statusRef.current,
         source: sourceRef.current,
         assignee: assigneeRef.current,
         districtTag: districtTagRef.current,
@@ -512,6 +519,7 @@ export function TelemarketingWorkbench() {
     const params = telemarketingListUrlParamsFromFilters({
       q: qDebouncedRef.current,
       view: viewRef.current,
+      status: statusRef.current,
       source: sourceRef.current,
       assignee: assigneeRef.current,
       districtTag: districtTagRef.current,

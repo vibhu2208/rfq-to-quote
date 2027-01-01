@@ -114,12 +114,12 @@ describe("resolveCachedFollowUpScopeItems", () => {
     expect(resolved?.map((r) => r.id)).toEqual(["2", "3", "4"]);
   });
 
-  it("prefers a direct cache entry over derivation", () => {
+  it("derives scoped lists from all even when a stale direct scope entry exists", () => {
     const resolved = resolveCachedFollowUpScopeItems(
       { all: rows, pending: [rows[2]!] },
       "pending",
       now
     );
-    expect(resolved?.map((r) => r.id)).toEqual(["3"]);
+    expect(resolved?.map((r) => r.id)).toEqual(["2", "3", "4"]);
   });
 });

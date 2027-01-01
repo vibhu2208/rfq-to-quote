@@ -22,6 +22,7 @@ export default async function ProformasPage() {
     number: p.number,
     partyName: invoicePartyDisplayName(p.party, p.quote),
     partyCode: p.party.code || p.party.sourceClientId || null,
+    partyGstin: p.party.gstin || null,
     status: p.status,
     displayStatus: p.status,
     quoteNumber: p.quote?.quoteNumber ?? null,

@@ -13,6 +13,7 @@ import {
 
 export function ProformaActions({
   id,
+  proformaNumber,
   status,
   amountPaid,
   total,
@@ -22,6 +23,7 @@ export function ProformaActions({
   existingTaxInvoice,
 }: {
   id: string;
+  proformaNumber: string;
   status: string;
   amountPaid: number;
   total: number;
@@ -45,6 +47,47 @@ export function ProformaActions({
   const paymentLocked = isProformaPaymentLocked(total, amountPaid, alreadyConverted);
   const canConvert =
     amountPaid > 0 && hasGstin && !needsGstinGate && !alreadyConverted;
+
+  async function runPdfAction(action: "pdf" | "print") {
+    setBusy(action);
+    setError("");
+    try {
+      const res = await fetch(`/api/proformas/${id}/pdf`);
+      if (!res.ok) {
+        const { data, parseError } = await readJsonResponse(res);
+        throw new Error(errorMessageFromJson(data, parseError || "PDF generation failed"));
+      }
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      if (action === "pdf") {
+        const opened = window.open(url, "_blank");
+        if (!opened) {
+          const a = document.createElement("a");
+          a.href = url;
+          a.download = `${proformaNumber}.pdf`;
+          a.click();
+        }
+      } else {
+        const win = window.open(url, "_blank");
+        if (!win) {
+          throw new Error("Allow pop-ups to print this proforma.");
+        }
+        win.addEventListener("load", () => {
+          try {
+            win.focus();
+            win.print();
+          } catch {
+            // User can print from the PDF tab.
+          }
+        });
+      }
+      window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "PDF failed");
+    } finally {
+      setBusy(null);
+    }
+  }
 
   async function run(action: "issue" | "convert" | "record_payment") {
     if (action === "convert" && alreadyConverted) {
@@ -121,6 +164,22 @@ export function ProformaActions({
       ) : null}
 
       <div className="flex flex-wrap gap-2">
+        <button
+          type="button"
+          disabled={!!busy}
+          onClick={() => void runPdfAction("pdf")}
+          className="rounded-lg border border-mid-green/40 px-3 py-1.5 text-sm hover:bg-mid-green/10"
+        >
+          {busy === "pdf" ? "Preparing…" : "Download PDF"}
+        </button>
+        <button
+          type="button"
+          disabled={!!busy}
+          onClick={() => void runPdfAction("print")}
+          className="rounded-lg border border-mid-green/40 px-3 py-1.5 text-sm hover:bg-mid-green/10"
+        >
+          {busy === "print" ? "Preparing…" : "Print"}
+        </button>
         {status === "DRAFT" ? (
           <button
             type="button"

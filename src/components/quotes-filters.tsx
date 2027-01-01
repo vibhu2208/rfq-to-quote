@@ -41,6 +41,10 @@ import {
 } from "@/lib/quote-list-debounced-nav";
 import { stabilizeIntakeFile } from "@/lib/intake-file";
 import { apiFetch, parseApiJson, userFacingFetchError } from "@/lib/fetch-error";
+import {
+  downloadQuoteSampleCsv,
+  quoteCsvColumnSpecLines,
+} from "@/lib/quotes/quote-csv-sample";
 import { QuotesDateRangePanel } from "@/components/quotes-date-range-panel";
 
 const fieldClass =
@@ -213,6 +217,18 @@ function QuotesNewButton() {
                   <p className="mt-1 text-sm text-mid-green">
                     Choose a spreadsheet with item, description, qty, unit, rate, and GST.
                   </p>
+                  <ul className="mt-2 list-inside list-disc text-xs text-mid-green">
+                    {quoteCsvColumnSpecLines().map((line) => (
+                      <li key={line}>{line}</li>
+                    ))}
+                  </ul>
+                  <button
+                    type="button"
+                    className="mt-2 text-xs font-medium text-dark-primary underline hover:text-mid-green"
+                    onClick={() => downloadQuoteSampleCsv()}
+                  >
+                    Download sample CSV
+                  </button>
                 </div>
                 <button
                   type="button"

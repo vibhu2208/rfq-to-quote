@@ -66,6 +66,7 @@ export default async function ProformaDetailPage({ params }: Props) {
 
       <ProformaActions
         id={proforma.id}
+        proformaNumber={proforma.number}
         status={proforma.status}
         amountPaid={decimalToNumber(proforma.amountPaid)}
         total={decimalToNumber(proforma.total)}

@@ -85,6 +85,7 @@ export type QuotesListRow = {
   quoteName: string;
   remarks: string;
   status: string;
+  displayStatus?: string;
   source: string;
   lead: QuoteListLead | null;
   buyerCompany: string;
@@ -661,9 +662,11 @@ function QuotesTableBody({
                   </td>
                   <td className="overflow-hidden px-1.5 py-2 align-middle">
                     <StatusBadge
-                      status={q.status}
+                      status={q.displayStatus ?? q.status}
                       label={
-                        q.status === "UNDER_NEGOTIATION" ? "Negotiation" : undefined
+                        (q.displayStatus ?? q.status) === "UNDER_NEGOTIATION"
+                          ? "Negotiation"
+                          : undefined
                       }
                     />
                     {reply ? (

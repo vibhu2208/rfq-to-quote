@@ -35,13 +35,12 @@ import { preTaxUnitPrice } from "@/lib/quote-discount";
 import { formatQuoteTaxAnalysis } from "@/lib/quote-tax-analysis";
 import {
   buildQuotePreviewTableLines,
-  estimateQuoteDocumentPageCount,
   formatQuotePreviewPageLabel,
   formatQuotePreviewPageLabelAt,
   formatTotalsQuantity,
   isQuoteFreightDisplayLine,
+  planQuotePreviewPagination,
   quotePreviewLineTaxAndAmount,
-  quotePreviewTableRowsOnFirstPage,
   quotePreviewTableTotalTax,
   type QuotePreviewDisplayLine,
 } from "@/lib/quote-preview-display";
@@ -237,17 +236,16 @@ export function QuotePreviewModal({
     [lineCalcInput]
   );
   const displayLines = buildQuotePreviewTableLines(lineItems, calc, withGst);
-  const previewPageCount = estimateQuoteDocumentPageCount({
+  const previewPagination = planQuotePreviewPagination({
     tableLineCount: displayLines.length,
     termsText: displayTerms,
     closingText: displayClosing,
   });
+  const previewPageCount = previewPagination.pageCount;
   const previewSplitsPages = previewPageCount > 1;
-  const firstPageTableRowCount = quotePreviewTableRowsOnFirstPage({
-    tableLineCount: displayLines.length,
-    termsText: displayTerms,
-    closingText: displayClosing,
-  });
+  const firstPageTableRowCount = previewPagination.firstPageTableRowCount;
+  const totalsOnFirstPage = previewPagination.totalsOnFirstPage;
+  const closingOnFirstPage = previewPagination.closingOnFirstPage;
   const tableLinesPage1 = previewSplitsPages
     ? displayLines.slice(0, firstPageTableRowCount)
     : displayLines;
@@ -737,9 +735,15 @@ export function QuotePreviewModal({
                     <thead>{tableHead}</thead>
                     <tbody>
                       {renderLineRows(tableLinesPage1, 0)}
-                      {!previewSplitsPages ? totalsRows : null}
+                      {!previewSplitsPages || totalsOnFirstPage ? totalsRows : null}
                     </tbody>
                   </table>
+                  {previewSplitsPages && closingOnFirstPage ? (
+                    <>
+                      {termsAndClosing}
+                      {signatureBlock}
+                    </>
+                  ) : null}
                   {previewSplitsPages ? (
                     <div className="px-2 pb-2">{documentFooter(1)}</div>
                   ) : null}
@@ -768,15 +772,21 @@ export function QuotePreviewModal({
                         aria-hidden
                       />
                       <div className="px-4 pb-4 sm:px-8">
-                        <table className="w-full table-fixed border-collapse border border-black text-left">
-                          <thead>{tableHead}</thead>
-                          <tbody>
-                            {renderLineRows(tableLinesPage2, firstPageTableRowCount)}
-                            {totalsRows}
-                          </tbody>
-                        </table>
-                        {termsAndClosing}
-                        {signatureBlock}
+                        {tableLinesPage2.length > 0 || !totalsOnFirstPage ? (
+                          <table className="w-full table-fixed border-collapse border border-black text-left">
+                            <thead>{tableHead}</thead>
+                            <tbody>
+                              {renderLineRows(tableLinesPage2, firstPageTableRowCount)}
+                              {!totalsOnFirstPage ? totalsRows : null}
+                            </tbody>
+                          </table>
+                        ) : null}
+                        {!closingOnFirstPage ? (
+                          <>
+                            {termsAndClosing}
+                            {signatureBlock}
+                          </>
+                        ) : null}
                         {documentFooter(previewPageCount)}
                       </div>
                     </div>

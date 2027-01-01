@@ -111,12 +111,13 @@ export function resolveCachedFollowUpScopeItems<T extends { status: string; dueA
   scope: FollowUpScope,
   now = new Date()
 ): T[] | null {
-  const direct = cache[scope];
-  if (direct) return direct;
-  if (scope !== "all" && cache.all) {
+  if (scope === "all") {
+    return cache.all ?? null;
+  }
+  if (cache.all) {
     return filterFollowUpsByScope(cache.all, scope, now);
   }
-  return null;
+  return cache[scope] ?? null;
 }
 
 export function invalidateFollowUpScopeCache<T>(cache: FollowUpScopeItemCache<T>) {

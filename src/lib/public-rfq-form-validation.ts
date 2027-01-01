@@ -1,5 +1,6 @@
 import { leadEmailFieldError } from "@/lib/lead-email";
 import { phoneFieldError } from "@/lib/lead-phone";
+import { contactRequiresPhoneOrEmail } from "@/lib/telemarketing/validation";
 
 export type PublicRfqFormDraft = {
   company: string;
@@ -72,6 +73,18 @@ export function publicRfqFormFieldErrors(
     if (qtyErr) errors.quantity = qtyErr;
   }
 
+  const showContact =
+    submitAttempted ||
+    touched.email ||
+    touched.phone ||
+    Boolean(draft.email.trim()) ||
+    Boolean(draft.phone.trim());
+  if (showContact && !contactRequiresPhoneOrEmail(draft.phone, draft.email)) {
+    const message = "Enter a phone number or email address";
+    errors.phone = errors.phone ?? message;
+    errors.email = errors.email ?? message;
+  }
+
   return errors;
 }
 
@@ -81,6 +94,7 @@ export function publicRfqFormHasBlockingErrors(draft: PublicRfqFormDraft): boole
   if (draft.phone.trim() && phoneFieldError(draft.phone)) return true;
   const qtyErr = publicRfqQuantityFieldError(draft.quantity);
   if (qtyErr) return true;
+  if (!contactRequiresPhoneOrEmail(draft.phone, draft.email)) return true;
   return false;
 }
 

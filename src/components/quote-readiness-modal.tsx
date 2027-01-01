@@ -41,6 +41,10 @@ export function QuoteReadinessModal({
   if (!open) return null;
 
   const waiveableGaps = waiveableReadinessGaps(readinessGaps);
+  const exportAnywayVisible =
+    Boolean(continueAction) &&
+    waiveableGaps.length > 0 &&
+    !readinessGaps.some((gap) => isNonWaivableReadinessGap(gap));
 
   return (
     <div
@@ -159,7 +163,21 @@ export function QuoteReadinessModal({
               Close
             </button>
           ) : null}
-          {!readyToSend && continueAction && readinessWaived ? (
+          {!readyToSend && exportAnywayVisible && continueAction ? (
+            <button
+              type="button"
+              onClick={() => {
+                onWaivedChange(true);
+                onClose();
+                continueAction.onContinue();
+              }}
+              className="rounded-lg bg-mid-green px-4 py-2 text-sm font-medium text-background hover:bg-dark-secondary"
+              data-testid="quote-readiness-download-anyway"
+            >
+              {continueAction.label}
+            </button>
+          ) : null}
+          {!readyToSend && continueAction && readinessWaived && !exportAnywayVisible ? (
             <button
               type="button"
               onClick={() => {
