@@ -480,6 +480,7 @@ function LeadsWorkbenchInner({
     setDrawerLeadId(parsed.leadId);
     prevDrawerLeadIdRef.current = parsed.leadId;
     setSelectedViewId("");
+    setSelected(new Set());
   }
 
   function workbenchUrlSnapshot(
@@ -821,6 +822,7 @@ function LeadsWorkbenchInner({
       pushWorkbenchUserUrl(
         workbenchUrlSnapshot({ page: clamped, debouncedQ: debouncedQ })
       );
+      setSelected(new Set());
       setPage(clamped);
     },
     [total, debouncedQ, pushWorkbenchUserUrl]
@@ -2013,6 +2015,7 @@ function LeadsWorkbenchInner({
       setColumns(normalizeLeadColumns(view.columns));
     }
     const patch = leadsWorkbenchPatchForSavedView(view.filters || {});
+    setSelected(new Set());
     setPage(patch.page);
     setQ(patch.q);
     setDebouncedQ(patch.q);
@@ -2290,6 +2293,7 @@ function LeadsWorkbenchInner({
     setDraftDateTo("");
     setDateRangeError("");
     queueMicrotask(() => {
+      setSelected(new Set());
       setPage(0);
       setShowCustomRange(false);
     });

@@ -2485,7 +2485,8 @@ function AdminVendorsPageInner() {
                     selectedVendor.name
                   );
                   const mappedPocCount = countUniqueMappedPocs(
-                    selectedVendor.contacts
+                    selectedVendor.contacts,
+                    selectedVendor.name
                   );
                   const categoryGroups = Object.entries(
                     selectedVendor.categories.reduce<
@@ -2840,6 +2841,12 @@ function AdminVendorsPageInner() {
             aria-modal="true"
             aria-labelledby="company-pocs-title"
             onClick={(event) => event.stopPropagation()}
+            onKeyDown={(event) => {
+              if (event.key === "Escape") {
+                event.stopPropagation();
+                setCompanyPocsOpen(false);
+              }
+            }}
           >
             <div className="flex items-center justify-between gap-4 border-b border-light-green/20 bg-white/70 px-5 py-3.5">
               <div className="min-w-0">

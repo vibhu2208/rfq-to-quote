@@ -4779,9 +4779,36 @@ export default function RfqDetailPage() {
     }
   }
 
+  const addedLineNumbers = useMemo(
+    () => new Set(addedLines.map((line) => line.lineNumber)),
+    [addedLines]
+  );
+
+  function removeAddedMissingItem(lineNumber: number) {
+    if (!addedLineNumbers.has(lineNumber)) return;
+    const nextAdded = addedLines.filter((line) => line.lineNumber !== lineNumber);
+    addedLinesRef.current = nextAdded;
+    setAddedLines(nextAdded);
+    setRequirements((prev) => prev.filter((line) => line.lineNumber !== lineNumber));
+    setItemMatches((prev) => prev.filter((item) => item.lineNumber !== lineNumber));
+    setLineSelection((prev) => {
+      const next = { ...prev };
+      delete next[lineNumber];
+      return next;
+    });
+    setExpandedSearchLine((current) => (current === lineNumber ? null : current));
+    touchedLinesRef.current.delete(lineNumber);
+    selectionDirtyRef.current = true;
+    selectionPersistSnapshotRef.current = {
+      ...selectionPersistSnapshotRef.current,
+      addedLines: nextAdded,
+    };
+    void saveProductSelectionsNow();
+  }
+
   function addMissingItem(description: string) {
     const text = description.trim().slice(0, 300);
-    if (text.length < 2) return;
+    if (!/\S/.test(text) || text.replace(/\s+/g, " ").trim().length < 2) return;
     const parsed = parseQuantityFromDescription(text);
     const lineNumber =
       Math.max(
@@ -5719,6 +5746,18 @@ export default function RfqDetailPage() {
                           <p className="mt-0.5 text-sm font-medium leading-snug text-dark-primary">
                             {item.requirement.description}
                           </p>
+                          {addedLineNumbers.has(item.lineNumber) ? (
+                            <button
+                              type="button"
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                removeAddedMissingItem(item.lineNumber);
+                              }}
+                              className="mt-1 text-[11px] font-medium text-rose-700 hover:underline"
+                            >
+                              Remove added line
+                            </button>
+                          ) : null}
                           {(() => {
                             const selectedId = lineSelection[item.lineNumber];
                             const picked = selectedId

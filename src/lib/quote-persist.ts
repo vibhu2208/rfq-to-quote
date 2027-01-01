@@ -38,6 +38,7 @@ import {
   MAX_QUOTE_NAME_LENGTH,
   quoteValidityTermsPatchError,
 } from "@/lib/quote-commercial";
+import { quoteOtherTaxLabelError } from "@/lib/quote-other-tax-validation";
 
 const moneyAmount = z.coerce.number().nonnegative().max(MAX_QUOTE_MONEY);
 
@@ -134,6 +135,18 @@ export const quoteUpdateSchema = z.object({
   gstAmount: moneyAmount.optional(),
   grandTotal: moneyAmount.optional(),
   lineItems: z.array(quoteLineSchema).optional(),
+}).superRefine((data, ctx) => {
+  const labelError = quoteOtherTaxLabelError(
+    Number(data.otherTaxAmount ?? 0),
+    data.otherTaxLabel
+  );
+  if (labelError) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: labelError,
+      path: ["otherTaxLabel"],
+    });
+  }
 });
 
 export type QuoteUpdateBody = z.infer<typeof quoteUpdateSchema>;

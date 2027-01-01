@@ -46,6 +46,7 @@ import {
   productHumanDisplayId,
 } from "@/lib/products/product-display-id";
 import {
+  INDIAN_GST_SLABS,
   productFormFieldErrors,
   productFormIsValid,
   type ProductFormFieldErrors,
@@ -905,15 +906,39 @@ export default function ProductsPage() {
                 const isGstRatePercent = key === GST_RATE_PERCENT_KEY;
                 const costPlaceholder =
                   key === "basePrice" ? undefined : isNonNegativeNumeric ? "0" : undefined;
+                if (isGstRatePercent) {
+                  return (
+                    <label key={key} className="block text-sm sm:col-span-1">
+                      <span className="mb-1 block text-mid-green">{label}</span>
+                      <select
+                        value={form.taxRate}
+                        onChange={(e) =>
+                          applyProductFormFieldChange(key, e.target.value, "text")
+                        }
+                        aria-invalid={displayError ? true : undefined}
+                        className={`w-full rounded-lg border bg-white/60 px-3 py-2 outline-none focus:border-mid-green ${
+                          displayError ? "border-red-400" : "border-light-green/40"
+                        }`}
+                      >
+                        {INDIAN_GST_SLABS.map((slab) => (
+                          <option key={slab} value={String(slab)}>
+                            {slab}%
+                          </option>
+                        ))}
+                      </select>
+                      {displayError ? (
+                        <p className="mt-1 text-xs text-red-600">{displayError}</p>
+                      ) : null}
+                    </label>
+                  );
+                }
                 return (
                 <label key={key} className="block text-sm sm:col-span-1">
                   <span className="mb-1 block text-mid-green">{label}</span>
                   <input
                     type={type}
                     inputMode={
-                      isGstRatePercent
-                        ? "decimal"
-                        : type === "number"
+                      type === "number"
                           ? "decimal"
                           : undefined
                     }

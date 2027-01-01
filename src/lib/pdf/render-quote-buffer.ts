@@ -3,7 +3,10 @@ import { getCompanyConfig } from "@/lib/company";
 import { round2 } from "@/lib/accounting/money";
 import { decimalToNumber } from "@/lib/quotes";
 import { assertBuyerReadyForExport } from "@/lib/quote-buyer-required";
-import { quoteLineAmounts } from "@/lib/quote-discount";
+import { calculateDocumentTotals } from "@/lib/accounting/tax-engine";
+import { getStateCode } from "@/lib/accounting/states";
+import { effectiveUnitPrice } from "@/lib/quote-discount";
+import { quoteDocumentLineResults } from "@/lib/tax";
 import { formatWarrantyLabel } from "@/lib/quote-warranty";
 import { renderQuotePdf } from "@/lib/pdf/quote-document";
 import {
@@ -95,16 +98,86 @@ export async function buildQuotePdfBuffer(
       logoUrl: company.logoUrl,
     },
     lineItems: (() => {
-      const rows = filterPlaceholderQuoteLines(quote.lineItems).map((li) => {
-      const qty = decimalToNumber(li.qty);
-      const listPrice = decimalToNumber(li.unitPrice);
-      const discountPercent = decimalToNumber(li.discountPercent);
-      const taxRate = decimalToNumber(li.taxRate);
-      const taxInclusive = withGst && li.taxInclusive;
-      const { taxable, tax: taxAmount } = quoteLineAmounts(
-        { qty, unitPrice: listPrice, discountPercent, taxRate, taxInclusive },
-        withGst
-      );
+      const filtered = filterPlaceholderQuoteLines(quote.lineItems);
+      const pricedLines = filtered.map((li) => {
+        const qty = decimalToNumber(li.qty);
+        const listPrice = decimalToNumber(li.unitPrice);
+        const discountPercent = decimalToNumber(li.discountPercent);
+        const taxRate = decimalToNumber(li.taxRate);
+        const taxInclusive = withGst && li.taxInclusive;
+        const unitPrice = effectiveUnitPrice(listPrice, discountPercent);
+        return {
+          qty,
+          unitPrice,
+          taxRate,
+          listPrice,
+          discountPercent,
+          taxInclusive,
+          li,
+          ...(taxInclusive
+            ? { inclusiveAmount: round2(qty * unitPrice) }
+            : {}),
+        };
+      });
+      const deliveryCharge = decimalToNumber(quote.deliveryCharge);
+      const sellerCode = getStateCode(company.sellerState) || company.sellerStateCode;
+      const buyerCode =
+        getStateCode(quote.buyerState) || sellerCode;
+      const docLines = quoteDocumentLineResults({
+        lines: pricedLines.map((row) => ({
+          qty: row.qty,
+          unitPrice: row.listPrice,
+          taxRate: row.taxRate,
+          discountPercent: row.discountPercent,
+          taxInclusive: row.taxInclusive,
+        })),
+        withGst,
+        buyerState: quote.buyerState,
+        buyerGstin: quote.buyerGstin,
+        sellerState: company.sellerState,
+        deliveryCharge,
+        discountPercent: decimalToNumber(quote.discountPercent),
+        discountAmount: decimalToNumber(quote.discountAmount),
+        gstMode: quote.gstMode as "AUTO" | "CGST_SGST" | "IGST",
+      });
+      const documentTotals =
+        withGst && deliveryCharge > 0
+          ? calculateDocumentTotals({
+              lines: pricedLines.map((row) => ({
+                qty: row.qty,
+                unitPrice: row.unitPrice,
+                taxRate: row.taxRate,
+                ...(row.taxInclusive ? { inclusiveAmount: row.inclusiveAmount } : {}),
+              })),
+              sellerStateCode: sellerCode,
+              placeOfSupplyCode: buyerCode,
+              withGst: true,
+              headerDiscountAmount: decimalToNumber(quote.discountAmount),
+              freightAmount: deliveryCharge,
+              freightTaxable: true,
+              freightTaxRate: freightTaxRateFromLines(
+                pricedLines.map((row) => ({ taxRate: row.taxRate }))
+              ),
+              gstMode: quote.gstMode as "AUTO" | "CGST_SGST" | "IGST",
+            })
+          : null;
+      const productTaxTotal = docLines.reduce((sum, line) => sum + line.taxAmount, 0);
+      const freightTaxAmount =
+        documentTotals != null
+          ? round2(documentTotals.gstAmount - productTaxTotal)
+          : 0;
+
+      const rows = pricedLines.map((row, index) => {
+      const { li } = row;
+      const qty = row.qty;
+      const listPrice = row.listPrice;
+      const discountPercent = row.discountPercent;
+      const taxRate = row.taxRate;
+      const taxInclusive = row.taxInclusive;
+      const doc = docLines[index];
+      const taxable = doc?.taxableValue ?? row.qty * row.unitPrice;
+      const taxAmount = doc?.taxAmount ?? 0;
+      const amount = doc?.lineTotal ?? taxable;
       const aliasName = li.aliasName || "";
       const description = pdfStoredQuoteLineDescription({
         lineDescription: li.description,
@@ -130,7 +203,7 @@ export async function buildQuotePdfBuffer(
         taxInclusive,
         lineTotal: taxable,
         taxAmount,
-        amount: round2(taxable + taxAmount),
+        amount,
         hsnCode: li.hsnCode?.trim() || li.product?.hsnCode || undefined,
         productCode: li.product?.code,
         warrantyLabel: formatWarrantyLabel({
@@ -140,10 +213,8 @@ export async function buildQuotePdfBuffer(
         }),
       };
       });
-      const deliveryCharge = decimalToNumber(quote.deliveryCharge);
       if (withGst && deliveryCharge > 0) {
         const freightRate = freightTaxRateFromLines(rows);
-        const freightTax = round2((deliveryCharge * freightRate) / 100);
         rows.push({
           description: QUOTE_FREIGHT_ROW_DESCRIPTION,
           aliasName: "",
@@ -154,8 +225,8 @@ export async function buildQuotePdfBuffer(
           taxRate: freightRate,
           taxInclusive: false,
           lineTotal: deliveryCharge,
-          taxAmount: freightTax,
-          amount: round2(deliveryCharge + freightTax),
+          taxAmount: freightTaxAmount,
+          amount: round2(deliveryCharge + freightTaxAmount),
           hsnCode: undefined,
           productCode: undefined,
           warrantyLabel: "",

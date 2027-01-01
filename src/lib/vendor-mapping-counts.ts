@@ -83,12 +83,14 @@ export function filterCompanyLevelContacts<T extends VendorMappingContactRef>(
 
 /** Unique POCs assigned to one or more category mappings (deduped like company POC list). */
 export function countUniqueMappedPocs(
-  contacts: VendorMappingContactRef[] | null | undefined
+  contacts: VendorMappingContactRef[] | null | undefined,
+  vendorName?: string
 ): number {
   const keys = new Set<string>();
   let anonymous = 0;
   for (const contact of contacts || []) {
     if (!contact.vendorCategoryId) continue;
+    if (vendorName && isPlaceholderCompanyPoc(contact, vendorName)) continue;
     const key = mappedContactDedupeKey(contact);
     if (key) keys.add(key);
     else anonymous += 1;

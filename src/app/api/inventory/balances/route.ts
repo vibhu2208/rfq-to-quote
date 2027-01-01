@@ -55,6 +55,9 @@ export async function GET(req: NextRequest) {
       const reserved = decimalToNumber(row.quantityReserved);
       const available = Math.max(0, onHand - reserved);
       const opening = decimalToNumber(row.product.openingStock);
+      const tracked =
+        onHand > 0 || reserved > 0 || opening > 0;
+      if (!tracked) continue;
       map[row.productId] = available > 0 ? available : opening;
     }
     const totalMs = performance.now() - t0;

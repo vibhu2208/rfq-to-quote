@@ -1,11 +1,11 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useMemo, type ReactNode } from "react";
 import {
   dialogBackdropDismissProps,
   useDismissOnEscape,
 } from "@/lib/dialog-dismiss";
-import type { QuoteCalcResult } from "@/lib/tax";
+import { quoteDocumentLineResults, type QuoteCalcResult } from "@/lib/tax";
 import { amountInWords } from "@/lib/accounting/money";
 import {
   QUOTE_CLOSING,
@@ -31,11 +31,15 @@ import {
 } from "@/lib/quote-format";
 import { visibleQuoteTerms } from "@/lib/quote-commercial";
 import { resolveQuoteBuyerDisplay } from "@/lib/quote-buyer-address";
-import { preTaxUnitPrice, quoteLineAmounts } from "@/lib/quote-discount";
+import { preTaxUnitPrice } from "@/lib/quote-discount";
 import { formatQuoteTaxAnalysis } from "@/lib/quote-tax-analysis";
 import {
   buildQuotePreviewTableLines,
+  estimateQuoteDocumentPageCount,
+  formatQuotePreviewPageLabel,
   formatTotalsQuantity,
+  isQuoteFreightDisplayLine,
+  quotePreviewLineTaxAndAmount,
   quotePreviewTableTotalTax,
 } from "@/lib/quote-preview-display";
 import { formatWarrantyLabel } from "@/lib/quote-warranty";
@@ -194,14 +198,53 @@ export function QuotePreviewModal({
   const dismiss = dismissDisabled ? () => {} : onClose;
   useDismissOnEscape(open && !dismissDisabled, onClose);
 
+  const displayTerms = visibleQuoteTerms(termsText);
+  const displayClosing = closingText?.trim() || QUOTE_CLOSING;
+  const lineCalcInput = useMemo(
+    () => ({
+      lines: lineItems.map((line) => ({
+        qty: line.qty,
+        unitPrice: line.unitPrice,
+        taxRate: line.taxRate,
+        discountPercent: line.discountPercent ?? 0,
+        taxInclusive: line.taxInclusive,
+      })),
+      withGst,
+      buyerState: buyer.state,
+      buyerGstin: buyer.gstin,
+      sellerState: company.sellerState || company.sellerStateCode || "",
+      deliveryCharge: calc.deliveryCharge,
+      discountPercent: discountPercent ?? 0,
+      discountAmount: calc.discountAmount,
+    }),
+    [
+      lineItems,
+      withGst,
+      buyer.state,
+      buyer.gstin,
+      company.sellerState,
+      company.sellerStateCode,
+      calc.deliveryCharge,
+      calc.discountAmount,
+      discountPercent,
+    ]
+  );
+  const documentLines = useMemo(
+    () => quoteDocumentLineResults(lineCalcInput),
+    [lineCalcInput]
+  );
+  const displayLines = buildQuotePreviewTableLines(lineItems, calc, withGst);
+  const previewPageCount = estimateQuoteDocumentPageCount({
+    tableLineCount: displayLines.length,
+    termsText: displayTerms,
+    closingText: displayClosing,
+  });
+
   if (!open) return null;
 
   const buyerTitle = buyer.company || buyer.name || "Buyer name";
   const displayDate = formatQuoteDateDisplay(quoteDate);
   const displayIntro = introText?.trim() || quoteIntro(company.name);
-  const displayTerms = visibleQuoteTerms(termsText);
-  const displayClosing = closingText?.trim() || QUOTE_CLOSING;
-  const displayLines = buildQuotePreviewTableLines(lineItems, calc, withGst);
   const zeroPricePreviewWarning =
     zeroPricedQuotePreviewWarningMessage(displayLines);
   const includeUnit = quoteShowUnit(showUnit);
@@ -469,7 +512,16 @@ export function QuotePreviewModal({
               </thead>
               <tbody>
                 {displayLines.map((line, i) => {
-                  const { tax, amount } = quoteLineAmounts(line, withGst);
+                  const productIndex = displayLines
+                    .slice(0, i)
+                    .filter((row) => !isQuoteFreightDisplayLine(row)).length;
+                  const { tax, amount } = quotePreviewLineTaxAndAmount(
+                    line,
+                    productIndex,
+                    lineCalcInput,
+                    documentLines,
+                    calc.gstSplit
+                  );
                   const name = displayName(line);
                   const details = line.aliasName?.trim()
                     ? quoteLineDetails(line.aliasName, line.description)
@@ -635,7 +687,9 @@ export function QuotePreviewModal({
             {contactLines.line2 ? (
               <p className="text-center">{contactLines.line2}</p>
             ) : null}
-            <p className="mt-1 text-right text-[10px]">Page 1 of 1</p>
+            <p className="mt-1 text-right text-[10px]">
+              {formatQuotePreviewPageLabel(previewPageCount)}
+            </p>
           </div>
         </div>
         </div>

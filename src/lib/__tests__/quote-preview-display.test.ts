@@ -5,11 +5,12 @@ import {
   formatTotalsQuantity,
   freightTaxRateFromLines,
   quoteLineTaxAmount,
+  quotePreviewLineTaxAndAmount,
   quotePreviewQtyTotal,
   quotePreviewTableTotalTax,
   quoteTotalsUnitKey,
 } from "@/lib/quote-preview-display";
-import { calculateQuoteTotals } from "@/lib/tax";
+import { calculateQuoteTotals, quoteDocumentLineResults } from "@/lib/tax";
 
 describe("quote preview display totals", () => {
   it("uses editor gstAmount for the table total tax (includes freight GST)", () => {
@@ -278,5 +279,59 @@ describe("freight GST alignment with calculateQuoteTotals", () => {
     expect(freightRow?.taxRate).toBe(0);
     expect(quoteLineTaxAmount(freightRow!, true)).toBe(0);
     expect(calc.gstAmount).toBe(0);
+  });
+});
+
+describe("quotePreviewLineTaxAndAmount with header discount (KAN-336)", () => {
+  it("allocates header discount into line tax and amount so rows sum to summary GST", () => {
+    const lines = [
+      {
+        key: "a",
+        description: "Item A",
+        qty: 1,
+        unit: "nos",
+        unitPrice: 1000,
+        taxRate: 18,
+        discountPercent: 0,
+      },
+      {
+        key: "b",
+        description: "Item B",
+        qty: 1,
+        unit: "nos",
+        unitPrice: 1000,
+        taxRate: 18,
+        discountPercent: 0,
+      },
+    ];
+    const calcInput = {
+      lines: lines.map((line) => ({
+        qty: line.qty,
+        unitPrice: line.unitPrice,
+        taxRate: line.taxRate,
+        discountPercent: 0,
+      })),
+      withGst: true as const,
+      buyerState: "Gujarat",
+      sellerState: "Gujarat",
+      deliveryCharge: 0,
+      discountPercent: 10,
+      discountAmount: 0,
+    };
+    const calc = calculateQuoteTotals(calcInput);
+    const docLines = quoteDocumentLineResults(calcInput);
+    const lineTaxSum = lines.reduce((sum, line, index) => {
+      const { tax } = quotePreviewLineTaxAndAmount(
+        line,
+        index,
+        calcInput,
+        docLines,
+        calc.gstSplit
+      );
+      return sum + tax;
+    }, 0);
+    expect(calc.discountAmount).toBe(200);
+    expect(Math.round(lineTaxSum * 100) / 100).toBe(calc.gstAmount);
+    expect(docLines[0]?.taxableValue).toBeLessThan(1000);
   });
 });

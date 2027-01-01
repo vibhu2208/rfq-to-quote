@@ -18,6 +18,10 @@ import {
   dialogBackdropDismissProps,
   useDismissOnEscape,
 } from "@/lib/dialog-dismiss";
+import {
+  INDIAN_GST_SLABS,
+  productGstRateFieldError,
+} from "@/lib/products/product-form-validation";
 
 type CreatedProduct = PickableProduct & {
   sellPrice?: number;
@@ -52,6 +56,11 @@ export function AddCatalogProductDialog({
 
   async function onSave(e: FormEvent) {
     e.preventDefault();
+    const rateError = productGstRateFieldError(form.taxRate);
+    if (rateError) {
+      setError(rateError);
+      return;
+    }
     setSaving(true);
     setError("");
     try {
@@ -228,15 +237,20 @@ export function AddCatalogProductDialog({
             />
           </label>
           <label className="block text-sm">
-            <span className="mb-1 block text-mid-green">Tax rate %</span>
-            <input
-              type="number"
-              min={0}
-              step="0.01"
-              value={form.taxRate}
-              onChange={(e) => setForm((f) => ({ ...f, taxRate: Number(e.target.value) }))}
+            <span className="mb-1 block text-mid-green">GST rate %</span>
+            <select
+              value={String(form.taxRate)}
+              onChange={(e) =>
+                setForm((f) => ({ ...f, taxRate: Number(e.target.value) }))
+              }
               className="w-full rounded-lg border border-light-green/40 bg-white/60 px-3 py-2 outline-none focus:border-mid-green"
-            />
+            >
+              {INDIAN_GST_SLABS.map((slab) => (
+                <option key={slab} value={slab}>
+                  {slab}%
+                </option>
+              ))}
+            </select>
           </label>
           <label className="block text-sm">
             <span className="mb-1 block text-mid-green">Brand</span>

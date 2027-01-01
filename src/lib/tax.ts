@@ -1,4 +1,8 @@
-import { calculateDocumentTotals } from "@/lib/accounting/tax-engine";
+import {
+  calculateDocumentTotals,
+  type TaxLineInput,
+  type TaxLineResult,
+} from "@/lib/accounting/tax-engine";
 import {
   getStateCode,
   getStateName,
@@ -160,6 +164,76 @@ export function describeGstAuto(
   return split === "IGST"
     ? "Auto: inter-state (IGST)"
     : "Auto: intra-state (CGST + SGST)";
+}
+
+function quotePricedTaxLineInputs(input: QuoteCalcInput): TaxLineInput[] {
+  return input.lines.map((line) => {
+    const unitPrice = effectiveUnitPrice(line.unitPrice, line.discountPercent);
+    return {
+      qty: line.qty,
+      unitPrice,
+      taxRate: line.taxRate,
+      ...(input.withGst && line.taxInclusive
+        ? { inclusiveAmount: round2(Number(line.qty) * unitPrice) }
+        : {}),
+    };
+  });
+}
+
+function quoteHeaderDiscountForDocument(
+  input: QuoteCalcInput,
+  pricedLines: TaxLineInput[]
+): number {
+  const overrides = input.overrides ?? {};
+  const prev = input.previous ?? {};
+  const lineTotals = pricedLines.map((line) => {
+    const gross = round2(Number(line.qty) * Number(line.unitPrice));
+    return line.inclusiveAmount != null
+      ? preTaxAmount(gross, line.taxRate)
+      : gross;
+  });
+  const subtotal = round2(lineTotals.reduce((a, b) => a + b, 0));
+
+  if (overrides.discountAmount && prev.discountAmount != null) {
+    return prev.discountAmount;
+  }
+  if (
+    input.discountAmount != null &&
+    input.discountAmount > 0 &&
+    !(input.discountPercent && input.discountPercent > 0)
+  ) {
+    return round2(input.discountAmount);
+  }
+  if (input.discountPercent && input.discountPercent > 0) {
+    return round2((subtotal * Number(input.discountPercent)) / 100);
+  }
+  return round2(input.discountAmount ?? 0);
+}
+
+/** Per-line tax/amount after header discount allocation — matches summary totals. */
+export function quoteDocumentLineResults(input: QuoteCalcInput): TaxLineResult[] {
+  const pricedLines = quotePricedTaxLineInputs(input);
+  const discountAmount = quoteHeaderDiscountForDocument(input, pricedLines);
+  const sellerCode = getStateCode(input.sellerState) || getSellerStateCode();
+  const effectiveBuyerState = resolveBuyerStateForGst(
+    input.buyerState,
+    input.buyerGstin
+  );
+  const buyerCode = getStateCode(effectiveBuyerState) || sellerCode;
+  const deliveryCharge = round2(input.deliveryCharge ?? 0);
+  const freightTaxRate = freightTaxRateFromLines(pricedLines);
+
+  return calculateDocumentTotals({
+    lines: pricedLines,
+    sellerStateCode: sellerCode,
+    placeOfSupplyCode: buyerCode,
+    withGst: input.withGst,
+    headerDiscountAmount: discountAmount,
+    freightAmount: deliveryCharge,
+    freightTaxable: deliveryCharge > 0,
+    freightTaxRate,
+    gstMode: input.gstMode ?? "AUTO",
+  }).lines;
 }
 
 /**

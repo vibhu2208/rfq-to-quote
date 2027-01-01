@@ -13,15 +13,16 @@ import {
 } from "@/lib/product-write-fields";
 
 describe("productTaxRateBoundsError", () => {
-  it("accepts boundary and typical values (0, 18, 100)", () => {
+  it("accepts valid GST slabs (0, 18, 28)", () => {
     expect(productTaxRateBoundsError(0)).toBeNull();
     expect(productTaxRateBoundsError(18)).toBeNull();
-    expect(productTaxRateBoundsError(100)).toBeNull();
+    expect(productTaxRateBoundsError(28)).toBeNull();
   });
 
-  it("rejects out-of-range rates (-1, 101)", () => {
-    expect(productTaxRateBoundsError(-1)).toMatch(/0 and 100/i);
-    expect(productTaxRateBoundsError(101)).toMatch(/0 and 100/i);
+  it("rejects non-slab rates (-1, 17, 101)", () => {
+    expect(productTaxRateBoundsError(-1)).toMatch(/0, 0.25/);
+    expect(productTaxRateBoundsError(17)).toMatch(/0, 0.25/);
+    expect(productTaxRateBoundsError(101)).toMatch(/0, 0.25/);
   });
 
   it("ignores null and undefined", () => {
@@ -38,26 +39,26 @@ describe("product create/patch taxRate (GST rate %) validation", () => {
     offerPrice: 100,
   };
 
-  it("accepts taxRate 0, 18, and 100 on create", () => {
-    for (const taxRate of [0, 18, 100]) {
+  it("accepts taxRate 0, 18, and 28 on create", () => {
+    for (const taxRate of [0, 18, 28]) {
       expect(productCreateBodySchema.safeParse({ ...baseCreate, taxRate }).success).toBe(
         true
       );
     }
   });
 
-  it("rejects taxRate -1 and 101 on create", () => {
+  it("rejects taxRate -1 and 17 on create", () => {
     expect(productCreateBodySchema.safeParse({ ...baseCreate, taxRate: -1 }).success).toBe(
       false
     );
-    expect(productCreateBodySchema.safeParse({ ...baseCreate, taxRate: 101 }).success).toBe(
+    expect(productCreateBodySchema.safeParse({ ...baseCreate, taxRate: 17 }).success).toBe(
       false
     );
   });
 
-  it("rejects taxRate -1 and 101 on patch", () => {
+  it("rejects taxRate -1 and 17 on patch", () => {
     expect(productPatchBodySchema.safeParse({ taxRate: -1 }).success).toBe(false);
-    expect(productPatchBodySchema.safeParse({ taxRate: 101 }).success).toBe(false);
+    expect(productPatchBodySchema.safeParse({ taxRate: 17 }).success).toBe(false);
   });
 
   it("rejects negative MRP, cost, offer, and last price on patch", () => {
