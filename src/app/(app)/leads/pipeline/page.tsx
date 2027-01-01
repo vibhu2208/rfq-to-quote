@@ -14,7 +14,6 @@ import {
   PROCESS_STAGES,
 } from "@/lib/leads/constants";
 import {
-  PIPELINE_LEADS_FETCH_URL,
   PIPELINE_PRIORITY_FILTER_OPTIONS,
   formatPipelineLeadSummary,
   groupPipelineLeadsByStage,
@@ -24,6 +23,8 @@ import {
   pipelineStageCounts,
   type PipelineFilterState,
 } from "@/lib/leads/pipeline-filter";
+import { pipelineLeadsFetchUrl } from "@/lib/leads/pipeline-list-fetch";
+import { sumLeadStageCounts } from "@/lib/leads/stage-count-totals";
 import {
   buildPipelineFiltersSearchParams,
   leadsTableViewPathFromSearchParams,
@@ -147,6 +148,7 @@ export default function PipelinePage() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const [rows, setRows] = useState<LeadRow[]>([]);
+  const [stageCounts, setStageCounts] = useState<Record<string, number>>({});
   const [loading, setLoading] = useState(true);
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -200,13 +202,18 @@ export default function PipelinePage() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await fetch(PIPELINE_LEADS_FETCH_URL);
+      const res = await fetch(pipelineLeadsFetchUrl(committedFilters));
       const data = await res.json();
       setRows(Array.isArray(data.items) ? data.items : []);
+      setStageCounts(
+        data.stageCounts && typeof data.stageCounts === "object"
+          ? data.stageCounts
+          : {}
+      );
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [committedFilters]);
 
   useEffect(() => {
     void load();
@@ -230,7 +237,8 @@ export default function PipelinePage() {
   );
 
   const filtersActive = pipelineFiltersActive(committedFilters);
-  const totalCount = rows.length;
+  const serverStageTotal = sumLeadStageCounts(stageCounts);
+  const totalCount = serverStageTotal > 0 ? serverStageTotal : rows.length;
   const visibleCount = visibleRows.length;
   const processCount = useMemo(
     () => pipelineStageCounts(byStage, PROCESS_STAGES),
@@ -304,6 +312,10 @@ export default function PipelinePage() {
               Qualification flow: New → Contacted → Qualified → Quote → Negotiate
               → Won ·{" "}
               {loading ? "…" : leadSummaryLabel}
+            </p>
+            <p className="text-xs text-mid-green/90">
+              Stage totals use the same server counts as the leads table (search and
+              priority filters apply here; table date/channel/stage filters do not).
             </p>
           </div>
           <Link

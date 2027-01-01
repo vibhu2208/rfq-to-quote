@@ -20,12 +20,12 @@ import {
   formatLeadCompactTimestamp,
   leadOwnerLabel,
   money,
-  relativeTime,
   slaLabel,
   type LeadOwnerOption,
 } from "@/components/leads/leads-workbench-helpers";
 import { formatLeadExtractedRfqLineCount } from "@/lib/leads/extracted-rfq-display";
 import { formatLeadQuotePillSubtitle } from "@/lib/leads/quote-pill-label";
+import { ClientRelativeTime } from "@/components/leads/client-relative-time";
 import { formatLeadPhoneDisplay } from "@/lib/lead-phone";
 import {
   LEAD_CHANNEL_LABELS,
@@ -452,9 +452,10 @@ export const LeadsTableRow = memo(function LeadsTableRow({
             </span>
           ) : null}
           {col === "nextFollowUp" ? (
-            <span className="block truncate text-[11px] text-mid-green">
-              {relativeTime(row.nextFollowUpAt)}
-            </span>
+            <ClientRelativeTime
+              value={row.nextFollowUpAt}
+              className="block truncate text-[11px] text-mid-green"
+            />
           ) : null}
           {col === "sla" ? (
             <span

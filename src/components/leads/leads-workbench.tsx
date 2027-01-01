@@ -148,6 +148,8 @@ import {
   type ListUrlEchoGuardRef,
 } from "@/lib/use-list-search-params-sync";
 import { useLeadsWorkbenchUrlCommit } from "@/lib/use-leads-workbench-url-commit";
+import { leadsListBulkSelectionKey } from "@/lib/list-bulk-selection";
+import { leadsWorkbenchTotalAllLabel } from "@/lib/leads/stage-count-totals";
 
 const SORTABLE_COLUMNS: Partial<Record<LeadColumnId, LeadListSort>> = {
   createdAt: "created",
@@ -651,6 +653,14 @@ function LeadsWorkbenchInner({
     ]
   );
   listFiltersRef.current = listFilters;
+
+  const bulkSelectionKey = leadsListBulkSelectionKey(listFilters);
+  const prevBulkSelectionKeyRef = useRef(bulkSelectionKey);
+  useEffect(() => {
+    if (prevBulkSelectionKeyRef.current === bulkSelectionKey) return;
+    prevBulkSelectionKeyRef.current = bulkSelectionKey;
+    setSelected(new Set());
+  }, [bulkSelectionKey]);
 
   useLayoutEffect(() => {
     const parsed = resolveLeadsWorkbenchMountState(
@@ -2305,8 +2315,13 @@ function LeadsWorkbenchInner({
   );
 
   const allStageTotal = useMemo(
-    () => Object.values(stageCounts).reduce((a, b) => a + b, 0),
-    [stageCounts]
+    () =>
+      leadsWorkbenchTotalAllLabel({
+        stageCounts,
+        listTotal: total,
+        countsReady: !countsPending,
+      }),
+    [stageCounts, total, countsPending]
   );
 
   const pipelineViewHref = useMemo(
@@ -2715,6 +2730,7 @@ function LeadsWorkbenchInner({
         countsPending={countsPending || listPending || dateFilterPending}
         onSelect={(next) => {
           setStage(next);
+          setSelected(new Set());
           // All = every lead including Email + WhatsApp — clear source filter
           if (!next) setChannel("");
         }}
@@ -2896,6 +2912,14 @@ function LeadsWorkbenchInner({
                           setSortCol(next.sort);
                           setSortDir(next.dir);
                           setPage(0);
+                          setSelected(new Set());
+                          pushWorkbenchUserUrl(
+                            workbenchUrlSnapshot({
+                              sort: next.sort,
+                              dir: next.dir,
+                              page: 0,
+                            })
+                          );
                         }}
                         className="inline-flex items-center gap-1 whitespace-nowrap font-semibold leading-tight text-dark-primary/80 hover:text-dark-primary"
                         aria-sort={

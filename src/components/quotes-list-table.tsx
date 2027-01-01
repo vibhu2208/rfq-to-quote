@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
@@ -33,6 +33,7 @@ import {
   type QuoteListFilters,
   type QuoteListSort,
 } from "@/lib/quote-list";
+import { quoteListBulkSelectionKey } from "@/lib/list-bulk-selection";
 
 const QUOTE_PAGER_PREV =
   "inline-flex h-8 shrink-0 items-center gap-1 rounded-full border border-dark-primary/15 bg-white px-3 text-xs font-semibold text-dark-primary shadow-sm transition hover:border-dark-primary/30 hover:bg-dark-secondary/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dark-primary/25";
@@ -229,6 +230,14 @@ export function QuotesListTable({
     if (!sortOverride) return filters;
     return { ...filters, sort: sortOverride.sort, dir: sortOverride.dir, page: 1 };
   }, [filters, sortOverride]);
+
+  const bulkSelectionKey = quoteListBulkSelectionKey(displayFilters);
+  const prevBulkSelectionKeyRef = useRef(bulkSelectionKey);
+  useEffect(() => {
+    if (prevBulkSelectionKeyRef.current === bulkSelectionKey) return;
+    prevBulkSelectionKeyRef.current = bulkSelectionKey;
+    setSelected(new Set());
+  }, [bulkSelectionKey]);
 
   const canClientSort = quoteListShouldClientSort(total, quotes.length);
 

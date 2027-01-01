@@ -1,10 +1,13 @@
 import type { LeadPriority } from "@prisma/client";
 import { LEAD_PRIORITIES, LEAD_PRIORITY_LABELS } from "@/lib/leads/constants";
 
-import { LEADS_TABLE_DEFAULT_INTAKE_KIND } from "@/lib/leads/list-intake-scope";
+import { pipelineLeadsFetchUrl } from "@/lib/leads/pipeline-list-fetch";
 
-/** Matches `/leads` workbench default intake scope. */
-export const PIPELINE_LEADS_FETCH_URL = `/api/leads?take=500&intakeKind=${LEADS_TABLE_DEFAULT_INTAKE_KIND}`;
+/** Default pipeline fetch (no toolbar filters). */
+export const PIPELINE_LEADS_FETCH_URL = pipelineLeadsFetchUrl({
+  query: "",
+  priority: "",
+});
 
 export type PipelinePriorityFilter = "" | LeadPriority;
 
