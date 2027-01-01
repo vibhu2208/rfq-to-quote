@@ -53,7 +53,10 @@ import {
   validateContactNameInput,
   validatePhoneInput,
 } from "@/lib/telemarketing/validation";
-import { telemarketingNewContactsHaveInvalidFields } from "@/lib/telemarketing/new-contact-validation";
+import {
+  telemarketingNewContactsHaveInvalidFields,
+  telemarketingNewContactsSubmissionErrors,
+} from "@/lib/telemarketing/new-contact-validation";
 import {
   downloadTelemarketingSampleCsv,
   telemarketingCsvColumnSpecLines,
@@ -868,31 +871,7 @@ export function TelemarketingWorkbench() {
   }
 
   async function submitNewContacts() {
-    const localErrors: Record<number, string> = {};
-    newContacts.forEach((c, i) => {
-      const nameCheck = validateContactNameInput(c.name);
-      if (!nameCheck.ok) {
-        localErrors[i] = nameCheck.error;
-        return;
-      }
-      if (!contactRequiresPhoneOrEmail(c.phone, c.email)) {
-        localErrors[i] = "Phone or email is required";
-        return;
-      }
-      if (c.phone.trim()) {
-        const phoneCheck = validatePhoneInput(c.phone);
-        if (!phoneCheck.ok) {
-          localErrors[i] = phoneCheck.error;
-          return;
-        }
-      }
-      if (c.email.trim()) {
-        const emailCheck = validateEmailInput(c.email);
-        if (!emailCheck.ok) {
-          localErrors[i] = emailCheck.error;
-        }
-      }
-    });
+    const localErrors = telemarketingNewContactsSubmissionErrors(newContacts);
     setNewFormErrors(localErrors);
     if (Object.keys(localErrors).length > 0) return;
 

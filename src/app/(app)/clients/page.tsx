@@ -240,6 +240,7 @@ export default function ClientsPage() {
       page: String(pageFromUrl),
       pageSize: String(PAGE_SIZE),
     });
+    if (types.length === 0) params.set("includeTypes", "1");
     if (debouncedQ) params.set("q", debouncedQ);
     if (effectiveType) params.set("type", effectiveType);
     if (gst) params.set("gst", gst);
@@ -254,7 +255,7 @@ export default function ClientsPage() {
       } else {
         setClients(Array.isArray(data.items) ? data.items : []);
         setTotal(typeof data.total === "number" ? data.total : 0);
-        if (Array.isArray(data.types)) setTypes(data.types);
+        if ("types" in data && Array.isArray(data.types)) setTypes(data.types);
       }
       const loadedTotal =
         typeof data.total === "number" ? data.total : Array.isArray(data) ? data.length : 0;
@@ -273,7 +274,7 @@ export default function ClientsPage() {
         setLoading(false);
       }
     }
-  }, [debouncedQ, pageFromUrl, effectiveType, gst, vendor]);
+  }, [debouncedQ, pageFromUrl, effectiveType, gst, vendor, types.length]);
 
   useEffect(() => {
     void load();

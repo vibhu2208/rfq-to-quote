@@ -16,7 +16,7 @@ import {
 } from "@/lib/client-onboard";
 import { ClientGstLookupDialog } from "@/components/client-gst-lookup-dialog";
 import {
-  clientGstinFieldError,
+  clientGstinChecksumFieldError,
   clientOnboardFieldErrors,
   clientOnboardFieldsValid,
 } from "@/lib/client-form-validation";
@@ -42,11 +42,16 @@ export function ClientOnboardDialog({
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
   const [gstLookupOpen, setGstLookupOpen] = useState(false);
+  const [gstinBlurred, setGstinBlurred] = useState(false);
 
-  const fieldErrors = useMemo(
-    () => clientOnboardFieldErrors(values.fields, values.contacts),
-    [values.fields, values.contacts]
-  );
+  const fieldErrors = useMemo(() => {
+    const errors = clientOnboardFieldErrors(values.fields, values.contacts);
+    if (gstinBlurred) {
+      const checksumErr = clientGstinChecksumFieldError(values.fields.GSTIN ?? "");
+      if (checksumErr) errors.GSTIN = checksumErr;
+    }
+    return errors;
+  }, [values.fields, values.contacts, gstinBlurred]);
   const onboardFieldsValid = clientOnboardFieldsValid(
     values.fields,
     values.contacts
@@ -90,7 +95,7 @@ export function ClientOnboardDialog({
 
   async function fetchFromPortal() {
     const gstin = (values.fields.GSTIN || "").trim().toUpperCase();
-    const gstinError = clientGstinFieldError(gstin);
+    const gstinError = clientGstinChecksumFieldError(gstin);
     if (gstinError) {
       setMessage(gstinError);
       return;
@@ -288,6 +293,7 @@ export function ClientOnboardDialog({
                               <input
                                 value={values.fields[key] || ""}
                                 onChange={(e) => setField(key, e.target.value.toUpperCase())}
+                                onBlur={() => setGstinBlurred(true)}
                                 maxLength={15}
                                 placeholder="15-character GSTIN"
                                 aria-invalid={gstinError ? true : undefined}

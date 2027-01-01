@@ -15,6 +15,8 @@ export type ProductSelectionsPayload = {
     quantity: number;
     unit: string;
   }>;
+  /** Lines with no catalog pick (user cleared selection). */
+  clearedLineNumbers?: number[];
 };
 
 type ProductMatch = {
@@ -35,6 +37,7 @@ export function buildRfqProductSelectionsPayload(input: {
     quantity: number;
     unit: string;
   }>;
+  clearedLineNumbers?: Iterable<number>;
 }): ProductSelectionsPayload {
   const lineSelectionPayload: Record<string, string> = {};
   for (const [line, productId] of Object.entries(input.lineSelection)) {
@@ -84,5 +87,8 @@ export function buildRfqProductSelectionsPayload(input: {
       quantity: line.quantity,
       unit: line.unit,
     })),
+    clearedLineNumbers: [...(input.clearedLineNumbers ?? [])]
+      .filter((n) => Number.isFinite(n) && n > 0)
+      .sort((a, b) => a - b),
   };
 }

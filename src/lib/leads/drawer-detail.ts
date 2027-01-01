@@ -1,5 +1,6 @@
-import { Prisma } from "@prisma/client";
+import { Prisma, type LeadActivityType } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { enrichLeadActivitiesForDisplay } from "@/lib/leads/enrich-lead-activities";
 
 const drawerQuoteRowSelect = {
   id: true,
@@ -135,6 +136,7 @@ type DrawerSqlPayload = {
     type: string;
     title: string;
     body: string;
+    meta?: unknown;
     createdAt: string;
   }>;
   draftQuote: {
@@ -199,6 +201,7 @@ export type DrawerLeadDetail = {
     type: string;
     title: string;
     body: string;
+    meta?: unknown;
     createdAt: Date;
   }>;
   invoices: unknown[];
@@ -282,7 +285,11 @@ export function assembleDrawerLeadFromSqlPayload(
       dueAt: new Date(f.dueAt),
     })),
     activities: payload.activities.map((a) => ({
-      ...a,
+      id: a.id,
+      type: a.type,
+      title: a.title,
+      body: a.body,
+      meta: a.meta,
       createdAt: new Date(a.createdAt),
     })),
     invoices: [],
@@ -383,6 +390,7 @@ export async function fetchDrawerLeadDetail(id: string) {
           'type', a.type::text,
           'title', a.title,
           'body', a.body,
+          'meta', a.meta,
           'createdAt', a."createdAt"
         ) ORDER BY a."createdAt" DESC)
         FROM (
@@ -448,6 +456,25 @@ export async function fetchDrawerLeadDetail(id: string) {
 
   const payload = rows[0]?.payload;
   const assembled = payload ? assembleDrawerLeadFromSqlPayload(payload) : { lead: null };
+
+  if (assembled.lead) {
+    const enriched = await enrichLeadActivitiesForDisplay(
+      assembled.lead.activities.map((a) => ({
+        ...a,
+        type: a.type as LeadActivityType,
+        meta: a.meta ?? null,
+        actor: null,
+      }))
+    );
+    assembled.lead.activities = enriched.map((a) => ({
+      id: a.id,
+      type: a.type,
+      title: a.title,
+      body: a.body,
+      meta: a.meta,
+      createdAt: a.createdAt,
+    }));
+  }
 
   return { lead: assembled.lead, dbMs: performance.now() - dbStart };
 }

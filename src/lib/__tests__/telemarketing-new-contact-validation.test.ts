@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   telemarketingNewContactRowFieldErrors,
   telemarketingNewContactsHaveInvalidFields,
+  telemarketingNewContactsSubmissionErrors,
 } from "@/lib/telemarketing/new-contact-validation";
 
 describe("telemarketingNewContactRowFieldErrors", () => {
@@ -34,6 +35,16 @@ describe("telemarketingNewContactRowFieldErrors", () => {
         email: "a@b.co",
       })
     ).toEqual({});
+  });
+});
+
+describe("telemarketingNewContactsSubmissionErrors", () => {
+  it("flags duplicate normalized phones across rows", () => {
+    const errors = telemarketingNewContactsSubmissionErrors([
+      { name: "A", phone: "9876543210", email: "" },
+      { name: "B", phone: "+91 98765 43210", email: "" },
+    ]);
+    expect(errors[1]).toMatch(/duplicate phone/i);
   });
 });
 

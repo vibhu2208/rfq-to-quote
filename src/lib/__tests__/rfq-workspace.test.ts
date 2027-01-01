@@ -110,6 +110,24 @@ describe("restoreVisibleLineSelection", () => {
 });
 
 describe("restoreVisibleLineSelection", () => {
+  it("does not auto-bind a line the user cleared", () => {
+    const top = match("151042", 70, "16 PORT SWITCH", "16 port gigabit switch");
+    const selection = restoreVisibleLineSelection({
+      saved: {},
+      items: [
+        {
+          lineNumber: 1,
+          requirementText: "16-port switch",
+          matches: [top],
+        },
+      ],
+      extraIdsByLine: {},
+      autoWhenEmpty: true,
+      clearedLines: new Set([1]),
+    });
+    expect(selection[1]).toBeUndefined();
+  });
+
   it("does not auto-select a catalog match at zero stock", () => {
     const inStock = match("151042", 70, "16 PORT SWITCH IN STOCK", "16 port gigabit switch");
     const zeroStock = match("151041", 72, "APC 1000VA 0 OUT", "APC UPS 1 kVA");

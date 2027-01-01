@@ -16,6 +16,21 @@ describe("buildRfqProductSelectionsPayload", () => {
     expect(payload.selectionSource).toEqual({ "1": "saved", "2": "suggested" });
     expect(payload.lineVendorSelection).toEqual({ "1": "ven-1" });
     expect(payload.selectedIds).toEqual(["prod-a"]);
+    expect(payload.clearedLineNumbers).toEqual([]);
+  });
+
+  it("persists cleared line numbers", () => {
+    const payload = buildRfqProductSelectionsPayload({
+      lineSelection: {},
+      selectionSource: {},
+      lineVendorSelection: {},
+      selectedIds: new Set(),
+      extraMatchesByLine: {},
+      matches: [],
+      addedLines: [],
+      clearedLineNumbers: new Set([2, 1]),
+    });
+    expect(payload.clearedLineNumbers).toEqual([1, 2]);
   });
 
   it("includes addedLines in PATCH payload", () => {

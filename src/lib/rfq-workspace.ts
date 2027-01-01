@@ -356,6 +356,8 @@ export function restoreVisibleLineSelection<T extends WorkspaceMatch>(input: {
   autoWhenEmpty: boolean;
   /** Lines that must keep their saved product id (even if hidden from suggestions). */
   confirmedLines?: Set<number>;
+  /** Lines the user explicitly cleared — do not auto-bind on reload. */
+  clearedLines?: Set<number>;
   stockLookup?: CatalogStockLookup;
 }): Record<number, string> {
   const lineSelection: Record<number, string> = {};
@@ -394,9 +396,11 @@ export function restoreVisibleLineSelection<T extends WorkspaceMatch>(input: {
   const fill = input.autoWhenEmpty || dropped.length > 0;
   if (!fill) return lineSelection;
 
+  const cleared = input.clearedLines ?? new Set<number>();
   for (const item of input.items) {
     if (lineSelection[item.lineNumber]) continue;
     if (confirmed.has(item.lineNumber)) continue;
+    if (cleared.has(item.lineNumber)) continue;
     if (!input.autoWhenEmpty && !dropped.includes(item.lineNumber)) continue;
     const top = firstWorkspaceAutoBindMatch(
       item.matches,

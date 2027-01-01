@@ -165,7 +165,7 @@ describe("clientOnboardFieldErrors", () => {
     expect(
       clientOnboardFieldsValid(
         {
-          GSTIN: "27AABCU9603R1ZX",
+          GSTIN: "09AAACL6442L1Z8",
           ClientPinCode: "411001",
           ClientEmail: "ops@acme.test",
           ClientPhone1: "9876543210",

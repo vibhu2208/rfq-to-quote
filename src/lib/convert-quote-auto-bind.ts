@@ -48,6 +48,9 @@ export function parseStoredProductSelections(
     addedLines: Array.isArray(row.addedLines)
       ? (row.addedLines as ProductSelectionsPayload["addedLines"])
       : [],
+    clearedLineNumbers: Array.isArray(row.clearedLineNumbers)
+      ? (row.clearedLineNumbers as number[])
+      : [],
   };
 }
 
