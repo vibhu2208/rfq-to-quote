@@ -6,9 +6,10 @@ import {
 } from "@/lib/dashboard/fetch-ux";
 
 describe("dashboard fetch UX", () => {
-  it("uses silent revalidate when warm cache exists", () => {
+  it("uses silent revalidate when warm cache or server initial exists", () => {
     expect(dashboardFetchUsesSilentRevalidate(true)).toBe(true);
     expect(dashboardFetchUsesSilentRevalidate(false)).toBe(false);
+    expect(dashboardFetchUsesSilentRevalidate(false, true)).toBe(true);
   });
 
   it("shows full skeleton only on cold load", () => {

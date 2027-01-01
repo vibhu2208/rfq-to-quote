@@ -1,6 +1,9 @@
 /** True when revisiting /dashboard can paint stale numbers while revalidating. */
-export function dashboardFetchUsesSilentRevalidate(hasWarmCache: boolean): boolean {
-  return hasWarmCache;
+export function dashboardFetchUsesSilentRevalidate(
+  hasWarmCache: boolean,
+  hasServerInitial = false
+): boolean {
+  return hasWarmCache || hasServerInitial;
 }
 
 /** Dim the dashboard chrome while a background refresh runs with rows on screen. */

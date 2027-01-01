@@ -37,10 +37,13 @@ import {
   buildQuotePreviewTableLines,
   estimateQuoteDocumentPageCount,
   formatQuotePreviewPageLabel,
+  formatQuotePreviewPageLabelAt,
   formatTotalsQuantity,
   isQuoteFreightDisplayLine,
   quotePreviewLineTaxAndAmount,
+  quotePreviewTableRowsOnFirstPage,
   quotePreviewTableTotalTax,
+  type QuotePreviewDisplayLine,
 } from "@/lib/quote-preview-display";
 import { formatWarrantyLabel } from "@/lib/quote-warranty";
 import {
@@ -239,6 +242,18 @@ export function QuotePreviewModal({
     termsText: displayTerms,
     closingText: displayClosing,
   });
+  const previewSplitsPages = previewPageCount > 1;
+  const firstPageTableRowCount = quotePreviewTableRowsOnFirstPage({
+    tableLineCount: displayLines.length,
+    termsText: displayTerms,
+    closingText: displayClosing,
+  });
+  const tableLinesPage1 = previewSplitsPages
+    ? displayLines.slice(0, firstPageTableRowCount)
+    : displayLines;
+  const tableLinesPage2 = previewSplitsPages
+    ? displayLines.slice(firstPageTableRowCount)
+    : [];
 
   if (!open) return null;
 
@@ -437,157 +452,164 @@ export function QuotePreviewModal({
             </p>
           ) : null}
 
-          <div className="mt-4 overflow-x-auto">
-            <table className="w-full table-fixed border-collapse border border-black text-left">
-              <thead>
-                <tr className="bg-yellow-300">
-                  <th className="border border-black px-1.5 py-1 text-center text-[11px] font-bold">
-                    SN
-                  </th>
-                  <th className="w-[38%] border border-black px-1.5 py-1 text-[11px] font-bold">
-                    Description of Goods
-                  </th>
-                  {includeHsn ? (
-                    <th className="border border-black px-1.5 py-1 text-center text-[11px] font-bold">
-                      <span className="inline-flex items-center justify-center gap-1">
-                        HSN
-                        {onRemoveHsn ? (
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              onRemoveHsn();
-                            }}
-                            className="inline-flex h-4 w-4 items-center justify-center rounded border border-black/50 bg-white text-black hover:bg-red-50"
-                            title="Remove HSN column"
-                            aria-label="Remove HSN column"
-                          >
-                            <Minus className="h-3 w-3" strokeWidth={2.5} />
-                          </button>
-                        ) : null}
-                      </span>
-                    </th>
-                  ) : null}
+          {(() => {
+            const tableHead = (
+              <tr className="bg-yellow-300">
+                <th className="border border-black px-1.5 py-1 text-center text-[11px] font-bold">
+                  SN
+                </th>
+                <th className="w-[38%] border border-black px-1.5 py-1 text-[11px] font-bold">
+                  Description of Goods
+                </th>
+                {includeHsn ? (
                   <th className="border border-black px-1.5 py-1 text-center text-[11px] font-bold">
                     <span className="inline-flex items-center justify-center gap-1">
-                      Qty
-                      {includeUnit && onRemoveUnit ? (
+                      HSN
+                      {onRemoveHsn ? (
                         <button
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation();
-                            onRemoveUnit();
+                            onRemoveHsn();
                           }}
                           className="inline-flex h-4 w-4 items-center justify-center rounded border border-black/50 bg-white text-black hover:bg-red-50"
-                          title="Remove units from quotation"
-                          aria-label="Remove units from quotation"
+                          title="Remove HSN column"
+                          aria-label="Remove HSN column"
                         >
                           <Minus className="h-3 w-3" strokeWidth={2.5} />
                         </button>
                       ) : null}
                     </span>
                   </th>
-                  <th className="border border-black px-1.5 py-1 text-right text-[11px] font-bold">
-                    Unit Rate
-                  </th>
-                  {withGst ? (
-                    <>
-                      <th className="border border-black px-1.5 py-1 text-center text-[11px] font-bold">
-                        GST
-                      </th>
-                      <th className="border border-black px-1.5 py-1 text-right text-[11px] font-bold">
-                        Tax
-                      </th>
-                    </>
-                  ) : null}
-                  <th className="border border-black px-1.5 py-1 text-right text-[11px] font-bold leading-tight">
-                    Amount
-                    {withGst ? (
-                      <span className="mt-0.5 block text-[9px] font-semibold normal-case">
-                        incl. GST
-                      </span>
+                ) : null}
+                <th className="border border-black px-1.5 py-1 text-center text-[11px] font-bold">
+                  <span className="inline-flex items-center justify-center gap-1">
+                    Qty
+                    {includeUnit && onRemoveUnit ? (
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onRemoveUnit();
+                        }}
+                        className="inline-flex h-4 w-4 items-center justify-center rounded border border-black/50 bg-white text-black hover:bg-red-50"
+                        title="Remove units from quotation"
+                        aria-label="Remove units from quotation"
+                      >
+                        <Minus className="h-3 w-3" strokeWidth={2.5} />
+                      </button>
                     ) : null}
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {displayLines.map((line, i) => {
-                  const productIndex = displayLines
-                    .slice(0, i)
-                    .filter((row) => !isQuoteFreightDisplayLine(row)).length;
-                  const { tax, amount } = quotePreviewLineTaxAndAmount(
-                    line,
-                    productIndex,
-                    lineCalcInput,
-                    documentLines,
-                    calc.gstSplit
-                  );
-                  const name = displayName(line);
-                  const details = line.aliasName?.trim()
-                    ? quoteLineDetails(line.aliasName, line.description)
-                    : "";
-                  const warranty = formatWarrantyLabel(line);
-                  const detailBlock = [details, warranty ? `Warranty: ${warranty}` : ""]
-                    .filter(Boolean)
-                    .join("\n");
-                  const rate = formatQuoteRateLabel(
-                    preTaxUnitPrice(line, withGst),
-                    line.discountPercent
-                  );
-                  return (
-                    <tr key={line.key}>
+                  </span>
+                </th>
+                <th className="border border-black px-1.5 py-1 text-right text-[11px] font-bold">
+                  Unit Rate
+                </th>
+                {withGst ? (
+                  <>
+                    <th className="border border-black px-1.5 py-1 text-center text-[11px] font-bold">
+                      GST
+                    </th>
+                    <th className="border border-black px-1.5 py-1 text-right text-[11px] font-bold">
+                      Tax
+                    </th>
+                  </>
+                ) : null}
+                <th className="border border-black px-1.5 py-1 text-right text-[11px] font-bold leading-tight">
+                  Amount
+                  {withGst ? (
+                    <span className="mt-0.5 block text-[9px] font-semibold normal-case">
+                      incl. GST
+                    </span>
+                  ) : null}
+                </th>
+              </tr>
+            );
+
+            const renderLineRows = (
+              lines: QuotePreviewDisplayLine[],
+              lineNumberOffset: number
+            ) =>
+              lines.map((line, localIndex) => {
+                const rowIndex = lineNumberOffset + localIndex;
+                const productIndex = displayLines
+                  .slice(0, rowIndex)
+                  .filter((row) => !isQuoteFreightDisplayLine(row)).length;
+                const { tax, amount } = quotePreviewLineTaxAndAmount(
+                  line,
+                  productIndex,
+                  lineCalcInput,
+                  documentLines,
+                  calc.gstSplit
+                );
+                const name = displayName(line);
+                const details = line.aliasName?.trim()
+                  ? quoteLineDetails(line.aliasName, line.description)
+                  : "";
+                const warranty = formatWarrantyLabel(line);
+                const detailBlock = [details, warranty ? `Warranty: ${warranty}` : ""]
+                  .filter(Boolean)
+                  .join("\n");
+                const rate = formatQuoteRateLabel(
+                  preTaxUnitPrice(line, withGst),
+                  line.discountPercent
+                );
+                return (
+                  <tr key={`${line.key}-${rowIndex}`}>
+                    <td className="border border-black px-1.5 py-1.5 text-center align-top tabular-nums">
+                      {rowIndex + 1}
+                    </td>
+                    <td className="min-w-0 border border-black px-1.5 py-1.5 align-top break-words [overflow-wrap:anywhere]">
+                      {name ? (
+                        <span className="font-bold break-words [overflow-wrap:anywhere]">
+                          {name}
+                        </span>
+                      ) : (
+                        <span className="italic text-slate-400">Item…</span>
+                      )}
+                      {detailBlock ? (
+                        <span className="mt-0.5 block whitespace-pre-line break-words text-[10px] font-normal text-black [overflow-wrap:anywhere]">
+                          {detailBlock}
+                        </span>
+                      ) : null}
+                    </td>
+                    {includeHsn ? (
                       <td className="border border-black px-1.5 py-1.5 text-center align-top tabular-nums">
-                        {i + 1}
+                        {formatQuoteHsn(line.hsnCode)}
                       </td>
-                      <td className="min-w-0 border border-black px-1.5 py-1.5 align-top break-words [overflow-wrap:anywhere]">
-                        {name ? (
-                          <span className="font-bold break-words [overflow-wrap:anywhere]">
-                            {name}
-                          </span>
-                        ) : (
-                          <span className="italic text-slate-400">Item…</span>
-                        )}
-                        {detailBlock ? (
-                          <span className="mt-0.5 block whitespace-pre-line break-words text-[10px] font-normal text-black [overflow-wrap:anywhere]">
-                            {detailBlock}
-                          </span>
-                        ) : null}
-                      </td>
-                      {includeHsn ? (
+                    ) : null}
+                    <td className="border border-black px-1.5 py-1.5 text-center align-top tabular-nums">
+                      {formatQuoteQty(line.qty, line.unit, includeUnit)}
+                    </td>
+                    <td className="border border-black px-1.5 py-1.5 text-right align-top tabular-nums">
+                      {rate.amount}
+                      {rate.discountLabel ? (
+                        <span className="mt-0.5 block text-[10px] font-normal">
+                          {rate.discountLabel}
+                        </span>
+                      ) : null}
+                    </td>
+                    {withGst ? (
+                      <>
                         <td className="border border-black px-1.5 py-1.5 text-center align-top tabular-nums">
-                          {formatQuoteHsn(line.hsnCode)}
+                          {line.taxRate}%
                         </td>
-                      ) : null}
-                      <td className="border border-black px-1.5 py-1.5 text-center align-top tabular-nums">
-                        {formatQuoteQty(line.qty, line.unit, includeUnit)}
-                      </td>
-                      <td className="border border-black px-1.5 py-1.5 text-right align-top tabular-nums">
-                        {rate.amount}
-                        {rate.discountLabel ? (
-                          <span className="mt-0.5 block text-[10px] font-normal">
-                            {rate.discountLabel}
-                          </span>
-                        ) : null}
-                      </td>
+                        <td className="border border-black px-1.5 py-1.5 text-right align-top tabular-nums">
+                          {formatQuoteAmount(tax)}
+                        </td>
+                      </>
+                    ) : null}
+                    <td className="border border-black px-1.5 py-1.5 text-right align-top font-bold tabular-nums">
+                      {formatQuoteAmount(amount)}
                       {withGst ? (
-                        <>
-                          <td className="border border-black px-1.5 py-1.5 text-center align-top tabular-nums">
-                            {line.taxRate}%
-                          </td>
-                          <td className="border border-black px-1.5 py-1.5 text-right align-top tabular-nums">
-                            {formatQuoteAmount(tax)}
-                          </td>
-                        </>
+                        <span className="mt-0.5 block text-[9px] font-normal">incl. GST</span>
                       ) : null}
-                      <td className="border border-black px-1.5 py-1.5 text-right align-top font-bold tabular-nums">
-                        {formatQuoteAmount(amount)}
-                        {withGst ? (
-                          <span className="mt-0.5 block text-[9px] font-normal">incl. GST</span>
-                        ) : null}
-                      </td>
-                    </tr>
-                  );
-                })}
+                    </td>
+                  </tr>
+                );
+              });
+
+            const totalsRows = (
+              <>
                 <tr className="font-bold">
                   <td className="border border-black px-1.5 py-1.5" />
                   <td className="border border-black px-1.5 py-1.5" />
@@ -637,60 +659,161 @@ export function QuotePreviewModal({
                     {taxAnalysis}
                   </td>
                 </tr>
-              </tbody>
-            </table>
-          </div>
-
-          <EditableBlock
-            section="terms"
-            activeSection={activeSection}
-            onSelectSection={onSelectSection}
-            label="terms and conditions"
-            className="mt-4 w-full px-1.5 py-1"
-          >
-            {displayTerms ? (
-              <>
-                <p className="text-[14px] font-bold underline">Terms & Conditions:</p>
-                <p className="whitespace-pre-line text-[13px]">{displayTerms}</p>
               </>
-            ) : null}
-            <p className="mt-5 whitespace-pre-line text-[12px] leading-relaxed">
-              {displayClosing}
-            </p>
-          </EditableBlock>
+            );
 
-          <p className="mt-4 font-bold">With thanks and best regards,</p>
-          <p className="mt-1">Yours sincerely</p>
-          <div className="mt-2">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={QUOTE_STAMP_SRC} alt="Company stamp" className="h-14 w-16 object-contain" />
-            <p className="mt-1">
-              {signatory}
-              {signPhone ? ` (${signPhone})` : ""}
-            </p>
+            const termsAndClosing = (
+              <EditableBlock
+                section="terms"
+                activeSection={activeSection}
+                onSelectSection={onSelectSection}
+                label="terms and conditions"
+                className="mt-4 w-full px-1.5 py-1"
+              >
+                {displayTerms ? (
+                  <>
+                    <p className="text-[14px] font-bold underline">Terms & Conditions:</p>
+                    <p className="whitespace-pre-line text-[13px]">{displayTerms}</p>
+                  </>
+                ) : null}
+                <p className="mt-5 whitespace-pre-line text-[12px] leading-relaxed">
+                  {displayClosing}
+                </p>
+              </EditableBlock>
+            );
+
+            const signatureBlock = (
+              <>
+                <p className="mt-4 font-bold">With thanks and best regards,</p>
+                <p className="mt-1">Yours sincerely</p>
+                <div className="mt-2">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={QUOTE_STAMP_SRC}
+                    alt="Company stamp"
+                    className="h-14 w-16 object-contain"
+                  />
+                  <p className="mt-1">
+                    {signatory}
+                    {signPhone ? ` (${signPhone})` : ""}
+                  </p>
+                </div>
+              </>
+            );
+
+            const documentFooter = (pageNumber: number) => (
+              <div className="mt-auto border-t border-black py-2.5 pb-4 text-[11px] leading-snug">
+                {pageNumber === previewPageCount ? (
+                  <>
+                    {bankLines.line1 ? (
+                      <p className="text-center">{bankLines.line1}</p>
+                    ) : null}
+                    {bankLines.line2 ? (
+                      <p className="text-center">{bankLines.line2}</p>
+                    ) : null}
+                    {contactFooterLine1 ? (
+                      <p className="mt-1 text-center" data-testid="quote-preview-contact-line1">
+                        {collapseDuplicateContactPipeSegments(contactFooterLine1)}
+                      </p>
+                    ) : null}
+                    {contactLines.line2 ? (
+                      <p className="text-center">{contactLines.line2}</p>
+                    ) : null}
+                  </>
+                ) : null}
+                <p className="mt-1 text-right text-[10px]">
+                  {formatQuotePreviewPageLabelAt(pageNumber, previewPageCount)}
+                </p>
+              </div>
+            );
+
+            return (
+              <>
+                <div
+                  className={`mt-4 overflow-x-auto ${previewSplitsPages ? "rounded border border-slate-200 shadow-sm" : ""}`}
+                  data-testid="quote-preview-page-1"
+                >
+                  <table className="w-full table-fixed border-collapse border border-black text-left">
+                    <thead>{tableHead}</thead>
+                    <tbody>
+                      {renderLineRows(tableLinesPage1, 0)}
+                      {!previewSplitsPages ? totalsRows : null}
+                    </tbody>
+                  </table>
+                  {previewSplitsPages ? (
+                    <div className="px-2 pb-2">{documentFooter(1)}</div>
+                  ) : null}
+                </div>
+
+                {previewSplitsPages ? (
+                  <>
+                    <div
+                      data-testid="quote-preview-page-break"
+                      className="my-6 border-y-2 border-dashed border-slate-300 bg-slate-50 py-3 text-center text-[11px] font-medium text-slate-600"
+                      role="separator"
+                      aria-label="Page break before page 2"
+                    >
+                      Page break — continued below (page 2)
+                    </div>
+
+                    <div
+                      className="overflow-x-auto rounded border border-slate-200 bg-white shadow-sm"
+                      data-testid="quote-preview-page-2"
+                    >
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={QUOTE_LETTERHEAD_SRC}
+                        alt=""
+                        className="mb-3 w-full h-auto"
+                        aria-hidden
+                      />
+                      <div className="px-4 pb-4 sm:px-8">
+                        <table className="w-full table-fixed border-collapse border border-black text-left">
+                          <thead>{tableHead}</thead>
+                          <tbody>
+                            {renderLineRows(tableLinesPage2, firstPageTableRowCount)}
+                            {totalsRows}
+                          </tbody>
+                        </table>
+                        {termsAndClosing}
+                        {signatureBlock}
+                        {documentFooter(previewPageCount)}
+                      </div>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    {termsAndClosing}
+                    {signatureBlock}
+                  </>
+                )}
+              </>
+            );
+          })()}
+
           </div>
 
-          </div>
-
-          <div className="mt-auto border-t border-black py-2.5 pb-8 pl-9 pr-5 text-[11px] leading-snug sm:pl-14 sm:pr-7">
-            {bankLines.line1 ? (
-              <p className="text-center">{bankLines.line1}</p>
-            ) : null}
-            {bankLines.line2 ? (
-              <p className="text-center">{bankLines.line2}</p>
-            ) : null}
-            {contactFooterLine1 ? (
-              <p className="mt-1 text-center" data-testid="quote-preview-contact-line1">
-                {collapseDuplicateContactPipeSegments(contactFooterLine1)}
+          {!previewSplitsPages ? (
+            <div className="mt-auto border-t border-black py-2.5 pb-8 pl-9 pr-5 text-[11px] leading-snug sm:pl-14 sm:pr-7">
+              {bankLines.line1 ? (
+                <p className="text-center">{bankLines.line1}</p>
+              ) : null}
+              {bankLines.line2 ? (
+                <p className="text-center">{bankLines.line2}</p>
+              ) : null}
+              {contactFooterLine1 ? (
+                <p className="mt-1 text-center" data-testid="quote-preview-contact-line1">
+                  {collapseDuplicateContactPipeSegments(contactFooterLine1)}
+                </p>
+              ) : null}
+              {contactLines.line2 ? (
+                <p className="text-center">{contactLines.line2}</p>
+              ) : null}
+              <p className="mt-1 text-right text-[10px]">
+                {formatQuotePreviewPageLabel(previewPageCount)}
               </p>
-            ) : null}
-            {contactLines.line2 ? (
-              <p className="text-center">{contactLines.line2}</p>
-            ) : null}
-            <p className="mt-1 text-right text-[10px]">
-              {formatQuotePreviewPageLabel(previewPageCount)}
-            </p>
-          </div>
+            </div>
+          ) : null}
         </div>
         </div>
       </div>

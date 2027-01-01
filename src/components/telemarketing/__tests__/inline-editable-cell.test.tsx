@@ -61,6 +61,37 @@ describe("InlineEditableCell", () => {
     expect(onSave).toHaveBeenCalledWith("12ab");
   });
 
+  it("rejects whitespace-only names and restores the previous value on server failure", async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn().mockRejectedValue(new Error("Contact name cannot be empty"));
+
+    render(
+      <InlineEditableCell
+        value="Ravi Kumar"
+        fieldLabel="Name"
+        requireNonEmptyTrim
+        onSave={onSave}
+      />
+    );
+
+    await user.dblClick(screen.getByText("Ravi Kumar"));
+    const input = screen.getByRole("textbox");
+    await user.clear(input);
+    await user.type(input, "   ");
+    await user.tab();
+
+    expect(screen.getByText("Contact name cannot be empty")).toBeTruthy();
+    expect(onSave).not.toHaveBeenCalled();
+
+    await user.clear(input);
+    await user.type(input, "Bad Name");
+    await user.tab();
+
+    expect(screen.getByText("Contact name cannot be empty")).toBeTruthy();
+    expect((input as HTMLInputElement).value).toBe("Ravi Kumar");
+    expect(onSave).toHaveBeenCalledTimes(1);
+  });
+
   it("shows a dash for empty values with an accessible add action when emptyDisplay is dash", async () => {
     const user = userEvent.setup();
     const onSave = vi.fn().mockResolvedValue(undefined);

@@ -329,6 +329,18 @@ export function quoteListHasFilters(f: QuoteListFilters): boolean {
   );
 }
 
+/** Quotes list title chip — “14 of 266 quotes” when filters narrow the set. */
+export function quoteListHeaderCountLabel(
+  hasFilters: boolean,
+  filteredCount: number,
+  scopeTotal: number
+): string {
+  if (hasFilters && scopeTotal > 0 && filteredCount !== scopeTotal) {
+    return `${filteredCount} of ${scopeTotal} quotes`;
+  }
+  return `${scopeTotal} quotes`;
+}
+
 /** Footer label for the list value aggregate (sort/page are not filters). */
 export function quoteListFooterAggregateLabel(hasFilters: boolean): string {
   return hasFilters ? "Filtered value" : "Total value";

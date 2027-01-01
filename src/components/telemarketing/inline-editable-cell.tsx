@@ -67,6 +67,7 @@ export function InlineEditableCell({
       setEditing(false);
       setError("");
     } catch (e) {
+      setDraft(value);
       setError(e instanceof Error ? e.message : "Save failed");
     }
   }

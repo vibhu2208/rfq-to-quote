@@ -17,9 +17,8 @@ import {
   PIPELINE_PRIORITY_FILTER_OPTIONS,
   formatPipelineLeadSummary,
   groupPipelineLeadsByStage,
+  filterPipelineLeads,
   pipelineFiltersActive,
-  pipelineLeadMatchesPriority,
-  pipelineLeadMatchesSearch,
   pipelineStageCounts,
   type PipelineFilterState,
 } from "@/lib/leads/pipeline-filter";
@@ -34,18 +33,6 @@ import { canonicalSearch } from "@/lib/leads/query";
 
 const fieldClass =
   "h-9 rounded-full border-0 bg-dark-secondary/[0.05] px-3 text-[13px] text-dark-primary outline-none focus:bg-white focus:ring-1 focus:ring-mid-green/30";
-
-function pipelineLeadFilterFields(lead: LeadRow) {
-  return {
-    leadNumber: lead.leadNumber,
-    customerName: lead.customerName,
-    customerCompany: lead.customerCompany,
-    subject: lead.subject,
-    rawText: lead.rawText,
-    assignedToName: lead.assignedTo?.name ?? null,
-    priority: lead.priority,
-  };
-}
 
 function StageColumn({
   stage,
@@ -173,8 +160,15 @@ export default function PipelinePage() {
   }, [filters.query]);
 
   const committedFilters = useMemo(
-    () => ({ query: debouncedQuery, priority: filters.priority }),
-    [debouncedQuery, filters.priority]
+    (): PipelineFilterState => ({
+      query: debouncedQuery,
+      priority: filters.priority,
+      assignee: filters.assignee,
+      stage: filters.stage,
+      channel: filters.channel,
+      category: filters.category,
+    }),
+    [debouncedQuery, filters]
   );
 
   useEffect(() => {
@@ -221,13 +215,13 @@ export default function PipelinePage() {
 
   const visibleRows = useMemo(
     () =>
-      rows.filter((row) => {
-        const fields = pipelineLeadFilterFields(row);
-        return (
-          pipelineLeadMatchesSearch(fields, committedFilters.query) &&
-          pipelineLeadMatchesPriority(row.priority, committedFilters.priority)
-        );
-      }),
+      filterPipelineLeads(
+        rows.map((row) => ({
+          ...row,
+          assignedToName: row.assignedTo?.name ?? null,
+        })),
+        committedFilters
+      ),
     [rows, committedFilters]
   );
 
@@ -360,7 +354,16 @@ export default function PipelinePage() {
             <button
               type="button"
               className="rounded-full px-3 py-1.5 text-sm text-mid-green hover:underline"
-              onClick={() => setFilters({ query: "", priority: "" })}
+              onClick={() =>
+                setFilters({
+                  query: "",
+                  priority: "",
+                  assignee: "",
+                  stage: "",
+                  channel: "",
+                  category: "",
+                })
+              }
             >
               Clear filters
             </button>

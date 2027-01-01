@@ -1379,7 +1379,7 @@ export function retrieveCatalogCandidates(
   }
 
   const candidateIndices = retrievalCandidateIndices(ctx, keywords, weights);
-  let pool: IndexedProduct[] =
+  const pool: IndexedProduct[] =
     candidateIndices != null
       ? [...candidateIndices].map((idx) => ctx.products[idx])
       : ctx.products;

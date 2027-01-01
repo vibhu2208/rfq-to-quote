@@ -17,7 +17,10 @@ import {
   hydrateQuoteEditorLineCatalogFromStored,
   hydrateQuoteEditorLineDescriptionFromStored,
 } from "@/lib/quote-editor-initial-hydration";
-import { quoteCreateProformaBlocked } from "@/lib/invoice-detail-display";
+import {
+  quoteCreateProformaBlocked,
+  quoteHeaderDisplayStatus,
+} from "@/lib/invoice-detail-display";
 import { leadOwnerLabel } from "@/components/leads/leads-workbench-helpers";
 
 type Props = { params: Promise<{ id: string }> };
@@ -85,9 +88,11 @@ export default async function EditQuotePage({ params }: Props) {
           amountPaid: true,
           invoices: {
             select: {
+              id: true,
               status: true,
               total: true,
               balanceDue: true,
+              proformaInvoiceId: true,
             },
           },
         },
@@ -228,6 +233,10 @@ export default async function EditQuotePage({ params }: Props) {
     }),
   };
 
+  const quoteStatusDisplay = quoteHeaderDisplayStatus(
+    quote.status,
+    quote.proformaInvoices
+  );
   const showLifecycle = quote.status !== "DRAFT" || Boolean(quote.sentAt);
   const showAccounting = ["ACCEPTED", "SENT", "INVOICE_GENERATED", "UNDER_NEGOTIATION"].includes(
     quote.status
@@ -243,7 +252,7 @@ export default async function EditQuotePage({ params }: Props) {
         remarks={quote.remarks}
         sellerState={company.sellerState}
         company={company}
-        quoteStatus={quote.status}
+        quoteStatus={quoteStatusDisplay}
         quoteOwnerLabel={leadOwnerLabel(quote.owner)}
         lastReplyIntent={quote.lastReplyIntent}
         rfqId={quote.rfqId || undefined}

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  buildInvoicePaymentHistoryWithProforma,
   invoiceCancelActionBlocked,
   invoiceCancelActionBlockTitle,
   invoiceEinvoiceActionBlocked,
@@ -7,6 +8,7 @@ import {
   invoiceGrandTotalInWords,
   invoiceTaxTotalRows,
   quoteCreateProformaBlocked,
+  quoteHeaderDisplayStatus,
   resolveInvoiceBuyerDisplay,
   showInvoiceClientGstinInActions,
   sumInvoiceLineGstTotals,
@@ -170,5 +172,54 @@ describe("quoteCreateProformaBlocked", () => {
         ],
       }).blocked
     ).toBe(false);
+  });
+});
+
+describe("buildInvoicePaymentHistoryWithProforma", () => {
+  it("synthesizes a proforma advance row when ledger is paid and allocations are empty", () => {
+    const rows = buildInvoicePaymentHistoryWithProforma([], {
+      ledgerStatus: "PAID",
+      proforma: {
+        id: "pf-1",
+        number: "PF-2026-001",
+        amountPaid: 5000,
+        updatedAt: new Date("2026-01-01T10:00:00Z"),
+      },
+    });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.method).toBe("Proforma advance");
+    expect(rows[0]?.reference).toBe("PF-2026-001");
+    expect(rows[0]?.amount).toBe(5000);
+  });
+});
+
+describe("quoteHeaderDisplayStatus", () => {
+  it("returns PAYMENT_RECEIVED when a linked tax invoice is ledger-paid", () => {
+    expect(
+      quoteHeaderDisplayStatus("INVOICE_GENERATED", [
+        {
+          amountPaid: 11_800,
+          invoices: [
+            {
+              status: "ISSUED",
+              total: 11_800,
+              balanceDue: 0,
+              proformaInvoiceId: "pf-1",
+            },
+          ],
+        },
+      ])
+    ).toBe("PAYMENT_RECEIVED");
+  });
+
+  it("keeps stored status when invoice is not paid", () => {
+    expect(
+      quoteHeaderDisplayStatus("SENT", [
+        {
+          amountPaid: 0,
+          invoices: [{ status: "ISSUED", total: 100, balanceDue: 100 }],
+        },
+      ])
+    ).toBe("SENT");
   });
 });

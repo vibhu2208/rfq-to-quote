@@ -377,7 +377,7 @@ export function reconcileLineItemsFromPatchAck(
   if (serverLines.length === 0) return null;
   const sentByOrder = new Map<number, QuoteLinePayload>();
   sentLines.forEach((line, i) => sentByOrder.set(lineSortKey(line, i), line));
-  let changed = false;
+  const changed = false;
   const next = localLines.map((local, i) => {
     const key = lineSortKey(local, i);
     const sent = sentByOrder.get(key);

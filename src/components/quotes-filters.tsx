@@ -27,6 +27,7 @@ import {
   quoteListDatePresetFromRange,
   quoteListDateRangeForPreset,
   quoteListHasFilters,
+  quoteListHeaderCountLabel,
   quoteListQuery,
   type QuoteListDatePreset,
   type QuoteListFilters,
@@ -292,11 +293,13 @@ function QuotesNewButton() {
 export function QuotesFilters({
   filters,
   total,
+  scopeTotal,
   needsHelpCount,
   onListNavigate,
 }: {
   filters: QuoteListFilters;
   total: number;
+  scopeTotal: number;
   needsHelpCount: number;
   onListNavigate?: (href: string, nextFilters: QuoteListFilters) => void;
 }) {
@@ -559,7 +562,7 @@ export function QuotesFilters({
         <div className="flex shrink-0 items-center gap-2">
           <h1 className="text-lg font-semibold tracking-tight text-dark-primary">Quotes</h1>
           <span className="rounded-full bg-dark-secondary/8 px-2 py-0.5 text-xs font-medium tabular-nums text-mid-green">
-            {total}
+            {quoteListHeaderCountLabel(filtered, total, scopeTotal)}
           </span>
           {needsHelpCount > 0 ? (
             <Link
@@ -673,18 +676,6 @@ export function QuotesFilters({
           <option value="yes">With GST</option>
           <option value="no">Without GST</option>
         </select>
-
-        <label className="inline-flex h-9 shrink-0 cursor-pointer items-center rounded-full bg-dark-secondary/[0.05] px-3 text-[13px] font-medium text-mid-green transition hover:bg-light-green/20 has-[:checked]:bg-mid-green has-[:checked]:text-background">
-          <input
-            type="checkbox"
-            name="assist"
-            value="1"
-            checked={filters.assist === "1"}
-            onChange={(e) => navigate({ assist: e.target.checked ? "1" : "", q })}
-            className="sr-only"
-          />
-          Assist
-        </label>
 
         {filtered ? (
           <Link

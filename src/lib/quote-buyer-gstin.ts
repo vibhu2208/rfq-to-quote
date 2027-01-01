@@ -1,4 +1,4 @@
-import { isValidGstinFormat } from "@/lib/accounting/gsp";
+import { hasValidGstinChecksum, isValidGstinFormat } from "@/lib/accounting/gsp";
 import {
   getStateCode,
   getStateNameFromGstin,
@@ -25,9 +25,13 @@ export function buyerGstinFormatError(
 ): string | null {
   const raw = normalizeGstin(gstin);
   if (!raw) return null;
-  return isValidGstinFormat(raw)
-    ? null
-    : "Enter a valid 15-character GSTIN (state code + PAN + entity + check digit)";
+  if (!isValidGstinFormat(raw)) {
+    return "Enter a valid 15-character GSTIN (state code + PAN + entity + check digit)";
+  }
+  if (!hasValidGstinChecksum(raw)) {
+    return "GSTIN check digit is invalid";
+  }
+  return null;
 }
 
 export type BuyerGstinStateMismatch = {

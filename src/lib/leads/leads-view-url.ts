@@ -20,17 +20,21 @@ export function normalizePipelinePriorityFilter(
     : "";
 }
 
-/** Read pipeline toolbar filters from the address bar (`q`, `priority`). */
+/** Read pipeline / shared view filters from the address bar. */
 export function parsePipelineFiltersFromSearchParams(
   params: URLSearchParams
 ): PipelineFilterState {
   return {
     query: (params.get("q") ?? "").trim(),
     priority: normalizePipelinePriorityFilter(params.get("priority")),
+    assignee: params.get("assignee") ?? "",
+    stage: params.get("stage") ?? "",
+    channel: params.get("channel") ?? "",
+    category: params.get("category") ?? "",
   };
 }
 
-/** Serialize pipeline filters; omits empty / default values. */
+/** Serialize shared view filters; omits empty / default values. */
 export function buildPipelineFiltersSearchParams(
   filters: PipelineFilterState
 ): URLSearchParams {
@@ -38,7 +42,38 @@ export function buildPipelineFiltersSearchParams(
   const q = filters.query.trim();
   if (q) params.set("q", q);
   if (filters.priority) params.set("priority", filters.priority);
+  if (filters.assignee) params.set("assignee", filters.assignee);
+  if (filters.stage) params.set("stage", filters.stage);
+  if (filters.channel) params.set("channel", filters.channel);
+  if (filters.category.trim()) params.set("category", filters.category.trim());
   return params;
+}
+
+export function sharedLeadsViewFiltersFromWorkbench(
+  state: Pick<
+    LeadsWorkbenchUrlState,
+    "priority" | "assignee" | "stage" | "channel" | "category"
+  >,
+  debouncedQ: string
+): PipelineFilterState {
+  return {
+    query: debouncedQ,
+    priority: normalizePipelinePriorityFilter(state.priority),
+    assignee: state.assignee || "",
+    stage: state.stage || "",
+    channel: state.channel || "",
+    category: state.category || "",
+  };
+}
+
+export function leadsPipelineViewPathFromWorkbench(
+  state: Pick<
+    LeadsWorkbenchUrlState,
+    "priority" | "assignee" | "stage" | "channel" | "category"
+  >,
+  debouncedQ: string
+): string {
+  return leadsPipelineListPath(sharedLeadsViewFiltersFromWorkbench(state, debouncedQ));
 }
 
 export function leadsPipelineListPath(filters: PipelineFilterState): string {

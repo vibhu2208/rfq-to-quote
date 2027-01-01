@@ -14,7 +14,7 @@ import {
 } from "@/lib/accounting/proforma-detail";
 import { resolveInvoiceLedgerDisplay } from "@/lib/accounting/invoice-ledger-balance";
 import {
-  buildInvoicePaymentHistory,
+  buildInvoicePaymentHistoryWithProforma,
   invoiceGrandTotalInWords,
   invoicePaymentHistoryEmptyNote,
   invoiceTaxTotalRows,
@@ -62,7 +62,20 @@ export default async function InvoiceDetailPage({ params }: Props) {
   const buyer = resolveInvoiceBuyerDisplay(invoice);
   const gstTotals = sumInvoiceLineGstTotals(invoice.lines);
   const taxRows = invoiceTaxTotalRows(gstTotals, decimalToNumber(invoice.taxAmount));
-  const paymentRows = buildInvoicePaymentHistory(invoice.paymentAllocations);
+  const paymentRows = buildInvoicePaymentHistoryWithProforma(
+    invoice.paymentAllocations,
+    {
+      ledgerStatus: ledger.status,
+      proforma: invoice.proformaInvoice
+        ? {
+            id: invoice.proformaInvoice.id,
+            number: invoice.proformaInvoice.number,
+            amountPaid: invoice.proformaInvoice.amountPaid,
+            updatedAt: invoice.proformaInvoice.updatedAt,
+          }
+        : null,
+    }
+  );
   const paymentEmptyNote = invoicePaymentHistoryEmptyNote(ledger.status);
   const showPayments = showInvoicePaymentHistorySection(ledger.status, paymentRows);
 

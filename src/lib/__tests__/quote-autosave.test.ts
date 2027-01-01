@@ -243,7 +243,7 @@ describe("quote autosave partial patch", () => {
     expect(reconciled!.paymentTerms).toBe("Net 291");
     expect(reconciled!.validity).toBe("291 days");
 
-    let acknowledged = buildQuoteHydrationBaseline({
+    const acknowledged = buildQuoteHydrationBaseline({
       buyerName: "Buyer",
       ...start,
     });

@@ -172,6 +172,40 @@ export function buildInvoicePaymentHistory(
     .sort((a, b) => a.date.getTime() - b.date.getTime());
 }
 
+/** Show proforma advance on paid invoices when no allocations were recorded on the tax invoice row. */
+export function buildInvoicePaymentHistoryWithProforma(
+  allocations: Parameters<typeof buildInvoicePaymentHistory>[0],
+  input: {
+    ledgerStatus: string;
+    proforma?: {
+      id: string;
+      number: string;
+      amountPaid?: unknown;
+      updatedAt: Date;
+    } | null;
+  }
+): InvoicePaymentHistoryRow[] {
+  const rows = buildInvoicePaymentHistory(allocations);
+  if (rows.length > 0) return rows;
+  if (
+    input.ledgerStatus !== "PAID" &&
+    input.ledgerStatus !== "PARTIALLY_PAID"
+  ) {
+    return rows;
+  }
+  const paid = round2(toNumber(input.proforma?.amountPaid));
+  if (!input.proforma || paid <= 0) return rows;
+  return [
+    {
+      id: `proforma-${input.proforma.id}`,
+      date: input.proforma.updatedAt,
+      amount: paid,
+      method: "Proforma advance",
+      reference: input.proforma.number,
+    },
+  ];
+}
+
 export function showInvoicePaymentHistorySection(
   displayStatus: string,
   payments: readonly InvoicePaymentHistoryRow[]
@@ -220,6 +254,39 @@ export function invoiceEinvoiceActionBlockTitle(displayStatus: string): string |
     return "E-invoice is not available for cancelled or void invoices.";
   }
   return undefined;
+}
+
+/** Read-time status label when a linked tax invoice is ledger-paid but the quote row was not updated. */
+export function quoteHeaderDisplayStatus(
+  storedStatus: string,
+  proformaInvoices: ReadonlyArray<{
+    amountPaid?: unknown;
+    invoices: ReadonlyArray<{
+      status: string;
+      total: unknown;
+      balanceDue: unknown;
+      proformaInvoiceId?: string | null;
+    }>;
+  }>
+): string {
+  if (storedStatus === "PAYMENT_RECEIVED" || storedStatus === "CLOSED") {
+    return storedStatus;
+  }
+  for (const proforma of proformaInvoices) {
+    for (const invoice of proforma.invoices) {
+      const ledger = resolveInvoiceLedgerDisplay(
+        {
+          ...invoice,
+          proformaInvoiceId: invoice.proformaInvoiceId ?? "linked",
+        },
+        proforma
+      );
+      if (ledger.status === "PAID") {
+        return "PAYMENT_RECEIVED";
+      }
+    }
+  }
+  return storedStatus;
 }
 
 export function quoteCreateProformaBlocked(input: {

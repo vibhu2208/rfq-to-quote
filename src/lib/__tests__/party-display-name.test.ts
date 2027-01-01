@@ -22,6 +22,16 @@ describe("partyClientDisplay", () => {
     ).toBe("Acme Networks Pvt Ltd");
   });
 
+  it("prefers trade name over Client C- placeholder legal name", () => {
+    expect(
+      partyDisplayName({
+        legalName: "Client C-0003",
+        tradeName: "Sterling Industries",
+        code: "C-0003",
+      })
+    ).toBe("Sterling Industries");
+  });
+
   it("falls back to GSTIN only when no other label exists", () => {
     expect(
       partyDisplayName({

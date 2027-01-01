@@ -32,7 +32,14 @@ describe("pipeline filter URL round-trip", () => {
     const parsed = parsePipelineFiltersFromSearchParams(
       new URLSearchParams("q=acme&priority=HOT&page=3")
     );
-    expect(parsed).toEqual({ query: "acme", priority: "HOT" });
+    expect(parsed).toEqual({
+      query: "acme",
+      priority: "HOT",
+      assignee: "",
+      stage: "",
+      channel: "",
+      category: "",
+    });
 
     const params = buildPipelineFiltersSearchParams(parsed);
     expect(params.toString()).toBe("q=acme&priority=HOT");
@@ -42,16 +49,37 @@ describe("pipeline filter URL round-trip", () => {
 
   it("omits empty search and default priority", () => {
     expect(
-      buildPipelineFiltersSearchParams({ query: "", priority: "" }).toString()
+      buildPipelineFiltersSearchParams({
+        query: "",
+        priority: "",
+        assignee: "",
+        stage: "",
+        channel: "",
+        category: "",
+      }).toString()
     ).toBe("");
     expect(
-      buildPipelineFiltersSearchParams({ query: "  ", priority: "" }).toString()
+      buildPipelineFiltersSearchParams({
+        query: "  ",
+        priority: "",
+        assignee: "",
+        stage: "",
+        channel: "",
+        category: "",
+      }).toString()
     ).toBe("");
     expect(
       parsePipelineFiltersFromSearchParams(
         new URLSearchParams("priority=INVALID&q=x")
       )
-    ).toEqual({ query: "x", priority: "" });
+    ).toEqual({
+      query: "x",
+      priority: "",
+      assignee: "",
+      stage: "",
+      channel: "",
+      category: "",
+    });
   });
 });
 

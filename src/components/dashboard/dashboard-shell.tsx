@@ -18,8 +18,13 @@ import {
   dashboardViewIsBusy,
 } from "@/lib/dashboard/fetch-ux";
 
-export function DashboardShell() {
-  const warmCache = readDashboardClientCache();
+type DashboardShellProps = {
+  /** Server-rendered payload — avoids an extra cold-load round trip to /api/dashboard. */
+  initial?: DashboardPageDataJson;
+};
+
+export function DashboardShell({ initial }: DashboardShellProps) {
+  const warmCache = initial ?? readDashboardClientCache();
   const [data, setData] = useState<DashboardPageData | null>(() =>
     warmCache ? parseDashboardPageDataJson(warmCache) : null
   );
@@ -27,8 +32,14 @@ export function DashboardShell() {
   const fetchGenRef = useRef(0);
 
   useEffect(() => {
-    const hasWarm = Boolean(readDashboardClientCache());
-    const silent = dashboardFetchUsesSilentRevalidate(hasWarm);
+    if (initial) {
+      writeDashboardClientCache(initial);
+    }
+  }, [initial]);
+
+  useEffect(() => {
+    const hasWarm = Boolean(initial ?? readDashboardClientCache());
+    const silent = dashboardFetchUsesSilentRevalidate(hasWarm, Boolean(initial));
     const gen = ++fetchGenRef.current;
     const ac = new AbortController();
 
