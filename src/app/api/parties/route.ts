@@ -299,6 +299,7 @@ export async function GET(req: NextRequest) {
                   [
                     { legalName: prismaIlikeStartsWith(q) },
                     { tradeName: prismaIlikeStartsWith(q) },
+                    { gstinLegalName: prismaIlikeStartsWith(q) },
                     { code: prismaIlikeStartsWith(q) },
                     { gstin: prismaIlikeStartsWith(q) },
                     { sourceClientId: prismaIlikeStartsWith(q) },
@@ -411,6 +412,7 @@ export async function GET(req: NextRequest) {
     listFilterOr.push(
       { legalName: prismaIlikeStartsWith(q) },
       { tradeName: prismaIlikeStartsWith(q) },
+      { gstinLegalName: prismaIlikeStartsWith(q) },
       { code: prismaIlikeStartsWith(q) },
       { gstin: prismaIlikeStartsWith(q) },
       { sourceClientId: prismaIlikeStartsWith(q) }

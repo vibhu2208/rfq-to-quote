@@ -19,6 +19,7 @@ export async function findPartyPrimarySearchIds(
       AND (
         lower(p."legalName") LIKE ${prefix}
         OR lower(coalesce(p."tradeName", '')) LIKE ${prefix}
+        OR lower(coalesce(p."gstinLegalName", '')) LIKE ${prefix}
         OR lower(p."code") LIKE ${prefix}
         OR lower(coalesce(p."gstin", '')) LIKE ${prefix}
         OR lower(coalesce(p."sourceClientId", '')) LIKE ${prefix}

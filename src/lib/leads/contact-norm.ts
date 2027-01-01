@@ -1,8 +1,11 @@
 /** Digits-only phone; last 10 for dedupe index (India mobile). */
 export function normalizeLeadPhoneNorm(phone: string | undefined | null): string {
   if (!phone?.trim()) return "";
-  const digits = phone.replace(/\D/g, "");
+  let digits = phone.replace(/\D/g, "");
   if (digits.length < 7) return "";
+  if (digits.length === 11 && digits.startsWith("0")) {
+    digits = digits.slice(1);
+  }
   return digits.slice(-10);
 }
 

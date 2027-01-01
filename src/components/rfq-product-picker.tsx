@@ -200,6 +200,7 @@ export function RfqProductSearch({
   const [hits, setHits] = useState<PickableProduct[]>([]);
   const [loading, setLoading] = useState(false);
   const [searchError, setSearchError] = useState("");
+  const [settledSearchQ, setSettledSearchQ] = useState("");
   const searchRequestIdRef = useRef(0);
   const searchAbortRef = useRef<AbortController | null>(null);
   const [rect, setRect] = useState<DropdownRect | null>(null);
@@ -250,6 +251,9 @@ export function RfqProductSearch({
   }, [open, listId]);
 
   const canSearch = open && q.trim().length >= 1;
+  const displayHits = canSearch && settledSearchQ === q ? hits : [];
+  const displayLoading = canSearch && (loading || settledSearchQ !== q);
+  const displaySearchError = canSearch ? searchError : "";
 
   useEffect(() => {
     if (!canSearch) return;
@@ -284,10 +288,12 @@ export function RfqProductSearch({
             setSearchError(outcome.message);
             if (rfqCatalogSearchRequestSettles(requestId, searchRequestIdRef.current)) {
               setHits([]);
+              setSettledSearchQ(q);
             }
             return;
           }
           if (outcome.kind !== "settled") return;
+          setSettledSearchQ(q);
           const rows = outcome.products as Array<
             PickableProduct & { sellPrice?: number; mrp?: number | null }
           >;
@@ -318,6 +324,7 @@ export function RfqProductSearch({
               setLoading(false);
               setSearchError(outcome.message);
               setHits([]);
+              setSettledSearchQ(q);
             }
           }
         }
@@ -360,11 +367,11 @@ export function RfqProductSearch({
         <div className="max-h-64 overflow-y-auto">
           {!canSearch ? (
             <p className="px-3 py-4 text-sm text-mid-green">Start typing to search</p>
-          ) : searchError ? (
-            <p className="px-3 py-4 text-sm text-rose-700">{searchError}</p>
-          ) : loading ? (
+          ) : displaySearchError ? (
+            <p className="px-3 py-4 text-sm text-rose-700">{displaySearchError}</p>
+          ) : displayLoading ? (
             <p className="px-3 py-4 text-sm text-mid-green">Searching…</p>
-          ) : hits.length === 0 ? (
+          ) : displayHits.length === 0 ? (
             <div className="px-3 py-4">
               <p className="text-sm text-mid-green">No products found</p>
               {onAddMissing ? (
@@ -384,7 +391,7 @@ export function RfqProductSearch({
               ) : null}
             </div>
           ) : (
-            hits.map((h) => (
+            displayHits.map((h) => (
               <SearchResultRow
                 key={h.id}
                 product={h}

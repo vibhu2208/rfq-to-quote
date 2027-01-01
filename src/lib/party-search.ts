@@ -61,6 +61,7 @@ export function scorePartySearchHit(
   party: {
     legalName: string;
     tradeName: string | null;
+    gstinLegalName?: string | null;
     code: string;
     gstin: string | null;
     phone?: string | null;
@@ -75,15 +76,22 @@ export function scorePartySearchHit(
 
   const legal = partySearchTextKey(party.legalName);
   const trade = partySearchTextKey(party.tradeName || "");
+  const gstLegal = partySearchTextKey(party.gstinLegalName || "");
   const code = (party.code || "").toLowerCase();
   const gstin = (party.gstin || "").toLowerCase();
   const legalInitials = partyInitials(party.legalName);
   const tradeInitials = partyInitials(party.tradeName || "");
 
   let score = 0;
-  if (legal === ql || trade === ql) score += 200;
-  else if (legal.startsWith(ql) || trade.startsWith(ql)) score += 140;
-  else if (legal.includes(ql) || trade.includes(ql)) score += 90;
+  if (legal === ql || trade === ql || gstLegal === ql) score += 200;
+  else if (
+    legal.startsWith(ql) ||
+    trade.startsWith(ql) ||
+    gstLegal.startsWith(ql)
+  )
+    score += 140;
+  else if (legal.includes(ql) || trade.includes(ql) || gstLegal.includes(ql))
+    score += 90;
 
   if (legalInitials === ql || tradeInitials === ql) score += 170;
   else if (legalInitials.startsWith(ql) || tradeInitials.startsWith(ql)) score += 120;

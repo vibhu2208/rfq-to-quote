@@ -34,6 +34,13 @@ import {
   type QuoteListSort,
 } from "@/lib/quote-list";
 import { quoteListBulkSelectionKey } from "@/lib/list-bulk-selection";
+import { QuotesListPreviewHost } from "@/components/quotes-list-preview-host";
+import { useDismissOnEscape } from "@/lib/dialog-dismiss";
+import {
+  closeQuoteListPreviewLocation,
+  currentQuoteListLocation,
+  useQuoteListPreviewUrl,
+} from "@/lib/quote-list-preview-url";
 
 const QUOTE_PAGER_PREV =
   "inline-flex h-8 shrink-0 items-center gap-1 rounded-full border border-dark-primary/15 bg-white px-3 text-xs font-semibold text-dark-primary shadow-sm transition hover:border-dark-primary/30 hover:bg-dark-secondary/[0.06] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dark-primary/25";
@@ -220,6 +227,21 @@ export function QuotesListTable({
     dir: "asc" | "desc";
   } | null>(null);
   const [drawerLeadId, setDrawerLeadId] = useState<string | null>(null);
+  const [listPreviewId, setListPreviewId] = useState<string | null>(null);
+  const { openPreview, closePreview } = useQuoteListPreviewUrl(setListPreviewId);
+
+  const closeListPreview = () => {
+    const cleaned = closeQuoteListPreviewLocation();
+    closePreview();
+    router.replace(cleaned, { scroll: false });
+  };
+
+  const openListPreview = (quoteId: string) => {
+    openPreview(quoteId);
+    router.replace(currentQuoteListLocation(), { scroll: false });
+  };
+
+  useDismissOnEscape(Boolean(listPreviewId), closeListPreview);
 
   const sortOverride = useMemo(() => {
     if (!optimisticSort) return null;
@@ -399,8 +421,15 @@ export function QuotesListTable({
         onFilter={handleFilter}
         sortPending={sortPending || loading}
         onOpenLead={setDrawerLeadId}
+        onOpenPreview={openListPreview}
       />
 
+      <QuotesListPreviewHost
+        key={listPreviewId ?? "closed"}
+        previewId={listPreviewId}
+        quotes={patchedQuotes}
+        onClose={closeListPreview}
+      />
       {drawerLeadId ? (
         <QuotesLeadDrawerHost
           leadId={drawerLeadId}
@@ -502,6 +531,7 @@ function QuotesTableBody({
   onFilter,
   sortPending,
   onOpenLead,
+  onOpenPreview,
 }: {
   quotes: QuotesListRow[];
   filters: QuoteListFilters;
@@ -513,6 +543,7 @@ function QuotesTableBody({
   onFilter: (patch: Partial<QuoteListFilters>) => void;
   sortPending: boolean;
   onOpenLead: (leadId: string) => void;
+  onOpenPreview: (quoteId: string) => void;
 }) {
   const empty = quotes.length === 0;
   return (
@@ -745,6 +776,7 @@ function QuotesTableBody({
                       }}
                       lines={q.lines}
                       attachmentCount={q.attachmentCount}
+                      onOpenPreview={() => onOpenPreview(q.id)}
                     />
                   </td>
                 </tr>

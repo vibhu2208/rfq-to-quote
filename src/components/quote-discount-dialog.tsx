@@ -98,7 +98,7 @@ export function QuoteDiscountDialog({
   const lineSubtotalAfter = previewDiscountedSubtotal(lines, percent, {
     method: "lines",
   });
-  const clearing = usingAmount ? !(amount > 0) : !(percent > 0);
+  const clearing = usingAmount ? amount === 0 : percent === 0;
   const percentValidation = validateDiscountApplication({
     percent,
     methods,

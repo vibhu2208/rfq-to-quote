@@ -24,12 +24,27 @@ export function buildPartyLeadWhere(party: PartyForRelatedWork): Prisma.RfqWhere
   return { OR: leadOr };
 }
 
+function buyerCompanyBlankOrEqualsName(name: string): Prisma.QuoteWhereInput {
+  return {
+    OR: [
+      { buyerCompany: { equals: "", mode: "insensitive" } },
+      { buyerCompany: { equals: name, mode: "insensitive" } },
+    ],
+  };
+}
+
 export function buildPartyQuoteWhere(party: PartyForRelatedWork): Prisma.QuoteWhereInput {
   const names = partyMatchNames(party);
   const leadWhere = buildPartyLeadWhere(party);
   const quoteOr: Prisma.QuoteWhereInput[] = [{ rfq: { is: leadWhere } }];
   for (const name of names) {
     quoteOr.push({ buyerCompany: { equals: name, mode: "insensitive" } });
+    quoteOr.push({
+      AND: [
+        { buyerName: { equals: name, mode: "insensitive" } },
+        buyerCompanyBlankOrEqualsName(name),
+      ],
+    });
   }
   if (party.gstin) {
     quoteOr.push({ buyerGstin: { equals: party.gstin, mode: "insensitive" } });

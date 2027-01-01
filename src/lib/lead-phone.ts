@@ -31,6 +31,9 @@ function phoneSegmentFieldError(
   if (digits.length < minDigits || digits.length > maxDigits) {
     return `Phone must contain ${minDigits}–${maxDigits} digits`;
   }
+  if (digits.length === 10 && digits.startsWith("0")) {
+    return "Remove the leading 0 — Indian mobiles are 10 digits starting 6–9 (or use +91)";
+  }
   return null;
 }
 

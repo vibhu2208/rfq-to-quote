@@ -49,6 +49,26 @@ describe("QuoteDiscountDialog negative input (KAN-273)", () => {
     cleanup();
   });
 
+  it("does not show Clear discount when existing discount and percent is negative", () => {
+    render(
+      <QuoteDiscountDialog
+        percent={-10}
+        amount={0}
+        lines={LINES}
+        methods={{ method: "header" }}
+        hasExistingDiscount
+        onPercentChange={vi.fn()}
+        onMethodsChange={vi.fn()}
+        onCancel={vi.fn()}
+        onApply={vi.fn()}
+      />
+    );
+    const apply = screen.getByRole("button", { name: /update discount/i });
+    expect((apply as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByRole("button", { name: /clear discount/i })).toBeNull();
+    cleanup();
+  });
+
   it("keeps -100 in fixed amount field, shows error, and disables Apply", () => {
     render(<DiscountDialogHarness amountMode />);
     const input = screen.getByRole("textbox", {
@@ -56,7 +76,10 @@ describe("QuoteDiscountDialog negative input (KAN-273)", () => {
     }) as HTMLInputElement;
     fireEvent.change(input, { target: { value: "-100" } });
     expect(input.value).toBe("-100");
-    expect(screen.getByRole("alert").textContent).toMatch(/cannot be negative/i);
+    const alerts = screen.getAllByRole("alert");
+    expect(alerts.some((el) => /cannot be negative/i.test(el.textContent ?? ""))).toBe(
+      true
+    );
     const apply = screen.getByRole("button", { name: /apply discount/i });
     expect((apply as HTMLButtonElement).disabled).toBe(true);
     cleanup();

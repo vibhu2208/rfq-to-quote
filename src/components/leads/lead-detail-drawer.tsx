@@ -6,6 +6,8 @@ import { useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { formatMoney } from "@/lib/accounting/money";
 import { useCrmPermissions } from "@/lib/access/client";
+import { useSession } from "next-auth/react";
+import { leadActivityActorFromUser } from "@/lib/leads/activity-actor";
 import { format, formatDistanceToNowStrict } from "date-fns";
 import { shouldShowLeadRequirementSubject } from "@/lib/lead-requirement-display";
 import { ChevronDown, X } from "lucide-react";
@@ -105,6 +107,14 @@ function DrawerCollapse({
       {open ? <div className="pt-3">{children}</div> : null}
     </section>
   );
+}
+
+function activityActorSuffix(
+  activity: { actor?: { name?: string | null; email?: string | null } | null }
+): string {
+  if (!activity.actor) return "";
+  const label = activity.actor.name || activity.actor.email;
+  return label ? ` · ${label}` : "";
 }
 
 function SkeletonBar({ className }: { className?: string }) {
@@ -309,6 +319,8 @@ export function LeadDetailDrawer({
   const router = useRouter();
   const queryClient = useQueryClient();
   const perms = useCrmPermissions();
+  const { data: session } = useSession();
+  const schedulingActor = leadActivityActorFromUser(session?.user);
   const { toast } = useToast();
   const [saving, setSaving] = useState(false);
   const [creatingQuote, setCreatingQuote] = useState(false);
@@ -823,6 +835,7 @@ export function LeadDetailDrawer({
                 ),
                 body: "",
                 createdAt: new Date().toISOString(),
+                actor: schedulingActor,
               },
               ...prev.activities,
             ],
@@ -1118,18 +1131,18 @@ export function LeadDetailDrawer({
           <>
         {/* Header blends with drawer background */}
         <div className="shrink-0 border-b border-dark-primary/8 px-5 pt-4 pb-3">
-          <div className="flex items-start gap-3">
+          <div className="flex flex-col gap-3 max-[420px]:gap-2.5 sm:flex-row sm:items-start">
             <div className="min-w-0 flex-1">
               <h2
                 id="lead-drawer-title"
-                className="truncate text-xl font-semibold tracking-tight text-dark-primary"
+                className="line-clamp-3 text-lg font-semibold leading-snug tracking-tight text-dark-primary sm:text-xl"
               >
                 {lead.customerCompany ||
                   lead.customerName ||
                   lead.leadNumber ||
                   "Lead"}
               </h2>
-              <p className="mt-1 truncate text-sm text-mid-green">
+              <p className="mt-1 line-clamp-2 text-sm text-mid-green">
                 {lead.leadNumber}
                 {" · "}
                 {LEAD_STAGE_LABELS[
@@ -1145,13 +1158,16 @@ export function LeadDetailDrawer({
                   ? ` · ${LEAD_INTAKE_LABELS[lead.intakeKind]}`
                   : ""}
               </p>
-              <p className="mt-1 text-xs text-mid-green/90">
-                Created {formatLeadCompactTimestamp(lead.createdAt)}
-                {" · Updated "}
-                {formatLeadCompactTimestamp(lead.updatedAt)}
+              <p className="mt-1.5 flex flex-wrap gap-x-2 gap-y-0.5 text-xs text-mid-green/90">
+                <span className="whitespace-nowrap">
+                  Created {formatLeadCompactTimestamp(lead.createdAt)}
+                </span>
+                <span className="whitespace-nowrap">
+                  Updated {formatLeadCompactTimestamp(lead.updatedAt)}
+                </span>
               </p>
             </div>
-            <div className="flex shrink-0 items-center gap-2 pt-0.5">
+            <div className="flex shrink-0 flex-wrap items-center gap-2 sm:pt-0.5">
               {lead.intakeKind === "JUNK" || lead.intakeKind === "SKIPPED" ? (
                 <button
                   type="button"
@@ -1785,6 +1801,9 @@ export function LeadDetailDrawer({
                     >
                       <p className="font-medium text-dark-primary">
                         {a.title || a.type}
+                        {activityActorSuffix(
+                          a as { actor?: { name?: string | null; email?: string | null } }
+                        )}
                       </p>
                       {a.body ? (
                         <p className="mt-0.5 line-clamp-2 text-mid-green">

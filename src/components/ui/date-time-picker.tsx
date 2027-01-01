@@ -118,6 +118,25 @@ function ceilToNextQuarterHour(hour: number, minute: number): { h: number; m: nu
  * When picking "today", snaps (h, m) to the first future slot in TIME_SLOTS, or the next
  * 15-minute increment before 23:45 if business slots are exhausted.
  */
+/** Snap a local datetime string to the first allowed future slot when it is in the past. */
+export function snapLocalDateTimeValueToFuture(
+  value: string,
+  timeZone: string = QUOTE_TIME_ZONE,
+  now: Date = new Date()
+): string {
+  const parsed = parseLocalDateTimeValue(value);
+  if (!parsed) return value;
+  const snapped = pickFirstFutureSlot(
+    parsed,
+    parsed.getHours(),
+    parsed.getMinutes(),
+    timeZone,
+    now
+  );
+  parsed.setHours(snapped.h, snapped.m, 0, 0);
+  return toLocalDateTimeValue(parsed);
+}
+
 export function pickFirstFutureSlot(
   day: Date,
   h: number,
