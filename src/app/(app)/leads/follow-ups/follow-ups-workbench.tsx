@@ -3,8 +3,8 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { format } from "date-fns";
 import { LEAD_STAGE_LABELS } from "@/lib/leads/constants";
+import { HydrationSafeInstant } from "@/components/leads/client-relative-time";
 import { formatFollowUpTypeLabel } from "@/lib/leads/follow-up-type-label";
 import { formatFollowUpStatusLabel } from "@/lib/leads/follow-up-status-label";
 import {
@@ -315,7 +315,7 @@ export function FollowUpsWorkbench({
               visibleItems.map((item) => (
                 <tr key={item.id} className="border-t border-dark-primary/5">
                   <td className="px-3 py-2 whitespace-nowrap">
-                    {format(new Date(item.dueAt), "dd MMM yyyy HH:mm")}
+                    <HydrationSafeInstant value={item.dueAt} />
                   </td>
                   <td className="px-3 py-2">
                     <Link

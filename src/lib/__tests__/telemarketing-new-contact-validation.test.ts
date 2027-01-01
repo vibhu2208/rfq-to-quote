@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   telemarketingNewContactRowFieldErrors,
+  telemarketingNewContactRowErrorsForIndex,
   telemarketingNewContactsHaveInvalidFields,
   telemarketingNewContactsSubmissionErrors,
 } from "@/lib/telemarketing/new-contact-validation";
@@ -44,7 +45,23 @@ describe("telemarketingNewContactsSubmissionErrors", () => {
       { name: "A", phone: "9876543210", email: "" },
       { name: "B", phone: "+91 98765 43210", email: "" },
     ]);
-    expect(errors[1]).toMatch(/duplicate phone/i);
+    expect(errors[0]).toBe("Duplicate phone number (also in row 2)");
+    expect(errors[1]).toBe("Duplicate phone number (also in row 1)");
+  });
+});
+
+describe("telemarketingNewContactRowErrorsForIndex", () => {
+  it("surfaces duplicate phone inline on both rows", () => {
+    const contacts = [
+      { name: "A", phone: "9876543210", email: "" },
+      { name: "B", phone: "9876543210", email: "" },
+    ];
+    expect(telemarketingNewContactRowErrorsForIndex(contacts, 0).phone).toBe(
+      "Duplicate phone number (also in row 2)"
+    );
+    expect(telemarketingNewContactRowErrorsForIndex(contacts, 1).phone).toBe(
+      "Duplicate phone number (also in row 1)"
+    );
   });
 });
 

@@ -2,7 +2,10 @@
 
 import { Trash2 } from "lucide-react";
 import { ModalField, modalFieldClass } from "@/components/telemarketing/telemarketing-modal";
-import { telemarketingNewContactRowFieldErrors } from "@/lib/telemarketing/new-contact-validation";
+import {
+  telemarketingNewContactRowFieldErrors,
+  type TelemarketingNewContactRowFieldErrors,
+} from "@/lib/telemarketing/new-contact-validation";
 import { useCrmPermissions } from "@/lib/access/client";
 
 export type NewContactDraft = {
@@ -31,6 +34,7 @@ export function NewContactCard({
   value,
   users,
   error,
+  fieldErrors: fieldErrorsProp,
   onChange,
   onRemove,
 }: {
@@ -39,11 +43,12 @@ export function NewContactCard({
   value: NewContactDraft;
   users: UserRef[];
   error?: string;
+  fieldErrors?: TelemarketingNewContactRowFieldErrors;
   onChange: (field: keyof NewContactDraft, next: string) => void;
   onRemove?: () => void;
 }) {
   const perms = useCrmPermissions();
-  const fieldErrors = telemarketingNewContactRowFieldErrors(value);
+  const fieldErrors = fieldErrorsProp ?? telemarketingNewContactRowFieldErrors(value);
   const field = (key: "name" | "company" | "role" | "phone" | "email", label: string, extra?: { type?: string; inputMode?: "tel" | "email"; placeholder?: string }) => {
     const err =
       key === "name" || key === "phone" || key === "email" ? fieldErrors[key] : undefined;
