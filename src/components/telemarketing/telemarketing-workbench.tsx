@@ -55,6 +55,7 @@ import {
 } from "@/lib/telemarketing/validation";
 import {
   telemarketingNewContactsHaveInvalidFields,
+  telemarketingNewContactsRowErrorsByIndex,
   telemarketingNewContactsSubmissionErrors,
 } from "@/lib/telemarketing/new-contact-validation";
 import {
@@ -289,6 +290,10 @@ export function TelemarketingWorkbench() {
   const [newContacts, setNewContacts] = useState<NewContactDraft[]>([{ ...EMPTY_NEW_CONTACT }]);
   const newContactsInvalid = useMemo(
     () => telemarketingNewContactsHaveInvalidFields(newContacts),
+    [newContacts]
+  );
+  const newContactFieldErrors = useMemo(
+    () => telemarketingNewContactsRowErrorsByIndex(newContacts),
     [newContacts]
   );
   const importSummary = useMemo(
@@ -1396,7 +1401,15 @@ export function TelemarketingWorkbench() {
                 total={newContacts.length}
                 value={c}
                 users={users}
-                error={newFormErrors[i]}
+                fieldErrors={newContactFieldErrors[i]}
+                error={
+                  newFormErrors[i] &&
+                  !newContactFieldErrors[i]?.phone &&
+                  !newContactFieldErrors[i]?.name &&
+                  !newContactFieldErrors[i]?.email
+                    ? newFormErrors[i]
+                    : undefined
+                }
                 onChange={(field, value) => updateNewContact(i, field, value)}
                 onRemove={newContacts.length > 1 ? () => removeNewContact(i) : undefined}
               />

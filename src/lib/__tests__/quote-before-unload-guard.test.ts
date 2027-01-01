@@ -44,6 +44,17 @@ describe("quoteBeforeUnloadGuardStatus", () => {
     expect(shouldQuoteEditorWarnBeforeUnload(status)).toBe(true);
   });
 
+  it("does not warn when payloads match and nothing is in flight", () => {
+    const status = quoteBeforeUnloadGuardStatus({
+      ...savedBaseline,
+      isSaving: false,
+      hasSaveError: false,
+      hasConflict: false,
+    });
+    expect(status).toBe("saved");
+    expect(shouldQuoteEditorWarnBeforeUnload(status)).toBe(false);
+  });
+
   it("warns while saving even if payloads match", () => {
     const status = quoteBeforeUnloadGuardStatus({
       ...savedBaseline,

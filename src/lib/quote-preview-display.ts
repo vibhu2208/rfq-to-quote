@@ -211,6 +211,15 @@ export function quotePreviewLineTaxAndAmount(
   };
 }
 
+/** Layout units tuned to `@react-pdf/renderer` quote PDF (letterhead + fixed footer). */
+const QUOTE_PDF_FIRST_PAGE_BODY_UNITS = 12;
+const QUOTE_PDF_NEXT_PAGE_BODY_UNITS = 20;
+const QUOTE_PDF_HEADER_INTRO_UNITS = 7;
+/** Totals, amount in words, tax analysis (`wrap={false}`). */
+const QUOTE_PDF_TOTALS_BLOCK_UNITS = 5;
+/** Closing + signature + stamp kept together (`wrap={false}`). */
+const QUOTE_PDF_CLOSING_SIGNATURE_BLOCK_UNITS = 8;
+
 export function estimateQuoteDocumentPageCount(input: {
   tableLineCount: number;
   termsText?: string | null;
@@ -220,14 +229,26 @@ export function estimateQuoteDocumentPageCount(input: {
     .split("\n")
     .filter((line) => line.trim()).length;
   const closing = (input.closingText || "").trim() || QUOTE_CLOSING;
-  const closingWeight = Math.max(2, Math.ceil(closing.length / 420));
-  const tableWeight = Math.max(0, input.tableLineCount);
-  const tailWeight = 8 + termsLines + closingWeight;
-  const firstPageCapacity = 18;
-  const nextPageCapacity = 26;
-  const totalWeight = tableWeight + tailWeight;
-  if (totalWeight <= firstPageCapacity) return 1;
-  return 1 + Math.ceil((totalWeight - firstPageCapacity) / nextPageCapacity);
+  const closingExtra = Math.ceil(closing.length / 360);
+  const tableRows = Math.max(0, input.tableLineCount);
+  const termsUnits = termsLines > 0 ? 2 + termsLines : 0;
+  const tailUnits =
+    QUOTE_PDF_TOTALS_BLOCK_UNITS +
+    termsUnits +
+    QUOTE_PDF_CLOSING_SIGNATURE_BLOCK_UNITS +
+    closingExtra;
+
+  let pages = 1;
+  let remaining = QUOTE_PDF_FIRST_PAGE_BODY_UNITS;
+  let used = QUOTE_PDF_HEADER_INTRO_UNITS + tableRows + tailUnits;
+
+  while (used > remaining) {
+    used -= remaining;
+    pages += 1;
+    remaining = QUOTE_PDF_NEXT_PAGE_BODY_UNITS;
+  }
+
+  return Math.max(1, pages);
 }
 
 export function formatQuotePreviewPageLabel(pageCount: number): string {

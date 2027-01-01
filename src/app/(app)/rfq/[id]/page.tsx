@@ -2689,6 +2689,7 @@ export default function RfqDetailPage() {
     existingLabel: string;
   } | null>(null);
   const [missingItemText, setMissingItemText] = useState("");
+  const [missingItemError, setMissingItemError] = useState("");
 
   const rfqSimpleOverlayOpen =
     customerDetailsOpen ||
@@ -4849,9 +4850,17 @@ export default function RfqDetailPage() {
     void saveProductSelectionsNow();
   }
 
-  function addMissingItem(description: string) {
+  function addMissingItem(description: string): boolean {
     const text = description.trim().slice(0, 300);
-    if (!/\S/.test(text) || text.replace(/\s+/g, " ").trim().length < 2) return;
+    if (!/\S/.test(text)) {
+      setMissingItemError("Enter an item name");
+      return false;
+    }
+    if (text.replace(/\s+/g, " ").trim().length < 2) {
+      setMissingItemError("Enter at least 2 characters");
+      return false;
+    }
+    setMissingItemError("");
     const parsed = parseQuantityFromDescription(text);
     const lineNumber =
       Math.max(
@@ -4883,6 +4892,7 @@ export default function RfqDetailPage() {
       addedLines: nextAdded,
     };
     void saveProductSelectionsNow();
+    return true;
   }
 
   function openAcceptStrongReview() {
@@ -5689,26 +5699,37 @@ export default function RfqDetailPage() {
               </div>
             ) : null}
             <form
-              className="mb-2 flex gap-2"
+              className="mb-2 flex flex-col gap-1"
               onSubmit={(event) => {
                 event.preventDefault();
                 addMissingItem(missingItemText);
               }}
             >
-              <input
-                value={missingItemText}
-                onChange={(event) => setMissingItemText(event.target.value)}
-                placeholder="Add a line the parser missed"
-                aria-label="Add a missing RFQ line"
-                maxLength={300}
-                className="h-8 min-w-0 flex-1 rounded-full border border-light-green/40 bg-white px-3 text-xs text-dark-primary outline-none focus:border-mid-green"
-              />
-              <button
-                type="submit"
-                className="h-8 shrink-0 rounded-full bg-mid-green px-3 text-[11px] font-medium text-background hover:bg-dark-secondary"
-              >
-                Add missing item
-              </button>
+              <div className="flex gap-2">
+                <input
+                  value={missingItemText}
+                  onChange={(event) => {
+                    setMissingItemText(event.target.value);
+                    if (missingItemError) setMissingItemError("");
+                  }}
+                  placeholder="Add a line the parser missed"
+                  aria-label="Add a missing RFQ line"
+                  aria-invalid={missingItemError ? true : undefined}
+                  maxLength={300}
+                  className="h-8 min-w-0 flex-1 rounded-full border border-light-green/40 bg-white px-3 text-xs text-dark-primary outline-none focus:border-mid-green"
+                />
+                <button
+                  type="submit"
+                  className="h-8 shrink-0 rounded-full bg-mid-green px-3 text-[11px] font-medium text-background hover:bg-dark-secondary"
+                >
+                  Add missing item
+                </button>
+              </div>
+              {missingItemError ? (
+                <p className="text-[11px] text-red-700" role="alert">
+                  {missingItemError}
+                </p>
+              ) : null}
             </form>
             <RfqProductSearch
               inventoryMap={inventoryMap}
@@ -6839,28 +6860,40 @@ export default function RfqDetailPage() {
                   {rfqRequestedProductsModalSubtitle(requestedProductsModalCopyInput)}
                 </p>
                 <form
-                  className="mt-3 flex gap-2"
+                  className="mt-3 flex flex-col gap-1"
                   onSubmit={(event) => {
                     event.preventDefault();
                     const input = event.currentTarget.elements.namedItem("missing");
                     const value = input instanceof HTMLInputElement ? input.value : "";
-                    addMissingItem(value);
-                    if (input instanceof HTMLInputElement) input.value = "";
+                    if (addMissingItem(value) && input instanceof HTMLInputElement) {
+                      input.value = "";
+                    }
                   }}
                 >
-                  <input
-                    name="missing"
-                    placeholder="Product the email asked for but parsing missed"
-                    aria-label="Add missing requested product"
-                    maxLength={300}
-                    className="h-8 min-w-0 flex-1 rounded-full border border-light-green/40 bg-white px-3 text-xs outline-none focus:border-mid-green"
-                  />
-                  <button
-                    type="submit"
-                    className="h-8 shrink-0 rounded-full bg-mid-green px-3 text-[11px] font-medium text-background"
-                  >
-                    Add missing item
-                  </button>
+                  <div className="flex gap-2">
+                    <input
+                      name="missing"
+                      placeholder="Product the email asked for but parsing missed"
+                      aria-label="Add missing requested product"
+                      aria-invalid={missingItemError ? true : undefined}
+                      maxLength={300}
+                      onChange={() => {
+                        if (missingItemError) setMissingItemError("");
+                      }}
+                      className="h-8 min-w-0 flex-1 rounded-full border border-light-green/40 bg-white px-3 text-xs outline-none focus:border-mid-green"
+                    />
+                    <button
+                      type="submit"
+                      className="h-8 shrink-0 rounded-full bg-mid-green px-3 text-[11px] font-medium text-background"
+                    >
+                      Add missing item
+                    </button>
+                  </div>
+                  {missingItemError ? (
+                    <p className="text-[11px] text-red-700" role="alert">
+                      {missingItemError}
+                    </p>
+                  ) : null}
                 </form>
               </div>
               <button

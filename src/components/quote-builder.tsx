@@ -239,7 +239,10 @@ import {
   quoteFooterNumericParsedValue,
   type QuoteFooterNumericDrafts,
 } from "@/lib/quote-footer-numeric";
-import { shouldQuoteEditorWarnBeforeUnload } from "@/lib/quote-before-unload-guard";
+import {
+  quoteBeforeUnloadGuardStatus,
+  shouldQuoteEditorWarnBeforeUnload,
+} from "@/lib/quote-before-unload-guard";
 import {
   deriveQuoteSaveStatus,
   quoteSaveStatusShowsRetry,
@@ -2352,6 +2355,28 @@ export function QuoteBuilder({
   });
   const quoteSaveStatusRef = useRef<QuoteSaveStatus>(quoteSaveStatus);
   quoteSaveStatusRef.current = quoteSaveStatus;
+  const quoteUnloadGuardRef = useRef(
+    quoteBeforeUnloadGuardStatus({
+      hydrated: hydratedSaveRef.current,
+      hasBaseline: lastSavedJson != null,
+      dirtyPayloadJson,
+      lastSavedJson,
+      isSaving: saveInFlight,
+      hasSaveError: Boolean(saveError) && !conflict,
+      hasConflict: conflict,
+      isNewQuote: !form.id,
+    })
+  );
+  quoteUnloadGuardRef.current = quoteBeforeUnloadGuardStatus({
+    hydrated: hydratedSaveRef.current,
+    hasBaseline: lastSavedJson != null,
+    dirtyPayloadJson,
+    lastSavedJson,
+    isSaving: saveInFlight,
+    hasSaveError: Boolean(saveError) && !conflict,
+    hasConflict: conflict,
+    isNewQuote: !form.id,
+  });
   const showRetrySave =
     quoteSaveStatusShowsRetry(quoteSaveStatus) && Boolean(form.id) && !saveInFlight;
 
@@ -2615,7 +2640,7 @@ export function QuoteBuilder({
     };
 
     const shouldBlockUnload = () =>
-      shouldQuoteEditorWarnBeforeUnload(quoteSaveStatusRef.current);
+      shouldQuoteEditorWarnBeforeUnload(quoteUnloadGuardRef.current);
 
     const sendUnloadPatch = () => {
       const id = formRef.current.id;
@@ -6086,6 +6111,7 @@ export function LineQtyInput({
   if (!focused && value !== syncedValue) {
     setSyncedValue(value);
     setText(Number.isFinite(value) ? String(value) : "");
+    setInlineError("");
   }
 
   function commitDraft() {
