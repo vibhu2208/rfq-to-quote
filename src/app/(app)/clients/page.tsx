@@ -28,6 +28,7 @@ import { formatPartyTypeLabel } from "@/lib/party-type-label";
 import { clientsListLoadSettles } from "@/lib/clients-list-fetch";
 import {
   clientsListCountPillText,
+  clientsListEffectiveTotal,
   clientsListTableIsBusy,
 } from "@/lib/clients-list-loading";
 import {
@@ -196,6 +197,7 @@ export default function ClientsPage() {
     if (previous === debouncedQ) return;
     prevDebouncedRef.current = debouncedQ;
     debouncedQRef.current = debouncedQ;
+    setRangeLabel(null);
 
     const params = new URLSearchParams(searchParamsForQRef.current.toString());
     if (debouncedQ) params.set("q", debouncedQ);
@@ -320,9 +322,10 @@ export default function ClientsPage() {
     debouncedQ || clientListTypeFilterIsActive(type, types) || gst || vendor
   );
   const tableBusy = clientsListTableIsBusy(loading, clients.length > 0);
+  const listTotal = clientsListEffectiveTotal(total, rangeLabel);
   const countPill = clientsListCountPillText(
     loading,
-    total,
+    listTotal,
     clients.length > 0
   );
 

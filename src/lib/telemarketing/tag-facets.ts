@@ -1,8 +1,15 @@
 import { parseTagsJson } from "@/lib/telemarketing/contact-update";
+import { partitionTelemarketingTags } from "@/lib/telemarketing/tag-groups";
 
 export type TagFacetOption = { tag: string; count: number };
 
-/** Aggregate tag counts across contacts (one increment per contact per distinct tag). */
+/** District filter options — curated district tags only (not boards or localities). */
+export function aggregateTelemarketingDistrictFacets(
+  rows: Array<{ tags: unknown }>
+): TagFacetOption[] {
+  return partitionTelemarketingTags(aggregateTelemarketingTagFacets(rows)).district;
+}
+
 export function aggregateTelemarketingTagFacets(
   rows: Array<{ tags: unknown }>
 ): TagFacetOption[] {
@@ -21,6 +28,7 @@ export function aggregateTelemarketingTagFacets(
 export function telemarketingTagFacetSearchParams(params: URLSearchParams): URLSearchParams {
   const next = new URLSearchParams(params);
   next.delete("tag");
+  next.delete("district");
   next.delete("skip");
   next.delete("take");
   next.delete("sort");

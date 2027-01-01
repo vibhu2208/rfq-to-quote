@@ -21,6 +21,9 @@ export async function GET(_req: NextRequest, { params }: Params) {
       where: { id, ...proformaScopeWhere(scope) },
       include: {
         party: true,
+        quote: {
+          select: { buyerName: true, buyerCompany: true },
+        },
         lines: { orderBy: { lineNumber: "asc" } },
       },
     });

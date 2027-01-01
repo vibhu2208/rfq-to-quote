@@ -37,6 +37,7 @@ import {
 } from "@/lib/fetch-error";
 import { leadRequirementRawTextForDisplay } from "@/lib/leads/extracted-rfq-display";
 import {
+  isLeadFollowUpActionBusy,
   isLeadFollowUpRowBusy,
   leadCreateQuoteButtonLabel,
   leadFollowUpActionButtonLabel,
@@ -346,6 +347,7 @@ export default function LeadDetailPage() {
     if (intent.action === "reject") {
       if (field === "customerEmail") setEmailError(intent.error);
       else setPhoneError(intent.error);
+      resetContactDraft(field);
       return;
     }
     if (field === "customerEmail") setEmailError("");
@@ -577,7 +579,10 @@ export default function LeadDetailPage() {
     opts?: { muted?: boolean }
   ) {
     const open = f.status === "PENDING" || f.status === "OVERDUE";
-    const busy = isLeadFollowUpRowBusy(followBusy, f.id);
+    const completeBusy = isLeadFollowUpActionBusy(followBusy, f.id, "complete");
+    const rescheduleBusy = isLeadFollowUpActionBusy(followBusy, f.id, "reschedule");
+    const cancelBusy = isLeadFollowUpActionBusy(followBusy, f.id, "cancel");
+    const rowBusy = isLeadFollowUpRowBusy(followBusy, f.id);
     return (
       <div
         key={f.id}
@@ -600,7 +605,7 @@ export default function LeadDetailPage() {
           <div className="mt-2 flex flex-wrap items-center gap-2">
             <button
               type="button"
-              disabled={busy}
+              disabled={completeBusy}
               onClick={() => void updateFollowUp(f.id, { action: "complete" })}
               className="font-medium text-mid-green hover:underline disabled:opacity-50"
             >
@@ -608,7 +613,7 @@ export default function LeadDetailPage() {
             </button>
             <button
               type="button"
-              disabled={busy}
+              disabled={rowBusy}
               onClick={() => {
                 setRescheduleFor((current) => (current === f.id ? null : f.id));
                 const due = new Date(f.dueAt);
@@ -622,7 +627,7 @@ export default function LeadDetailPage() {
             </button>
             <button
               type="button"
-              disabled={busy}
+              disabled={cancelBusy}
               onClick={() => {
                 if (!window.confirm("Cancel this follow-up?")) return;
                 void updateFollowUp(f.id, { action: "cancel" });
@@ -643,7 +648,7 @@ export default function LeadDetailPage() {
             />
             <button
               type="button"
-              disabled={busy || !rescheduleDue}
+              disabled={rescheduleBusy || !rescheduleDue}
               onClick={() => {
                 const due = parseLocalDateTimeValue(rescheduleDue);
                 if (!due) return;
