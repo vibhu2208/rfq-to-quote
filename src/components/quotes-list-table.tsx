@@ -425,6 +425,7 @@ export function QuotesListTable({
       />
 
       <QuotesListPreviewHost
+        key={listPreviewId ?? "closed"}
         previewId={listPreviewId}
         quotes={patchedQuotes}
         onClose={closeListPreview}

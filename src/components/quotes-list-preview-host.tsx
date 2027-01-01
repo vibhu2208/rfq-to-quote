@@ -17,11 +17,7 @@ export function QuotesListPreviewHost({
     () => (previewId ? quotes.find((q) => q.id === previewId) : undefined),
     [previewId, quotes]
   );
-  const [previewUpdatedAt, setPreviewUpdatedAt] = useState<string | null>(null);
-
-  useEffect(() => {
-    setPreviewUpdatedAt(row?.updatedAt ?? null);
-  }, [previewId, row?.updatedAt]);
+  const [fetchedUpdatedAt, setFetchedUpdatedAt] = useState<string | null>(null);
 
   useEffect(() => {
     if (!previewId) return;
@@ -33,7 +29,7 @@ export function QuotesListPreviewHost({
         });
         if (!res.ok || cancelled) return;
         const data = (await res.json()) as { updatedAt?: string };
-        if (!cancelled && data.updatedAt) setPreviewUpdatedAt(data.updatedAt);
+        if (!cancelled && data.updatedAt) setFetchedUpdatedAt(data.updatedAt);
       } catch {
         // keep list row timestamp
       }
@@ -50,7 +46,7 @@ export function QuotesListPreviewHost({
       quoteId={previewId}
       quoteNumber={row?.quoteNumber ?? "Quote"}
       quoteName={row?.quoteName}
-      quoteUpdatedAt={previewUpdatedAt ?? row?.updatedAt}
+      quoteUpdatedAt={fetchedUpdatedAt ?? row?.updatedAt}
       open
       onClose={onClose}
     />
