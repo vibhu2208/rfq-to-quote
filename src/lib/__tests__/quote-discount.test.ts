@@ -14,6 +14,7 @@ import {
   uniformLineDiscountPercent,
   quoteDiscountApplyEnabled,
   validateDiscountApplication,
+  validateFixedDiscountAmount,
 } from "@/lib/quote-discount";
 
 describe("shouldChooseQuoteDiscountMethod", () => {
@@ -112,6 +113,16 @@ describe("inferDiscountMethods", () => {
 });
 
 describe("validateDiscountApplication", () => {
+  it("rejects negative percents", () => {
+    const result = validateDiscountApplication({
+      percent: -10,
+      methods: { method: "header" },
+      lines: [{ qty: 1, unitPrice: 100 }],
+    });
+    expect(result.ok).toBe(false);
+    expect(result.reason).toMatch(/negative/i);
+  });
+
   it("rejects percents above 100", () => {
     const result = validateDiscountApplication({
       percent: 120,
@@ -130,6 +141,14 @@ describe("validateDiscountApplication", () => {
         lines: [{ qty: 2, unitPrice: 50 }],
       }).ok
     ).toBe(true);
+  });
+});
+
+describe("validateFixedDiscountAmount", () => {
+  it("rejects negative fixed amounts", () => {
+    const result = validateFixedDiscountAmount(-100, 1000);
+    expect(result.ok).toBe(false);
+    expect(result.reason).toMatch(/negative/i);
   });
 });
 

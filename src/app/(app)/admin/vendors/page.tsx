@@ -818,11 +818,9 @@ function AdminVendorsPageInner() {
 
   const showCategoryDetail = useMemo(
     () =>
-      shouldShowVendorMappingCategoryDetail(
-        filteredCategories,
-        selectedCategory
-      ),
-    [filteredCategories, selectedCategory]
+      effectiveCategory != null &&
+      filteredCategories.some((row) => row.category === effectiveCategory),
+    [effectiveCategory, filteredCategories]
   );
 
   const categoryPanelEmptyState = useMemo(

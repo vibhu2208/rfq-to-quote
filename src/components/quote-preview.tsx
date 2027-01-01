@@ -12,7 +12,7 @@ import {
   QUOTE_LETTERHEAD_SRC,
   QUOTE_STAMP_SRC,
   formatQuoteAmount,
-  formatQuoteDateDisplay,
+  resolveQuoteDocumentDisplayDate,
   formatQuoteHsn,
   formatQuoteQty,
   formatQuoteRateLabel,
@@ -96,6 +96,8 @@ export type PreviewSection = "buyer" | "details" | "intro" | "terms";
 type Props = {
   quoteNumber?: string;
   quoteDate?: string;
+  /** Fallback when quote date field is empty — keeps preview aligned with PDF (issuedAt). */
+  issuedAtIso?: string | null;
   introText?: string;
   termsText?: string;
   closingText?: string;
@@ -176,6 +178,7 @@ function displayName(line: QuotePreviewLine) {
 export function QuotePreviewModal({
   quoteNumber,
   quoteDate,
+  issuedAtIso,
   introText,
   termsText,
   closingText,
@@ -245,6 +248,7 @@ export function QuotePreviewModal({
   const previewSplitsPages = previewPageCount > 1;
   const firstPageTableRowCount = previewPagination.firstPageTableRowCount;
   const totalsOnFirstPage = previewPagination.totalsOnFirstPage;
+  const termsOnFirstPage = previewPagination.termsOnFirstPage;
   const closingOnFirstPage = previewPagination.closingOnFirstPage;
   const tableLinesPage1 = previewSplitsPages
     ? displayLines.slice(0, firstPageTableRowCount)
@@ -256,7 +260,10 @@ export function QuotePreviewModal({
   if (!open) return null;
 
   const buyerTitle = buyer.company || buyer.name || "Buyer name";
-  const displayDate = formatQuoteDateDisplay(quoteDate);
+  const displayDate = resolveQuoteDocumentDisplayDate({
+    quoteDateYmd: quoteDate,
+    issuedAt: issuedAtIso,
+  });
   const displayIntro = introText?.trim() || quoteIntro(company.name);
   const zeroPricePreviewWarning =
     zeroPricedQuotePreviewWarningMessage(displayLines);
@@ -660,7 +667,7 @@ export function QuotePreviewModal({
               </>
             );
 
-            const termsAndClosing = (
+            const termsBlock = displayTerms ? (
               <EditableBlock
                 section="terms"
                 activeSection={activeSection}
@@ -668,13 +675,20 @@ export function QuotePreviewModal({
                 label="terms and conditions"
                 className="mt-4 w-full px-1.5 py-1"
               >
-                {displayTerms ? (
-                  <>
-                    <p className="text-[14px] font-bold underline">Terms & Conditions:</p>
-                    <p className="whitespace-pre-line text-[13px]">{displayTerms}</p>
-                  </>
-                ) : null}
-                <p className="mt-5 whitespace-pre-line text-[12px] leading-relaxed">
+                <p className="text-[14px] font-bold underline">Terms & Conditions:</p>
+                <p className="whitespace-pre-line text-[13px]">{displayTerms}</p>
+              </EditableBlock>
+            ) : null;
+
+            const closingBlock = (
+              <EditableBlock
+                section="terms"
+                activeSection={activeSection}
+                onSelectSection={onSelectSection}
+                label="closing text"
+                className={`w-full px-1.5 py-1 ${displayTerms ? "" : "mt-4"}`}
+              >
+                <p className="whitespace-pre-line text-[12px] leading-relaxed">
                   {displayClosing}
                 </p>
               </EditableBlock>
@@ -740,9 +754,13 @@ export function QuotePreviewModal({
                   </table>
                   {previewSplitsPages && closingOnFirstPage ? (
                     <>
-                      {termsAndClosing}
+                      {termsBlock}
+                      {closingBlock}
                       {signatureBlock}
                     </>
+                  ) : null}
+                  {previewSplitsPages && !closingOnFirstPage && termsOnFirstPage ? (
+                    termsBlock
                   ) : null}
                   {previewSplitsPages ? (
                     <div className="px-2 pb-2">{documentFooter(1)}</div>
@@ -783,7 +801,8 @@ export function QuotePreviewModal({
                         ) : null}
                         {!closingOnFirstPage ? (
                           <>
-                            {termsAndClosing}
+                            {!termsOnFirstPage ? termsBlock : null}
+                            {closingBlock}
                             {signatureBlock}
                           </>
                         ) : null}
@@ -793,7 +812,8 @@ export function QuotePreviewModal({
                   </>
                 ) : (
                   <>
-                    {termsAndClosing}
+                    {termsBlock}
+                    {closingBlock}
                     {signatureBlock}
                   </>
                 )}

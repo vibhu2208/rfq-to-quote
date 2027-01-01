@@ -18,6 +18,7 @@ import {
   quoteShowHsn,
   quoteShowUnit,
   todayQuoteDateIso,
+  resolveQuoteDocumentDisplayDate,
 } from "@/lib/quote-format";
 
 describe("quoteShowUnit", () => {
@@ -386,5 +387,25 @@ describe("quote dates use IST", () => {
     expect(issuedAt).not.toBeNull();
     expect(formatQuoteInstant(issuedAt, "dd/MM/yyyy")).toBe("11/11/2026");
     expect(formatQuoteDateDisplay("2026-11-11")).toBe("11/11/2026");
+  });
+});
+
+describe("resolveQuoteDocumentDisplayDate", () => {
+  it("prefers an explicit quote date over issuedAt", () => {
+    expect(
+      resolveQuoteDocumentDisplayDate({
+        quoteDateYmd: "2026-08-01",
+        issuedAt: "2026-11-11T10:00:00.000Z",
+      })
+    ).toBe("01/08/2026");
+  });
+
+  it("falls back to issuedAt in IST when quote date is empty", () => {
+    expect(
+      resolveQuoteDocumentDisplayDate({
+        quoteDateYmd: "",
+        issuedAt: "2026-11-11T13:00:00.000Z",
+      })
+    ).toBe("11/11/2026");
   });
 });

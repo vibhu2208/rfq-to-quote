@@ -449,7 +449,10 @@ export function TelemarketingContactDrawer({
       createdAt: new Date().toISOString(),
       actor: null,
     };
-    setContact((c) => (c ? { ...c, timeline: [optimistic, ...c.timeline] } : c));
+    const touchedAt = new Date().toISOString();
+    setContact((c) =>
+      c ? { ...c, timeline: [optimistic, ...c.timeline], updatedAt: touchedAt } : c
+    );
     setNoteDraft("");
     try {
       await patch({ note: body });

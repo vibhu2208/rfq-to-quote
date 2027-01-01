@@ -25,6 +25,7 @@ export function buildTelemarketingListWhere(
   const view = params.get("view") || "active";
   const assignee = params.get("assignee");
   const tag = params.get("tag")?.trim();
+  const district = params.get("district")?.trim();
   const primaryContactId = params.get("primaryContactId");
 
   if (primaryContactId) {
@@ -55,7 +56,9 @@ export function buildTelemarketingListWhere(
     where.assignedToUserId = assignee;
   }
 
-  if (tag) {
+  if (district) {
+    where.tags = { array_contains: district };
+  } else if (tag) {
     where.tags = { array_contains: tag };
   }
 

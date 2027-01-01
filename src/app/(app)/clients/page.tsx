@@ -28,6 +28,7 @@ import { formatPartyTypeLabel } from "@/lib/party-type-label";
 import { clientsListLoadSettles } from "@/lib/clients-list-fetch";
 import {
   clientsListCountPillText,
+  clientsListEffectiveTotal,
   clientsListTableIsBusy,
 } from "@/lib/clients-list-loading";
 import {
@@ -196,6 +197,7 @@ export default function ClientsPage() {
     if (previous === debouncedQ) return;
     prevDebouncedRef.current = debouncedQ;
     debouncedQRef.current = debouncedQ;
+    setRangeLabel(null);
 
     const params = new URLSearchParams(searchParamsForQRef.current.toString());
     if (debouncedQ) params.set("q", debouncedQ);
@@ -320,9 +322,10 @@ export default function ClientsPage() {
     debouncedQ || clientListTypeFilterIsActive(type, types) || gst || vendor
   );
   const tableBusy = clientsListTableIsBusy(loading, clients.length > 0);
+  const listTotal = clientsListEffectiveTotal(total, rangeLabel);
   const countPill = clientsListCountPillText(
     loading,
-    total,
+    listTotal,
     clients.length > 0
   );
 
@@ -470,7 +473,7 @@ export default function ClientsPage() {
           <colgroup>
             <col className="w-[7.5rem]" />
             <col />
-            <col className="w-[8.5rem]" />
+            <col className="w-[9rem]" />
             <col className="w-[10.5rem]" />
             <col className="w-[9rem]" />
             <col className="w-[8rem]" />
@@ -480,8 +483,12 @@ export default function ClientsPage() {
           <thead className="sticky top-0 z-10 border-t border-light-green/20 bg-[#fbfaf6] text-[10px] uppercase tracking-wide text-mid-green">
             <tr>
               <th className="whitespace-nowrap px-3 py-2 font-medium">Client ID</th>
-              <th className="whitespace-nowrap px-3 py-2 font-medium">Client</th>
-              <th className="whitespace-nowrap px-3 py-2 font-medium">Type</th>
+              <th className="min-w-0 px-3 py-2 font-medium">
+                <span className="block truncate">Client</span>
+              </th>
+              <th className="w-[9rem] min-w-[5.75rem] px-3 py-2 font-medium leading-tight">
+                Type
+              </th>
               <th className="whitespace-nowrap px-3 py-2 font-medium">GSTIN</th>
               <th className="whitespace-nowrap px-3 py-2 font-medium">City</th>
               <th className="whitespace-nowrap px-3 py-2 font-medium">Phone</th>

@@ -29,6 +29,7 @@ describe("estimateQuoteDocumentPageCount", () => {
     expect(onFirst).toBe(twoPageExample.tableLineCount);
     const plan = planQuotePreviewPagination(twoPageExample);
     expect(plan.totalsOnFirstPage).toBe(true);
+    expect(plan.termsOnFirstPage).toBe(true);
     expect(plan.closingOnFirstPage).toBe(false);
   });
 

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  aggregateTelemarketingDistrictFacets,
   aggregateTelemarketingTagFacets,
   telemarketingTagFacetSearchParams,
 } from "@/lib/telemarketing/tag-facets";
@@ -8,6 +9,19 @@ import {
   isTelemarketingDistrictTag,
   partitionTelemarketingTags,
 } from "@/lib/telemarketing/tag-groups";
+
+describe("aggregateTelemarketingDistrictFacets", () => {
+  it("returns only curated district tags, not boards or localities", () => {
+    const facets = aggregateTelemarketingDistrictFacets([
+      { tags: ["agra", "CBSE", "Vrindavan"] },
+      { tags: ["Agra"] },
+      { tags: ["Mathura & Kosi Kalan", "Mathura"] },
+    ]);
+    expect(facets.map((f) => f.tag).sort()).toEqual(["Agra", "Mathura"]);
+    const agra = facets.find((f) => f.tag === "Agra");
+    expect(agra?.count).toBe(2);
+  });
+});
 
 describe("aggregateTelemarketingTagFacets", () => {
   it("counts each tag once per contact across the full row set", () => {

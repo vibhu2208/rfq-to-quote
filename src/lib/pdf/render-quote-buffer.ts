@@ -13,6 +13,7 @@ import {
   formatQuoteInstant,
   quoteIntro,
   QUOTE_CLOSING,
+  resolveQuoteDocumentDisplayDate,
 } from "@/lib/quote-format";
 import { visibleQuoteTerms } from "@/lib/quote-commercial";
 import { sanitizeFileName } from "@/lib/quote-attachments";
@@ -52,7 +53,9 @@ export async function buildQuotePdfBuffer(
 
   const buffer = await renderQuotePdf({
     quoteNumber: quote.quoteNumber,
-    createdAt: formatQuoteInstant(quote.issuedAt ?? quote.createdAt, "dd/MM/yyyy"),
+    createdAt: resolveQuoteDocumentDisplayDate({
+      issuedAt: quote.issuedAt ?? quote.createdAt,
+    }),
     introText: quote.introText?.trim() || quoteIntro(company.name),
     termsText: visibleQuoteTerms(quote.termsText),
     closingText: quote.closingText?.trim() || QUOTE_CLOSING,

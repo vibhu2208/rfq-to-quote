@@ -429,6 +429,8 @@ export type QuoteFormState = {
   otherTaxLabel: string;
   notes: string;
   quoteDate: string;
+  /** Original issuedAt from server — preview date fallback aligned with PDF. */
+  issuedAtIso?: string;
   introText: string;
   termsText: string;
   closingText: string;
@@ -878,6 +880,12 @@ function quoteFormStateFromApiQuote(
       termsText: typeof api.termsText === "string" ? api.termsText : prior.termsText,
       closingText: typeof api.closingText === "string" ? api.closingText : prior.closingText,
       quoteDate,
+      issuedAtIso:
+        typeof api.issuedAt === "string"
+          ? api.issuedAt
+          : typeof api.createdAt === "string"
+            ? api.createdAt
+            : prior.issuedAtIso,
       status: prior.status,
       version: typeof api.version === "number" ? api.version : prior.version,
       serverUpdatedAt:
@@ -1177,10 +1185,12 @@ export function QuoteBuilder({
   function requestPdf() {
     if (exportBlockedByReadiness("pdf")) return;
     void (async () => {
-      const ok = await saveQuote();
-      if (!ok || !formRef.current.id) {
-        setMsg("Could not save quote before PDF");
-        return;
+      if (!formRef.current.id || hasPendingSaveRef.current) {
+        const ok = await saveQuote();
+        if (!ok || !formRef.current.id) {
+          setMsg("Could not save quote before PDF");
+          return;
+        }
       }
       if (buyerGaps(formRef.current).length > 0) {
         openBuyerPanel("pdf");
@@ -2310,6 +2320,8 @@ export function QuoteBuilder({
     hydratedSaveRef.current &&
     lastSavedJson != null &&
     dirtyPayloadJson !== lastSavedJson;
+  const hasPendingSaveRef = useRef(hasPendingSave);
+  hasPendingSaveRef.current = hasPendingSave;
 
   const saveInFlight = saving || patchInFlight || patchInFlightRef.current;
   useDismissOnEscape(buyerOpen && !saveInFlight, closeBuyerPanel);
@@ -3283,21 +3295,30 @@ export function QuoteBuilder({
   }
 
   async function downloadPdf() {
-    const saved = await saveQuote();
+    const needsSave = !formRef.current.id || hasPendingSaveRef.current;
+    if (needsSave) {
+      const saved = await saveQuote();
+      if (!saved || !formRef.current.id) {
+        setMsg("Could not save quote before PDF");
+        return;
+      }
+    }
     const id = formRef.current.id;
-    if (!saved || !id) {
+    if (!id) {
       setMsg("Could not save quote before PDF");
       return;
     }
-    const versionMs = quotePdfVersionMs(
-      updatedAtRef.current ||
-        formRef.current.serverUpdatedAt ||
-        new Date().toISOString()
-    );
+    const pdfOptions = needsSave
+      ? {
+          versionMs: quotePdfVersionMs(
+            updatedAtRef.current ||
+              formRef.current.serverUpdatedAt ||
+              new Date().toISOString()
+          ),
+        }
+      : undefined;
     try {
-      await downloadQuotePdf(id, formRef.current.quoteNumber || "quote", {
-        versionMs,
-      });
+      await downloadQuotePdf(id, formRef.current.quoteNumber || "quote", pdfOptions);
     } catch (e) {
       setMsg(e instanceof Error ? e.message : "PDF generation failed");
     }
@@ -3995,6 +4016,7 @@ export function QuoteBuilder({
         dismissDisabled={saveInFlight}
         quoteNumber={form.quoteNumber}
         quoteDate={form.quoteDate}
+        issuedAtIso={form.issuedAtIso}
         introText={form.introText}
         termsText={form.termsText}
         closingText={form.closingText}
@@ -4283,12 +4305,14 @@ export function QuoteBuilder({
                 onContinue: () => {
                   setReadinessExportAction(null);
                   void (async () => {
-                    const ok = await saveQuote();
-                    if (!ok || !formRef.current.id) {
-                      setMsg("Could not save quote before PDF");
-                      return;
-                    }
                     if (buyerGaps(formRef.current).length > 0) {
+                      if (!formRef.current.id || hasPendingSaveRef.current) {
+                        const ok = await saveQuote();
+                        if (!ok || !formRef.current.id) {
+                          setMsg("Could not save quote before PDF");
+                          return;
+                        }
+                      }
                       openBuyerPanel("pdf");
                       return;
                     }

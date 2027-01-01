@@ -970,6 +970,18 @@ function CampaignDrawer({
   const previewRecipient = campaign?.recipients[0];
   const messageForPreview = canEdit ? editMessage : campaign?.messageBody ?? "";
   const preview = renderCampaignPreview(messageForPreview, previewRecipient);
+  const editMessageValidation = useMemo(
+    () => validateCampaignMessage(editMessage),
+    [editMessage]
+  );
+  const launchBlockedReason = !editName.trim()
+    ? "Campaign name is required"
+    : !editMessageValidation.canSave
+      ? editMessageValidation.lengthError ||
+        editMessageValidation.unknownVariableErrors[0] ||
+        "Message is required"
+      : null;
+  const canLaunchDraft = launchBlockedReason == null;
 
   async function handleSave() {
     if (!canEdit || !campaign) return;
@@ -1106,10 +1118,17 @@ function CampaignDrawer({
                 <button
                   type="button"
                   onClick={onLaunch}
-                  className="w-full rounded-full bg-mid-green py-2 text-sm font-medium text-white"
+                  disabled={!canLaunchDraft}
+                  title={launchBlockedReason ?? undefined}
+                  className="w-full rounded-full bg-mid-green py-2 text-sm font-medium text-white disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   Launch campaign
                 </button>
+                {launchBlockedReason ? (
+                  <p className="text-center text-xs text-mid-green" role="status">
+                    {launchBlockedReason}
+                  </p>
+                ) : null}
                 {canDelete ? (
                   <button
                     type="button"

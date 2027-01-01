@@ -108,6 +108,7 @@ export function TelemarketingWorkbench() {
   const [items, setItems] = useState<ContactRow[]>([]);
   const [statusCounts, setStatusCounts] = useState<Record<string, number>>({});
   const [tagOptions, setTagOptions] = useState<TagOption[]>([]);
+  const [districtOptions, setDistrictOptions] = useState<TagOption[]>([]);
   const [users, setUsers] = useState<UserRef[]>([]);
   const [loading, setLoading] = useState(true);
   const [listFetching, setListFetching] = useState(false);
@@ -359,15 +360,13 @@ export function TelemarketingWorkbench() {
     if (status !== "ALL") p.set("status", status);
     if (source !== "ALL") p.set("source", source);
     if (assignee !== "ALL") p.set("assignee", assignee === "UNASSIGNED" ? "unassigned" : assignee);
-    const activeTag =
-      districtTag !== "ALL"
-        ? districtTag
-        : boardTag !== "ALL"
-          ? boardTag
-          : otherTag !== "ALL"
-            ? otherTag
-            : null;
-    if (activeTag) p.set("tag", activeTag);
+    if (districtTag !== "ALL") {
+      p.set("district", districtTag);
+    } else if (boardTag !== "ALL") {
+      p.set("tag", boardTag);
+    } else if (otherTag !== "ALL") {
+      p.set("tag", otherTag);
+    }
     p.set("view", view);
     p.set("sort", sortAsc ? "asc" : "desc");
     p.set("sortBy", sortBy);
@@ -469,16 +468,18 @@ export function TelemarketingWorkbench() {
         const params = new URLSearchParams(listQueryBase);
         params.set("skip", String(skip));
         params.set("remindersDueBefore", new Date(nextClock.endOfDayMs).toISOString());
-        const [listRes, usersRes, tagsRes] = await Promise.all([
+        const [listRes, usersRes, tagsRes, districtsRes] = await Promise.all([
           fetch(`/api/telemarketing/contacts?${params}`, { signal: ac.signal }),
           fetch("/api/leads/users", { signal: ac.signal }),
           fetch(`/api/telemarketing/tags?${tagFacetQuery}`, { signal: ac.signal }),
+          fetch(`/api/telemarketing/districts?${tagFacetQuery}`, { signal: ac.signal }),
         ]);
         if (gen !== fetchGenRef.current) return;
 
         const list = await listRes.json();
         const usersData = await usersRes.json();
         const tagsData = await tagsRes.json();
+        const districtsData = await districtsRes.json();
         const nextItems: ContactRow[] = list.items || [];
         const nextTotal = list.total || 0;
 
@@ -488,6 +489,9 @@ export function TelemarketingWorkbench() {
         setTotal(nextTotal);
         setUsers(usersData.items || []);
         setTagOptions(tagsData.tags || []);
+        setDistrictOptions(
+          Array.isArray(districtsData.districts) ? districtsData.districts : []
+        );
         initialLoadedRef.current = true;
         setInitialLoaded(true);
       } catch (e) {
@@ -584,11 +588,11 @@ export function TelemarketingWorkbench() {
     setTotal(list.total || 0);
   }, [listQueryBase, page, toast]);
 
-  const {
-    district: districtTags,
-    board: boardTags,
-    other: otherTags,
-  } = useMemo(() => partitionTelemarketingTags(tagOptions), [tagOptions]);
+  const { board: boardTags, other: otherTags } = useMemo(
+    () => partitionTelemarketingTags(tagOptions),
+    [tagOptions]
+  );
+  const districtTags = districtOptions;
 
   const openDrawer = useCallback(
     (id: string) => {

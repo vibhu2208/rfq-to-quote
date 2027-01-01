@@ -15,6 +15,7 @@ import {
   vendorContactColumnLines,
   vendorHasPoc,
 } from "@/lib/vendor-poc-mapping";
+import { serializeVendorContacts } from "@/lib/vendor-schema";
 import {
   buildVendorsListCommittedSearch,
   parseVendorsListUrlState,
@@ -595,7 +596,7 @@ export default function VendorsPage() {
         subcategory: c.subcategory,
         keywords: c.keywords || [],
       })),
-      contacts: (vendor.contacts || []).map((c) => ({
+      contacts: serializeVendorContacts(vendor.contacts).map((c) => ({
         name: c.name,
         email: c.email,
         phone: c.phone,

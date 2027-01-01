@@ -241,6 +241,8 @@ export type QuotePreviewPaginationPlan = {
   pageCount: number;
   firstPageTableRowCount: number;
   totalsOnFirstPage: boolean;
+  /** Terms follow totals on page 1 in PDF — not with closing on page 2. */
+  termsOnFirstPage: boolean;
   closingOnFirstPage: boolean;
 };
 
@@ -259,11 +261,14 @@ export function planQuotePreviewPagination(input: {
   const mainOnFirst = headerIntro + tableRows + totalsTermsUnits;
   const allOnFirst = mainOnFirst + closingUnits;
 
+  const termsOnFirstWhenTotalsOnFirst = quotePreviewTermsUnits(input.termsText) > 0;
+
   if (allOnFirst <= firstCap) {
     return {
       pageCount: 1,
       firstPageTableRowCount: tableRows,
       totalsOnFirstPage: true,
+      termsOnFirstPage: termsOnFirstWhenTotalsOnFirst,
       closingOnFirstPage: true,
     };
   }
@@ -272,6 +277,7 @@ export function planQuotePreviewPagination(input: {
       pageCount: 2,
       firstPageTableRowCount: tableRows,
       totalsOnFirstPage: true,
+      termsOnFirstPage: termsOnFirstWhenTotalsOnFirst,
       closingOnFirstPage: false,
     };
   }
@@ -283,6 +289,7 @@ export function planQuotePreviewPagination(input: {
       pageCount,
       firstPageTableRowCount: tableRows,
       totalsOnFirstPage: false,
+      termsOnFirstPage: false,
       closingOnFirstPage: false,
     };
   }
@@ -302,6 +309,7 @@ export function planQuotePreviewPagination(input: {
     pageCount: Math.max(2, pageCount),
     firstPageTableRowCount,
     totalsOnFirstPage: false,
+    termsOnFirstPage: false,
     closingOnFirstPage: false,
   };
 }

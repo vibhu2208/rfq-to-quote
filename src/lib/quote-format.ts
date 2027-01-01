@@ -208,6 +208,23 @@ export function formatQuoteDateDisplay(iso?: string | null): string {
   return `${d}/${m}/${y}`;
 }
 
+/** Match PDF header date: prefer explicit quote date; else issued/created instant in IST. */
+export function resolveQuoteDocumentDisplayDate(input: {
+  quoteDateYmd?: string | null;
+  issuedAt?: string | Date | null;
+  createdAt?: string | Date | null;
+}): string {
+  const ymd = input.quoteDateYmd?.trim().slice(0, 10);
+  if (ymd && /^\d{4}-\d{2}-\d{2}$/.test(ymd)) {
+    return formatQuoteDateDisplay(ymd);
+  }
+  const anchor = input.issuedAt ?? input.createdAt;
+  if (anchor) {
+    return formatQuoteInstant(anchor, "dd/MM/yyyy");
+  }
+  return formatQuoteDateDisplay(todayQuoteDateIso());
+}
+
 /**
  * Persist a calendar quote date as noon IST (06:30 UTC).
  * Avoids host-local `T12:00:00` parsing that flips the day on UTC servers.
